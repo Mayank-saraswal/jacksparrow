@@ -4,4 +4,5 @@ Guarded transaction: fresh baseline, migration ledger and two assistant migratio
 After setup: 44 public tables, 22 finished migrations, 6 non-internal triggers, pgvector 0.8.7, 0 users.
 Compared the 22 migration names and checksums with SHA-256 of local migration.sql files: all matched.
 Executed the query used by src/app/api/health/route.ts through the Neon connector: ready=true.
+Vercel preview on assistant/neon-runtime after adding branch-scoped Sensitive variables and rebuilding: GET /api/health returned HTTP 200, ok=true.
 No connection string, credentials, production users or provider data included.

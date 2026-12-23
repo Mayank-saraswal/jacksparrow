@@ -3,7 +3,7 @@
    - Network:      http://localhost:31477
 
  ✓ Starting...
- ✓ Ready in 430ms
+ ✓ Ready in 543ms
 Standalone readiness returned HTTP 200 with pgvector and assistant migrations.
 
 Previous control run on the loopback PostgreSQL fixture without pgvector

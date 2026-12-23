@@ -1,6 +1,8 @@
 > hedwigs@0.1.0 test:browser
 > node tests/browser.mjs
 
+desktop landing, main menu, keyboard tabs, FAQ and one-time private chat draft passed
 desktop chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed
+mobile landing, main menu, keyboard tabs, FAQ and one-time private chat draft passed
 mobile chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed
 Exit code 0

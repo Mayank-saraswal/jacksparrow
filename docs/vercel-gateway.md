@@ -12,8 +12,8 @@ The [Vercel duration guide](https://vercel.com/docs/functions/configuring-functi
 
 ## Verified configuration and observations
 
-* The GitHub branch is `assistant/neon-runtime`. Vercel built the branch and the landing page returned HTTP 200 through its authenticated preview fetch. The readiness route returned HTTP 503. The preview may require Vercel sign-in. A built deployment is insufficient evidence of a working authenticated assistant.
-* The [separate Neon database](verification/neon.txt) passed its schema query in isolation. No user data was copied. The privileged pooled and direct URLs have not been authorized for transfer into preview. The production project's existing protected variables were left intact. Vercel [sensitive variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables) cannot be recovered from a read of the project.
+* The GitHub branch is `assistant/neon-runtime`. Vercel built the branch and the landing page returned HTTP 200 through its authenticated preview fetch. After setting branch-scoped database credentials and triggering a fresh build, the readiness route changed from HTTP 503 to HTTP 200 with `ok=true`. The preview may require Vercel sign-in. A built deployment is insufficient evidence of a working authenticated assistant.
+* The [separate Neon database](verification/neon.txt) passed its schema query in isolation. No user data was copied. The pooled and direct URLs are stored as Sensitive `DATABASE_URL` and `DIRECT_URL` for the `assistant/neon-runtime` preview only. The production project's existing protected variables were left intact. Vercel [sensitive variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables) cannot be recovered from a read of the project.
 * The branch preview has a server-only gateway key and a branch-specific application origin. Direct key inspection and model enumeration returned success. The model catalog included both defaults and the embedding model. No billable generation was requested. The key, personal budget, full account response and connection strings are excluded from the repository.
 
 ## Model and connector decisions
@@ -35,10 +35,10 @@ Run `npm run ai:budget` with the key exported or in an ignored `.env.local`. It 
 
 ## Launch checklist
 
-1. Authorize the database destination and scope. Configure sensitive `DATABASE_URL` and `DIRECT_URL` for the same isolated database and only the intended Vercel branch. Trigger a fresh deployment. Require HTTP 200 with `ok=true` at `/api/health`.
+1. Preview database configuration passed the readiness probe. Repeat the probe after builds. This covers the vector extension, event delivery column and two triggers. It cannot verify identity, inference, worker delivery or OAuth permissions.
 2. Validate a separate Clerk environment, origin and allowed redirects. Check the sign-in flow and the per-tenant encryption key. Seed connector configuration for this database with authorized development credentials. Register callback URLs and grant the minimum scopes. No production webhook or email delivery should be pointed at an unverified preview.
 3. Register `/api/inngest` with matching preview event and signing keys. Check Vercel authentication for incoming provider traffic. Confirm a closed-app reminder arrives, reconnect two clients, revoke a grant and replay one synthetic event. Inspect in-app and opted-in delivery receipts.
-4. Follow the [data migration and rollback guide](local_development.md) before any cutover. Reconcile active approvals, outstanding sends, audit history and encrypted accounts. Review the DigitalOcean workflow on main before merging. No production promotion is part of the evidence here.
+4. Follow the [data migration and rollback guide](local_development.md) before any cutover. Reconcile active approvals, outstanding sends, audit history and encrypted accounts. The previous DigitalOcean workflow requires manual dispatch. The Vercel Git build ignore command holds main until `HEDWIGS_PRODUCTION_READY=1`. Leave this unset until production configuration, data migration, rollback and traffic cutover are approved and verified. The flag controls Git builds. Manual deployment and promotion still need independent release controls.
 
 ## Seven remaining evaluation areas
 
@@ -49,7 +49,7 @@ Run `npm run ai:budget` with the key exported or in an ignored `.env.local`. It 
 | Live operation | Run signed-in multi-device traffic, isolated workers, private OAuth events and failover against Neon. |
 | Reasoning quality and economics | Evaluate a consented English and Hinglish dataset with task-level labels, source faithfulness, first useful token, p50 and p95 completion time, failure rate and cost per successful outcome. |
 | Adaptive planning | Expand beyond source grouping and explicit app choices to dependencies, safe replanning and broader clarification patterns. |
-| Proactivity | Add durable inbound replay, notification feedback and source-specific relevance checks. Validate precision over weeks with user consent. |
+| Proactivity | Extend the 48-hour cached Gmail recovery window with durable inbound replay, notification feedback and source-specific relevance checks. Validate precision over weeks with user consent. |
 | Memory | Measure recall, stale or conflicting facts, source corrections, privacy and retention across remote data and longer histories. |
 | Tool breadth and receipts | Extend reconciliation beyond Gmail, verified outbound attachments and per-provider receipts. General computer control and a roster of agents are outside the current execution model. |
 | Mobile | Test signed builds, real-device sign-in, offline recovery, push opt-in and revocation on both platforms. |
