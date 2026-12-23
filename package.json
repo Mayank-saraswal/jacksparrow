@@ -27,6 +27,7 @@
     "test:integration": "vitest run --config vitest.integration.ts --reporter=verbose",
     "test:browser": "node tests/browser.mjs",
     "test:db": "node scripts/test-database.mjs",
+    "test:bootstrap": "node tests/bootstrap.mjs",
     "test:vector": "node tests/vector.mjs",
     "db:bootstrap": "node scripts/bootstrap-neon.mjs"
   },
@@ -95,6 +96,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.6.4",
     "@electric-sql/pglite-pgvector": "0.2.0",
+    "@electric-sql/pglite-socket": "0.3.5",
     "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.0.15",
     "@types/node": "^20.14.10",
