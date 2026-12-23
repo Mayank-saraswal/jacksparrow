@@ -150,13 +150,22 @@ try {
     await capture("automations");
     await page.getByRole("button", { name: "Job opening" }).click();
     await page.getByLabel("Greenhouse job link").waitFor();
+    await page.getByRole("button", { name: "Google Doc", exact: true }).click();
+    await page.getByLabel("What should I track?").fill("Launch plan sign-off");
+    await page
+      .getByLabel("Google Doc link")
+      .fill("https://docs.google.com/document/d/example_plan/edit");
+    await page
+      .getByLabel("Stop when this phrase appears")
+      .fill("Ready for review");
+    await capture("document-watch");
     await page.goto("http://fixture.test/activity");
     await page.getByRole("button", { name: "Approve" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await capture("activity");
     console.log(
       name,
-      "chat send, calendar, month totals, sorting, watch forms and approval rendering passed",
+      "chat send, calendar, month totals, sorting, email, job and document watch forms and approval rendering passed",
     );
     assert.deepEqual(failures, []);
     await page.close();

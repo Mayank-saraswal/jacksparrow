@@ -17,9 +17,9 @@ export const env = createEnv({
     CORSAIR_KEK: z.string().min(1),
     // Public base URL of this app, used to build OAuth redirect URIs.
     APP_URL: z.string().url(),
-    // Google OAuth app credentials (shared by Gmail + Calendar).
-    GOOGLE_CLIENT_ID: z.string().min(1),
-    GOOGLE_CLIENT_SECRET: z.string().min(1),
+    // Google OAuth is optional until the operator sets up connectors.
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     // Microsoft (Outlook) OAuth credentials. Optional: Outlook connect is
     // disabled when absent.
     MICROSOFT_CLIENT_ID: z.string().optional(),
