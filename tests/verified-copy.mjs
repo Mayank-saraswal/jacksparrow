@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
+import { verifiedCopy } from "../scripts/verified-copy.mjs";
+const source = await PGlite.create({ extensions: { vector } });
+const dest = await PGlite.create({ extensions: { vector } });
+try {
+  for (const db of [source, dest])
+    await db.exec(readFileSync("prisma/neon/baseline.sql", "utf8"));
+  for (const name of ["20261223000000_assistant", "20261223000100_delivery"])
+    await dest.exec(
+      readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
+    );
+  await source.exec(`INSERT INTO users (id,updated_at) SELECT 'test-'||n,'2026-05-04 03:02:01.123456+00' FROM generate_series(1,130) n;
+ INSERT INTO corsair_integrations(id,updated_at,name,config,dek) VALUES('provider',now(),'gmail','{"big":9007199254740993,"a":null}','synthetic');
+ INSERT INTO chat_conversations(id,user_id,updated_at) VALUES('thread','test-1',now());
+ INSERT INTO chat_messages(id,conversation_id,role,content) VALUES('message','thread','user','कल 5 बजे · hello');`);
+  const embedding = JSON.stringify([1, ...Array(1535).fill(0)]);
+  await source.query(
+    "INSERT INTO email_embeddings(id,user_id,corsair_entity_id,thread_id,subject_snippet,embedding) VALUES ('mail','test-2','entity','thread','test',$1::vector)",
+    [embedding],
+  );
+  await dest.exec(`CREATE FUNCTION distort_test_row() RETURNS trigger AS $$ BEGIN NEW.content='wrong'; RETURN NEW; END $$ LANGUAGE plpgsql;
+ CREATE TRIGGER distort BEFORE INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION distort_test_row();`);
+  await assert.rejects(
+    verifiedCopy(source, dest),
+    /Verification failed for chat_messages/,
+  );
+  assert.equal((await dest.query("SELECT * FROM users")).rows.length, 0);
+  console.log("Injected field mismatch rolled back all candidate rows");
+  await dest.exec("DROP TRIGGER distort ON chat_messages");
+  assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 134 });
+  assert.equal(
+    (await dest.query("SELECT embedding::text AS v FROM email_embeddings"))
+      .rows[0].v,
+    embedding,
+  );
+  await assert.rejects(verifiedCopy(source, dest), /Refusing populated/);
+  await source.exec("ALTER TABLE users ADD COLUMN unexpected_field text");
+  await assert.rejects(verifiedCopy(source, dest), /Review legacy columns/);
+  assert.equal((await source.query("SELECT * FROM users")).rows.length, 130);
+  console.log(
+    "39 tables, 134 synthetic rows including multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.",
+  );
+} finally {
+  await source.close();
+  await dest.close();
+}
