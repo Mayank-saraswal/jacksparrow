@@ -27,6 +27,11 @@ const mail = policy("mail"),
   crm = policy("hubspot", false, true),
   desk = policy("support", false, true);
 export const registry = {
+  proposeGoal: {
+    ...policy("automations", true),
+    risk: "local",
+    verification: "activation",
+  },
   listThreads: mail,
   getThread: mail,
   listEvents: policy("googlecalendar"),
@@ -86,6 +91,8 @@ export function gateTools(
     // AI SDK validates the original inputSchema before invoking this wrapper.
     allowed[name] = {
       ...definition,
+      // Zod validates optional arguments on the server.
+      strict: false,
       execute: async (input, options) => {
         if (--budget < 0 || options.abortSignal?.aborted)
           return { error: "stopped" };

@@ -234,12 +234,8 @@ export function IntegrationsList() {
               <CardContent>
                 {missingCreds ? (
                   <p className="text-muted-foreground text-xs">
-                    This integration isn&apos;t configured yet. An admin needs
-                    to register the Google OAuth credentials (run{" "}
-                    <code className="bg-muted rounded px-1 py-0.5 text-[11px]">
-                      bun run corsair:setup
-                    </code>
-                    ).
+                    An administrator needs to enable {meta.name} before you can
+                    connect.
                   </p>
                 ) : syncing ? (
                   <p className="text-muted-foreground flex items-center gap-2 text-xs">
@@ -252,7 +248,7 @@ export function IntegrationsList() {
                   </p>
                 ) : (
                   <p className="text-muted-foreground text-xs">
-                    Connect your Google account to enable {meta.name}.
+                    Connect your account to use {meta.name}.
                   </p>
                 )}
               </CardContent>

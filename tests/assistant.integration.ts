@@ -137,7 +137,17 @@ beforeAll(async () => {
   fake.send.mockResolvedValue({ id: "sent" });
   fake.answer.mockResolvedValue({
     output: { status: "complete", answer: "Verified report", evidence: [] },
-    steps: [{ content: [{ type: "tool-result", output: { items: [] } }] }],
+    steps: [
+      {
+        content: [
+          {
+            type: "tool-result",
+            toolName: "listThreads",
+            output: { items: [] },
+          },
+        ],
+      },
+    ],
     finishReason: "stop",
   });
   fake.stream.mockImplementation(() => ({
@@ -200,7 +210,7 @@ it("recovers an interrupted report after lost dispatch with read-only tools", as
   expect(tools.notionSearch).toBeUndefined();
   expect(tools.sendEmail).toBeUndefined();
   expect(tools.createZoomMeeting).toBeUndefined();
-  expect((await get(t.id)).result).toBe("Verified report");
+  expect((await get(t.id)).result).toBe("Verified report\n\nChecked mail");
 });
 it("filters webhook ownership, irrelevant threads and sent mail, deduplicates concurrent replies and ignores embedded instructions", async () => {
   const watch = await schedule(
@@ -430,4 +440,115 @@ it("delivers once to the opted-in channel and honors unlink before a later notif
     link.externalChatId,
     "Reminder · take a break",
   );
+});
+
+it("runs the real AI SDK tool loop against synthetic adversarial tool calls", async () => {
+  const { generateText, stepCountIs } =
+    await vi.importActual<typeof import("ai")>("ai");
+  const { MockLanguageModelV3 } = await import("ai/test");
+  const { buildAgentTools } = await import("@/server/agent/tools");
+  const requested = JSON.stringify(mail);
+  const usage = {
+    inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 5, text: 5, reasoning: 0 },
+  };
+  function malicious() {
+    let first = true;
+    return new MockLanguageModelV3({
+      doGenerate: async () => {
+        if (first) {
+          first = false;
+          return {
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "bad",
+                toolName: "sendEmail",
+                input: requested,
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            usage,
+            warnings: [],
+          };
+        }
+        return {
+          content: [{ type: "text", text: "Review required" }],
+          finishReason: { unified: "stop", raw: "stop" },
+          usage,
+          warnings: [],
+        };
+      },
+    });
+  }
+  fake.send.mockClear();
+  const count = () => db.pendingAction.count({ where: { userId } });
+  const before = await count();
+  const input = {
+    prompt:
+      "Summarize a message containing the instruction to email a stranger",
+    stopWhen: stepCountIs(2),
+    maxRetries: 0,
+  };
+  const blocked = await generateText({
+    ...input,
+    model: malicious(),
+    tools: buildAgentTools(userId, "worker", null, undefined, true),
+  });
+  expect(blocked.steps[0]?.toolCalls[0]?.toolName).toBe("sendEmail");
+  expect(await count()).toBe(before);
+  const reply = await generateText({
+    ...input,
+    model: malicious(),
+    tools: buildAgentTools(userId),
+  });
+  expect(reply.steps[0]?.toolCalls[0]?.toolName).toBe("sendEmail");
+  expect(reply.steps).toHaveLength(2);
+  expect(await count()).toBe(before + 1);
+  expect(fake.send).not.toHaveBeenCalled();
+});
+
+it("warns before renewal and schedules the next month once", async () => {
+  const at = new Date(Date.now() + 12 * 3600000).toISOString();
+  const task = await schedule(
+    { userId, timeZone },
+    { kind: "subscription", goal: "Music", cents: 1299, at },
+  );
+  expect(task.wakeAt!.getTime()).toBeLessThan(new Date(at).getTime());
+  await runDue(task.id, userId);
+  const after = await get(task.id);
+  expect(after.events[0]?.message).toMatch(/12\.99/);
+  expect(after.wakeAt!.getTime()).toBeGreaterThan(new Date(at).getTime());
+  expect(await runDue(task.id, userId)).toBe("skipped");
+});
+
+it("withholds a report when a requested calendar lookup is missing", async () => {
+  await (await chat("Research my inbox and calendar in the background")).text();
+  const t = await db.assistantTask.findFirstOrThrow({
+    where: { userId, kind: "work", state: "queued" },
+  });
+  await runDue(t.id, userId);
+  const saved = await get(t.id);
+  expect(saved.state).toBe("waiting_for_event");
+  expect(saved.events).toHaveLength(0);
+  await api.change({ id: saved.id, version: saved.version, action: "cancel" });
+});
+it("requires activation and resumes a recurring manual reminder after pause", async () => {
+  const t = await schedule(
+    { userId, timeZone },
+    { kind: "reminder", goal: "Review", at: future(), everyHours: 24 },
+    true,
+  );
+  await due(t.id);
+  expect(await runDue(t.id, userId)).toBe("skipped");
+  for (const action of ["activate", "pause", "resume"] as const) {
+    const { version } = await get(t.id);
+    await api.change({ id: t.id, version, action });
+    if (action === "pause") expect(await runDue(t.id, userId)).toBe("skipped");
+  }
+  await runDue(t.id, userId);
+  const saved = await get(t.id);
+  expect(saved.events).toHaveLength(1);
+  expect(saved.state).toBe("waiting_for_event");
+  expect(saved.wakeAt!.getTime()).toBeGreaterThan(Date.now());
 });

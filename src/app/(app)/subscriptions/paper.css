@@ -58,6 +58,7 @@
 }
 .flip.back {
   animation-direction: reverse;
+  animation-fill-mode: both;
 }
 .flip .paper {
   backface-visibility: hidden;
@@ -78,7 +79,6 @@
   }
   45% {
     transform: rotateX(78deg);
-    filter: brightness(0.94);
   }
   85% {
     opacity: 1;

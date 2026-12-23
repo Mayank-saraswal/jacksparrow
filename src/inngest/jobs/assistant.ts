@@ -121,10 +121,25 @@ export async function runDue(id: string, userId: string) {
         baseline = update.baseline;
         if (!update.closed) wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "subscription") {
-        const p = localParts(now, task.timeZone);
-        wakeAt = renewal(p.year, p.month, scope.at!, task.timeZone);
+        // Look one day ahead, including a month or year boundary.
+        const p = localParts(new Date(now.getTime() + day), task.timeZone);
+        const date = renewal(p.year, p.month - 1, scope.at!, task.timeZone);
+        wakeAt = new Date(
+          renewal(p.year, p.month, scope.at!, task.timeZone).getTime() - day,
+        );
+        if (date >= task.expiresAt) wakeAt = null;
         result =
-          task.goal + " renews today · $" + (scope.cents! / 100).toFixed(2);
+          date >= task.expiresAt
+            ? null
+            : task.goal +
+              " · renewal " +
+              date.toLocaleDateString("en-US", {
+                timeZone: task.timeZone,
+                month: "short",
+                day: "numeric",
+              }) +
+              " · $" +
+              (scope.cents! / 100).toFixed(2);
       } else if (task.kind === "reminder") {
         result = "Reminder · " + task.goal;
         if (scope.everyHours)
@@ -189,6 +204,22 @@ export const wakeAssistant = inngest.createFunction(
 export async function sweep() {
   const now = new Date();
   await db.$transaction([
+    db.assistantRun.updateMany({
+      where: {
+        endedAt: null,
+        state: "running",
+        task: { expiresAt: { lte: now } },
+      },
+      data: { state: "canceled", endedAt: now },
+    }),
+    db.assistantTask.updateMany({
+      where: {
+        kind: { not: "approval" },
+        state: "verifying",
+        expiresAt: { lte: now },
+      },
+      data: { state: "canceled", result: "Expired", version: { increment: 1 } },
+    }),
     db.assistantTask.updateMany({
       where: {
         expiresAt: { lte: now },

@@ -4,7 +4,7 @@ import {
   protectedProcedure as user,
 } from "@/server/api/trpc";
 import { goalInput, zone } from "@/lib/goal";
-import { schedule } from "@/server/agent/goals";
+import { day, schedule } from "@/server/agent/goals";
 
 const text = z.string().trim().min(1).max(500);
 export const assistantRouter = createTRPCRouter({
@@ -148,7 +148,10 @@ export const assistantRouter = createTRPCRouter({
           ...(action === "edit"
             ? {
                 goal: input.goal,
-                wakeAt,
+                wakeAt:
+                  current.kind === "subscription" && wakeAt
+                    ? new Date(Math.max(Date.now(), wakeAt.getTime() - day))
+                    : wakeAt,
                 scope: {
                   ...scope,
                   goal: input.goal ?? current.goal,

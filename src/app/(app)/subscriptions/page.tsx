@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { CaretLeft, CaretRight, Info, Plus } from "@phosphor-icons/react";
 import { siNotion, siSpotify, siDropbox, siNetflix } from "simple-icons";
 import Link from "next/link";
@@ -172,7 +172,13 @@ function Sheet({
 }
 
 export default function Subscriptions() {
-  const [today] = useState(() => new Date());
+  const [today, setToday] = useState<Date | null>(null);
+  useEffect(() => {
+    const sync = () => setToday(new Date());
+    sync();
+    window.addEventListener("focus", sync);
+    return () => window.removeEventListener("focus", sync);
+  }, []);
   const [page, setPage] = useState({ offset: 0, direction: 0 });
   const [sort, setSort] = useState("date");
   const [info, setInfo] = useState(false),
@@ -184,6 +190,12 @@ export default function Subscriptions() {
       await query.refetch();
     },
   });
+  if (!today)
+    return (
+      <p role="status" className="m-auto">
+        Loading calendar…
+      </p>
+    );
   const month = new Date(
     today.getFullYear(),
     today.getMonth() + page.offset,
@@ -195,7 +207,7 @@ export default function Subscriptions() {
       if (
         t.kind !== "subscription" ||
         t.paused ||
-        t.state !== "waiting_for_event" ||
+        !["waiting_for_event", "running", "verifying"].includes(t.state) ||
         typeof t.scope.at !== "string"
       )
         continue;
@@ -230,7 +242,13 @@ export default function Subscriptions() {
     .filter((p) => page.offset !== 0 || p.date >= start)
     .sort((a, b) => (sort === "date" ? +a.date - +b.date : b.cents - a.cents));
   function turn(direction: number) {
-    setPage((p) => ({ direction, offset: p.offset + direction }));
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    setPage((p) => ({
+      direction: reduced ? 0 : direction,
+      offset: p.offset + direction,
+    }));
   }
   const prev = new Date(
     month.getFullYear(),
@@ -282,8 +300,8 @@ export default function Subscriptions() {
         </div>
         <Sheet
           key={page.offset}
-          month={month}
-          items={items}
+          month={page.direction < 0 ? prev : month}
+          items={page.direction < 0 ? payments(prev) : items}
           today={today}
           onMove={turn}
         />
@@ -292,6 +310,10 @@ export default function Subscriptions() {
             key={"flip" + page.offset}
             aria-hidden
             inert
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget)
+                setPage((p) => ({ ...p, direction: 0 }));
+            }}
             className={"flip " + (page.direction < 0 ? "back" : "")}
           >
             <Sheet
@@ -344,7 +366,7 @@ export default function Subscriptions() {
           </span>
         </Link>
       ))}
-      {!upcoming.length && !query.isLoading && (
+      {!upcoming.length && !query.isError && !query.isLoading && (
         <p className="text-muted-foreground text-sm">
           No renewals due this month.
         </p>
@@ -391,7 +413,7 @@ export default function Subscriptions() {
             aria-label="Monthly cost in USD"
           />
           <label className="block text-sm">
-            Next renewal at 9 am
+            Next renewal at 9 am · alert one day before
             <Input required type="date" name="date" />
           </label>
           <Button disabled={add.isPending}>Track for one year</Button>

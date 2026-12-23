@@ -23,7 +23,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "ngrok:dev": "ngrok http --url=vast-lemur-notable.ngrok-free.app 3000"
+    "ngrok:dev": "ngrok http --url=vast-lemur-notable.ngrok-free.app 3000",
+    "test:integration": "vitest run --config vitest.integration.ts --reporter=verbose",
+    "test:browser": "node tests/browser.mjs",
+    "test:db": "node scripts/test-database.mjs",
+    "test:vector": "node tests/vector.mjs",
+    "db:bootstrap": "node scripts/bootstrap-neon.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.70",
@@ -88,6 +93,8 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-pgvector": "0.2.0",
     "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.0.15",
     "@types/node": "^20.14.10",

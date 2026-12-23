@@ -12,6 +12,7 @@ const STATUS_STYLES: Record<string, string> = {
   scheduled: "text-primary",
   sent: "text-muted-foreground",
   failed: "text-destructive",
+  uncertain: "text-destructive",
   canceled: "text-muted-foreground line-through",
 };
 
@@ -48,7 +49,7 @@ export function ScheduledList() {
   const rows = list.data ?? [];
   if (rows.length === 0) {
     return (
-      <p className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+      <p className="border-border text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm">
         Nothing scheduled. Use “Send later” from the composer.
       </p>
     );
@@ -59,17 +60,17 @@ export function ScheduledList() {
       {rows.map((r) => (
         <div
           key={r.id}
-          className="flex items-center justify-between gap-3 rounded-md border border-border bg-card p-3"
+          className="border-border bg-card flex items-center justify-between gap-3 rounded-md border p-3"
         >
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">
               {r.subject || "(no subject)"}
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="text-muted-foreground truncate text-xs">
               To {r.to.join(", ") || "—"}
             </p>
             {r.error ? (
-              <p className="truncate text-xs text-destructive">{r.error}</p>
+              <p className="text-destructive text-xs">{r.error}</p>
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-3">
@@ -82,7 +83,7 @@ export function ScheduledList() {
               >
                 {r.status}
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-muted-foreground text-[11px]">
                 {new Date(r.sentAt ?? r.sendAt).toLocaleString()}
               </p>
             </div>

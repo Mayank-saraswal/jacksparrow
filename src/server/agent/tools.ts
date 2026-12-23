@@ -1,5 +1,7 @@
 import "server-only";
 
+import { goalInput } from "@/lib/goal";
+import { schedule } from "./goals";
 import { propose } from "./approval";
 import { gateTools } from "./policy";
 import { tool } from "ai";
@@ -53,6 +55,7 @@ export function buildAgentTools(
   conversationId?: string,
   readOnly = false,
   onDraft?: (id: string) => void,
+  timeZone = "UTC",
 ) {
   /** Inserts a pending action and returns the message the model should relay. */
   async function createPending(
@@ -103,7 +106,23 @@ export function buildAgentTools(
     return { ok: true, orgId };
   };
 
+  let proposed = false;
   const tools = {
+    proposeGoal: tool({
+      description:
+        "Propose a reminder, monthly subscription, Gmail reply watch or Greenhouse job monitor. The user activates it in Automations.",
+      inputSchema: goalInput,
+      execute: async (args) => {
+        if (proposed) return "One proposal per turn.";
+        proposed = true;
+        await schedule(
+          { userId, workspace: orgId, conversationId, timeZone },
+          args,
+          true,
+        );
+        return "Awaiting activation in Automations. No monitoring until confirmed.";
+      },
+    }),
     // ── Read-only (pass through) ──────────────────────────────────────────
     listThreads: tool({
       description: "List recent email threads. Optional Gmail search query.",
@@ -230,6 +249,9 @@ export function buildAgentTools(
                  1 - (embedding <=> ${literal}::public.vector) AS score
           FROM email_embeddings
           WHERE user_id = ${userId} AND embedding IS NOT NULL
+          AND EXISTS(SELECT 1 FROM corsair_entities ce JOIN corsair_accounts ca ON ca.id=ce.account_id
+            JOIN corsair_integrations ci ON ci.id=ca.integration_id
+            WHERE ce.id=email_embeddings.corsair_entity_id AND ca.tenant_id=${userId} AND ci.name='gmail')
           ORDER BY embedding <=> ${literal}::public.vector
           LIMIT ${limit}`;
         return rows.map((r) => ({

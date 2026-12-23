@@ -1,7 +1,7 @@
 import { build } from "vite";
 import { chromium } from "playwright";
 import { resolve } from "node:path";
-import { readFileSync, mkdirSync, existsSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 const stub = resolve("tests/browser-stubs.jsx");
 const output = await build({
@@ -48,7 +48,8 @@ try {
     });
     page.setDefaultTimeout(5500);
     await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
-    page.on("pageerror", (error) => console.error(error.message));
+    const failures = [];
+    page.on("pageerror", (error) => failures.push(error.message));
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/chat")
@@ -96,23 +97,68 @@ try {
     await page.getByText("Subscriptions", { exact: true }).click();
     await page.getByText("$58.97").waitFor();
     await capture("calendar");
+    // Optionally sample the native CSS flip at 30 fps for the demo.
+    const frames = width < 600 && process.env.CALENDAR_FRAMES;
+    let index = 0;
+    const record = async (seconds) => {
+      const png = await page.screenshot();
+      for (let n = 0; n < seconds * 30; n++)
+        writeFileSync(
+          frames + "/" + String(index++).padStart(3, "0") + ".png",
+          png,
+        );
+    };
+    if (frames) {
+      mkdirSync(frames, { recursive: true });
+      await page.addStyleTag({
+        content: ".flip {animation-play-state: paused !important}",
+      });
+      await record(1);
+    }
+    async function finishTurn() {
+      if (frames) {
+        const flip = page.locator(".flip");
+        for (let frame = 0; frame < 19; frame++) {
+          await flip.evaluate((el, i) => {
+            el.getAnimations()[0].currentTime = (i * 1000) / 30;
+          }, frame);
+          await record(1 / 30);
+        }
+        await flip.evaluate((el) => el.getAnimations()[0].finish());
+      }
+      await page.locator(".flip").waitFor({ state: "detached" });
+    }
     await page.getByLabel("Next month").first().click();
     await page.getByText("$73.96").waitFor();
-    await page.waitForTimeout(750);
+    await finishTurn();
+    await page.getByText("January", { exact: false }).first().waitFor();
+    if (frames) await record(1.5);
     await page.getByLabel("Previous month").first().click();
     await page.getByText("$58.97").waitFor();
-    await page.waitForTimeout(730);
+    await finishTurn();
+    if (frames) await record(1.2);
     await page.getByLabel("Sort renewals").selectOption("amount");
     await page.getByText("Add subscription").click();
     await page.getByLabel("Service name").fill("Test");
+    await page.goto("http://fixture.test/automations");
+    await page.getByText("New automation").click();
+    await page.getByRole("button", { name: "Email reply" }).click();
+    await page.getByLabel("What should I track?").fill("Interview with Maya");
+    await page
+      .getByLabel("Gmail thread link")
+      .fill("https://mail.google.com/mail/u/0/#inbox/thread");
+    await capture("automations");
+    await page.getByRole("button", { name: "Job opening" }).click();
+    await page.getByLabel("Greenhouse job link").waitFor();
     await page.goto("http://fixture.test/activity");
     await page.getByRole("button", { name: "Approve" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await capture("activity");
     console.log(
       name,
-      "chat send, calendar, month totals, sorting, new form and approval rendering passed",
+      "chat send, calendar, month totals, sorting, watch forms and approval rendering passed",
     );
+    assert.deepEqual(failures, []);
     await page.close();
   }
 } finally {

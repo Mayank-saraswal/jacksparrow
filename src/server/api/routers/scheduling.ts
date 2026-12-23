@@ -61,10 +61,13 @@ export const schedulingRouter = createTRPCRouter({
         },
       });
 
-      await inngest.send({
-        name: "email/scheduled.send",
-        data: { scheduledId: row.id, userId: ctx.userId },
-      });
+      // The minute sweep recovers a lost dispatch from the scheduled row.
+      await inngest
+        .send({
+          name: "email/scheduled.send",
+          data: { scheduledId: row.id, userId: ctx.userId },
+        })
+        .catch(() => undefined);
 
       // Send-Later (not the undo-send window) is an auditable scheduling action.
       if (!input.useUndoDelay && input.sendAt) {
@@ -132,10 +135,13 @@ export const schedulingRouter = createTRPCRouter({
           error: null,
         },
       });
-      await inngest.send({
-        name: "email/scheduled.send",
-        data: { scheduledId: updated.id, userId: ctx.userId },
-      });
+      // The minute sweep recovers a lost dispatch from the scheduled row.
+      await inngest
+        .send({
+          name: "email/scheduled.send",
+          data: { scheduledId: updated.id, userId: ctx.userId },
+        })
+        .catch(() => undefined);
       return { ok: true };
     }),
 

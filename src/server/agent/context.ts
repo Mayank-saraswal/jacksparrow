@@ -41,6 +41,8 @@ export async function contextFor(identity: Identity, query: string) {
   ]);
   const recalled = prefs?.recall ? await searchMemories(userId, query) : [];
   const recent = conversation?.messages.reverse() ?? [];
+  const last = recent.at(-1);
+  if (last?.role === "user" && last.content === query) recent.pop();
   return {
     system: [
       "You are Hedwigs, a general personal assistant. Answer ordinary questions directly. Break complex requests into small steps and resolve gaps with appropriate connected reads before asking one focused question.",

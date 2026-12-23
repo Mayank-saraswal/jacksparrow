@@ -21,7 +21,7 @@ export default async function IntegrationsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { userId } = await auth();
+  const { userId, orgId } = await auth();
   if (!userId) redirect("/sign-in");
 
   const params = await searchParams;
@@ -60,11 +60,13 @@ export default async function IntegrationsPage({
       )}
 
       <IntegrationsList />
-      <details className="my-5">
-        <summary>Workspace connectors and sync</summary>
-        <OrgIntegrations />
-        <ScoreInboxButton />
-      </details>
+      {orgId && (
+        <details className="my-5">
+          <summary>Workspace connectors and sync</summary>
+          <OrgIntegrations />
+          <ScoreInboxButton />
+        </details>
+      )}
     </main>
   );
 }

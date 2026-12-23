@@ -1,11 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { registry } from "./policy";
-import { Output, streamText, generateText, stepCountIs, tool } from "ai";
+import { Output, streamText, generateText, stepCountIs } from "ai";
 import { openai } from "@ai-sdk/openai";
 import { db } from "@/server/db";
 import { env } from "@/env";
-import { goalInput, tomorrow, zone } from "@/lib/goal";
+import { tomorrow, zone } from "@/lib/goal";
 import {
   assertWithinLimit,
   incrementUsage,
@@ -41,6 +41,7 @@ async function options(
     conversationId,
     readOnly,
     onDraft,
+    identity.timeZone,
   );
   if (readOnly) {
     const sources = requestedSources(text);
@@ -49,20 +50,6 @@ async function options(
       if (!sources.includes(source === "gmail" ? "mail" : source))
         delete tools[name];
     }
-  }
-  if (!readOnly) {
-    let proposed = false;
-    tools.proposeGoal = tool({
-      description:
-        "Propose a reminder, monthly subscription, Gmail reply watch or Greenhouse job monitor. The user activates it in Automations.",
-      inputSchema: goalInput,
-      execute: async (args) => {
-        if (proposed) return "One proposal per turn.";
-        proposed = true;
-        await schedule(identity, args, true);
-        return "Awaiting activation in Automations. No monitoring until confirmed.";
-      },
-    });
   }
   return {
     model: openai(
@@ -118,15 +105,21 @@ export async function report(identity: Identity, goal: string) {
     )
   )
     throw Error("Incomplete report");
-  if (
-    requestedSources(goal).length &&
-    !result.steps.some((step) =>
-      step.content.some((part) => part.type === "tool-result"),
-    )
-  )
+  const verified = new Set<string>();
+  for (const step of result.steps) {
+    for (const part of step.content) {
+      if (part.type !== "tool-result" || !(part.toolName in config.tools))
+        continue;
+      const rule = registry[part.toolName as keyof typeof registry];
+      if (rule?.mode === "read")
+        verified.add(rule.source === "gmail" ? "mail" : rule.source);
+    }
+  }
+  if (requestedSources(goal).some((source) => !verified.has(source)))
     throw Error("Missing source evidence");
   return (
     outcome.answer +
+    (verified.size ? "\n\nChecked " + [...verified].join(", ") : "") +
     (outcome.evidence.length
       ? "\n\nSources\n" + outcome.evidence.map((item) => "- " + item).join("\n")
       : "")
@@ -187,7 +180,7 @@ export async function turn(args: {
     return { conversationId, drafts, response: new Response(answer) };
   }
   const reminder =
-    /^remind me (?:tomorrow morning|in (\d{1,4}) (minutes?|hours?|days?))\b(?:\s+(?:to )?(.+))?/i.exec(
+    /^remind me (?:tomorrow morning|in (\d{1,4}) (minutes?|hours?|days?))\b(?:\s+(?:to )?(.+))?[.!]?$/i.exec(
       text,
     );
   if (reminder?.[0] === text && !attachment) {

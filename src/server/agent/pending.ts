@@ -399,10 +399,13 @@ export async function executePendingAction(
           status: "scheduled",
         },
       });
-      await inngest.send({
-        name: "email/scheduled.send",
-        data: { scheduledId: row.id, userId },
-      });
+      // The minute sweep recovers a lost dispatch from the scheduled row.
+      await inngest
+        .send({
+          name: "email/scheduled.send",
+          data: { scheduledId: row.id, userId },
+        })
+        .catch(() => undefined);
       return { summary: `Scheduled email to ${p.to.join(", ")}` };
     }
     case "hubspot_log_email": {

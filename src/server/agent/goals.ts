@@ -48,6 +48,8 @@ export async function schedule(
         "Choose a future date and include the renewal amount for subscriptions.",
       );
   }
+  if (kind === "subscription" && wakeAt)
+    wakeAt = new Date(Math.max(now, wakeAt.getTime() - day));
   const recurring =
     kind === "subscription" || kind === "opening" || Boolean(spec.everyHours);
   const scope = {

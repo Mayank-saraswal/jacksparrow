@@ -64,7 +64,7 @@ export const channelMessageReceived = inngest.createFunction(
         await sendChannelText(
           channel,
           externalChatId,
-          "Review the full draft in Hedwigs: " + env.APP_URL + "/dashboard",
+          "Review the full draft in Hedwigs: " + env.APP_URL + "/activity",
         );
         continue;
       }
@@ -96,7 +96,7 @@ export const channelCallbackReceived = inngest.createFunction(
       await sendChannelText(
         channel,
         externalChatId,
-        "Edit your draft in Hedwigs: " + env.APP_URL + "/inbox",
+        "Edit your draft in Hedwigs: " + env.APP_URL + "/activity",
       );
       return { edit: true };
     }

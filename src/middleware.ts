@@ -2,7 +2,7 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
 /**
- * Routes that require an authenticated Clerk session and an active organization.
+ * Routes that require an authenticated Clerk session. Only team tools need a workspace.
  *
  * The Corsair webhook endpoint (/api/webhooks/corsair) and the Inngest endpoint
  * are intentionally left public — they are called by external services and do
@@ -27,14 +27,9 @@ export default clerkMiddleware(
     if (isProtectedRoute(req)) {
       await auth.protect();
 
-      // Force organization creation
+      // Personal tools work before organization onboarding.
       const { orgId } = await auth();
-      if (
-        !orgId &&
-        !/^\/(dashboard|activity|automations|subscriptions|settings$)/.test(
-          req.nextUrl.pathname,
-        )
-      ) {
+      if (!orgId && /^\/team(?:\/|$)/.test(req.nextUrl.pathname)) {
         const onboardingUrl = new URL("/onboarding", req.url);
         return NextResponse.redirect(onboardingUrl);
       }

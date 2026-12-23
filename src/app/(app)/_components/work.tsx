@@ -10,6 +10,7 @@ import {
   ArrowsClockwise,
 } from "@phosphor-icons/react";
 import { api } from "@/trpc/react";
+import { NewWatch } from "./new-watch";
 import { Reviews } from "@/app/_components/review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +52,7 @@ export function Work({ automations = false }: { automations?: boolean }) {
           ? "Manage reminders, renewals and the places I check for updates."
           : "Review drafts and see what happened while you were away."}
       </p>
-      {!automations && <Reviews />}
+      {automations ? <NewWatch /> : <Reviews />}
       {!automations && !!events.length && (
         <button
           className="text-primary mb-4 text-sm"
@@ -134,7 +135,34 @@ export function Work({ automations = false }: { automations?: boolean }) {
               {watch && (
                 <p className="text-muted-foreground text-xs leading-5">
                   {t.kind} · {t.scope.source} {t.scope.sender}{" "}
-                  {t.scope.threadId} {t.scope.company} {t.scope.jobId}
+                  {t.scope.threadId && (
+                    <a
+                      href={
+                        "https://mail.google.com/mail/u/0/#inbox/" +
+                        encodeURIComponent(t.scope.threadId)
+                      }
+                      className="underline"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open thread
+                    </a>
+                  )}{" "}
+                  {t.scope.company && (
+                    <a
+                      className="underline"
+                      target="_blank"
+                      rel="noreferrer"
+                      href={
+                        "https://job-boards.greenhouse.io/" +
+                        t.scope.company +
+                        "/jobs/" +
+                        t.scope.jobId
+                      }
+                    >
+                      View opening
+                    </a>
+                  )}
                   {typeof t.scope.cents === "number" &&
                     " · $" + (t.scope.cents / 100).toFixed(2) + " monthly"}
                   {t.scope.everyHours &&
