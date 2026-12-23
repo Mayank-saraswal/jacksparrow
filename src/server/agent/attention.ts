@@ -15,12 +15,16 @@ export async function attention({
         ...open,
         OR: [
           { state: "waiting_for_approval" },
-          { state: "waiting_for_event", kind: "work", wakeAt: null },
+          {
+            state: "waiting_for_event",
+            kind: { in: ["work", "reminder"] },
+            wakeAt: null,
+          },
         ],
       },
       orderBy: { expiresAt: "asc" },
       take: 4,
-      select: { goal: true, expiresAt: true, kind: true },
+      select: { goal: true, expiresAt: true, kind: true, state: true },
     }),
     db.assistantTask.findMany({
       where: {
@@ -62,7 +66,9 @@ export async function attention({
                 ? "approve"
                 : t.kind === "work"
                   ? "choose an app in chat"
-                  : "activate") +
+                  : t.kind === "reminder" && t.state === "waiting_for_event"
+                    ? "choose AM or PM in the original chat"
+                    : "activate") +
               " by " +
               stamp(t.expiresAt),
           )

@@ -127,7 +127,9 @@ export function Home({
     try {
       const [snapshot, history] = await Promise.all([
         api.load(),
-        thread && !preview ? api.history(thread) : undefined,
+        thread && (!preview || thread !== "preview")
+          ? api.history(thread)
+          : undefined,
       ]);
       if (n !== version.current) return;
       setData(snapshot);
@@ -201,6 +203,21 @@ export function Home({
     toggleHistory(false);
     setForm(null);
     scroll.current?.scrollTo({ y: 0, animated: false });
+  }
+  function openConversation(id: string) {
+    if (busy.current) return;
+    if (thread !== id) {
+      if (text.trim() || file) {
+        issue(
+          "You have a draft in Chat. Finish or clear it before opening another chat.",
+        );
+        return;
+      }
+      version.current++;
+      setThread(id);
+      update([]);
+    }
+    go("Chat");
   }
   async function mutate(path: string, input: unknown, after?: () => void) {
     if (preview)
@@ -408,14 +425,7 @@ export function Home({
               <Pressable
                 key={item.id}
                 accessibilityRole="button"
-                onPress={() => {
-                  if (pending) return;
-                  setThread(item.id);
-                  update([]);
-                  toggleHistory(false);
-                  attach(undefined);
-                  write("");
-                }}
+                onPress={() => openConversation(item.id)}
               >
                 <Card>
                   <Label>{item.title}</Label>
@@ -671,11 +681,21 @@ export function Home({
                     version: t.version,
                   });
                 const watch = !["work", "approval"].includes(t.kind);
+                const question =
+                  t.state === "waiting_for_event" &&
+                  !t.wakeAt &&
+                  (t.kind === "reminder" ||
+                    (t.kind === "work" && !!t.scope.choice));
+                const conversation = t.conversationId;
                 return (
                   <Card key={t.id}>
                     <Label muted style={s.small}>
-                      {t.paused ? "Paused" : (states[t.state] ?? t.state)} ·{" "}
-                      {t.scope.source ?? t.kind}
+                      {question
+                        ? "Waiting for your reply"
+                        : t.paused
+                          ? "Paused"
+                          : (states[t.state] ?? t.state)}{" "}
+                      · {t.scope.source ?? t.kind}
                     </Label>
                     <Label style={s.heading}>{t.goal}</Label>
                     {watch && (
@@ -717,12 +737,22 @@ export function Home({
                           onPress={() => change("activate")}
                         />
                       )}
-                      {watch && t.state === "waiting_for_event" && (
+                      {question && conversation && (
                         <Action
-                          name={t.paused ? "Resume" : "Pause"}
-                          onPress={() => change(t.paused ? "resume" : "pause")}
+                          name="Answer in chat"
+                          onPress={() => openConversation(conversation)}
                         />
                       )}
+                      {watch &&
+                        !question &&
+                        t.state === "waiting_for_event" && (
+                          <Action
+                            name={t.paused ? "Resume" : "Pause"}
+                            onPress={() =>
+                              change(t.paused ? "resume" : "pause")
+                            }
+                          />
+                        )}
                       {(["queued", "running", "waiting_for_event"].includes(
                         t.state,
                       ) ||

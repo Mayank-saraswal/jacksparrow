@@ -263,16 +263,20 @@ export function Work({ automations = false }: { automations?: boolean }) {
                       Activate
                     </Button>
                   )}
-                  {needsTime && t.conversationId && (
-                    <Link
-                      className="my-auto mr-2 underline"
-                      href={
-                        "/dashboard/c/" + encodeURIComponent(t.conversationId)
-                      }
-                    >
-                      Answer in chat
-                    </Link>
-                  )}
+                  {(needsTime ||
+                    (t.kind === "work" &&
+                      !!t.scope.choice &&
+                      t.state === "waiting_for_event")) &&
+                    t.conversationId && (
+                      <Link
+                        className="my-auto mr-2 underline"
+                        href={
+                          "/dashboard/c/" + encodeURIComponent(t.conversationId)
+                        }
+                      >
+                        Answer in chat
+                      </Link>
+                    )}
                   {watch && !needsTime && t.state === "waiting_for_event" && (
                     <>
                       <Button

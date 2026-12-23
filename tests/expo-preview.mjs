@@ -58,13 +58,16 @@ try {
   await page.getByText("Approve", { exact: true }).waitFor();
   await capture("activity");
   await page.getByText("Watches", { exact: true }).click();
+  await page.getByText("Answer in chat").click();
+  await page.getByText(/Did you mean 5:00 AM/).waitFor();
+  await page.getByText("Watches", { exact: true }).click();
   await page.getByText("New reminder").click();
   await page.getByPlaceholder("Remind me to…").waitFor();
   await page.getByText("Profile", { exact: true }).click();
   await page.getByText("Personalization").waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, reminder form and preferences passed",
+    "Expo web preview · offline chat, month flip, approval preview, original reminder conversation, reminder form and preferences passed",
   );
 } finally {
   await browser.close();

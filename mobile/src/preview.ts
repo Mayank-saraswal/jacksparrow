@@ -25,6 +25,19 @@ const tasks: Task[] = subscriptions.map(([goal, day, cents], i) => ({
     ).toISOString(),
   },
 }));
+tasks.unshift({
+  id: "question",
+  goal: "Call Mira",
+  kind: "reminder",
+  conversationId: "time-question",
+  version: 0,
+  timeZone: "UTC",
+  state: "waiting_for_event",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(+now + 900000),
+  scope: { source: "Choose AM or PM in chat", stop: "reply or 15 minutes" },
+});
 export const preview: Service = {
   async load() {
     return {
@@ -58,7 +71,15 @@ export const preview: Service = {
   async settings() {
     return { links: [], memories: [], apps: [] };
   },
-  async history() {
+  async history(id) {
+    if (id === "time-question")
+      return [
+        { role: "user", content: "Remind me tomorrow at 5 to call Mira" },
+        {
+          role: "assistant",
+          content: "Did you mean 5:00 AM or 5:00 PM (UTC)?",
+        },
+      ];
     return [];
   },
   async mutate() {

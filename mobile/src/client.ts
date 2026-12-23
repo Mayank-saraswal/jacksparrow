@@ -3,6 +3,7 @@ import superjson from "superjson";
 
 export type Message = { role: string; content: string };
 export type Task = {
+  conversationId?: string | null;
   id: string;
   goal: string;
   state: string;
@@ -14,6 +15,7 @@ export type Task = {
   wakeAt: Date | null;
   expiresAt: Date;
   scope: {
+    choice?: string;
     at?: string;
     cents?: number;
     source?: string;

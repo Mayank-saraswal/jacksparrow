@@ -1460,6 +1460,19 @@ it("resolves an ambiguous clock time after restart and schedules only one remind
     db.assistantTask.findMany({ where: { userId, conversationId: cid } });
   const [pendingTime] = await read();
   expect(pendingTime!.wakeAt).toBeNull();
+  const summary = await (await chat("Kya pending hai?", cid)).text();
+  expect(summary).toContain(
+    "Mira ko call karna · choose AM or PM in the original chat",
+  );
+  expect(
+    await (
+      await chat(
+        "PM",
+        (await chat("Kya pending hai?")).headers.get("x-conversation-id")!,
+      )
+    ).text(),
+  ).toContain("isn’t a pending time question");
+  expect((await read())[0]!.wakeAt).toBeNull();
   expect(await runDue(pendingTime!.id, userId)).toBe("skipped");
   await db.$disconnect();
   const answers = await Promise.all(
