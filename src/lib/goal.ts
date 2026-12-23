@@ -104,6 +104,22 @@ export const goalInput = z.object({
       "Stop when this literal phrase is present. Omit to track text changes.",
     ),
   sender: z.string().email().optional(),
+  cadence: z
+    .enum([
+      "daily",
+      "weekdays",
+      "sunday",
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+    ])
+    .optional()
+    .describe(
+      "Local wall clock reminder recurrence. Requires at. Use instead of everyHours.",
+    ),
   everyHours: z.number().int().min(1).max(8760).optional(),
   board: jobBoard.optional(),
   company: companySlug.optional().describe("Job board site slug"),

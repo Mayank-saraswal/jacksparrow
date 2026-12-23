@@ -718,6 +718,10 @@ export function Home({
                               (t.scope.cents / 100).toFixed(2) +
                               " monthly"
                             : null,
+                          t.scope.cadence &&
+                            (["daily", "weekdays"].includes(t.scope.cadence)
+                              ? t.scope.cadence
+                              : "Every " + t.scope.cadence),
                           t.scope.everyHours
                             ? "Every " + t.scope.everyHours + " hours"
                             : null,

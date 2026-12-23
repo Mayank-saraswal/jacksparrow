@@ -3,7 +3,15 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
-import { goalInput, jobLink, zone, tomorrow, type Goal } from "@/lib/goal";
+import {
+  goalInput,
+  jobLink,
+  localParts,
+  zone,
+  tomorrow,
+  type Goal,
+} from "@/lib/goal";
+import { nextReminder } from "@/lib/routine";
 import { reportGroups, clearReportNotes } from "./report-plan";
 import {
   reportBindings,
@@ -22,6 +30,19 @@ export type Identity = {
 };
 export const day = 86400000;
 const maxAge = 366 * day;
+export function routineKey(
+  timeZone: string,
+  cadence: NonNullable<Goal["cadence"]>,
+  at: string,
+  goal: string,
+  until?: string,
+) {
+  const { hour, minute } = localParts(new Date(at), timeZone);
+  return createHash("sha256")
+    .update(JSON.stringify([timeZone, cadence, hour, minute, goal, until]))
+    .digest("hex");
+}
+
 export async function schedule(
   identity: Identity,
   input: Goal,
@@ -38,6 +59,18 @@ export async function schedule(
   let wakeAt: Date | null = new Date(spec.at ?? 0);
   let account: string | undefined;
   let source = "clock";
+  if (spec.cadence) {
+    if (kind !== "reminder" || spec.everyHours || !spec.at)
+      throw Error("Select one reminder schedule and a start time.");
+    const first = nextReminder(
+      spec.cadence,
+      spec.at,
+      identity.timeZone,
+      new Date(wakeAt.getTime() - 1),
+    );
+    if (first.getTime() !== wakeAt.getTime())
+      throw Error("The first reminder must match the selected day and minute.");
+  }
   if (kind === "briefing") {
     source = "personal activity";
     wakeAt = tomorrow(identity.timeZone);
@@ -81,29 +114,31 @@ export async function schedule(
     kind === "briefing" ||
     kind === "subscription" ||
     kind === "opening" ||
-    Boolean(spec.everyHours);
+    Boolean(spec.everyHours ?? spec.cadence);
   const watchKey =
-    kind === "reply"
-      ? createHash("sha256")
-          .update(
-            JSON.stringify([account, threadId, spec.sender?.toLowerCase()]),
-          )
-          .digest("hex")
-      : kind === "opening"
-        ? "opening:" + jobLink(spec.board, company, jobId)
-        : kind === "release"
-          ? "release:" + spec.repository
-          : kind === "document"
-            ? createHash("sha256")
-                .update(
-                  JSON.stringify([
-                    account,
-                    spec.documentId,
-                    spec.phrase?.toLowerCase(),
-                  ]),
-                )
-                .digest("hex")
-            : undefined;
+    spec.cadence && spec.at
+      ? routineKey(identity.timeZone, spec.cadence, spec.at, goal, spec.until)
+      : kind === "reply"
+        ? createHash("sha256")
+            .update(
+              JSON.stringify([account, threadId, spec.sender?.toLowerCase()]),
+            )
+            .digest("hex")
+        : kind === "opening"
+          ? "opening:" + jobLink(spec.board, company, jobId)
+          : kind === "release"
+            ? "release:" + spec.repository
+            : kind === "document"
+              ? createHash("sha256")
+                  .update(
+                    JSON.stringify([
+                      account,
+                      spec.documentId,
+                      spec.phrase?.toLowerCase(),
+                    ]),
+                  )
+                  .digest("hex")
+              : undefined;
   const scope = {
     watchKey,
     ...spec,

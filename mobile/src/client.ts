@@ -28,6 +28,7 @@ export type Task = {
     jobId?: string;
     stop?: string;
     everyHours?: number;
+    cadence?: string;
   };
 };
 export type Draft = {

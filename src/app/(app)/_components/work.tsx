@@ -227,6 +227,12 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   )}
                   {typeof t.scope.cents === "number" &&
                     " · $" + (t.scope.cents / 100).toFixed(2) + " monthly"}
+                  {t.scope.cadence &&
+                    " · " +
+                      (t.scope.cadence === "daily" ||
+                      t.scope.cadence === "weekdays"
+                        ? t.scope.cadence
+                        : "every " + t.scope.cadence)}
                   {t.scope.everyHours &&
                     " · every " + t.scope.everyHours + " hours"}
                   {t.wakeAt &&

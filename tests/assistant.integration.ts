@@ -1498,3 +1498,45 @@ it("resolves an ambiguous clock time after restart and schedules only one remind
   ).toContain("Reminder set");
   expect(fake.stream).toHaveBeenCalledTimes(count);
 });
+
+it("schedules a local routine once, resumes after downtime and honors cancellation", async () => {
+  const before = fake.stream.mock.calls.length;
+  const label = "review Mira's weekly plan";
+  const prompt = "Remind me every weekday at 8:15 AM to " + label;
+  const replies = await Promise.all([chat(prompt), chat(prompt)]);
+  for (const r of replies) expect(await r.text()).toContain("Weekdays");
+  const rows = await db.assistantTask.findMany({
+    where: { userId, kind: "reminder", goal: label },
+  });
+  expect(rows).toHaveLength(1);
+  const t = rows[0]!;
+  expect(t.wakeAt!.toISOString().slice(11, 16)).toBe("02:45");
+  await db.assistantTask.update({
+    where: { id: t.id },
+    data: { wakeAt: new Date(Date.now() - 2 * 86400000) },
+  });
+  await db.$disconnect();
+  await Promise.all([runDue(t.id, userId), runDue(t.id, userId)]);
+  const late = await get(t.id);
+  expect(late.events).toHaveLength(0);
+  expect(late.wakeAt!.getTime()).toBeGreaterThan(Date.now());
+  await db.assistantTask.update({
+    where: { id: t.id },
+    data: { wakeAt: new Date(Date.now() - 2) },
+  });
+  await Promise.all([runDue(t.id, userId), runDue(t.id, userId)]);
+  const done = await get(t.id);
+  expect(done.events).toHaveLength(1);
+  expect(done.wakeAt!.toISOString().slice(11, 16)).toBe("02:45");
+  await api.change({ id: t.id, version: done.version, action: "cancel" });
+  expect(await runDue(t.id, userId)).toBe("skipped");
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+  const hindi = await runChannelAgent(
+    userId,
+    "telegram",
+    "Roz shaam 6 baje yaad dilana ki walk",
+  );
+  expect(hindi.text).toContain("Daily");
+  const wrong = await chat("Remind me every day at 8 to run");
+  expect(await wrong.text()).toContain("exact time");
+});

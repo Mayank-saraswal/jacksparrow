@@ -5,6 +5,7 @@ import { reportBindings, reportChoice, choiceFor } from "./read-grants";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { db } from "@/server/db";
+import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
 import { reminderTime } from "@/lib/reminder-time";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, publicRepoFromUrl } from "@/lib/goal";
@@ -411,6 +412,30 @@ export async function turn(args: {
         : watch.paused
           ? "This release watch is paused in Automations."
           : "You already have a watch for this repository.",
+    );
+  }
+  const routine = attachment ? undefined : parseRoutine(text);
+  if (routine) {
+    if ("question" in routine) return reply(routine.question);
+    const at = nextLocalRun(
+      routine.cadence,
+      routine.hour,
+      routine.minute,
+      timeZone,
+    );
+    const task = await schedule(identity, {
+      kind: "reminder",
+      goal: routine.goal,
+      cadence: routine.cadence,
+      at: at.toISOString(),
+    });
+    if (task.paused || task.state === "waiting_for_approval")
+      return reply("That routine is inactive. Review it in Automations.");
+    return reply(
+      routineLabel(routine.cadence) +
+        " · " +
+        confirmation(task.wakeAt!, task.timeZone) +
+        " Manage it in Automations. It stops within a year or when canceled.",
     );
   }
   const timed = attachment ? undefined : reminderTime(text, timeZone);

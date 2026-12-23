@@ -3,9 +3,10 @@ import {
   createTRPCRouter,
   protectedProcedure as user,
 } from "@/server/api/trpc";
+import { nextReminder } from "@/lib/routine";
 import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
-import { day, schedule } from "@/server/agent/goals";
+import { day, routineKey, schedule } from "@/server/agent/goals";
 
 const text = z.string().trim().min(1).max(500);
 export const assistantRouter = createTRPCRouter({
@@ -151,6 +152,28 @@ export const assistantRouter = createTRPCRouter({
       )
         throw Error("Choose a future date before expiry.");
       const scope = current.scope as Record<string, string>;
+      const cadence = goalInput.shape.cadence.parse(scope.cadence);
+      let nextWake: Date | undefined;
+      if (cadence && scope.at && current.kind === "reminder") {
+        if (input.at) {
+          if (
+            nextReminder(
+              cadence,
+              input.at,
+              current.timeZone,
+              new Date(+new Date(input.at) - 1),
+            ).toISOString() !== new Date(input.at).toISOString()
+          )
+            throw Error("Choose a time on a matching weekday.");
+        } else if (action === "resume" || action === "activate") {
+          nextWake =
+            new Date(scope.at) > new Date()
+              ? new Date(scope.at)
+              : nextReminder(cadence, scope.at, current.timeZone);
+          if (nextWake >= current.expiresAt)
+            throw Error("That schedule has ended.");
+        }
+      }
       return ctx.db.assistantTask.update({
         where: {
           ...where,
@@ -170,11 +193,22 @@ export const assistantRouter = createTRPCRouter({
                     : wakeAt,
                 scope: {
                   ...scope,
+                  ...(cadence &&
+                    scope.at && {
+                      watchKey: routineKey(
+                        current.timeZone,
+                        cadence,
+                        input.at ?? scope.at,
+                        input.goal ?? current.goal,
+                        scope.until,
+                      ),
+                    }),
                   goal: input.goal ?? current.goal,
                   at: input.at ?? scope.at,
                 },
               }
             : {
+                ...(nextWake && { wakeAt: nextWake }),
                 paused: action === "pause",
                 state: "waiting_for_event",
                 ...(current.kind === "reply" &&
