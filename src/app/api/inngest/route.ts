@@ -38,6 +38,7 @@ import {
   styleProfileRegenerate,
 } from "../../../inngest/functions";
 
+export const maxDuration = 120;
 export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [

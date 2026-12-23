@@ -3,9 +3,7 @@ import { z } from "zod";
 import { reportBindings } from "./read-grants";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
-import { openai } from "@ai-sdk/openai";
 import { db } from "@/server/db";
-import { env } from "@/env";
 import { tomorrow, zone } from "@/lib/goal";
 import {
   assertWithinLimit,
@@ -23,7 +21,12 @@ import {
   type Identity,
 } from "./goals";
 import { buildAgentTools } from "./tools";
-import { FAST_MODEL, REASONING_MODEL } from "@/server/models";
+import {
+  aiAvailable,
+  generationOptions,
+  FAST_MODEL,
+  REASONING_MODEL,
+} from "@/server/models";
 
 async function options(
   identity: Identity,
@@ -35,7 +38,7 @@ async function options(
   accounts?: Record<string, string>,
 ) {
   const { userId, workspace, conversationId } = identity;
-  if (!env.OPENAI_API_KEY) throw new Error("AI unavailable");
+  if (!aiAvailable) throw new Error("AI unavailable");
   if (workspace)
     await db.membership.findFirstOrThrow({
       where: { orgId: workspace, userId },
@@ -57,7 +60,13 @@ async function options(
   );
   const sources = requestedSources(text);
   const fileRequest = sources.some((source) =>
-    ["googledrive", "googledocs", "googlesheets"].includes(source),
+    [
+      "googledrive",
+      "googledocs",
+      "googlesheets",
+      "googleslides",
+      "googlecontacts",
+    ].includes(source),
   );
   const wantsDraft =
     /\b(draft|send|reply|create|share|post|schedule|invite|write|save|add)\b/i.test(
@@ -69,9 +78,13 @@ async function options(
     );
   for (const name of Object.keys(tools)) {
     const source = registry[name as keyof typeof registry].source;
-    const reader = ["googledrive", "googledocs", "googlesheets"].includes(
-      source,
-    );
+    const reader = [
+      "googledrive",
+      "googledocs",
+      "googlesheets",
+      "googleslides",
+      "googlecontacts",
+    ].includes(source);
     if (
       restrictsAccess(text) ||
       (accounts && source === "gmail" && !accounts.gmail) ||
@@ -86,7 +99,7 @@ async function options(
       delete tools[name];
   }
   return {
-    model: openai(
+    ...generationOptions(
       readOnly ||
         text.length > 600 ||
         /analyse|analyze|compare|debug|plan|reason|strategy/i.test(text)
@@ -104,8 +117,7 @@ async function options(
       currentRequest: text,
     }),
     tools,
-    maxRetries: 0,
-    maxOutputTokens: 1800,
+    maxOutputTokens: readOnly ? 3600 : 1800,
     stopWhen: stepCountIs(6),
     abortSignal: AbortSignal.timeout(readOnly ? 65000 : 26000),
   };
@@ -178,7 +190,11 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
       const rule = registry[part.toolName as keyof typeof registry];
       if (rule?.mode !== "read") continue;
       verified.add(rule.source === "gmail" ? "mail" : rule.source);
-      if (["googledrive", "googledocs", "googlesheets"].includes(rule.source)) {
+      if (
+        ["googledrive", "googledocs", "googlesheets", "googleslides"].includes(
+          rule.source,
+        )
+      ) {
         const data = references.parse(part.output);
         for (const link of [
           data.url,
@@ -186,7 +202,7 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
         ]) {
           if (
             link &&
-            /^https:\/\/(?:docs\.google\.com\/(?:document|spreadsheets)\/d\/|drive\.google\.com\/open\?id=)[a-zA-Z0-9_-]{8,180}$/.test(
+            /^https:\/\/(?:docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/|drive\.google\.com\/open\?id=)[a-zA-Z0-9_-]{8,180}$/.test(
               link,
             )
           )
@@ -361,7 +377,7 @@ export async function turn(args: {
       text,
     )
   ) {
-    if (!env.OPENAI_API_KEY)
+    if (!aiAvailable)
       return reply("AI reports are unavailable until a model is configured.");
     if (restrictsAccess(text))
       return reply(
@@ -384,7 +400,7 @@ export async function turn(args: {
         ". You can follow it in Activity and leave this chat.",
     );
   }
-  if (!env.OPENAI_API_KEY)
+  if (!aiAvailable)
     return reply(
       "AI is unavailable. Timed reminders and saved memory still work.",
     );
@@ -398,6 +414,7 @@ export async function turn(args: {
   );
   const stream = streamText({
     ...config,
+    onError: () => undefined,
     onFinish: async ({ text }) => {
       await saveAnswer(
         identity,

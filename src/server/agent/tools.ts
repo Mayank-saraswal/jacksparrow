@@ -10,7 +10,6 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import type { Prisma } from "../../../generated/prisma";
-import { env } from "@/env";
 import { db } from "@/server/db";
 import {
   getTenant,
@@ -26,6 +25,7 @@ import { resolveSupportProvider } from "@/server/support/provider";
 import { availableMeetingProviders } from "@/server/meetings/provider";
 import { getMembership } from "@/server/authz";
 import { normalizeEvent, type RawCalEvent } from "@/server/calendar";
+import { aiAvailable } from "@/server/models";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
 import { resolveThreadSummary } from "@/server/summary";
 import {
@@ -252,7 +252,7 @@ export function buildAgentTools(
         limit: z.number().min(1).max(20).default(10),
       }),
       execute: async ({ query, limit }) => {
-        if (!env.OPENAI_API_KEY) return { error: "search-unavailable" };
+        if (!aiAvailable) return { error: "search-unavailable" };
         const owner = ownerForContext(userId, null);
         try {
           await assertWithinLimit(owner, userId, "embedding");

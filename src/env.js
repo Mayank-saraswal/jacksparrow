@@ -79,6 +79,7 @@ export const env = createEnv({
     // OpenAI (Vercel AI SDK provider) — embeddings/LLM. Optional: features that
     // need it are skipped when absent.
     OPENAI_API_KEY: z.string().optional(),
+    LITELLM_API_KEY: z.string().trim().min(1).optional(),
     // mem0 (https://mem0.ai) — long-term memory for the assistant chat.
     // Optional: chat memory is skipped (no-op) when absent.
     MEM0_API_KEY: z.string().optional(),
@@ -165,6 +166,7 @@ export const env = createEnv({
       process.env.DODO_PRODUCT_ENTERPRISE_MONTHLY,
     DODO_PRODUCT_ENTERPRISE_YEARLY: process.env.DODO_PRODUCT_ENTERPRISE_YEARLY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    LITELLM_API_KEY: process.env.LITELLM_API_KEY,
     MEM0_API_KEY: process.env.MEM0_API_KEY,
     SENTRY_DSN: process.env.SENTRY_DSN,
     PAGERDUTY_ROUTING_KEY: process.env.PAGERDUTY_ROUTING_KEY,

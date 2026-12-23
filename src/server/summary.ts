@@ -1,12 +1,10 @@
 import "server-only";
 
 import { generateObject } from "ai";
-import { openai } from "@ai-sdk/openai";
 import { z } from "zod";
 
-import { env } from "@/env";
 import { db } from "@/server/db";
-import { SUMMARY_MODEL } from "@/server/models";
+import { aiAvailable, generationOptions, SUMMARY_MODEL } from "@/server/models";
 import { summaryCacheDecision } from "@/lib/summary-cache";
 import {
   assertWithinLimit,
@@ -91,7 +89,7 @@ export async function summarizeDocument(input: {
   text: string;
   kind?: string;
 }): Promise<ThreadSummaryResult | null> {
-  if (!env.OPENAI_API_KEY) return null;
+  if (!aiAvailable) return null;
 
   const base = [
     `Summarize this ${input.kind ?? "email thread"} for the recipient (the user is "me").`,
@@ -105,7 +103,7 @@ export async function summarizeDocument(input: {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const { object } = await generateObject({
-        model: openai(SUMMARY_MODEL),
+        ...generationOptions(SUMMARY_MODEL),
         schema: summarySchema,
         prompt:
           attempt === 0

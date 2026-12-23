@@ -33,6 +33,8 @@ export const registry = {
     risk: "local",
     verification: "activation",
   },
+  findGoogleContact: policy("googlecontacts"),
+  readGoogleSlides: policy("googleslides"),
   findDriveFiles: policy("googledrive"),
   readGoogleDoc: policy("googledocs"),
   readSheetCells: policy("googlesheets"),

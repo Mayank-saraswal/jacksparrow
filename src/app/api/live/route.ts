@@ -3,6 +3,7 @@ import { subscribe } from "@/server/live";
 import { db } from "@/server/db";
 
 export const runtime = "nodejs";
+export const maxDuration = 125;
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const { userId, orgId } = await auth();

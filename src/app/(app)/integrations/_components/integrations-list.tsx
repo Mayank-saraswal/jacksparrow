@@ -26,6 +26,8 @@ type SupportedPlugin =
   | "googledrive"
   | "googledocs"
   | "googlesheets"
+  | "googlecontacts"
+  | "googleslides"
   | "outlook"
   | "notion"
   | "zoom"
@@ -70,6 +72,16 @@ const PLUGIN_META: Record<
     name: "Google Sheets",
     description: "Check a range of cells in a spreadsheet you select.",
     logo: "/logo/sheets-reader.svg",
+  },
+  googlecontacts: {
+    name: "Google Contacts",
+    description: "Find an email address for a name you provide.",
+    logo: "/logo/contacts-reader.svg",
+  },
+  googleslides: {
+    name: "Google Slides",
+    description: "Read text from a presentation you select.",
+    logo: "/logo/slides-reader.svg",
   },
   outlook: {
     name: "Outlook",

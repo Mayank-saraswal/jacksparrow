@@ -134,8 +134,12 @@ export const restrictsAccess = (text: string) =>
 
 export function requestedSources(text: string) {
   const patterns: Record<string, RegExp> = {
-    mail: /\b(mail|emails?|gmail|inbox|outlook)\b/i,
+    mail: /\b(?:google contacts|my contacts|address book)\b/i.test(text)
+      ? /\b(gmail|inbox|outlook)\b/i
+      : /\b(mail|emails?|gmail|inbox|outlook)\b/i,
     googlecalendar: /\b(calendar|schedule|agenda)\b/i,
+    googlecontacts: /\b(?:google contacts|my contacts|address book)\b/i,
+    googleslides: /\b(?:google slides|docs\.google\.com\/presentation)\b/i,
     googledrive: /\b(?:google drive|my drive|drive\.google\.com)\b/i,
     googledocs: /\b(?:google docs?|docs\.google\.com\/document)\b/i,
     googlesheets: /\b(?:google sheets?|docs\.google\.com\/spreadsheets)\b/i,

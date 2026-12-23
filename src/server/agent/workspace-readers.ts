@@ -1,4 +1,5 @@
 import "server-only";
+import { peopleAndSlides } from "./people-and-slides";
 import { tool } from "ai";
 import { z } from "zod";
 import type { getTenant } from "@/server/corsair";
@@ -53,6 +54,7 @@ export function workspaceReaders(
 ) {
   const ids = new Set(request.split(/[^a-zA-Z0-9_-]/));
   return {
+    ...peopleAndSlides(tenant, request, ids),
     findDriveFiles: tool({
       description:
         "Search Google Drive by a nonempty part of a file name. Returns up to 10 recently modified files with original links. File metadata only.",
