@@ -44,14 +44,6 @@ export function InboxApp() {
         if (row.type === "email") {
           void utils.inbox.listThreads.invalidate();
           void utils.inbox.summary.invalidate();
-          // Eagerly prefetch the body of the newly arrived email so it's
-          // ready in the React Query cache by the time the user clicks it.
-          if (row.corsair_entity_id) {
-            void utils.inbox.getThread.prefetch(
-              { threadId: row.corsair_entity_id },
-              { staleTime: 5 * 60 * 1000 },
-            );
-          }
         }
       },
       [utils],

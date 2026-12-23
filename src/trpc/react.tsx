@@ -1,7 +1,7 @@
 "use client";
 
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { useAuth } from "@clerk/nextjs";
 import { httpBatchStreamLink, loggerLink } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
@@ -10,24 +10,6 @@ import SuperJSON from "superjson";
 
 import { type AppRouter } from "@/server/api/root";
 import { createQueryClient } from "./query-client";
-import { createIDBPersister } from "@/lib/idb-persister";
-
-let clientQueryClientSingleton: QueryClient | undefined = undefined;
-const getQueryClient = () => {
-  if (typeof window === "undefined") {
-    // Server: always make a new query client
-    return createQueryClient();
-  }
-  // Browser: use singleton pattern to keep the same query client
-  clientQueryClientSingleton ??= createQueryClient();
-
-  return clientQueryClientSingleton;
-};
-
-// IDB persister singleton — SSR-safe (undefined on server).
-const persister =
-  typeof window !== "undefined" ? createIDBPersister() : undefined;
-
 export const api = createTRPCReact<AppRouter>();
 
 /**
@@ -45,7 +27,11 @@ export type RouterInputs = inferRouterInputs<AppRouter>;
 export type RouterOutputs = inferRouterOutputs<AppRouter>;
 
 export function TRPCReactProvider(props: { children: React.ReactNode }) {
-  const queryClient = getQueryClient();
+  const {userId,orgId}=useAuth();
+  return <ScopedQueries key={JSON.stringify([userId,orgId])}>{props.children}</ScopedQueries>;
+}
+function ScopedQueries(props:{children:React.ReactNode}) {
+  const [queryClient]=useState(createQueryClient);
 
   const [trpcClient] = useState(() =>
     api.createClient({
@@ -74,27 +60,7 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
     </api.Provider>
   );
 
-  // On the server there is no IndexedDB — use plain QueryClientProvider.
-  if (typeof window === "undefined" || !persister) {
-    return (
-      <QueryClientProvider client={queryClient}>
-        {inner}
-      </QueryClientProvider>
-    );
-  }
-
-  return (
-    <PersistQueryClientProvider
-      client={queryClient}
-      persistOptions={{
-        persister,
-        // Cached data older than 24 hours is discarded on restore.
-        maxAge: 24 * 60 * 60 * 1000,
-      }}
-    >
-      {inner}
-    </PersistQueryClientProvider>
-  );
+  return <QueryClientProvider client={queryClient}>{inner}</QueryClientProvider>;
 }
 
 function getBaseUrl() {

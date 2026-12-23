@@ -104,6 +104,8 @@ model User {
   ruleSuggestions  RuleSuggestion[]
   meetingSummaries MeetingSummary[]
   chatConversations ChatConversation[]
+  tasks AssistantTask[]
+  memories AssistantMemory[]
 
   @@map("users")
 }
@@ -158,6 +160,12 @@ model PriorityScore {
 }
 
 model PendingAction {
+  taskId String? @map("task_id")
+  binding String?
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  claimedAt DateTime? @map("claimed_at") @db.Timestamptz
+  outcome String?
+  conversationId String? @map("conversation_id")
   id                   String    @id @default(cuid())
   userId               String    @map("user_id")
   channel              String // "web" | "telegram" | "whatsapp"
@@ -175,6 +183,9 @@ model PendingAction {
 }
 
 model UserPreference {
+  recall Boolean @default(false)
+  notify Boolean @default(true)
+  timeZone String @default("UTC") @map("time_zone")
   id                String @id @default(cuid())
   userId            String @unique @map("user_id")
   splitInboxRules   Json   @default("{}") @map("split_inbox_rules")
@@ -209,6 +220,7 @@ model SnoozedThread {
 }
 
 model ScheduledEmail {
+  binding String?
   id           String    @id @default(cuid())
   userId       String    @map("user_id")
   draftPayload Json      @map("draft_payload")
@@ -243,8 +255,8 @@ model FollowUp {
 }
 
 // Lightweight, realtime-friendly feed of changed entities (emails + events).
-// Written by the webhook → Inngest pipeline; clients subscribe via Supabase
-// Realtime and merge new rows into list views without a full refetch.
+// Written by the webhook → Inngest pipeline; clients subscribe via authenticated
+// SSE and merge new rows into list views without a full refetch.
 model SyncItem {
   id              String   @id @default(cuid())
   userId          String   @map("user_id")
@@ -699,6 +711,9 @@ model DailyOrgStat {
 // ─────────────────────────────────────────────────────────────────────────────
 
 model ChatConversation {
+  summary String?
+  workspace String?
+
   id        String   @id @default(cuid())
   userId    String   @map("user_id")
   title     String   @default("New Chat")
@@ -723,4 +738,82 @@ model ChatMessage {
 
   @@index([conversationId, createdAt(sort: Asc)])
   @@map("chat_messages")
+}
+
+enum TaskState {
+  queued
+  running
+  waiting_for_approval
+  waiting_for_event
+  verifying
+  completed
+  failed
+  canceled
+}
+
+model AssistantTask {
+  id String @id @default(cuid())
+  userId String @map("user_id")
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  conversationId String? @map("conversation_id")
+  workspace String?
+  goal String
+  kind String
+  state TaskState @default(queued)
+  scope Json @default("{}")
+  timeZone String @default("UTC")
+  paused Boolean @default(false)
+  wakeAt DateTime? @db.Timestamptz
+  expiresAt DateTime @db.Timestamptz
+  leaseUntil DateTime? @db.Timestamptz
+  attempts Int @default(0)
+  budget Int @default(3)
+  version Int @default(0)
+  result String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+  events AssistantEvent[]
+  runs AssistantRun[]
+  @@index([userId,updatedAt])
+  @@index([state,wakeAt])
+  @@index([state,expiresAt])
+  @@map("assistant_tasks")
+}
+
+model AssistantRun {
+  id String @id @default(cuid())
+  taskId String
+  task AssistantTask @relation(fields:[taskId],references:[id],onDelete:Cascade)
+  attempt Int
+  state TaskState
+  startedAt DateTime @default(now()) @db.Timestamptz
+  endedAt DateTime? @db.Timestamptz
+  @@unique([taskId,attempt])
+  @@map("assistant_runs")
+}
+
+model AssistantEvent {
+  id String @id @default(cuid())
+  taskId String
+  task AssistantTask @relation(fields:[taskId],references:[id],onDelete:Cascade)
+  key String
+  message String
+  seen Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz
+  @@unique([taskId,key])
+  @@map("assistant_events")
+}
+
+model AssistantMemory {
+  id String @id @default(cuid())
+  userId String @map("user_id")
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  kind String
+  text String
+  source String
+  scope String @default("personal")
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+  @@index([userId,updatedAt])
+  @@map("assistant_memories")
 }

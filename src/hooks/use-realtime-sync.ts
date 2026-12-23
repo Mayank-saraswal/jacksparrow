@@ -1,59 +1,39 @@
 "use client";
-
-import * as React from "react";
+import { useRef, useEffect } from "react";
 import { useAuth } from "@clerk/nextjs";
+type Topic="assistant"|"email"|"event"|"slack";
+const listeners=new Set<(type:Topic)=>void>();
+let source:EventSource|undefined;
 
-import { getSupabaseBrowser } from "@/lib/supabase";
-
-export interface SyncItemRow {
-  id: string;
-  user_id: string;
-  corsair_entity_id: string;
-  type: "email" | "event";
-  title: string;
-  snippet: string;
-  timestamp: string;
-}
-
-/**
- * Subscribes to the current user's `sync_items` changes via Supabase Realtime
- * and invokes `onChange` for each insert/update. No-op when Supabase isn't
- * configured. Use the callback to invalidate/merge the relevant list query.
- */
-export function useRealtimeSync(
-  userId: string | null | undefined,
-  onChange: (row: SyncItemRow) => void,
-) {
-  const { getToken } = useAuth();
-  const callbackRef = React.useRef(onChange);
-  React.useEffect(() => {
-    callbackRef.current = onChange;
-  }, [onChange]);
-
-  React.useEffect(() => {
-    if (!userId) return;
-    const supabase = getSupabaseBrowser(() => getToken());
-    if (!supabase) return;
-
-    const channel = supabase
-      .channel(`sync_items:${userId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "sync_items",
-          filter: `user_id=eq.${userId}`,
-        },
-        (payload) => {
-          const row = payload.new as SyncItemRow | undefined;
-          if (row?.id) callbackRef.current(row);
-        },
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [userId, getToken]);
+export function useRealtimeSync(userId:string|null|undefined,onChange:(row:{type:Topic})=>void){
+ const latest=useRef(onChange);
+ latest.current=onChange;
+ const {orgId}=useAuth();
+ useEffect(()=>{
+   if(!userId)return;
+   const pending=new Set<Topic>();
+   let timeout:ReturnType<typeof setTimeout>|undefined;
+   const receive=(type:Topic)=>{
+     pending.add(type);
+     timeout??=setTimeout(()=>{
+       timeout=undefined;
+       for(const topic of pending)latest.current({type:topic});
+       pending.clear();
+     },150);
+   };
+   listeners.add(receive);
+   if(!source){
+     source=new EventSource("/api/live");
+     source.onmessage=(event:MessageEvent<string>)=>{
+       for(const notify of listeners){
+         if(event.data==="refresh")(["email","event","assistant"] as const).forEach(notify);
+         else notify(event.data as Topic);
+       }
+     };
+   }
+   return ()=>{
+     clearTimeout(timeout); listeners.delete(receive);
+     if(!listeners.size){source?.close();source=undefined}
+   };
+ },[userId,orgId]);
 }
