@@ -202,6 +202,12 @@ exports.Prisma.PriorityScoreScalarFieldEnum = {
 };
 
 exports.Prisma.PendingActionScalarFieldEnum = {
+  taskId: 'taskId',
+  binding: 'binding',
+  expiresAt: 'expiresAt',
+  claimedAt: 'claimedAt',
+  outcome: 'outcome',
+  conversationId: 'conversationId',
   id: 'id',
   userId: 'userId',
   channel: 'channel',
@@ -214,6 +220,10 @@ exports.Prisma.PendingActionScalarFieldEnum = {
 };
 
 exports.Prisma.UserPreferenceScalarFieldEnum = {
+  deliveryLinkId: 'deliveryLinkId',
+  recall: 'recall',
+  notify: 'notify',
+  timeZone: 'timeZone',
   id: 'id',
   userId: 'userId',
   splitInboxRules: 'splitInboxRules',
@@ -237,6 +247,7 @@ exports.Prisma.SnoozedThreadScalarFieldEnum = {
 };
 
 exports.Prisma.ScheduledEmailScalarFieldEnum = {
+  binding: 'binding',
   id: 'id',
   userId: 'userId',
   draftPayload: 'draftPayload',
@@ -522,6 +533,8 @@ exports.Prisma.DailyOrgStatScalarFieldEnum = {
 };
 
 exports.Prisma.ChatConversationScalarFieldEnum = {
+  summary: 'summary',
+  workspace: 'workspace',
   id: 'id',
   userId: 'userId',
   title: 'title',
@@ -535,6 +548,59 @@ exports.Prisma.ChatMessageScalarFieldEnum = {
   role: 'role',
   content: 'content',
   createdAt: 'createdAt'
+};
+
+exports.Prisma.AssistantTaskScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  conversationId: 'conversationId',
+  workspace: 'workspace',
+  goal: 'goal',
+  kind: 'kind',
+  state: 'state',
+  scope: 'scope',
+  timeZone: 'timeZone',
+  paused: 'paused',
+  wakeAt: 'wakeAt',
+  expiresAt: 'expiresAt',
+  leaseUntil: 'leaseUntil',
+  attempts: 'attempts',
+  budget: 'budget',
+  version: 'version',
+  result: 'result',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+};
+
+exports.Prisma.AssistantRunScalarFieldEnum = {
+  id: 'id',
+  taskId: 'taskId',
+  attempt: 'attempt',
+  state: 'state',
+  startedAt: 'startedAt',
+  endedAt: 'endedAt'
+};
+
+exports.Prisma.AssistantEventScalarFieldEnum = {
+  deliveryLinkId: 'deliveryLinkId',
+  delivery: 'delivery',
+  id: 'id',
+  taskId: 'taskId',
+  key: 'key',
+  message: 'message',
+  seen: 'seen',
+  createdAt: 'createdAt'
+};
+
+exports.Prisma.AssistantMemoryScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  kind: 'kind',
+  text: 'text',
+  source: 'source',
+  scope: 'scope',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
 };
 
 exports.Prisma.SortOrder = {
@@ -561,7 +627,16 @@ exports.Prisma.NullsOrder = {
   first: 'first',
   last: 'last'
 };
-
+exports.TaskState = exports.$Enums.TaskState = {
+  queued: 'queued',
+  running: 'running',
+  waiting_for_approval: 'waiting_for_approval',
+  waiting_for_event: 'waiting_for_event',
+  verifying: 'verifying',
+  completed: 'completed',
+  failed: 'failed',
+  canceled: 'canceled'
+};
 
 exports.Prisma.ModelName = {
   CorsairIntegration: 'CorsairIntegration',
@@ -602,7 +677,11 @@ exports.Prisma.ModelName = {
   LegalHold: 'LegalHold',
   DailyOrgStat: 'DailyOrgStat',
   ChatConversation: 'ChatConversation',
-  ChatMessage: 'ChatMessage'
+  ChatMessage: 'ChatMessage',
+  AssistantTask: 'AssistantTask',
+  AssistantRun: 'AssistantRun',
+  AssistantEvent: 'AssistantEvent',
+  AssistantMemory: 'AssistantMemory'
 };
 
 /**
