@@ -22,24 +22,18 @@ const isProtectedRoute = createRouteMatcher([
   "/scheduled(.*)",
 ]);
 
-export default clerkMiddleware(
-  async (auth, req) => {
-    if (isProtectedRoute(req)) {
-      await auth.protect();
+export default clerkMiddleware(async (auth, req) => {
+  if (isProtectedRoute(req)) {
+    await auth.protect();
 
-      // Personal tools work before organization onboarding.
-      const { orgId } = await auth();
-      if (!orgId && /^\/team(?:\/|$)/.test(req.nextUrl.pathname)) {
-        const onboardingUrl = new URL("/onboarding", req.url);
-        return NextResponse.redirect(onboardingUrl);
-      }
+    // Personal tools work before organization onboarding.
+    const { orgId } = await auth();
+    if (!orgId && /^\/team(?:\/|$)/.test(req.nextUrl.pathname)) {
+      const onboardingUrl = new URL("/onboarding", req.url);
+      return NextResponse.redirect(onboardingUrl);
     }
-  },
-  {
-    publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim(),
-    secretKey: process.env.CLERK_SECRET_KEY?.trim(),
-  },
-);
+  }
+});
 
 export const config = {
   matcher: [

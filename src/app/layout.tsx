@@ -34,13 +34,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <ClerkProvider
-      publishableKey={
-        process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim().padEnd(34, "=") ??
-        undefined
-      }
-      appearance={{ theme: [dark] }}
-    >
+    <ClerkProvider appearance={{ theme: [dark] }}>
       <html
         lang="en"
         className={cn(geist.variable, "font-sans")}
