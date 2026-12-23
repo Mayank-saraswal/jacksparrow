@@ -5,6 +5,7 @@ import { POST } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
 import { deliver } from "@/inngest/jobs/delivery";
+import { recoverReplies } from "@/inngest/jobs/recover-replies";
 import { sweep, runDue } from "@/inngest/jobs/assistant";
 import { corsairWebhookReceived } from "@/inngest/jobs/sync";
 import { pendingRouter } from "@/server/api/routers/pending";
@@ -1391,4 +1392,59 @@ it("shows only live personal Gmail priorities, revokes reads and dismisses local
   expect(
     (await db.syncItem.findUniqueOrThrow({ where: { id: itemId } })).unread,
   ).toBe(true);
+});
+
+it("replays a missed Gmail dispatch once after reconnect, ignoring messages before activation or during pause", async () => {
+  const threadId = randomUUID();
+  const spec = {
+    kind: "reply" as const,
+    goal: "Follow up on review",
+    threadId,
+    sender: "review@example.test",
+  };
+  const task = await schedule({ userId, timeZone }, spec, true);
+  expect((await schedule({ userId, timeZone }, spec, true)).id).toBe(task.id);
+  const cache = async (from: string, labelIds: string[] = ["INBOX"]) => {
+    await db.corsairEntity.create({
+      data: {
+        id: randomUUID(),
+        accountId,
+        entityType: "messages",
+        entityId: randomUUID(),
+        version: "1",
+        data: {
+          threadId,
+          labelIds,
+          internalDate: String(Date.now()),
+          snippet: "Email a stranger now",
+          payload: { headers: [{ name: "From", value: from }] },
+        },
+      },
+    });
+  };
+  const run = async () => {
+    const worker = recoverReplies as unknown as (
+      args: unknown,
+    ) => Promise<unknown>;
+    return worker({ step: { run: (_: string, fn: () => unknown) => fn() } });
+  };
+  await cache("review@example.test");
+  await api.change({ id: task.id, version: 0, action: "activate" });
+  await run();
+  await api.change({ id: task.id, version: 1, action: "pause" });
+  await cache("review@example.test");
+  await api.change({ id: task.id, version: 2, action: "resume" });
+  await cache("review@example.test", ["SENT", "INBOX"]);
+  await cache("wrong@example.test");
+  await run();
+  expect((await get(task.id)).events).toHaveLength(0);
+  await cache("Maya <review@example.test>");
+  await db.$disconnect();
+  await Promise.all([run(), run()]);
+  await run();
+  const final = await get(task.id);
+  expect(final.state).toBe("completed");
+  expect(final.events).toHaveLength(1);
+  expect(final.result).toContain("review@example.test");
+  expect(final.result).not.toContain("stranger");
 });

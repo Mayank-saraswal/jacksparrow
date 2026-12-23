@@ -1,3 +1,4 @@
+import { recoverReplies } from "@/inngest/jobs/recover-replies";
 import { assistantDelivery } from "@/inngest/jobs/delivery";
 import { wakeAssistant, assistantClock } from "@/inngest/jobs/assistant";
 // src/app/api/inngest/route.ts
@@ -44,6 +45,7 @@ export const { GET, POST, PUT } = serve({
   functions: [
     wakeAssistant,
     assistantClock,
+    recoverReplies,
     assistantDelivery,
     processTask,
     backfillIntegration,

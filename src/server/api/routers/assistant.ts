@@ -46,6 +46,7 @@ export const assistantRouter = createTRPCRouter({
         delete safe.watchKey;
         delete safe.baseline;
         delete safe.failures;
+        delete safe.activeSince;
         delete safe.sources;
         return { ...task, scope: safe };
       }),
@@ -170,7 +171,15 @@ export const assistantRouter = createTRPCRouter({
                   at: input.at ?? scope.at,
                 },
               }
-            : { paused: action === "pause", state: "waiting_for_event" }),
+            : {
+                paused: action === "pause",
+                state: "waiting_for_event",
+                ...(current.kind === "reply" &&
+                  (action === "activate" ||
+                    (action === "resume" && current.paused)) && {
+                    scope: { ...scope, activeSince: Date.now() },
+                  }),
+              }),
         },
         select: { id: true },
       });

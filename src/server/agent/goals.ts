@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
@@ -82,21 +83,27 @@ export async function schedule(
     kind === "opening" ||
     Boolean(spec.everyHours);
   const watchKey =
-    kind === "opening"
-      ? "opening:" + jobLink(spec.board, company, jobId)
-      : kind === "release"
-        ? "release:" + spec.repository
-        : kind === "document"
-          ? createHash("sha256")
-              .update(
-                JSON.stringify([
-                  account,
-                  spec.documentId,
-                  spec.phrase?.toLowerCase(),
-                ]),
-              )
-              .digest("hex")
-          : undefined;
+    kind === "reply"
+      ? createHash("sha256")
+          .update(
+            JSON.stringify([account, threadId, spec.sender?.toLowerCase()]),
+          )
+          .digest("hex")
+      : kind === "opening"
+        ? "opening:" + jobLink(spec.board, company, jobId)
+        : kind === "release"
+          ? "release:" + spec.repository
+          : kind === "document"
+            ? createHash("sha256")
+                .update(
+                  JSON.stringify([
+                    account,
+                    spec.documentId,
+                    spec.phrase?.toLowerCase(),
+                  ]),
+                )
+                .digest("hex")
+            : undefined;
   const scope = {
     watchKey,
     ...spec,
@@ -343,7 +350,10 @@ export async function onReply(input: {
   labels: string[];
 }) {
   if (
-    !input.sender ||
+    !z.string().email().max(254).safeParse(input.sender).success ||
+    !input.messageId ||
+    !Number.isFinite(input.at.getTime()) ||
+    input.at.getTime() > Date.now() + 60_000 ||
     !input.threadId ||
     !input.labels.includes("INBOX") ||
     ["SENT", "DRAFT", "SPAM", "TRASH"].some((label) =>
@@ -367,6 +377,17 @@ export async function onReply(input: {
   let matched = 0;
   for (const task of tasks) {
     const scope = task.scope as Record<string, string>;
+    if (Number(scope.activeSince ?? 0) >= input.at.getTime()) continue;
+    if (
+      task.workspace &&
+      !(await db.membership.findFirst({
+        where: { userId: task.userId, orgId: task.workspace },
+        select: { userId: true },
+      }))
+    ) {
+      await settle(task, "failed", null, "membership");
+      continue;
+    }
     if (
       scope.sender &&
       scope.sender.toLowerCase() !== input.sender.toLowerCase()
