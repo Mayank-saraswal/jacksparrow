@@ -6,7 +6,7 @@
      · serverActions
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 60s
+ ✓ Compiled successfully in 55s
    Linting and checking validity of types ...
    Collecting page data ...
    Generating static pages (0/32) ...
@@ -18,9 +18,9 @@
    Collecting build traces ...
 
 Route (app)                                 Size  First Load JS
-┌ ƒ /                                    48.8 kB         160 kB
+┌ ƒ /                                    53.8 kB         181 kB
 ├ ƒ /_not-found                             1 kB         103 kB
-├ ƒ /activity                              150 B         254 kB
+├ ƒ /activity                              151 B         254 kB
 ├ ƒ /api/channels/telegram                 168 B         102 kB
 ├ ƒ /api/channels/whatsapp                 168 B         102 kB
 ├ ƒ /api/chat                              168 B         102 kB
@@ -34,17 +34,17 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /api/webhooks/clerk                    168 B         102 kB
 ├ ƒ /api/webhooks/corsair                  168 B         102 kB
 ├ ƒ /api/webhooks/dodo                     168 B         102 kB
-├ ƒ /automations                           149 B         254 kB
+├ ƒ /automations                           150 B         254 kB
 ├ ƒ /calendar                            8.49 kB         195 kB
 ├ ƒ /dashboard                             153 B         252 kB
 ├ ƒ /dashboard/c/[id]                      153 B         252 kB
 ├ ƒ /dashboard/chat                        168 B         102 kB
-├ ƒ /inbox                               20.9 kB         286 kB
+├ ƒ /inbox                               20.9 kB         285 kB
 ├ ƒ /integrations                        10.2 kB         235 kB
 ├ ƒ /onboarding                            348 B         147 kB
 ├ ƒ /privacy                               571 B         115 kB
 ├ ƒ /scheduled                           4.37 kB         174 kB
-├ ƒ /settings                            16.1 kB         207 kB
+├ ƒ /settings                            16.4 kB         207 kB
 ├ ƒ /settings/account                    4.53 kB         175 kB
 ├ ƒ /settings/billing                    4.14 kB         174 kB
 ├ ƒ /settings/organization               2.25 kB         144 kB
@@ -53,7 +53,7 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /settings/organization/security      5.08 kB         175 kB
 ├ ƒ /sign-in/[[...sign-in]]                348 B         147 kB
 ├ ƒ /sign-up/[[...sign-up]]                348 B         147 kB
-├ ƒ /subscriptions                       10.4 kB         201 kB
+├ ƒ /subscriptions                       10.8 kB         201 kB
 ├ ƒ /team                                11.1 kB         181 kB
 └ ƒ /terms                                 571 B         115 kB
 + First Load JS shared by all             102 kB
