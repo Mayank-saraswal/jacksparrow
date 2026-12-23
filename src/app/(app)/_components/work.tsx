@@ -99,6 +99,8 @@ export function Work({ automations = false }: { automations?: boolean }) {
                 : t.state === "running"
                   ? ArrowsClockwise
                   : Clock;
+        const needsTime =
+          t.kind === "reminder" && t.state === "waiting_for_event" && !t.wakeAt;
         const watch = !["approval", "work"].includes(t.kind);
         function act(action: "pause" | "resume" | "activate" | "cancel") {
           change.mutate({ id, version, action });
@@ -121,15 +123,17 @@ export function Work({ automations = false }: { automations?: boolean }) {
                     className="bg-primary size-2 rounded-full"
                   />
                 )}
-                {t.paused
-                  ? "Paused"
-                  : t.result === "Expired"
-                    ? "Expired"
-                    : t.kind === "work" && t.state === "waiting_for_event"
-                      ? t.scope.choice
-                        ? "Waiting for your reply"
-                        : "Continuing research"
-                      : labels[t.state]}{" "}
+                {needsTime
+                  ? "Waiting for AM or PM"
+                  : t.paused
+                    ? "Paused"
+                    : t.result === "Expired"
+                      ? "Expired"
+                      : t.kind === "work" && t.state === "waiting_for_event"
+                        ? t.scope.choice
+                          ? "Waiting for your reply"
+                          : "Continuing research"
+                        : labels[t.state]}{" "}
                 · {t.updatedAt.toLocaleDateString()}
               </div>
               <h2 className="line-clamp-3 font-medium">{t.goal}</h2>
@@ -259,7 +263,17 @@ export function Work({ automations = false }: { automations?: boolean }) {
                       Activate
                     </Button>
                   )}
-                  {watch && t.state === "waiting_for_event" && (
+                  {needsTime && t.conversationId && (
+                    <Link
+                      className="my-auto mr-2 underline"
+                      href={
+                        "/dashboard/c/" + encodeURIComponent(t.conversationId)
+                      }
+                    >
+                      Answer in chat
+                    </Link>
+                  )}
+                  {watch && !needsTime && t.state === "waiting_for_event" && (
                     <>
                       <Button
                         variant="outline"

@@ -71,7 +71,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             />
             Hedwigs
           </Link>
-          <HomeMenu />
+          <HomeMenu signedIn={signedIn} />
           <div className="valley-login">
             {!signedIn && <Link href="/sign-in">Sign in</Link>}
             <Link className="valley-button" href={start}>

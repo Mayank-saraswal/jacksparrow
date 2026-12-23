@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Drawer } from "@base-ui/react/drawer";
+import { Tabs } from "@base-ui/react/tabs";
 import Link from "next/link";
 import {
   ArrowUp,
@@ -118,34 +120,51 @@ export function LandingChatInput({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export function HomeMenu() {
+function Navigation() {
+  return (
+    <>
+      <a href="#features">How it works</a>
+      <a href="#integrations">Connectors</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </>
+  );
+}
+
+export function HomeMenu({ signedIn }: { signedIn: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <div
-      className="valley-menu"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false);
-      }}
-    >
-      <button
-        aria-label={open ? "Close menu" : "Open menu"}
-        aria-expanded={open}
-        aria-controls="home-navigation"
-        onClick={() => setOpen(!open)}
-      >
-        {open ? <X size={25} /> : <List size={25} />}
-      </button>
-      <nav
-        id="home-navigation"
-        aria-label="Main navigation"
-        data-open={open}
-        onClick={() => setOpen(false)}
-      >
-        <a href="#features">How it works</a>
-        <a href="#integrations">Connectors</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#faq">FAQ</a>
+    <div className="valley-menu">
+      <nav aria-label="Main navigation">
+        <Navigation />
       </nav>
+      <Drawer.Root open={open} onOpenChange={setOpen} swipeDirection="right">
+        <Drawer.Trigger aria-label="Open menu">
+          <List size={25} />
+        </Drawer.Trigger>
+        <Drawer.Portal>
+          <Drawer.Backdrop className="valley-shade" />
+          <Drawer.Viewport className="valley-viewport">
+            <Drawer.Popup className="valley valley-sheet">
+              <header>
+                <Drawer.Title>Hedwigs</Drawer.Title>
+                <Drawer.Close aria-label="Close menu">
+                  <X size={24} />
+                </Drawer.Close>
+              </header>
+              <nav aria-label="Main navigation" onClick={() => setOpen(false)}>
+                <Navigation />
+                <Link
+                  className="valley-button"
+                  href={signedIn ? "/dashboard" : "/sign-up"}
+                >
+                  {signedIn ? "Open chat" : "Get started"}
+                </Link>
+              </nav>
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
     </div>
   );
 }
@@ -174,27 +193,27 @@ const examples = [
   },
 ] as const;
 export function SampleConversation() {
-  const [index, setIndex] = useState(0);
-  const pick = examples[index]!;
   return (
-    <div className="valley-sample">
-      <div className="valley-examples">
+    <Tabs.Root className="valley-sample" defaultValue={0}>
+      <Tabs.List
+        className="valley-examples"
+        aria-label="Example requests"
+        activateOnFocus
+      >
         {examples.map((example, i) => (
-          <button
-            type="button"
-            aria-pressed={i === index}
-            key={example.title}
-            onClick={() => setIndex(i)}
-          >
+          <Tabs.Tab key={example.title} value={i}>
             {example.title}
-          </button>
+          </Tabs.Tab>
         ))}
-      </div>
-      <div className="valley-dialog" aria-live="polite">
-        <div>{pick.request}</div>
-        <p>{pick.answer}</p>
-        <small>{pick.source}</small>
-      </div>
-    </div>
+        <Tabs.Indicator className="valley-indicator" />
+      </Tabs.List>
+      {examples.map((example, i) => (
+        <Tabs.Panel className="valley-dialog" key={example.title} value={i}>
+          <div>{example.request}</div>
+          <p>{example.answer}</p>
+          <small>{example.source}</small>
+        </Tabs.Panel>
+      ))}
+    </Tabs.Root>
   );
 }

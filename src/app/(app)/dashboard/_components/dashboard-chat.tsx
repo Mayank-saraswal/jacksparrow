@@ -32,7 +32,7 @@ const suggestions = [
     "Catch me up",
     "Summarize important unread emails and show what needs my attention.",
   ],
-  [BellSimple, "Set a reminder", "Remind me tomorrow morning to "],
+  [BellSimple, "Remind me", "Remind me tomorrow morning to "],
 ] as const;
 
 export function DashboardChat({
@@ -284,7 +284,7 @@ export function DashboardChat({
             </div>
           </div>
           {empty && (
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <div className="mt-5 flex flex-wrap justify-center gap-1.5 sm:gap-2">
               {suggestions.map(([Icon, label, prompt]) => (
                 <button
                   key={label}
@@ -292,9 +292,9 @@ export function DashboardChat({
                     setInput(prompt);
                     ta.current?.focus();
                   }}
-                  className="hover:bg-muted flex items-center gap-2 rounded-full border px-3 py-2 text-[13px]"
+                  className="hover:bg-muted flex min-h-10 items-center gap-1 rounded-full border px-2 py-2 text-xs sm:gap-2 sm:px-3 sm:text-[13px]"
                 >
-                  <Icon size={16} className="text-primary" />
+                  <Icon size={16} className="text-primary max-[370px]:hidden" />
                   {label}
                 </button>
               ))}

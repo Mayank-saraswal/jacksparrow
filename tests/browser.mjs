@@ -93,12 +93,51 @@ try {
     await capture("landing");
     if (width < 600) {
       await page.getByLabel("Open menu").click();
-      await page.getByRole("link", { name: "Pricing" }).click();
+      await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();
+      await capture("menu");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") === "Open menu",
+      );
+      await page.getByLabel("Open menu").click();
+      await page
+        .getByRole("dialog")
+        .getByRole("link", { name: "Pricing" })
+        .click();
       await page.waitForURL("**/#pricing");
       await page.evaluate(() => window.scrollTo(0, 0));
     }
-    await page.getByRole("button", { name: "Follow up", exact: true }).click();
+    const follow = page.getByRole("tab", { name: "Follow up", exact: true });
+    await follow.click();
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("tabpanel", { name: "Review a draft" }).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await page.getByRole("tabpanel", { name: "Follow up" }).waitFor();
     await page.getByText("Gmail reply watch", { exact: true }).waitFor();
+    await page
+      .getByRole("tabpanel", { name: "Follow up" })
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await capture("examples");
+    if (width < 600) {
+      await page.setViewportSize({ width: 320, height: 660 });
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.documentElement.classList.add("dark");
+      });
+      await capture("narrow-dark");
+      await page.getByLabel("Open menu").click();
+      await page
+        .getByRole("dialog")
+        .getByRole("link", { name: "Get started" })
+        .waitFor();
+      await page.getByLabel("Close menu").click();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await page.evaluate(() =>
+        document.documentElement.classList.remove("dark"),
+      );
+      await page.setViewportSize({ width, height });
+    }
     await page.getByText("How do I manage personal information?").click();
     assert.equal(await page.locator("details[open]").count(), 1);
     await page.goto("http://fixture.test/?signed");
@@ -117,12 +156,12 @@ try {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     console.log(
       name,
-      "landing, main menu, examples, FAQ and one-time private chat draft passed",
+      "landing, main menu, keyboard tabs, FAQ and one-time private chat draft passed",
     );
     await page.goto("http://fixture.test/dashboard");
     await page.getByText("Hello, Mayank.").waitFor();
     await capture("chat");
-    await page.getByText("Set a reminder").click();
+    await page.getByRole("button", { name: "Remind me" }).click();
     await page.getByLabel("Message Hedwigs").pressSequentially("call Mia");
     await page.keyboard.press("Enter");
     await page.getByText(/Reminder set for/).waitFor();
