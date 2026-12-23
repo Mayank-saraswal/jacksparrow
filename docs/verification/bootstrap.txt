@@ -1,0 +1,123 @@
+
+> hedwigs@0.1.0 test:bootstrap
+> node tests/bootstrap.mjs
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260611184340_add_corsair_tables marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260611192920_add_app_models_and_pgvector marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260611200000_add_sync_items_and_embedding_unique marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260611210000_priority_score_thread marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260611220000_add_link_codes marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260612174324_superhuman_core marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260612200000_ai_moat marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613000000_teams marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613010000_outlook_backfill marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613020000_enterprise marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613030000_primary_mail_plugin marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613040000_sync_item_list_fields marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613050000_embedding_content_hash marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613060000_org_integration_defaults marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260613070000_phase3_integrations marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260616000000_dodo_billing_migration marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260616020400_dodo_payments marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260616072722_enable_realtime_for_sync_items marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260616072728_enable_realtime_for_sync_items marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+Migration 20260618000000_add_org_backfilled_at_timestamps marked as applied.
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "postgres", schema "public" at "127.0.0.1:55445"
+
+22 migrations found in prisma/migrations
+
+Applying migration `20261223000000_assistant`
+Applying migration `20261223000100_delivery`
+
+The following migration(s) have been applied:
+
+migrations/
+  └─ 20261223000000_assistant/
+    └─ migration.sql
+  └─ 20261223000100_delivery/
+    └─ migration.sql
+
+All migrations have been successfully applied.
+Completed migrations 22
+Second bootstrap safely refused

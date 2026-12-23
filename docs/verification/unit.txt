@@ -1,0 +1,11 @@
+> hedwigs@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.8 <checkout>
+
+
+ Test Files  23 passed (23)
+      Tests  212 passed (212)
+   Start at  15:35:03
+   Duration  3.16s (transform 1.04s, setup 0ms, import 2.18s, tests 381ms, environment 4ms)

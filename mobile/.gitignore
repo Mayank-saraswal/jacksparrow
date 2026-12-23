@@ -6,3 +6,5 @@ dist/
 ios/
 android/
 *.tsbuildinfo
+
+dist-web/

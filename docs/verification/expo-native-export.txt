@@ -1,0 +1,22 @@
+> hedwigs-mobile@1.0.0 export
+> expo export --platform ios --platform android --max-workers 2
+
+Starting Metro Bundler
+
+| (node:9342) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:9342) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+iOS Bundled 17257ms index.ts (987 modules)
+Android Bundled 32988ms index.ts (986 modules)
+
+› ios bundles (1):
+_expo/static/js/ios/index-77dae00c2832f350f27c01f87ae0ecfa.hbc (3.7MB)
+
+› android bundles (1):
+_expo/static/js/android/index-861a3c2f32bd3058530832691fd942fd.hbc (3.7MB)
+
+› Files (1):
+metadata.json (244B)
+
+Exported: dist

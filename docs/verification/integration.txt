@@ -1,0 +1,154 @@
+RUN  v4.1.8 <checkout>
+
+stdout | tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes
+Reminder response ms 83
+
+stdout | tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes
+[TRPC] list took 10ms to execute
+
+ ✓ tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes 223ms
+stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
+[TRPC] memories took 6ms to execute
+
+stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
+[TRPC] remember took 9ms to execute
+
+stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
+[TRPC] memories took 1ms to execute
+
+stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
+[TRPC] forget took 5ms to execute
+
+stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
+[TRPC] memories took 2ms to execute
+
+ ✓ tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels 144ms
+ ✓ tests/assistant.integration.ts > recovers an interrupted report after lost dispatch with read-only tools 172ms
+stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
+[TRPC] approve took 10ms to execute
+
+stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
+[TRPC] approve took 16ms to execute
+
+stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
+prisma:error
+Invalid `tx.pendingAction.update()` invocation in
+<checkout>/src/server/agent/approval.ts:117:28
+
+  114   ? "Canceled"
+  115   : "Approval expired or connection changed. Please draft again.";
+  116 await db.$transaction(async (tx) => {
+→ 117   await tx.pendingAction.update(
+An operation failed because it depends on one or more records that were required but not found. No record was found for an update.
+
+stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
+[TRPC] approve took 25ms to execute
+
+ ✓ tests/assistant.integration.ts > filters webhook ownership, irrelevant threads and sent mail, deduplicates concurrent replies and ignores embedded instructions 151ms
+ ✓ tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients 88ms
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] updateDraft took 16ms to execute
+
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] approve took 2ms to execute
+
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] reject took 8ms to execute
+
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] approve took 3ms to execute
+
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] approve took 15ms to execute
+
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] approve took 10ms to execute
+
+stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
+[TRPC] approve took 16ms to execute
+
+ ✓ tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions 118ms
+stdout | tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay
+[TRPC] approve took 10ms to execute
+
+stdout | tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay
+[TRPC] approve took 3ms to execute
+
+stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
+prisma:error
+Invalid `ctx.db.assistantTask.findFirstOrThrow()` invocation in
+<checkout>/src/server/api/routers/assistant.ts:90:50
+
+  87   version,
+  88   expiresAt: { gt: new Date() },
+  89 };
+→ 90 const current = await ctx.db.assistantTask.findFirstOrThrow(
+An operation failed because it depends on one or more records that were required but not found. No record was found for a query.
+
+stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
+[TRPC] change took 6ms to execute
+
+stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
+[TRPC] change took 9ms to execute
+
+ ✓ tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay 53ms
+stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
+[TRPC] change took 14ms to execute
+
+ ✓ tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch 58ms
+ ✓ tests/assistant.integration.ts > only notifies for a changed job and stops on removal 383ms
+ ✓ tests/assistant.integration.ts > preserves local renewal hour through short months and daylight changes 2ms
+ ✓ tests/assistant.integration.ts > delivers authenticated SSE after commit without another tenant’s activity 109ms
+stdout | tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker
+[TRPC] approve took 30ms to execute
+
+stdout | tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker
+[TRPC] change took 12ms to execute
+
+stdout | tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker
+[TRPC] approve took 9ms to execute
+
+stdout | tests/assistant.integration.ts > delivers once to the opted-in channel and honors unlink before a later notification
+[TRPC] preferences took 8ms to execute
+
+ ✓ tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker 153ms
+ ✓ tests/assistant.integration.ts > delivers once to the opted-in channel and honors unlink before a later notification 152ms
+ ✓ tests/assistant.integration.ts > runs the real AI SDK tool loop against synthetic adversarial tool calls 127ms
+ ✓ tests/assistant.integration.ts > warns before renewal and schedules the next month once 56ms
+stdout | tests/assistant.integration.ts > withholds a report when a requested calendar lookup is missing
+[TRPC] change took 9ms to execute
+
+stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
+[TRPC] change took 7ms to execute
+
+stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
+[TRPC] change took 6ms to execute
+
+stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
+[TRPC] change took 7ms to execute
+
+ ✓ tests/assistant.integration.ts > withholds a report when a requested calendar lookup is missing 72ms
+ ✓ tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause 123ms
+stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
+[TRPC] chat.getConversation took 5ms to execute
+
+stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
+[TRPC] pending.list took 10ms to execute
+
+stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
+[TRPC] chat.getConversations took 10ms to execute
+
+stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
+[TRPC] assistant.list took 17ms to execute
+
+stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
+[TRPC] assistant.change took 15ms to execute
+
+ ✓ tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session 248ms
+ ✓ tests/assistant.integration.ts > deduplicates morning briefs, suppresses empty or unchanged lists and excludes other owners 148ms
+ ✓ tests/assistant.integration.ts > asks for a usable reminder time without scheduling invalid work 23ms
+
+ Test Files  1 passed (1)
+      Tests  20 passed (20)
+   Start at  15:34:34
+   Duration  4.52s (transform 893ms, setup 0ms, import 1.65s, tests 2.67s, environment 0ms)

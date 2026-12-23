@@ -1,0 +1,89 @@
+# Hedwigs delivery and evaluation
+
+Local branch `assistant/neon-runtime`, based on `88f9910`. [Exact file manifest](files-changed.txt) · [Sourced research and sequencing](assistant-research.md) · [Architecture and schema](architecture.md) · [Setup, database transfer and rollback](local_development.md) · [Expo](../mobile/README.md)
+
+No production database was copied, no application or integration was deployed, no account was modified, and no paid model or live provider action was used for verification. The legacy example environment file contained credential-like Calendly, Zendesk, HubSpot and Clerk webhook values. Those have been cleared in the template. Rotate any that were valid before connecting providers. Previous Git history remains unchanged.
+
+## What you can try
+
+| Request or action | Expected experience |
+|---|---|
+| “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |
+| “Give me a morning brief” | A daily check at 09:00 for current reviews and upcoming reminder or renewal alerts. Suppresses empty and unchanged lists. |
+| “Remember that my project is Iris” | A private editable fact available to web, linked channels, Expo and the report worker. |
+| “Research my inbox and calendar in the background” | A short acknowledgment and persistent bounded read-only report. Missing requested provider evidence blocks completion. |
+| “Tell me when someone replies to this email” | With model and mailbox access the assistant can propose a watch. Activate the correct thread in Automations. Alternatively, paste the Gmail link in New automation and optionally specify a sender. |
+| “Monitor this opening” | Supply a Greenhouse URL in Automations. The first valid check sets a baseline, subsequent changes and removal can notify. |
+| “Draft an email to…” | Review the exact revision and account. Approval schedules one claimed attempt. Check Activity for completion or uncertainty. |
+| Subscriptions | Add a service, USD amount and next renewal. Flip pages, inspect a date and sort by date or amount. The reference totals are fixture data. This feature never makes payments. |
+
+## Evidence
+
+Testing used Node 24.22.3 on Linux, isolated loopback PostgreSQL, an in-memory pgvector instance and synthetic provider responses. The Next.js production build used a dummy public key and skipped environment validation. All results below refer to local checks.
+
+| Evaluation | Actual outcome |
+|---|---|
+| [TypeScript](verification/typecheck.txt), [lint](verification/lint.txt), [Next build](verification/build.txt) | Passed. Next 15 generated 31 static pages. The lint command emits its Next 16 deprecation notice. Standalone output includes the Linux Prisma engine. |
+| [Web units](verification/unit.txt) | 212 passed across 23 files. |
+| [Integration](verification/integration.txt) | 20 passed. Calls real HTTP chat, Prisma, authenticated SSE handler, tRPC procedures, worker handlers and the Expo network adapter. Inngest delivery, Clerk identity, model and provider calls are mocked. One case exercises actual AI SDK multi-step generation with a scripted model. |
+| [Fresh database](verification/bootstrap.txt) and [vector ranking](verification/pgvector.txt) | PGlite with pgvector accepted baseline, 20 recorded historical migrations and both new migrations. A repeat bootstrap refused a nonempty schema. Ranking excluded a misfiled account and a second owner. Compatibility rollback preserved fixture rows. |
+| [Browser](verification/browser.txt) | Chromium passed 1366 × 850 and 390 × 844 chat, navigation, calendar totals, forward and backward turns, sort selector, form inputs and review rendering. Real React components with fixture auth, routing, query and network adapters. |
+| [Expo typecheck](verification/expo-typecheck.txt) and [client tests](verification/expo-tests.txt) | Six tests passed covering origin validation, no-token handling, UTF-8 fragments, non-replay on failures, SSE parsing and renewal dates. |
+| [Expo Go packager](verification/expo-go-status.txt), [native export](verification/expo-native-export.txt) and [preview](verification/expo-preview.txt) | Metro responded locally. Both native Hermes bundles exported at 3.7 MB each after reducing icon imports from the 12 MB first build. The browser-rendered Expo fixture passed all five tabs. Native installation and real device interaction were not tested. |
+
+### Behavior and performance
+
+* **Task success and recovery** — deterministic assertions passed for closing the response, competing wakes, a disconnected Prisma client, an expired running lease, lost dispatch, budgeted continuation, paused and canceled work, revised drafts, expiry, rejection and access changes. Time-based scenarios advance task due times directly. Worker restarts are simulated with persisted state and reconnection. Live Inngest crash recovery was not exercised.
+* **Notification precision** — the Gmail fixture emitted one true notification for one relevant thread. Other-owner, other-thread, sent and repeated events emitted zero extras. The opening fixture suppressed baseline and unchanged content, reported an edit and stopped on removal. One opted-in Telegram call won a delivery race, and unlinking prevented the next. A new morning brief produced no empty or repeated notice. This sample is too small for a real-world precision estimate.
+* **Effects and authorization** — concurrent approvals and wakes produced a single mocked send. The timeout case searched Sent using the stable message id and did not replay the write. No prohibited send was observed in the tested cases. A malicious scripted model could at most create a waiting review in interactive mode. The background tool set did not offer that write. This is limited evidence, not a security certification.
+* **Response time and cost** — the final integration run measured 83 ms from request to deterministic reminder response on loopback. Earlier runs varied with simultaneous builds. The web build reports 247 kB first-load JavaScript for chat and about 201 kB for subscriptions. These are build estimates. No paid inference occurred. Real token costs, answer quality, model first token latency, live notification lag, tail latency and hosted uptime remain unmeasured.
+* **Product comparison** — the recommendations are to keep Inngest and use an always-on Railway Node service close to Neon. Inngest already owns event routing, retries and cron. Trigger.dev is attractive if future compute needs dedicated machines. Vercel can serve Next.js but the process-local direct listener and reconnecting SSE fit an always-on host. No benchmark establishes a speed advantage. Measure warm and cold p50/p95 before selecting production capacity.
+
+## Reproducing checks
+
+Use a local test cluster with a disposable loopback-only role and permission to create a fresh database. The integration guard accepts only a loopback `postgres` URL with a database name starting with `hedwigs_test`. The database setup command creates the named test DB and will fail if it already exists. The integration suite uses fresh synthetic identities and preserves the records. If the test cluster has no pgvector, the loopback fixture substitutes a real array only for this non-vector suite. The separate vector and bootstrap tests use actual pgvector in PGlite. Bootstrap uses loopback port 55445.
+
+```sh
+bun install --frozen-lockfile
+npm run db:generate
+npm run typecheck
+npm test
+SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 npm run lint
+npm run test:bootstrap
+npm run test:vector
+export TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/hedwigs_test_local
+npm run test:db
+npm run test:integration
+# Use installed Chromium, set CHROMIUM_PATH, or install the Playwright browser.
+npm run test:browser
+# Set a development public Clerk key in the build environment.
+SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 npm run build
+cd mobile
+npm ci
+npm run typecheck
+npm test
+npm run export
+npx expo export --platform web --output-dir dist-web
+cd ..
+node tests/expo-preview.mjs
+```
+
+Run browser captures only with the fixture Expo export, leaving both mobile public variables empty. Optional calendar demo generation uses `CALENDAR_FRAMES=/tmp/hedwigs-frames npm run test:browser` then `ffmpeg -framerate 30 -i /tmp/hedwigs-frames/%03d.png -c:v libx264 -crf 16 -pix_fmt yuv420p -movflags +faststart hedwigs-calendar.mp4`. Frames sample the browser’s own CSS animation at 30 fps.
+
+## Screenshots
+
+| UI | Chat | Activity | Subscriptions | Automations |
+|---|---|---|---|---|
+| Desktop web | [Chat](screens/desktop-chat.png) | [Review](screens/desktop-activity.png) | [Calendar](screens/desktop-calendar.png) | [Watches](screens/desktop-automations.png) |
+| Mobile web | [Chat](screens/mobile-chat.png) | [Review](screens/mobile-activity.png) | [Calendar](screens/mobile-calendar.png) | [Watches](screens/mobile-automations.png) |
+| Expo web preview | [Chat](screens/expo-chat.png) | [Review](screens/expo-activity.png) | [Calendar](screens/expo-calendar.png) | Covered in the interaction test |
+
+Screens use simulated records and a December 17, 2026 clock. The Expo row shows React Native Web, not simulator screenshots. The calendar is an independent implementation, including reduced motion, local dates and a paper turn. The native and web surfaces differ in layout and animation.
+
+## Remaining limits and next stage
+
+1. First validate Clerk, OAuth grants, provider identities, real webhook redelivery and revocation, worker retry semantics, Docker packaging, live Neon connections and browser reconnection on an isolated staging deployment. Check outstanding drafts and scheduled sends before enabling workers. Credential rotation and an actual data transfer require the account owner’s authorization.
+2. Add inbox event replay beyond the current recent-entity handoff, per-provider reconciliation for ambiguous calendar, support and CRM operations, and delivery receipts for linked notices. A remote effect cannot be atomically committed with Postgres. Conservative account update timestamps may invalidate a valid draft after a credential refresh. A timeout does not prove that a provider declined an action.
+3. Extend source-specific consent, exclusion handling, richer typed provider output schemas, durable multi-step dependencies and independently checked citations. Current reporting is a single bounded job. Recurring work covers defined triggers. A Greenhouse opening, Gmail reply, reminder, briefing and USD renewal are supported, without general web crawling, arbitrary browser control or an autonomous purchasing feature.
+4. Test a representative opt-in dataset for model routing, task correctness, source faithfulness, notification usefulness, cost and latency. Monitor queue depth, expired leases, ambiguous outcomes and direct connection count. Add pagination beyond 150 recent tasks and broaden calendar localization. Existing Mem0 inference data and past chats need separate correction or removal. Uploaded text, Markdown or CSV is limited to 24 KB in the composer. Outbound attachments are not supported by assistant email approval.
+5. Verify real Expo Go and signed builds on both platforms, add MFA and social sign-in, integrated connector OAuth, native push opt-in with revocation and more native editing controls. Expo currently uses an existing email-code account, links to web connectors and uses linked messaging for closed-app delivery. No APK, IPA or store submission was produced.

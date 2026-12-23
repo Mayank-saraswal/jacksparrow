@@ -26,3 +26,9 @@ The owner confirmed [openbot-hub/openbot](https://github.com/openbot-hub/openbot
 2. Add opt-in scoped monitors, deterministic deduplication, durable activity notifications and memory controls. Wire realtime invalidations.
 3. Refine chat, navigation, approvals and controls across sizes. Keep advanced routes.
 4. Exercise real entry points against synthetic Postgres and mocked providers. Test competing deliveries, expiration, revocation, edits, injection, restart and tenant isolation. Capture responsive screens. Report limitations, timings, verification and run instructions separately. No production or paid calls.
+
+## Mobile scope added after the web implementation
+
+The user requested Expo for Android and iOS. Reviewed the [Clerk Expo quickstart](https://clerk.com/docs/expo/getting-started/quickstart), [Expo SDK and fetch](https://docs.expo.dev/versions/latest/sdk/expo/) and [SecureStore](https://docs.expo.dev/versions/latest/sdk/securestore/) via Firecrawl, checked npm peer ranges and installed declarations. The local lockfile resolves Expo 58.1.5, React Native 0.88.2, React 19.3 and Clerk Expo 4.18.11. Use a separate npm package to avoid forcing the server’s React version into Metro. Reuse the existing API, session boundary and task store. Email code sign-in enables a compact Expo Go experience for existing users with that factor enabled. Device builds, additional sign-in strategies and native push are separate validation work. The mobile test plan covers token absence, UTF-8 stream fragments, interrupted requests, reconnection, date math, actual tRPC and chat contracts, browser-rendered Expo fixture screens and both native bundle exports.
+
+The assistant comparisons are product direction. No access to private model behavior, proprietary planning, training data or benchmarks was assumed. Similar names such as Grokbot and Muse do not uniquely identify a benchmark. No quality equivalence is claimed.
