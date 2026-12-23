@@ -135,6 +135,24 @@ export function Work({ automations = false }: { automations?: boolean }) {
               {watch && (
                 <p className="text-muted-foreground text-xs leading-5">
                   {t.kind} · {t.scope.source} {t.scope.sender}{" "}
+                  {t.kind === "document" && t.scope.documentId && (
+                    <>
+                      <a
+                        className="underline"
+                        target="_blank"
+                        rel="noreferrer"
+                        href={
+                          "https://docs.google.com/document/d/" +
+                          t.scope.documentId
+                        }
+                      >
+                        Open Google Doc
+                      </a>
+                      {t.scope.phrase
+                        ? " · Stop when it contains “" + t.scope.phrase + "”"
+                        : " · Alert on text changes"}
+                    </>
+                  )}
                   {t.scope.threadId && (
                     <a
                       href={

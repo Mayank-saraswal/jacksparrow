@@ -683,6 +683,10 @@ export function Home({
                         {[
                           t.scope.sender,
                           t.scope.threadId,
+                          t.scope.documentId &&
+                            "https://docs.google.com/document/d/" +
+                              t.scope.documentId,
+                          t.scope.phrase && "Stop on “" + t.scope.phrase + "”",
                           t.scope.company,
                           t.scope.jobId,
                           t.scope.cents

@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { accountKey } from "./binding";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { openai } from "@ai-sdk/openai";
@@ -12,7 +13,13 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { contextFor, saveAnswer } from "./context";
-import { requestedSources, schedule, enqueue, type Identity } from "./goals";
+import {
+  restrictsAccess,
+  requestedSources,
+  schedule,
+  enqueue,
+  type Identity,
+} from "./goals";
 import { buildAgentTools } from "./tools";
 import { FAST_MODEL, REASONING_MODEL } from "@/server/models";
 
@@ -42,14 +49,20 @@ async function options(
     readOnly,
     onDraft,
     identity.timeZone,
+    text,
   );
-  if (readOnly) {
-    const sources = requestedSources(text);
-    for (const name of Object.keys(tools)) {
-      const source = registry[name as keyof typeof registry].source;
-      if (!sources.includes(source === "gmail" ? "mail" : source))
-        delete tools[name];
-    }
+  const sources = requestedSources(text);
+  for (const name of Object.keys(tools)) {
+    const source = registry[name as keyof typeof registry].source;
+    const reader = ["googledrive", "googledocs", "googlesheets"].includes(
+      source,
+    );
+    if (
+      restrictsAccess(text) ||
+      ((readOnly || reader) &&
+        !sources.includes(source === "gmail" ? "mail" : source))
+    )
+      delete tools[name];
   }
   return {
     model: openai(
@@ -77,7 +90,27 @@ async function options(
   };
 }
 
-export async function report(identity: Identity, goal: string) {
+export async function report(identity: Identity, goal: string, scope: unknown) {
+  const grants = z
+    .object({
+      source: z.string(),
+      accounts: z.record(z.string(), z.string()).default({}),
+    })
+    .parse(scope);
+  const sources = requestedSources(goal);
+  // A registry upgrade must never broaden a queued job's original scope.
+  if (
+    restrictsAccess(goal) ||
+    grants.source !== (sources.join(", ") || "conversation only")
+  )
+    throw Error("Scope changed");
+  for (const source of sources) {
+    if (
+      ["googledrive", "googledocs", "googlesheets"].includes(source) &&
+      grants.accounts[source] !== (await accountKey(identity.userId, source))
+    )
+      throw Error("Reconnect and authorize the new account");
+  }
   const schema = z.object({
     status: z.enum(["complete", "blocked"]),
     answer: z.string().min(1).max(12000),
@@ -262,7 +295,19 @@ export async function turn(args: {
   ) {
     if (!env.OPENAI_API_KEY)
       return reply("AI reports are unavailable until a model is configured.");
-    await enqueue(identity, text);
+    if (restrictsAccess(text))
+      return reply(
+        "Which sources should I use? Please list only the apps I may read for this report.",
+      );
+    try {
+      await enqueue(identity, text);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Reconnect "))
+        return reply(
+          "Connect the requested Google apps in Connectors, then ask again. No report was started.",
+        );
+      throw error;
+    }
     return reply(
       "I’ve queued a read-only report using " +
         (requestedSources(text).join(", ") || "conversation context only") +

@@ -13,7 +13,14 @@ export const zone = z
   });
 export const goalInput = z.object({
   goal: z.string().trim().min(1).max(300),
-  kind: z.enum(["reminder", "reply", "subscription", "opening", "briefing"]),
+  kind: z.enum([
+    "reminder",
+    "reply",
+    "subscription",
+    "opening",
+    "briefing",
+    "document",
+  ]),
   at: z
     .string()
     .datetime({ offset: true })
@@ -23,6 +30,19 @@ export const goalInput = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,160}$/)
     .optional(),
+  documentId: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{8,180}$/)
+    .optional(),
+  phrase: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      "Stop when this literal phrase is present. Omit to track text changes.",
+    ),
   sender: z.string().email().optional(),
   everyHours: z.number().int().min(1).max(8760).optional(),
   company: z

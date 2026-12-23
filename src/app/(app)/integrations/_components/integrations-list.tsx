@@ -23,6 +23,9 @@ import {
 type SupportedPlugin =
   | "gmail"
   | "googlecalendar"
+  | "googledrive"
+  | "googledocs"
+  | "googlesheets"
   | "outlook"
   | "notion"
   | "zoom"
@@ -52,6 +55,21 @@ const PLUGIN_META: Record<
     name: "Google Calendar",
     description: "Sync events and availability from your calendars.",
     logo: "/logo/google-calendar.svg",
+  },
+  googledrive: {
+    name: "Google Drive",
+    description: "Find files by name and open the original. Metadata only.",
+    logo: "/logo/drive-reader.svg",
+  },
+  googledocs: {
+    name: "Google Docs",
+    description: "Read and summarize a document you select.",
+    logo: "/logo/docs-reader.svg",
+  },
+  googlesheets: {
+    name: "Google Sheets",
+    description: "Check a range of cells in a spreadsheet you select.",
+    logo: "/logo/sheets-reader.svg",
   },
   outlook: {
     name: "Outlook",

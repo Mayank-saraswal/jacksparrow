@@ -12,6 +12,7 @@ const options = {
   reminder: "Reminder",
   reply: "Email reply",
   opening: "Job opening",
+  document: "Google Doc",
   briefing: "Morning brief",
 } as const;
 export function NewWatch() {
@@ -76,6 +77,15 @@ export function NewWatch() {
                 );
               spec.threadId = id;
               spec.sender = field("sender") || undefined;
+            } else if (kind === "document") {
+              const match =
+                /^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{8,180})(?:[/?#]|$)/.exec(
+                  field("url"),
+                );
+              if (!match)
+                return setError("Paste a link from docs.google.com/document.");
+              spec.documentId = match[1];
+              spec.phrase = field("phrase") || undefined;
             } else if (kind === "opening") {
               const match =
                 /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?(?:\?.*)?$/.exec(
@@ -126,7 +136,9 @@ export function NewWatch() {
               placeholder={
                 kind === "reminder"
                   ? "Review the proposal"
-                  : "Design role at Acme"
+                  : kind === "document"
+                    ? "Check the launch plan"
+                    : "Design role at Acme"
               }
             />
           </label>
@@ -155,7 +167,11 @@ export function NewWatch() {
             </div>
           ) : (
             <label className="block space-y-1">
-              {kind === "reply" ? "Gmail thread link" : "Greenhouse job link"}
+              {kind === "document"
+                ? "Google Doc link"
+                : kind === "reply"
+                  ? "Gmail thread link"
+                  : "Greenhouse job link"}
               <Input
                 key={kind}
                 name="url"
@@ -163,6 +179,21 @@ export function NewWatch() {
                 required
                 placeholder="https://…"
               />
+            </label>
+          )}
+          {kind === "document" && (
+            <label className="block space-y-1">
+              Stop when this phrase appears (optional)
+              <Input
+                name="phrase"
+                maxLength={120}
+                placeholder="Ready for review"
+              />
+              <span className="text-muted-foreground text-xs">
+                I’ll read this document now and every 24 hours. With a phrase,
+                I’ll tell you once when it’s present. Leave it blank for alerts
+                about text changes.
+              </span>
             </label>
           )}
           {kind === "reply" && (

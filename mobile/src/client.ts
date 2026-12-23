@@ -19,6 +19,8 @@ export type Task = {
     source?: string;
     sender?: string;
     threadId?: string;
+    documentId?: string;
+    phrase?: string;
     company?: string;
     jobId?: string;
     stop?: string;

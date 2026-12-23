@@ -40,6 +40,10 @@ export const assistantRouter = createTRPCRouter({
       tasks: tasks.map(({ scope, ...task }) => {
         const safe = { ...(scope as Record<string, string | number>) };
         delete safe.account;
+        delete safe.accounts;
+        delete safe.watchKey;
+        delete safe.baseline;
+        delete safe.sources;
         return { ...task, scope: safe };
       }),
       prefs,

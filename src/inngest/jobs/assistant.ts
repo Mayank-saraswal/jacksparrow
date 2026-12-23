@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { runApproved } from "@/server/agent/approval";
+import { readDocument } from "@/server/agent/workspace-readers";
+import { getTenant } from "@/server/corsair";
+import { accountKey } from "@/server/agent/binding";
 import { report } from "@/server/agent/runtime";
 import { day, settle } from "@/server/agent/goals";
 import { goalInput, localParts, renewal, tomorrow } from "@/lib/goal";
@@ -21,6 +24,51 @@ function due(now: Date): Prisma.AssistantTaskWhereInput {
       },
     ],
   };
+}
+async function checkDocument(task: AssistantTask) {
+  const { documentId, phrase } = goalInput.parse(task.scope);
+  const { account, baseline } = task.scope as Record<string, string>;
+  if (
+    !documentId ||
+    !account ||
+    account !== (await accountKey(task.userId, "googledocs"))
+  )
+    throw Error("Google Docs connection changed");
+  if (task.workspace)
+    await db.membership.findFirstOrThrow({
+      where: { userId: task.userId, orgId: task.workspace },
+    });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { text } = await Promise.race([
+      readDocument(getTenant(task.userId), documentId),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Document timed out")), 12000);
+      }),
+    ]);
+    const normalized = text.normalize("NFC").replace(/\s+/gu, " ").trim();
+    const digest = createHash("sha256").update(normalized).digest("hex");
+    const matched = Boolean(
+      phrase &&
+      normalized
+        .toLowerCase()
+        .includes(phrase.normalize("NFC").replace(/\s+/gu, " ").toLowerCase()),
+    );
+    const changed = !phrase && Boolean(baseline && baseline !== digest);
+    const message =
+      matched || changed
+        ? task.goal +
+          (matched
+            ? " · Found the requested phrase."
+            : " · Document text changed.") +
+          "\n\n[Open Google Doc](https://docs.google.com/document/d/" +
+          documentId +
+          ")"
+        : null;
+    return { message, baseline: digest, matched };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function checkOpening(task: AssistantTask) {
   const { company, jobId } = goalInput.parse(task.scope);
@@ -163,6 +211,7 @@ export async function runDue(id: string, userId: string) {
           timeZone: task.timeZone,
         },
         task.goal,
+        task.scope,
       );
     } else {
       const scope = goalInput.parse(task.scope);
@@ -171,6 +220,11 @@ export async function runDue(id: string, userId: string) {
         result = brief.message;
         baseline = brief.baseline;
         wakeAt = tomorrow(task.timeZone);
+      } else if (task.kind === "document") {
+        const update = await checkDocument(task);
+        result = update.message;
+        baseline = update.baseline;
+        if (!update.matched) wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "opening") {
         const update = await checkOpening(task);
         result = update.message;
@@ -203,7 +257,11 @@ export async function runDue(id: string, userId: string) {
       } else throw Error("Unsupported wake");
     }
   } catch {
-    if (task.attempts >= Math.min(3, task.budget) || task.kind === "opening") {
+    if (
+      task.attempts >= Math.min(3, task.budget) ||
+      task.kind === "opening" ||
+      task.kind === "document"
+    ) {
       return settle(
         task,
         "failed",

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
 import { goalInput, zone, tomorrow, type Goal } from "@/lib/goal";
@@ -34,6 +35,12 @@ export async function schedule(
     wakeAt = tomorrow(identity.timeZone);
     if (wakeAt >= expiresAt)
       throw Error("Choose an end date after tomorrow morning.");
+  } else if (kind === "document") {
+    if (!spec.documentId) throw Error("Choose a Google Doc.");
+    source = "googledocs";
+    account = await accountKey(userId, source);
+    spec.everyHours = 24;
+    wakeAt = new Date(now);
   } else if (kind === "reply") {
     if (!threadId) throw Error("Select an email thread.");
     source = "gmail";
@@ -60,18 +67,33 @@ export async function schedule(
     kind === "subscription" ||
     kind === "opening" ||
     Boolean(spec.everyHours);
+  const watchKey =
+    kind === "document"
+      ? createHash("sha256")
+          .update(
+            JSON.stringify([
+              account,
+              spec.documentId,
+              spec.phrase?.toLowerCase(),
+            ]),
+          )
+          .digest("hex")
+      : undefined;
   const scope = {
+    watchKey,
     ...spec,
     source,
     account,
     stop:
-      kind === "opening"
-        ? "closed or expired"
-        : kind === "reply"
-          ? "first inbound reply"
-          : recurring
-            ? "expiry or check limit"
-            : "first delivery",
+      kind === "document" && spec.phrase
+        ? "first phrase match or expiry"
+        : kind === "opening"
+          ? "closed or expired"
+          : kind === "reply"
+            ? "first inbound reply"
+            : recurring
+              ? "expiry or check limit"
+              : "first delivery",
   };
   const data = {
     ...identity,
@@ -85,7 +107,8 @@ export async function schedule(
       ? ("waiting_for_approval" as const)
       : ("waiting_for_event" as const),
   };
-  if (kind !== "briefing") return db.assistantTask.create({ data });
+  if (kind !== "briefing" && kind !== "document")
+    return db.assistantTask.create({ data });
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
     const existing = await tx.assistantTask.findFirst({
@@ -93,6 +116,7 @@ export async function schedule(
         userId,
         kind,
         workspace: identity.workspace ?? null,
+        ...(watchKey && { scope: { path: ["watchKey"], equals: watchKey } }),
         expiresAt: { gt: new Date() },
         state: { notIn: ["completed", "failed", "canceled"] },
       },
@@ -102,10 +126,18 @@ export async function schedule(
   });
 }
 // Only the originating request can expand a report's read scope.
+export const restrictsAccess = (text: string) =>
+  /\b(?:do not|don['’]?t|without|except|excluding|exclude|avoid|never|skip|no access|not (?:my|the|using)|mat (?:dekh\w*|kar\w*|padh\w*)|nahi(?:n)? (?:dekh\w*|kar\w*|padh\w*))\b/i.test(
+    text,
+  );
+
 export function requestedSources(text: string) {
   const patterns: Record<string, RegExp> = {
     mail: /\b(mail|emails?|gmail|inbox|outlook)\b/i,
     googlecalendar: /\b(calendar|schedule|agenda)\b/i,
+    googledrive: /\b(?:google drive|my drive|drive\.google\.com)\b/i,
+    googledocs: /\b(?:google docs?|docs\.google\.com\/document)\b/i,
+    googlesheets: /\b(?:google sheets?|docs\.google\.com\/spreadsheets)\b/i,
     notion: /\bnotion\b/i,
     fireflies: /\bfireflies\b/i,
     tasks: /\b(todoist|asana)\b/i,
@@ -114,13 +146,22 @@ export function requestedSources(text: string) {
   return Object.keys(patterns).filter((key) => patterns[key]!.test(text));
 }
 export async function enqueue(identity: Identity, goal: string) {
+  const sources = requestedSources(goal);
+  if (restrictsAccess(goal)) throw Error("Clarify scope first");
+  const accounts: Record<string, string> = {};
+  for (const source of sources) {
+    if (["googledrive", "googledocs", "googlesheets"].includes(source))
+      accounts[source] = await accountKey(identity.userId, source);
+  }
   const task = await db.assistantTask.create({
     data: {
       ...identity,
       kind: "work",
       goal,
       scope: {
-        source: requestedSources(goal).join(", ") || "conversation only",
+        source: sources.join(", ") || "conversation only",
+        sources,
+        accounts,
         stop: "one report",
       },
       wakeAt: new Date(),

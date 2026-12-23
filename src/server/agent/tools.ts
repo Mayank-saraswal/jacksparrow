@@ -3,6 +3,7 @@ import "server-only";
 import { goalInput } from "@/lib/goal";
 import { schedule } from "./goals";
 import { propose } from "./approval";
+import { workspaceReaders } from "./workspace-readers";
 import { gateTools } from "./policy";
 import { tool } from "ai";
 import { z } from "zod";
@@ -56,6 +57,7 @@ export function buildAgentTools(
   readOnly = false,
   onDraft?: (id: string) => void,
   timeZone = "UTC",
+  request = "",
 ) {
   /** Inserts a pending action and returns the message the model should relay. */
   async function createPending(
@@ -108,12 +110,21 @@ export function buildAgentTools(
 
   let proposed = false;
   const tools = {
+    ...workspaceReaders(tenant, request),
     proposeGoal: tool({
       description:
-        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch or Greenhouse job monitor. The user activates it in Automations.",
+        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, or Greenhouse job monitor. The user activates it in Automations.",
       inputSchema: goalInput,
       execute: async (args) => {
         if (proposed) return "One proposal per turn.";
+        if (
+          args.kind === "document" &&
+          (!args.documentId ||
+            !request.split(/[^a-zA-Z0-9_-]/).includes(args.documentId) ||
+            (args.phrase &&
+              !request.toLowerCase().includes(args.phrase.toLowerCase())))
+        )
+          return "Ask for the exact Google Doc link and optional phrase.";
         proposed = true;
         await schedule(
           { userId, workspace: orgId, conversationId, timeZone },
