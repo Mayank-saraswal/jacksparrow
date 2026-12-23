@@ -10,7 +10,7 @@ export function telegramConfigured(): boolean {
 
 /** Verifies Telegram's X-Telegram-Bot-Api-Secret-Token header. */
 export function verifyTelegramSecret(header: string | null): boolean {
-  if (!env.TELEGRAM_WEBHOOK_SECRET) return true; // not enforced in dev if unset
+  if (!env.TELEGRAM_WEBHOOK_SECRET) return false;
   return header === env.TELEGRAM_WEBHOOK_SECRET;
 }
 

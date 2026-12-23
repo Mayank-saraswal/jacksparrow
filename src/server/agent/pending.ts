@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getTenant, getOrgTenant } from "@/server/corsair";
+import { accountKey } from "./binding";
 import { sendEmail } from "@/server/agent/execute";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
@@ -117,12 +118,13 @@ export async function executePendingAction(
   userId: string,
   kind: string,
   payload: unknown,
+  actionId:string,
 ): Promise<{ summary: string }> {
   const tenant = getTenant(userId);
 
   switch (kind) {
     case "send_email": {
-      const res = await sendEmail(userId, payload);
+      const res = await sendEmail(userId, payload,actionId);
       return { summary: res.summary };
     }
     case "create_event": {
@@ -390,6 +392,7 @@ export async function executePendingAction(
       const row = await db.scheduledEmail.create({
         data: {
           userId,
+          binding:await accountKey(userId,"gmail"),
           draftPayload: draft,
           sendAt,
           status: "scheduled",

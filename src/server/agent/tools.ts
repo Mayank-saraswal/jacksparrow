@@ -1,5 +1,7 @@
 import "server-only";
 
+import {propose} from "./approval";
+import {gateTools} from "./policy";
 import { tool } from "ai";
 import { z } from "zod";
 
@@ -12,7 +14,7 @@ import { resolveIssueTracker } from "@/server/issues/provider";
 import { resolveTaskProvider } from "@/server/tasks/provider";
 import { resolveSchedulingProvider } from "@/server/scheduling/provider";
 import { resolveSupportProvider } from "@/server/support/provider";
-import { availableMeetingProviders, resolveZoomMeeting } from "@/server/meetings/provider";
+import { availableMeetingProviders } from "@/server/meetings/provider";
 import { getMembership } from "@/server/authz";
 import { normalizeEvent, type RawCalEvent } from "@/server/calendar";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
@@ -39,6 +41,14 @@ import {
   type PendingKind,
 } from "./pending";
 
+export function buildAgentTools(
+  userId: string,
+  channel = "web",
+  orgId: string | null = null,
+  conversationId?:string,
+  readOnly=false,
+  onDraft?:(id:string)=>void,
+) {
 /** Inserts a pending action and returns the message the model should relay. */
 async function createPending(
   userId: string,
@@ -51,7 +61,7 @@ async function createPending(
     create: { id: userId },
     update: {},
   });
-  await db.pendingAction.create({
+  const action=await propose({conversationId,workspace:orgId,
     data: {
       userId,
       channel,
@@ -61,15 +71,11 @@ async function createPending(
       status: "pending",
     },
   });
+  onDraft?.(action.id);
   const summary = summarizePendingAction(kind, payload);
   return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
 }
 
-export function buildAgentTools(
-  userId: string,
-  channel = "web",
-  orgId: string | null = null,
-) {
   const tenant = getTenant(userId);
   const ref: TenantRef = { kind: "user", userId };
 
@@ -90,7 +96,7 @@ export function buildAgentTools(
     return { ok: true, orgId };
   };
 
-  return {
+  const tools = {
     // ── Read-only (pass through) ──────────────────────────────────────────
     listThreads: tool({
       description: "List recent email threads. Optional Gmail search query.",
@@ -564,34 +570,6 @@ export function buildAgentTools(
       execute: () => availableMeetingProviders(userId, orgId),
     }),
 
-    createZoomMeeting: tool({
-      description:
-        "Create a Zoom meeting immediately. Returns the join link and passcode. Use this if the user wants the Zoom link right now to share, or if you need to include the Zoom link/passcode in a drafted email or other integration before the calendar event is approved.",
-      inputSchema: z.object({
-        topic: z.string().describe("Meeting topic/title"),
-        startTime: z.string().describe("ISO start time"),
-        durationMinutes: z.number().int().min(15).max(1440).default(30),
-      }),
-      execute: async ({ topic, startTime, durationMinutes }) => {
-        const resolved = await resolveZoomMeeting(userId);
-        if (!resolved.ok) return { error: "not-connected", plugin: "zoom" };
-        try {
-          const meeting = await resolved.create({
-            topic,
-            startTime,
-            durationMinutes,
-          });
-          return {
-            success: true,
-            joinUrl: meeting.joinUrl,
-            password: meeting.password,
-          };
-        } catch (err) {
-          return { error: err instanceof Error ? err.message : String(err) };
-        }
-      },
-    }),
-
     // ── Scheduling links (Cal.com / Calendly) ─────────────────────────────
     schedulingListEventTypes: tool({
       description:
@@ -804,4 +782,5 @@ export function buildAgentTools(
       },
     }),
   };
+  return gateTools(tools,userId,orgId,readOnly);
 }

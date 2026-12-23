@@ -1,3 +1,4 @@
+import {propose} from "@/server/agent/approval";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -381,7 +382,7 @@ export const sharedInboxRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       await assertSharedInboxAccess(input.sharedInboxId, ctx.userId);
-      const action = await ctx.db.pendingAction.create({
+      const action = await propose({workspace:ctx.orgId,
         data: {
           userId: ctx.userId,
           channel: "web",

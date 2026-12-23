@@ -208,6 +208,7 @@ export function threadDetail(thread: GmailThread): ThreadDetail {
 }
 
 export interface BuildRawMessageOptions {
+  messageId?:string;
   to: string[];
   cc?: string[];
   bcc?: string[];
@@ -230,6 +231,8 @@ export function buildRawMessage(opts: BuildRawMessageOptions): string {
     lines.push(`In-Reply-To: ${opts.inReplyTo}`);
     lines.push(`References: ${opts.references ?? opts.inReplyTo}`);
   }
+  if(opts.messageId)lines.push("Message-ID: <"+opts.messageId+">");
+  if(lines.some(line=>/[\r\n]/.test(line)))throw new Error("Invalid mail header");
   lines.push("MIME-Version: 1.0");
   lines.push(`Content-Type: ${isHtml ? "text/html" : "text/plain"}; charset="UTF-8"`);
   lines.push("");

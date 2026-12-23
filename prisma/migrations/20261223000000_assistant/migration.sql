@@ -150,3 +150,14 @@ END $$;
 CREATE TRIGGER sync_changed AFTER INSERT OR UPDATE OR DELETE ON sync_items FOR EACH ROW EXECUTE FUNCTION hedwigs_changed();
 CREATE TRIGGER task_changed AFTER INSERT OR UPDATE OR DELETE ON assistant_tasks FOR EACH ROW EXECUTE FUNCTION hedwigs_changed();
 CREATE TRIGGER pending_changed AFTER INSERT OR UPDATE OR DELETE ON pending_actions FOR EACH ROW EXECUTE FUNCTION hedwigs_changed();
+
+-- A review ID always names one immutable revision. Edits insert a new ID.
+CREATE FUNCTION hedwigs_freeze_review() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.user_id, NEW.channel, NEW.kind, NEW.draft_payload, NEW.binding, NEW.expires_at, NEW.task_id)
+    IS DISTINCT FROM (OLD.user_id, OLD.channel, OLD.kind, OLD.draft_payload, OLD.binding, OLD.expires_at, OLD.task_id) THEN
+    RAISE EXCEPTION 'Create a new approval revision';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER immutable_review BEFORE UPDATE ON pending_actions FOR EACH ROW EXECUTE FUNCTION hedwigs_freeze_review();

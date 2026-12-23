@@ -15,7 +15,7 @@ export function verifyWhatsappSignature(
   raw: string,
   signature: string | null,
 ): boolean {
-  if (!env.WHATSAPP_APP_SECRET) return true; // not enforced in dev if unset
+  if (!env.WHATSAPP_APP_SECRET) return false;
   if (!signature) return false;
   const expected =
     "sha256=" +

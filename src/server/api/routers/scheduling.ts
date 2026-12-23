@@ -1,3 +1,4 @@
+import { accountKey } from "@/server/agent/binding";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -53,6 +54,7 @@ export const schedulingRouter = createTRPCRouter({
       const row = await ctx.db.scheduledEmail.create({
         data: {
           userId: ctx.userId,
+          binding:await accountKey(ctx.userId,"gmail"),
           draftPayload: input.draft,
           sendAt,
           status: "scheduled",
@@ -96,7 +98,7 @@ export const schedulingRouter = createTRPCRouter({
         throw new Error(`Cannot cancel a ${row.status} email`);
       }
       await ctx.db.scheduledEmail.update({
-        where: { id: input.id },
+        where: { id: input.id,userId:ctx.userId,status:"scheduled" },
         data: { status: "canceled" },
       });
       audit(ctx, "email.canceled", {
@@ -123,7 +125,7 @@ export const schedulingRouter = createTRPCRouter({
         throw new Error("Only failed emails can be retried");
       }
       const updated = await ctx.db.scheduledEmail.update({
-        where: { id: input.id },
+        where: { id: input.id,userId:ctx.userId,status:"failed" },
         data: {
           status: "scheduled",
           sendAt: new Date(),

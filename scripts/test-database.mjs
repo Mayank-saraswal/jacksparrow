@@ -1,0 +1,20 @@
+// Supply a fresh, empty local database. This never truncates a developer DB.
+import {readFileSync} from "node:fs";
+import pg from "pg";
+const url=new URL(process.env.TEST_DATABASE_URL);
+if(url.hostname!=="127.0.0.1" || !url.pathname.startsWith("/hedwigs_test"))throw Error("Use an empty loopback hedwigs_test database");
+const admin=new URL(url);
+admin.pathname="/postgres";
+const client=new pg.Client({connectionString:admin.href});
+await client.connect();
+if(!/^\/hedwigs_test\w*$/.test(url.pathname))throw Error("Bad database name");
+await client.query("CREATE DATABASE "+url.pathname.slice(1));
+await client.end();
+const db=new pg.Client({connectionString:url.href});
+await db.connect();
+const baseline=readFileSync("prisma/neon/baseline.sql","utf8");
+const vector=(await db.query("SELECT 1 FROM pg_available_extensions WHERE name='vector'")).rowCount;
+if(!vector)console.warn("No pgvector installed. Substituting real[] in isolated fixture only. Vector search is excluded.");
+await db.query(vector?baseline:baseline.replace("CREATE EXTENSION IF NOT EXISTS vector;","").replaceAll("vector(1536)","real[]"));
+await db.query(readFileSync("prisma/migrations/20261223000000_assistant/migration.sql","utf8"));
+await db.end();
