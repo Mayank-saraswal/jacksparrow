@@ -19,7 +19,7 @@ export const channelsRouter = createTRPCRouter({
   links: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.channelLink.findMany({
       where: { userId: ctx.userId },
-      select: { channel: true, externalChatId: true, linkedAt: true },
+      select: { id: true, channel: true, externalChatId: true, linkedAt: true },
     });
   }),
 

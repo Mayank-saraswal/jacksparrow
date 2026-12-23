@@ -183,6 +183,7 @@ model PendingAction {
 }
 
 model UserPreference {
+  deliveryLinkId String? @map("delivery_link_id")
   recall Boolean @default(false)
   notify Boolean @default(true)
   timeZone String @default("UTC") @map("time_zone")
@@ -793,6 +794,8 @@ model AssistantRun {
 }
 
 model AssistantEvent {
+  deliveryLinkId String? @map("delivery_link_id")
+  delivery String @default("in_app")
   id String @id @default(cuid())
   taskId String
   task AssistantTask @relation(fields:[taskId],references:[id],onDelete:Cascade)
@@ -800,6 +803,7 @@ model AssistantEvent {
   message String
   seen Boolean @default(false)
   createdAt DateTime @default(now()) @db.Timestamptz
+  @@index([delivery,createdAt])
   @@unique([taskId,key])
   @@map("assistant_events")
 }

@@ -5,7 +5,10 @@ export const chatRouter = createTRPCRouter({
   // Fetch a list of recent conversations for the sidebar
   getConversations: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.chatConversation.findMany({
-      where: { userId: ctx.userId },
+      where: {
+        userId: ctx.userId,
+        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+      },
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
@@ -21,7 +24,11 @@ export const chatRouter = createTRPCRouter({
     .input(z.object({ conversationId: z.string() }))
     .query(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
-        where: { id: input.conversationId },
+        where: {
+          id: input.conversationId,
+          userId: ctx.userId,
+          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        },
         include: {
           messages: {
             orderBy: { createdAt: "asc" },
@@ -41,7 +48,11 @@ export const chatRouter = createTRPCRouter({
     .input(z.object({ conversationId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
-        where: { id: input.conversationId },
+        where: {
+          id: input.conversationId,
+          userId: ctx.userId,
+          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        },
       });
 
       if (conv?.userId !== ctx.userId) {
@@ -49,7 +60,11 @@ export const chatRouter = createTRPCRouter({
       }
 
       await ctx.db.chatConversation.delete({
-        where: { id: input.conversationId },
+        where: {
+          id: input.conversationId,
+          userId: ctx.userId,
+          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        },
       });
 
       return { success: true };
@@ -57,10 +72,19 @@ export const chatRouter = createTRPCRouter({
 
   // Endpoint to rename a conversation
   renameConversation: protectedProcedure
-    .input(z.object({ conversationId: z.string(), title: z.string().min(1).max(255) }))
+    .input(
+      z.object({
+        conversationId: z.string(),
+        title: z.string().min(1).max(255),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
-        where: { id: input.conversationId },
+        where: {
+          id: input.conversationId,
+          userId: ctx.userId,
+          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        },
       });
 
       if (conv?.userId !== ctx.userId) {
@@ -68,7 +92,11 @@ export const chatRouter = createTRPCRouter({
       }
 
       await ctx.db.chatConversation.update({
-        where: { id: input.conversationId },
+        where: {
+          id: input.conversationId,
+          userId: ctx.userId,
+          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        },
         data: { title: input.title },
       });
 

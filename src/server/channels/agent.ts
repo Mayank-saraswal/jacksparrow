@@ -27,12 +27,17 @@ export async function resolveOrLink(
   if (code.length >= 4 && code.length <= 12) {
     const lc = await db.linkCode.findUnique({ where: { code } });
     if (lc?.channel === channel && lc.expiresAt > new Date()) {
-      await db.channelLink.upsert({
-        where: { channel_externalChatId: { channel, externalChatId } },
-        create: { userId: lc.userId, channel, externalChatId },
-        update: { userId: lc.userId },
+      const linked = await db.$transaction(async (tx) => {
+        const claim = await tx.linkCode.deleteMany({
+          where: { id: lc.id, channel, expiresAt: { gt: new Date() } },
+        });
+        if (!claim.count) return false;
+        await tx.channelLink.create({
+          data: { userId: lc.userId, channel, externalChatId },
+        });
+        return true;
       });
-      await db.linkCode.delete({ where: { id: lc.id } }).catch(() => undefined);
+      if (!linked) return { userId: null, justLinked: false };
       return { userId: lc.userId, justLinked: true };
     }
   }

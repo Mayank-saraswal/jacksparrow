@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { inngest } from "../client";
 import { db } from "@/server/db";
+import { runApproved } from "@/server/agent/approval";
 import { report } from "@/server/agent/runtime";
 import { day, settle } from "@/server/agent/goals";
 import { goalInput, localParts, renewal } from "@/lib/goal";
@@ -69,6 +70,11 @@ async function checkOpening(task: AssistantTask) {
 
 export async function runDue(id: string, userId: string) {
   const now = new Date();
+  const record = await db.assistantTask.findFirst({
+    where: { id, userId },
+    select: { kind: true },
+  });
+  if (record?.kind === "approval") return runApproved(id, userId);
   const task = await db.$transaction(async (tx) => {
     const claim = await tx.assistantTask.updateMany({
       where: { id, userId, ...due(now) },
@@ -198,8 +204,19 @@ export async function sweep() {
       data: { state: "canceled", result: "Expired", version: { increment: 1 } },
     }),
     db.pendingAction.updateMany({
-      where: { status: "pending", expiresAt: { lte: now } },
+      where: {
+        status: { in: ["pending", "approved"] },
+        expiresAt: { lte: now },
+      },
       data: { status: "expired", resolvedAt: now },
+    }),
+    db.assistantRun.updateMany({
+      where: {
+        state: "verifying",
+        startedAt: { lt: new Date(Date.now() - 300000) },
+        endedAt: null,
+      },
+      data: { state: "failed", endedAt: now },
     }),
     db.assistantTask.updateMany({
       where: {
@@ -235,6 +252,22 @@ export const assistantClock = inngest.createFunction(
       await step.sendEvent(
         "resume",
         tasks.map((data) => ({ name: "assistant/wake", data })),
+      );
+    const notices = await step.run("outbox", () =>
+      db.assistantEvent.findMany({
+        where: { delivery: "queued" },
+        orderBy: { createdAt: "asc" },
+        take: 100,
+        select: { id: true, task: { select: { userId: true } } },
+      }),
+    );
+    if (notices.length)
+      await step.sendEvent(
+        "notify",
+        notices.map((row) => ({
+          name: "assistant/notify",
+          data: { id: row.id, userId: row.task.userId },
+        })),
       );
     const mail = await step.run("unsent", () =>
       db.scheduledEmail.findMany({

@@ -1,5 +1,7 @@
 import "server-only";
-import { streamText, generateText, stepCountIs, tool } from "ai";
+import { z } from "zod";
+import { registry } from "./policy";
+import { Output, streamText, generateText, stepCountIs, tool } from "ai";
 import { openai } from "@ai-sdk/openai";
 import { db } from "@/server/db";
 import { env } from "@/env";
@@ -10,7 +12,7 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { contextFor, saveAnswer } from "./context";
-import { schedule, enqueue, type Identity } from "./goals";
+import { requestedSources, schedule, enqueue, type Identity } from "./goals";
 import { buildAgentTools } from "./tools";
 import { FAST_MODEL, REASONING_MODEL } from "@/server/models";
 
@@ -40,6 +42,14 @@ async function options(
     readOnly,
     onDraft,
   );
+  if (readOnly) {
+    const sources = requestedSources(text);
+    for (const name of Object.keys(tools)) {
+      const source = registry[name as keyof typeof registry].source;
+      if (!sources.includes(source === "gmail" ? "mail" : source))
+        delete tools[name];
+    }
+  }
   if (!readOnly) {
     let proposed = false;
     tools.proposeGoal = tool({
@@ -81,11 +91,20 @@ async function options(
 }
 
 export async function report(identity: Identity, goal: string) {
-  const result = await generateText(
-    await options(identity, goal, "worker", true),
-  );
+  const schema = z.object({
+    status: z.enum(["complete", "blocked"]),
+    answer: z.string().min(1).max(12000),
+    evidence: z.array(z.string().max(600)).max(12),
+  });
+  const config = await options(identity, goal, "worker", true);
+  const result = await generateText({
+    ...config,
+    output: Output.object({ schema }),
+  });
+  const outcome = schema.parse(result.output);
   if (
-    !result.text.trim() ||
+    outcome.status !== "complete" ||
+    !outcome.answer.trim() ||
     result.finishReason !== "stop" ||
     result.steps.some((s) =>
       s.content.some(
@@ -99,7 +118,19 @@ export async function report(identity: Identity, goal: string) {
     )
   )
     throw Error("Incomplete report");
-  return result.text;
+  if (
+    requestedSources(goal).length &&
+    !result.steps.some((step) =>
+      step.content.some((part) => part.type === "tool-result"),
+    )
+  )
+    throw Error("Missing source evidence");
+  return (
+    outcome.answer +
+    (outcome.evidence.length
+      ? "\n\nSources\n" + outcome.evidence.map((item) => "- " + item).join("\n")
+      : "")
+  );
 }
 
 export async function turn(args: {
@@ -112,12 +143,16 @@ export async function turn(args: {
   attachment?: string;
 }) {
   const { userId, channel, text, attachment } = args;
-  const workspace = args.workspace ?? null;
+  let workspace = args.workspace ?? null;
   const prefs = await db.userPreference.findUnique({ where: { userId } });
   const timeZone = zone.parse(args.timeZone ?? prefs?.timeZone ?? "UTC");
   const existing = args.conversationId
     ? await db.chatConversation.findFirst({
-        where: { id: args.conversationId, userId, workspace },
+        where: {
+          id: args.conversationId,
+          userId,
+          OR: [{ workspace: null }, { workspace }],
+        },
       })
     : channel === "web"
       ? null
@@ -125,6 +160,7 @@ export async function turn(args: {
           where: { userId, title: "channel:" + channel, workspace },
         });
   if (args.conversationId && !existing) throw Error("Conversation unavailable");
+  if (existing) workspace = existing.workspace;
   if (!existing)
     await db.user.upsert({
       where: { id: userId },
@@ -160,9 +196,9 @@ export async function turn(args: {
       ? new Date(
           Date.now() +
             amount *
-              (reminder[2]!.startsWith("day")
+              (reminder[2]!.toLowerCase().startsWith("day")
                 ? 86400000
-                : reminder[2]!.startsWith("hour")
+                : reminder[2]!.toLowerCase().startsWith("hour")
                   ? 3600000
                   : 60000),
         )
@@ -204,9 +240,13 @@ export async function turn(args: {
       text,
     )
   ) {
+    if (!env.OPENAI_API_KEY)
+      return reply("AI reports are unavailable until a model is configured.");
     await enqueue(identity, text);
     return reply(
-      "I’ve queued a read-only report. You can follow it in Activity and leave this chat.",
+      "I’ve queued a read-only report using " +
+        (requestedSources(text).join(", ") || "conversation context only") +
+        ". You can follow it in Activity and leave this chat.",
     );
   }
   if (!env.OPENAI_API_KEY)

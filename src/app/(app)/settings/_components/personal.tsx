@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 export function Personal() {
   const list = api.assistant.list.useQuery(),
     memories = api.assistant.memories.useQuery();
+  const links = api.channels.links.useQuery();
   const prefs = list.data?.prefs;
   const update = api.assistant.preferences.useMutation({
     onSuccess: () => void list.refetch(),
@@ -34,6 +35,27 @@ export function Personal() {
         />{" "}
         Show new Activity updates in chat
       </label>
+      <label className="block">
+        Offline notifications
+        <select
+          className="bg-card ml-2 rounded-lg border p-2"
+          value={prefs?.deliveryLinkId ?? ""}
+          onChange={(e) =>
+            update.mutate({ deliveryLinkId: e.target.value || null })
+          }
+        >
+          <option value="">Activity only</option>
+          {links.data?.map((link) => (
+            <option key={link.id} value={link.id}>
+              {link.channel} · {link.externalChatId.slice(-4)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-muted-foreground text-xs">
+        Link a private chat below to receive reminder text and alerts for new
+        reports or monitor changes. Message charges may apply.
+      </p>
       <label className="block">
         <input
           type="checkbox"

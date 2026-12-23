@@ -76,13 +76,28 @@ export async function schedule(
     },
   });
 }
+// Only the originating request can expand a report's read scope.
+export function requestedSources(text: string) {
+  const patterns: Record<string, RegExp> = {
+    mail: /\b(mail|emails?|gmail|inbox|outlook)\b/i,
+    googlecalendar: /\b(calendar|schedule|agenda)\b/i,
+    notion: /\bnotion\b/i,
+    fireflies: /\bfireflies\b/i,
+    tasks: /\b(todoist|asana)\b/i,
+    hubspot: /\bhubspot\b/i,
+  };
+  return Object.keys(patterns).filter((key) => patterns[key]!.test(text));
+}
 export async function enqueue(identity: Identity, goal: string) {
   const task = await db.assistantTask.create({
     data: {
       ...identity,
       kind: "work",
       goal,
-      scope: { source: "connected reads", stop: "one report" },
+      scope: {
+        source: requestedSources(goal).join(", ") || "conversation only",
+        stop: "one report",
+      },
       wakeAt: new Date(),
       expiresAt: new Date(Date.now() + 3600000),
     },
@@ -187,10 +202,21 @@ export function settle(
       },
     });
     if (!count) return 0;
-    if (message)
-      await tx.assistantEvent.create({
-        data: { taskId: task.id, key, message },
+    if (message) {
+      const pref = await tx.userPreference.findUnique({
+        where: { userId: task.userId },
+        select: { deliveryLinkId: true },
       });
+      await tx.assistantEvent.create({
+        data: {
+          taskId: task.id,
+          key,
+          message,
+          deliveryLinkId: pref?.deliveryLinkId,
+          delivery: pref?.deliveryLinkId ? "queued" : "in_app",
+        },
+      });
+    }
     if (task.attempts)
       await tx.assistantRun.updateMany({
         where: { taskId: task.id, attempt: task.attempts, endedAt: null },

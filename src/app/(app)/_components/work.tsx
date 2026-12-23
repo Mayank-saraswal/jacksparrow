@@ -119,6 +119,18 @@ export function Work({ automations = false }: { automations?: boolean }) {
                 · {t.updatedAt.toLocaleDateString()}
               </div>
               <h2 className="line-clamp-3 font-medium">{t.goal}</h2>
+              {t.kind === "work" && (
+                <p className="text-muted-foreground text-xs">
+                  Read access · {t.scope.source}
+                </p>
+              )}
+              {events.some(
+                (e) => e.taskId === id && e.delivery === "uncertain",
+              ) && (
+                <p role="alert">
+                  Couldn’t confirm delivery to your linked chat.
+                </p>
+              )}
               {watch && (
                 <p className="text-muted-foreground text-xs leading-5">
                   {t.kind} · {t.scope.source} {t.scope.sender}{" "}
@@ -154,7 +166,7 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   </Markdown>
                 </div>
               )}
-              {active && t.kind !== "approval" && (
+              {active && (t.kind !== "approval" || t.state === "queued") && (
                 <div className="flex flex-wrap gap-2">
                   {watch && t.state === "waiting_for_approval" && (
                     <Button size="sm" onClick={() => act("activate")}>

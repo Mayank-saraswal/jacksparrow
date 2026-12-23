@@ -29,15 +29,20 @@ export function verifyWhatsappSignature(
 }
 
 async function send(payload: Record<string, unknown>): Promise<void> {
-  if (!whatsappConfigured()) return;
-  await fetch(`${GRAPH}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
-      "Content-Type": "application/json",
+  if (!whatsappConfigured()) throw Error("WhatsApp unavailable");
+  const result = await fetch(
+    `${GRAPH}/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+    {
+      signal: AbortSignal.timeout(8000),
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.WHATSAPP_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
     },
-    body: JSON.stringify({ messaging_product: "whatsapp", ...payload }),
-  });
+  );
+  if (!result.ok) throw Error("Delivery unavailable");
 }
 
 export async function sendWhatsappText(

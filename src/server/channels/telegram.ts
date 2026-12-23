@@ -18,12 +18,14 @@ async function call(
   method: string,
   body: Record<string, unknown>,
 ): Promise<void> {
-  if (!env.TELEGRAM_BOT_TOKEN) return;
-  await fetch(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+  if (!env.TELEGRAM_BOT_TOKEN) throw Error("Telegram unavailable");
+  const result = await fetch(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    signal: AbortSignal.timeout(8000),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!result.ok) throw Error("Delivery unavailable");
 }
 
 export async function sendTelegramText(

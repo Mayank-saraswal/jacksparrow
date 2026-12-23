@@ -53,9 +53,7 @@ export function AppSidebar() {
     void utils.pending.invalidate();
     void utils.chat.invalidate();
   });
-  React.useEffect(() => {
-    setOpen(false);
-  }, [path]);
+
   const count =
     feed.data?.prefs?.notify === false ? 0 : feed.data?.events.length;
   function theme() {
@@ -86,6 +84,9 @@ export function AppSidebar() {
       )}
       <aside
         id="tour-sidebar"
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("a")) setOpen(false);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Escape") setOpen(false);
         }}

@@ -7,7 +7,7 @@ import { logger } from "@/server/logger";
  * Thin wrapper over the mem0 platform REST API (https://docs.mem0.ai).
  *
  * Used to give the assistant chat long-term, per-user memory: relevant facts
- * are recalled before a turn and the exchange is stored after it. Everything is
+ * are recalled only with opt-in. Chat writes local explicit facts. Remote add is
  * a graceful no-op when `MEM0_API_KEY` is absent, so the chat keeps working
  * without memory configured.
  */

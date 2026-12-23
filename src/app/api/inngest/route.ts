@@ -1,3 +1,4 @@
+import { assistantDelivery } from "@/inngest/jobs/delivery";
 import { wakeAssistant, assistantClock } from "@/inngest/jobs/assistant";
 // src/app/api/inngest/route.ts
 import { serve } from "inngest/next";
@@ -42,6 +43,7 @@ export const { GET, POST, PUT } = serve({
   functions: [
     wakeAssistant,
     assistantClock,
+    assistantDelivery,
     processTask,
     backfillIntegration,
     corsairWebhookReceived,

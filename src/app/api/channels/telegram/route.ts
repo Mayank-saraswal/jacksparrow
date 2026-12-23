@@ -8,11 +8,12 @@ import {
 } from "@/server/channels/telegram";
 
 interface TelegramUpdate {
-  message?: { text?: string; chat?: { id?: number | string } };
+  update_id?: number;
+  message?: { text?: string; chat?: { id?: number | string; type?: string } };
   callback_query?: {
     id: string;
     data?: string;
-    message?: { chat?: { id?: number | string } };
+    message?: { chat?: { id?: number | string; type?: string } };
   };
 }
 
@@ -25,6 +26,10 @@ export async function POST(req: NextRequest) {
 
   const update = (await req.json()) as TelegramUpdate;
 
+  if (
+    (update.message ?? update.callback_query?.message)?.chat?.type !== "private"
+  )
+    return NextResponse.json({ ok: true });
   // Button presses.
   if (update.callback_query) {
     const cq = update.callback_query;
@@ -33,6 +38,7 @@ export async function POST(req: NextRequest) {
     await answerTelegramCallback(cq.id);
     if (chatId && decision && actionId) {
       await inngest.send({
+        id: "telegram:" + cq.id,
         name: "channel/callback.received",
         data: {
           channel: "telegram",
@@ -53,6 +59,7 @@ export async function POST(req: NextRequest) {
     await sendTelegramTyping(chatId).catch(console.error);
 
     await inngest.send({
+      id: update.update_id ? "telegram:" + update.update_id : undefined,
       name: "channel/message.received",
       data: { channel: "telegram", externalChatId: String(chatId), text },
     });

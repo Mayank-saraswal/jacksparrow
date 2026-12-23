@@ -1,4 +1,5 @@
 import "server-only";
+import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
 import { actionBinding } from "./binding";
@@ -103,6 +104,7 @@ export async function decide(
     : await actionBinding(userId, kind, action.draftPayload).catch(() => null);
   const now = new Date();
   const invalid =
+    !taskId ||
     !current ||
     current !== action.binding ||
     !action.expiresAt ||
@@ -126,16 +128,17 @@ export async function decide(
             resolvedAt: now,
             outcome: reason,
           }
-        : { status: "executing", claimedAt: now },
+        : { status: "approved" },
     });
     if (taskId)
       await tx.assistantTask.update({
         where: { id: taskId, userId, state: "waiting_for_approval" },
         data: {
-          state: reject ? "canceled" : invalid ? "failed" : "verifying",
+          state: reject ? "canceled" : invalid ? "failed" : "queued",
           result: blocked ? reason : null,
           ...(!blocked && {
-            runs: { create: { attempt: 1, state: "verifying" } },
+            wakeAt: now,
+            version: { increment: 1 },
           }),
         },
       });
@@ -149,6 +152,71 @@ export async function decide(
     if (!reject) throw new Error(reason);
     return { ok: true, summary: reason };
   }
+  await inngest
+    .send({ name: "assistant/wake", data: { userId, id: taskId } })
+    .catch(() => undefined);
+  return {
+    ok: true,
+    summary: "Approved. I’ll confirm the outcome in Activity.",
+  };
+}
+
+// The provider may only run after this transaction commits. A worker crash
+// after the claim leaves a visible uncertain outcome, never a second send.
+export async function runApproved(taskId: string, userId: string) {
+  const action = await db.pendingAction.findFirst({
+    where: { userId, taskId, status: "approved" },
+  });
+  if (!action) return "skipped";
+  const { id, kind } = action;
+  const binding = await actionBinding(userId, kind, action.draftPayload).catch(
+    () => null,
+  );
+  const now = new Date();
+  const valid = Boolean(
+    binding &&
+    binding === action.binding &&
+    action.expiresAt &&
+    action.expiresAt > now,
+  );
+  const stale = "Approval expired or access changed. Draft again.";
+  const claimed = await db.$transaction(async (tx) => {
+    const result = await tx.assistantTask.updateMany({
+      where: {
+        id: taskId,
+        userId,
+        state: "queued",
+        kind: "approval",
+        paused: false,
+        expiresAt: { gt: now },
+      },
+      data: {
+        state: valid ? "verifying" : "failed",
+        result: valid ? null : stale,
+        attempts: { increment: 1 },
+        version: { increment: 1 },
+        wakeAt: null,
+      },
+    });
+    if (!result.count) return false;
+    await tx.pendingAction.update({
+      where: { id, userId, status: "approved" },
+      data: valid
+        ? { status: "executing", claimedAt: now }
+        : { status: "expired", resolvedAt: now, outcome: stale },
+    });
+    if (!valid) {
+      await tx.assistantEvent.create({
+        data: { taskId, key: "revoked", message: stale },
+      });
+      return false;
+    }
+    await tx.assistantRun.create({
+      data: { taskId, attempt: 1, state: "verifying" },
+    });
+    return true;
+  });
+  if (!claimed) return "skipped";
   let summary =
     "Outcome uncertain. Check the connected app before trying again.";
   let ok = false;
@@ -192,7 +260,7 @@ export async function decide(
         },
       });
   });
-  if (!ok) throw new Error(summary);
+  if (!ok) return "uncertain";
   audit({ userId }, "agent.action_executed", {
     targetType: "pending_action",
     targetId: id,

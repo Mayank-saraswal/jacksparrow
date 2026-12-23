@@ -10,21 +10,30 @@ const text = z.string().trim().min(1).max(500);
 export const assistantRouter = createTRPCRouter({
   list: user.query(async ({ ctx }) => {
     const userId = ctx.userId;
+    const tenant = {
+      userId,
+      OR: [{ workspace: null }, { workspace: ctx.orgId }],
+    };
     const [tasks, prefs, events] = await Promise.all([
       ctx.db.assistantTask.findMany({
-        where: { userId },
+        where: tenant,
         orderBy: { updatedAt: "desc" },
         take: 150,
       }),
       ctx.db.userPreference.findUnique({
         where: { userId },
-        select: { notify: true, recall: true, timeZone: true },
+        select: {
+          deliveryLinkId: true,
+          notify: true,
+          recall: true,
+          timeZone: true,
+        },
       }),
       ctx.db.assistantEvent.findMany({
-        where: { task: { userId }, seen: false },
+        where: { task: tenant, seen: false },
         orderBy: { createdAt: "desc" },
         take: 10,
-        select: { id: true, message: true, taskId: true },
+        select: { id: true, message: true, taskId: true, delivery: true },
       }),
     ]);
     return {
@@ -37,14 +46,12 @@ export const assistantRouter = createTRPCRouter({
       events,
     };
   }),
-  seen: user
-    .input(z.array(z.string()).max(10))
-    .mutation(({ ctx, input }) =>
-      ctx.db.assistantEvent.updateMany({
-        where: { id: { in: input }, task: { userId: ctx.userId } },
-        data: { seen: true },
-      }),
-    ),
+  seen: user.input(z.array(z.string()).max(10)).mutation(({ ctx, input }) =>
+    ctx.db.assistantEvent.updateMany({
+      where: { id: { in: input }, task: { userId: ctx.userId } },
+      data: { seen: true },
+    }),
+  ),
   add: user
     .input(z.object({ timeZone: zone, spec: goalInput }))
     .mutation(async ({ ctx, input }) => {
@@ -73,9 +80,18 @@ export const assistantRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const { action, id, version } = input;
       const userId = ctx.userId;
-      const where = { id, userId, version, expiresAt: { gt: new Date() } };
+      const where = {
+        id,
+        userId,
+        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        version,
+        expiresAt: { gt: new Date() },
+      };
       const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
-      if (current.kind === "approval")
+      if (
+        current.kind === "approval" &&
+        (action !== "cancel" || current.state !== "queued")
+      )
         throw Error("Review the exact draft instead.");
       if (action === "cancel") {
         return ctx.db.$transaction(async (tx) => {
@@ -98,6 +114,11 @@ export const assistantRouter = createTRPCRouter({
               paused: false,
             },
           });
+          if (current.kind === "approval")
+            await tx.pendingAction.updateMany({
+              where: { taskId: id, userId, status: "approved" },
+              data: { status: "canceled", resolvedAt: new Date() },
+            });
           await tx.assistantRun.updateMany({
             where: { taskId: id, endedAt: null },
             data: { state: "canceled", endedAt: new Date() },
@@ -142,6 +163,7 @@ export const assistantRouter = createTRPCRouter({
   preferences: user
     .input(
       z.object({
+        deliveryLinkId: z.string().nullable().optional(),
         notify: z.boolean().optional(),
         recall: z.boolean().optional(),
         timeZone: zone.optional(),
@@ -154,6 +176,10 @@ export const assistantRouter = createTRPCRouter({
         create: { id: userId },
         update: {},
       });
+      if (input.deliveryLinkId)
+        await ctx.db.channelLink.findFirstOrThrow({
+          where: { userId, id: input.deliveryLinkId },
+        });
       return ctx.db.userPreference.upsert({
         where: { userId },
         create: { userId, ...input },
@@ -189,11 +215,9 @@ export const assistantRouter = createTRPCRouter({
       });
       return ctx.db.assistantMemory.create({ data: { userId, ...data } });
     }),
-  forget: user
-    .input(z.string())
-    .mutation(({ ctx, input }) =>
-      ctx.db.assistantMemory.deleteMany({
-        where: { id: input, userId: ctx.userId },
-      }),
-    ),
+  forget: user.input(z.string()).mutation(({ ctx, input }) =>
+    ctx.db.assistantMemory.deleteMany({
+      where: { id: input, userId: ctx.userId },
+    }),
+  ),
 });
