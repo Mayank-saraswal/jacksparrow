@@ -33,7 +33,8 @@ it("routes generation and embeddings through Corsair with one virtual credential
         "Bearer fixture-virtual",
       );
       expect(opts.redirect).toBe("error");
-      const body = JSON.parse(String(opts.body)) as {
+      if (typeof opts.body !== "string") throw Error("Expected JSON");
+      const body = JSON.parse(opts.body) as {
         model: string;
         store?: boolean;
       };

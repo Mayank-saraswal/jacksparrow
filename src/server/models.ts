@@ -15,16 +15,20 @@ export const llm = usingGateway
     })
   : createOpenAI({ apiKey: env.OPENAI_API_KEY });
 
+function modelOverride(value?: string) {
+  const name = value?.trim();
+  return name ? name : undefined;
+}
 const fast =
-  process.env.HEDWIGS_FAST_MODEL?.trim() ||
+  modelOverride(process.env.HEDWIGS_FAST_MODEL) ??
   (usingGateway
-    ? process.env.LITELLM_MODEL?.trim() || "gpt-5.4-mini"
+    ? (modelOverride(process.env.LITELLM_MODEL) ?? "gpt-5.4-mini")
     : undefined);
 export const FAST_MODEL = fast ?? "gpt-4.1-mini";
 export const TRIAGE_MODEL = fast ?? "gpt-4o-mini";
 export const SUMMARY_MODEL = TRIAGE_MODEL;
 export const REASONING_MODEL =
-  process.env.HEDWIGS_REASONING_MODEL?.trim() ||
+  modelOverride(process.env.HEDWIGS_REASONING_MODEL) ??
   (usingGateway ? "gpt-5.6-terra" : "gpt-4.1");
 export const DRAFT_MODEL = usingGateway ? REASONING_MODEL : "gpt-4o";
 export const EMBED_MODEL = "text-embedding-3-small";
