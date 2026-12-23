@@ -3,6 +3,7 @@ import type { ToolSet } from "ai";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { resolveMailPlugin } from "@/server/mail/provider";
+import { pinnedMailbox } from "./read-grants";
 import { accountKey } from "./binding";
 
 const output = z.union([
@@ -78,6 +79,7 @@ export function gateTools(
   userId: string,
   orgId: string | null,
   readOnly: boolean,
+  accounts?: Record<string, string>,
 ) {
   const allowed: ToolSet = {};
   let budget = 10;
@@ -107,22 +109,30 @@ export function gateTools(
             });
           if (
             rule.mode === "read" &&
-            ![
-              "tasks",
-              "scheduling",
-              "connections",
-              "issues",
-              "support",
-            ].includes(rule.source)
+            ((accounts && rule.source === "tasks") ||
+              ![
+                "tasks",
+                "scheduling",
+                "connections",
+                "issues",
+                "support",
+              ].includes(rule.source))
           ) {
             const plugin =
               rule.source === "mail"
-                ? await resolveMailPlugin({ kind: "user", userId })
-                : rule.source;
-            await accountKey(
+                ? (pinnedMailbox(accounts) ??
+                  (await resolveMailPlugin({ kind: "user", userId })))
+                : rule.source === "tasks"
+                  ? accounts?.asana
+                    ? "asana"
+                    : "todoist"
+                  : rule.source;
+            const current = await accountKey(
               rule.scope === "organization" ? "org:" + orgId : userId,
               plugin,
             );
+            if (accounts && current !== accounts[plugin])
+              return { error: "Authorization changed" };
           }
           const result: unknown = await Promise.race([
             execute(input, options),

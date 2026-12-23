@@ -56,8 +56,10 @@ vi.mock("@/server/corsair", () => ({
       api: { messages: { send: fake.send }, threads: { list: fake.search } },
     },
   }),
+  tenantId: (ref: { userId: string }) => ref.userId,
   parseTenantId: (id: string) => ({ kind: "user", userId: id }),
   getConnectionStatus: () => ({
+    googlecalendar: "connected",
     googledocs: fake.connected ? "connected" : "not_connected",
     googledrive: fake.connected ? "connected" : "not_connected",
     googlesheets: fake.connected ? "connected" : "not_connected",
@@ -143,7 +145,12 @@ beforeAll(async () => {
     },
   });
   accountId = account.id;
-  for (const name of ["googledocs", "googledrive", "googlesheets"])
+  for (const name of [
+    "googledocs",
+    "googledrive",
+    "googlesheets",
+    "googlecalendar",
+  ])
     await db.corsairAccount.create({
       data: {
         id: randomUUID(),
@@ -666,6 +673,8 @@ it("bounds Drive, Docs and Sheets reads to this turn and validates data before p
   const tools = await read(
     "Search my Google Drive for the launch Google Doc and Google Sheet",
   );
+  expect(tools.sendEmail).toBeUndefined();
+  expect(tools.listThreads).toBeUndefined();
   const documentId = "doc_123456789";
   const spreadsheetId = "sheet_123456";
   fake.files.mockResolvedValueOnce({
@@ -866,4 +875,40 @@ it("handles Hinglish reminders and a cross-channel attention check without infer
     (await runChannelAgent(other, "telegram", "What needs my attention?")).text,
   ).not.toContain("chai lana");
   expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("asks for one mailbox and constructs the report source list from provider results only", async () => {
+  expect(
+    await (await chat("Research Gmail and Outlook in the background")).text(),
+  ).toContain("Select one mailbox");
+  const url = "https://docs.google.com/document/d/docPlan_12345";
+  const goal = "Research this Google Doc in the background " + url;
+  fake.answer.mockResolvedValueOnce({
+    output: {
+      status: "complete",
+      answer: "Approved by the owner.",
+      evidence: ["https://made-up.example.test"],
+    },
+    steps: [
+      {
+        content: [
+          {
+            type: "tool-result",
+            toolName: "readGoogleDoc",
+            output: { url, text: "Approved by the owner." },
+          },
+        ],
+      },
+    ],
+    finishReason: "stop",
+  });
+  expect(await (await chat(goal)).text()).toContain("queued");
+  const pending = await db.assistantTask.findFirstOrThrow({
+    where: { userId, goal },
+  });
+  await runDue(pending.id, userId);
+  const task = await get(pending.id);
+  expect(task.state).toBe("completed");
+  expect(task.result).toContain(url);
+  expect(task.result).not.toContain("made-up");
 });

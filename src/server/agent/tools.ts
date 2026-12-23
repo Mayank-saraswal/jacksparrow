@@ -4,6 +4,7 @@ import { goalInput } from "@/lib/goal";
 import { schedule } from "./goals";
 import { propose } from "./approval";
 import { workspaceReaders } from "./workspace-readers";
+import { pinnedMailbox } from "./read-grants";
 import { gateTools } from "./policy";
 import { tool } from "ai";
 import { z } from "zod";
@@ -58,6 +59,7 @@ export function buildAgentTools(
   onDraft?: (id: string) => void,
   timeZone = "UTC",
   request = "",
+  accounts?: Record<string, string>,
 ) {
   /** Inserts a pending action and returns the message the model should relay. */
   async function createPending(
@@ -142,7 +144,10 @@ export function buildAgentTools(
       }),
       execute: async ({ query }) => {
         try {
-          const provider = getMailProvider(await resolveMailPlugin(ref), ref);
+          const provider = getMailProvider(
+            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
+            ref,
+          );
           const items = await provider.listThreads(query ?? "in:inbox", 10);
           return items.map((i) => ({
             threadId: i.threadId,
@@ -162,7 +167,10 @@ export function buildAgentTools(
       inputSchema: z.object({ threadId: z.string() }),
       execute: async ({ threadId }) => {
         try {
-          const provider = getMailProvider(await resolveMailPlugin(ref), ref);
+          const provider = getMailProvider(
+            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
+            ref,
+          );
           const detail = await provider.getThreadDetail(threadId);
           return {
             subject: detail.subject,
@@ -214,7 +222,10 @@ export function buildAgentTools(
       inputSchema: z.object({ threadId: z.string() }),
       execute: async ({ threadId }) => {
         try {
-          const provider = getMailProvider(await resolveMailPlugin(ref), ref);
+          const provider = getMailProvider(
+            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
+            ref,
+          );
           const detail = await provider.getThreadDetail(threadId);
           const resolved = await resolveThreadSummary({
             userId,
@@ -676,7 +687,16 @@ export function buildAgentTools(
         provider: z.enum(["todoist", "asana"]).optional(),
       }),
       execute: async ({ provider }) => {
-        const resolved = await resolveTaskProvider(userId, provider);
+        const requested = accounts
+          ? accounts.asana
+            ? "asana"
+            : "todoist"
+          : provider;
+        if (accounts && provider && requested !== provider)
+          return { error: "Unapproved task app" };
+        const resolved = await resolveTaskProvider(userId, requested);
+        if (resolved.ok && accounts && resolved.provider.app !== requested)
+          return { error: "Task app changed" };
         if (!resolved.ok) return { error: "not-connected", plugin: "tasks" };
         try {
           return {
@@ -840,5 +860,5 @@ export function buildAgentTools(
       },
     }),
   };
-  return gateTools(tools, userId, orgId, readOnly);
+  return gateTools(tools, userId, orgId, readOnly, accounts);
 }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
 import { goalInput, zone, tomorrow, type Goal } from "@/lib/goal";
+import { reportBindings } from "./read-grants";
 import { accountKey } from "./binding";
 import type { AssistantTask } from "../../../generated/prisma";
 
@@ -148,11 +149,7 @@ export function requestedSources(text: string) {
 export async function enqueue(identity: Identity, goal: string) {
   const sources = requestedSources(goal);
   if (restrictsAccess(goal)) throw Error("Clarify scope first");
-  const accounts: Record<string, string> = {};
-  for (const source of sources) {
-    if (["googledrive", "googledocs", "googlesheets"].includes(source))
-      accounts[source] = await accountKey(identity.userId, source);
-  }
+  const accounts = await reportBindings(identity, goal, sources);
   const task = await db.assistantTask.create({
     data: {
       ...identity,

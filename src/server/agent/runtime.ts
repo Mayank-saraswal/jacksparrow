@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { accountKey } from "./binding";
+import { reportBindings } from "./read-grants";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { openai } from "@ai-sdk/openai";
@@ -32,6 +32,7 @@ async function options(
   readOnly: boolean,
   onDraft?: (id: string) => void,
   attachment?: string,
+  accounts?: Record<string, string>,
 ) {
   const { userId, workspace, conversationId } = identity;
   if (!env.OPENAI_API_KEY) throw new Error("AI unavailable");
@@ -52,8 +53,20 @@ async function options(
     onDraft,
     identity.timeZone,
     text,
+    accounts,
   );
   const sources = requestedSources(text);
+  const fileRequest = sources.some((source) =>
+    ["googledrive", "googledocs", "googlesheets"].includes(source),
+  );
+  const wantsDraft =
+    /\b(draft|send|reply|create|share|post|schedule|invite|write|save|add)\b/i.test(
+      text,
+    );
+  const wantsWatch =
+    /\b(monitor|track|watch|alert|notify|tell me when|let me know)\b/i.test(
+      text,
+    );
   for (const name of Object.keys(tools)) {
     const source = registry[name as keyof typeof registry].source;
     const reader = ["googledrive", "googledocs", "googlesheets"].includes(
@@ -61,6 +74,12 @@ async function options(
     );
     if (
       restrictsAccess(text) ||
+      (accounts && source === "gmail" && !accounts.gmail) ||
+      (fileRequest &&
+        !wantsDraft &&
+        !(name === "proposeGoal" && wantsWatch) &&
+        (registry[name as keyof typeof registry].mode === "draft" ||
+          !sources.includes(source === "gmail" ? "mail" : source))) ||
       ((readOnly || reader) &&
         !sources.includes(source === "gmail" ? "mail" : source))
     )
@@ -77,7 +96,7 @@ async function options(
     system:
       context.system +
       (readOnly
-        ? " Read-only report. Provide a concrete, evidence-based result, not a promise of later work."
+        ? " Read-only report. Provide a concrete result with observations, uncertainty and one useful next step. Do not generate URLs. Source links are attached by the server."
         : ""),
     prompt: JSON.stringify({
       untrustedContext: context.background,
@@ -106,19 +125,25 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
     grants.source !== (sources.join(", ") || "conversation only")
   )
     throw Error("Scope changed");
-  for (const source of sources) {
-    if (
-      ["googledrive", "googledocs", "googlesheets"].includes(source) &&
-      grants.accounts[source] !== (await accountKey(identity.userId, source))
-    )
-      throw Error("Reconnect and authorize the new account");
-  }
+  const current = await reportBindings(identity, goal, sources);
+  if (
+    Object.keys(current).length !== Object.keys(grants.accounts).length ||
+    Object.entries(current).some(([name, key]) => key !== grants.accounts[name])
+  )
+    throw Error("Connection changed. Authorize the report again.");
   const schema = z.object({
     status: z.enum(["complete", "blocked"]),
     answer: z.string().min(1).max(12000),
-    evidence: z.array(z.string().max(600)).max(12),
   });
-  const config = await options(identity, goal, "worker", true);
+  const config = await options(
+    identity,
+    goal,
+    "worker",
+    true,
+    undefined,
+    undefined,
+    grants.accounts,
+  );
   const result = await generateText({
     ...config,
     output: Output.object({ schema }),
@@ -141,13 +166,33 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
   )
     throw Error("Incomplete report");
   const verified = new Set<string>();
+  const links = new Set<string>();
+  const references = z.object({
+    url: z.string().optional(),
+    files: z.array(z.object({ url: z.string() })).optional(),
+  });
   for (const step of result.steps) {
     for (const part of step.content) {
       if (part.type !== "tool-result" || !(part.toolName in config.tools))
         continue;
       const rule = registry[part.toolName as keyof typeof registry];
-      if (rule?.mode === "read")
-        verified.add(rule.source === "gmail" ? "mail" : rule.source);
+      if (rule?.mode !== "read") continue;
+      verified.add(rule.source === "gmail" ? "mail" : rule.source);
+      if (["googledrive", "googledocs", "googlesheets"].includes(rule.source)) {
+        const data = references.parse(part.output);
+        for (const link of [
+          data.url,
+          ...(data.files?.map((file) => file.url) ?? []),
+        ]) {
+          if (
+            link &&
+            /^https:\/\/(?:docs\.google\.com\/(?:document|spreadsheets)\/d\/|drive\.google\.com\/open\?id=)[a-zA-Z0-9_-]{8,180}$/.test(
+              link,
+            )
+          )
+            links.add(link);
+        }
+      }
     }
   }
   if (requestedSources(goal).some((source) => !verified.has(source)))
@@ -155,8 +200,12 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
   return (
     outcome.answer +
     (verified.size ? "\n\nChecked " + [...verified].join(", ") : "") +
-    (outcome.evidence.length
-      ? "\n\nSources\n" + outcome.evidence.map((item) => "- " + item).join("\n")
+    (links.size
+      ? "\n\nSources\n" +
+        [...links]
+          .slice(0, 12)
+          .map((link) => "- " + link)
+          .join("\n")
       : "")
   );
 }
@@ -321,9 +370,11 @@ export async function turn(args: {
     try {
       await enqueue(identity, text);
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Select "))
+        return reply(error.message + ". Which should I use for this report?");
       if (error instanceof Error && error.message.startsWith("Reconnect "))
         return reply(
-          "Connect the requested Google apps in Connectors, then ask again. No report was started.",
+          "Connect the requested apps in Connectors, then ask again. No report was started.",
         );
       throw error;
     }
