@@ -49,6 +49,7 @@ describe("syncItemToPreview", () => {
   it("maps a populated row", () => {
     const p = syncItemToPreview(base, { label: "urgent", reason: "VIP" });
     expect(p).toEqual({
+      aiTldr: null,
       threadId: "thread_1",
       subject: "Quarterly review",
       snippet: "Let's sync on numbers",

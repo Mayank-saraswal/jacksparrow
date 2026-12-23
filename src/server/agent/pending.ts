@@ -118,13 +118,13 @@ export async function executePendingAction(
   userId: string,
   kind: string,
   payload: unknown,
-  actionId:string,
+  actionId: string,
 ): Promise<{ summary: string }> {
   const tenant = getTenant(userId);
 
   switch (kind) {
     case "send_email": {
-      const res = await sendEmail(userId, payload,actionId);
+      const res = await sendEmail(userId, payload, actionId);
       return { summary: res.summary };
     }
     case "create_event": {
@@ -203,8 +203,7 @@ export async function executePendingAction(
           attendees: p.attendees.map((email) => ({ email })),
         },
       });
-      const suffix =
-        p.meetingProvider === "zoom" ? " with zoom link" : "";
+      const suffix = p.meetingProvider === "zoom" ? " with zoom link" : "";
       return { summary: `Created event "${p.summary}"${suffix}` };
     }
     case "delete_event": {
@@ -374,7 +373,9 @@ export async function executePendingAction(
         name: "thread/snooze.created",
         data: { snoozeId: row.id, userId },
       });
-      return { summary: `Snoozed until ${new Date(p.snoozeUntil).toISOString()}` };
+      return {
+        summary: `Snoozed until ${new Date(p.snoozeUntil).toISOString()}`,
+      };
     }
     case "schedule_send": {
       const p = scheduleSendSchema.parse(payload);
@@ -392,7 +393,7 @@ export async function executePendingAction(
       const row = await db.scheduledEmail.create({
         data: {
           userId,
-          binding:await accountKey(userId,"gmail"),
+          binding: await accountKey(userId, "gmail"),
           draftPayload: draft,
           sendAt,
           status: "scheduled",
@@ -420,11 +421,15 @@ export async function executePendingAction(
         associations: contactId ? { contactIds: [contactId] } : {},
         metadata: { body: `${p.subject}\n\n${p.body}`.slice(0, 65000) },
       });
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.crm_logged", {
-        targetType: "hubspot_contact",
-        targetId: p.contactEmail,
-        meta: { threadId: p.threadId },
-      });
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.crm_logged",
+        {
+          targetType: "hubspot_contact",
+          targetId: p.contactEmail,
+          meta: { threadId: p.threadId },
+        },
+      );
       return { summary: `Logged email to HubSpot contact ${p.contactEmail}` };
     }
     case "hubspot_create_task": {
@@ -447,10 +452,14 @@ export async function executePendingAction(
           status: "NOT_STARTED",
         },
       });
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.task_created", {
-        targetType: "hubspot_contact",
-        targetId: p.contactEmail,
-      });
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.task_created",
+        {
+          targetType: "hubspot_contact",
+          targetId: p.contactEmail,
+        },
+      );
       return { summary: `Created HubSpot task "${p.title}"` };
     }
     case "notion_create_page": {
@@ -500,10 +509,14 @@ export async function executePendingAction(
         priority: p.priority,
         assigneeId: p.assigneeId,
       });
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.issue_created", {
-        targetType: "linear_issue",
-        targetId: created.identifier ?? created.id,
-      });
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.issue_created",
+        {
+          targetType: "linear_issue",
+          targetId: created.identifier ?? created.id,
+        },
+      );
       return {
         summary: `Created Linear issue "${p.title}"${
           created.identifier ? ` (${created.identifier})` : ""
@@ -522,10 +535,14 @@ export async function executePendingAction(
         issueType: p.issueType,
         assigneeId: p.assigneeId,
       });
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.issue_created", {
-        targetType: "jira_issue",
-        targetId: created.identifier ?? created.id,
-      });
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.issue_created",
+        {
+          targetType: "jira_issue",
+          targetId: created.identifier ?? created.id,
+        },
+      );
       return {
         summary: `Created Jira issue "${p.summary}"${
           created.identifier ? ` (${created.identifier})` : ""
@@ -586,11 +603,17 @@ export async function executePendingAction(
           },
         });
       }
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.ticket_created", {
-        targetType: `${resolved.provider.desk}_ticket`,
-        targetId: result.id,
-      });
-      return { summary: `Created ${resolved.provider.desk} ticket ${result.id}` };
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.ticket_created",
+        {
+          targetType: `${resolved.provider.desk}_ticket`,
+          targetId: result.id,
+        },
+      );
+      return {
+        summary: `Created ${resolved.provider.desk} ticket ${result.id}`,
+      };
     }
     case "support_reply_ticket": {
       const p = supportReplyTicketSchema.parse(payload);
@@ -602,10 +625,14 @@ export async function executePendingAction(
         body: p.body,
         public: p.public,
       });
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.ticket_updated", {
-        targetType: `${resolved.provider.desk}_ticket_reply`,
-        targetId: p.ticketId,
-      });
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.ticket_updated",
+        {
+          targetType: `${resolved.provider.desk}_ticket_reply`,
+          targetId: p.ticketId,
+        },
+      );
       return {
         summary: `${p.public ? "Replied to" : "Noted on"} ${resolved.provider.desk} ticket ${p.ticketId}`,
       };
@@ -621,11 +648,17 @@ export async function executePendingAction(
         assigneeId: p.assigneeId,
         priority: p.priority,
       });
-      audit({ userId, orgId: p.orgId, actorType: "agent" }, "integration.ticket_updated", {
-        targetType: `${resolved.provider.desk}_ticket_update`,
-        targetId: p.ticketId,
-      });
-      return { summary: `Updated ${resolved.provider.desk} ticket ${p.ticketId}` };
+      audit(
+        { userId, orgId: p.orgId, actorType: "agent" },
+        "integration.ticket_updated",
+        {
+          targetType: `${resolved.provider.desk}_ticket_update`,
+          targetId: p.ticketId,
+        },
+      );
+      return {
+        summary: `Updated ${resolved.provider.desk} ticket ${p.ticketId}`,
+      };
     }
     default:
       throw new Error(`Unknown pending action kind: ${kind}`);

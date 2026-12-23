@@ -14,27 +14,37 @@ const isProtectedRoute = createRouteMatcher([
   "/team(.*)",
   "/settings(.*)",
   "/dashboard(.*)",
-  "/activity(.*)", "/automations(.*)", "/subscriptions(.*)",
+  "/activity(.*)",
+  "/automations(.*)",
+  "/subscriptions(.*)",
   "/inbox(.*)",
   "/calendar(.*)",
   "/scheduled(.*)",
 ]);
 
-export default clerkMiddleware(async (auth, req) => {
-  if (isProtectedRoute(req)) {
-    await auth.protect();
-    
-    // Force organization creation
-    const { orgId } = await auth();
-    if (!orgId && !/^\/(dashboard|activity|automations|subscriptions|settings$)/.test(req.nextUrl.pathname)) {
-      const onboardingUrl = new URL("/onboarding", req.url);
-      return NextResponse.redirect(onboardingUrl);
+export default clerkMiddleware(
+  async (auth, req) => {
+    if (isProtectedRoute(req)) {
+      await auth.protect();
+
+      // Force organization creation
+      const { orgId } = await auth();
+      if (
+        !orgId &&
+        !/^\/(dashboard|activity|automations|subscriptions|settings$)/.test(
+          req.nextUrl.pathname,
+        )
+      ) {
+        const onboardingUrl = new URL("/onboarding", req.url);
+        return NextResponse.redirect(onboardingUrl);
+      }
     }
-  }
-}, {
-  publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim(),
-  secretKey: process.env.CLERK_SECRET_KEY?.trim(),
-});
+  },
+  {
+    publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim(),
+    secretKey: process.env.CLERK_SECRET_KEY?.trim(),
+  },
+);
 
 export const config = {
   matcher: [

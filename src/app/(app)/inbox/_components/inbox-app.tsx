@@ -9,11 +9,7 @@ import { PencilSimple, ArrowClockwise, Clock } from "@phosphor-icons/react";
 import { api, type RouterOutputs } from "@/trpc/react";
 import { useRealtimeSync } from "@/hooks/use-realtime-sync";
 import { cn } from "@/lib/utils";
-import {
-  matchesKey,
-  resolveKey,
-  isEditableTarget,
-} from "@/lib/shortcuts";
+import { matchesKey, resolveKey, isEditableTarget } from "@/lib/shortcuts";
 import { DEFAULT_SPLITS, OTHER_SPLIT_ID } from "@/lib/split-rules";
 import { Button } from "@/components/ui/button";
 import { ThreadList } from "./thread-list";
@@ -103,7 +99,9 @@ export function InboxApp() {
 
   const splitRules = React.useMemo(
     () =>
-      [...(splitsQuery.data ?? DEFAULT_SPLITS)].sort((a, b) => a.order - b.order),
+      [...(splitsQuery.data ?? DEFAULT_SPLITS)].sort(
+        (a, b) => a.order - b.order,
+      ),
     [splitsQuery.data],
   );
 
@@ -262,7 +260,8 @@ export function InboxApp() {
 
       if (k("next_thread")) {
         e.preventDefault();
-        const target = visible[Math.min(idx + 1, visible.length - 1)] ?? visible[0];
+        const target =
+          visible[Math.min(idx + 1, visible.length - 1)] ?? visible[0];
         if (target) handleSelect(target.threadId);
       } else if (k("prev_thread")) {
         e.preventDefault();
@@ -358,7 +357,7 @@ export function InboxApp() {
     <div className="flex h-[calc(100vh-3rem)] flex-col">
       <SuggestionBanner />
       {/* Toolbar */}
-      <div className="flex items-center justify-between border-b border-border px-4 py-2">
+      <div className="border-border flex items-center justify-between border-b px-4 py-2">
         <div className="inline-flex h-8 items-center gap-0.5 overflow-x-auto">
           {tabs.map((t) => (
             <button
@@ -368,12 +367,12 @@ export function InboxApp() {
                 "inline-flex h-8 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs font-medium transition-colors",
                 activeSplit === t.id
                   ? "border-primary text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
+                  : "text-muted-foreground hover:text-foreground border-transparent",
               )}
             >
               {t.name}
               {countFor(t.id) > 0 && (
-                <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">
+                <span className="bg-muted rounded-full px-1.5 text-[10px] tabular-nums">
                   {countFor(t.id)}
                 </span>
               )}
@@ -381,7 +380,7 @@ export function InboxApp() {
           ))}
           <Link
             href="/settings#splits"
-            className="ml-1 shrink-0 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground ml-1 shrink-0 px-2 text-[11px]"
           >
             Manage
           </Link>
@@ -407,7 +406,11 @@ export function InboxApp() {
             />
             Refresh
           </Button>
-          <Button size="sm" className="rounded-full" onClick={() => setCompose({ open: true })}>
+          <Button
+            size="sm"
+            className="rounded-full"
+            onClick={() => setCompose({ open: true })}
+          >
             <PencilSimple weight="fill" /> Compose
           </Button>
         </div>
@@ -416,18 +419,20 @@ export function InboxApp() {
       {/* Three panes */}
       <div className="flex min-h-0 flex-1">
         {/* Thread list */}
-        <div className="w-80 shrink-0 overflow-y-auto border-r border-border">
+        <div className="border-border w-80 shrink-0 overflow-y-auto border-r">
           {showBackfillNotice ? (
             <div className="flex flex-col items-center gap-2 p-8 text-center">
-              <p className="text-xs text-muted-foreground">
+              <p className="text-muted-foreground text-xs">
                 Your inbox hasn&apos;t finished syncing yet.
               </p>
               <Button asChild size="sm" variant="outline">
-                <Link href="/integrations" prefetch={true}>Go to integrations</Link>
+                <Link href="/integrations" prefetch={true}>
+                  Go to integrations
+                </Link>
               </Button>
             </div>
           ) : visible.length === 0 && !threadsQuery.isLoading ? (
-            <div className="p-6 text-center text-xs text-muted-foreground">
+            <div className="text-muted-foreground p-6 text-center text-xs">
               Nothing here right now.
             </div>
           ) : (
@@ -459,11 +464,11 @@ export function InboxApp() {
         </div>
 
         {/* Right rail (stub) */}
-        <aside className="hidden w-64 shrink-0 border-l border-border p-4 lg:block">
-          <p className="font-mono text-[11px] tracking-[0.18em] text-muted-foreground uppercase">
+        <aside className="border-border hidden w-64 shrink-0 border-l p-4 lg:block">
+          <p className="text-muted-foreground font-mono text-[11px] tracking-[0.18em] uppercase">
             Details
           </p>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="text-muted-foreground mt-2 text-xs">
             Contact and context details will appear here.
           </p>
         </aside>

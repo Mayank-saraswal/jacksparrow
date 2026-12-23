@@ -1,99 +1,255 @@
 import { z } from "zod";
-import {createHash} from "node:crypto";
+import { createHash } from "node:crypto";
 import { inngest } from "../client";
-import {db} from "@/server/db";
-import {report} from "@/server/agent/runtime";
-import {day,settle} from "@/server/agent/goals";
-import {goalInput,localParts,renewal} from "@/lib/goal";
-import type {AssistantTask,Prisma} from "../../../generated/prisma";
+import { db } from "@/server/db";
+import { report } from "@/server/agent/runtime";
+import { day, settle } from "@/server/agent/goals";
+import { goalInput, localParts, renewal } from "@/lib/goal";
+import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
-function due(now:Date):Prisma.AssistantTaskWhereInput{
- return {paused:false,expiresAt:{gt:now},OR:[
-   {state:{in:["queued","waiting_for_event"]},wakeAt:{lte:now}},
-   {state:{in:["running","verifying"]},leaseUntil:{lte:now},kind:{not:"approval"}}
- ]};
+function due(now: Date): Prisma.AssistantTaskWhereInput {
+  return {
+    paused: false,
+    expiresAt: { gt: now },
+    OR: [
+      { state: { in: ["queued", "waiting_for_event"] }, wakeAt: { lte: now } },
+      {
+        state: { in: ["running", "verifying"] },
+        leaseUntil: { lte: now },
+        kind: { not: "approval" },
+      },
+    ],
+  };
 }
-async function checkOpening(task:AssistantTask){
- const {company,jobId}=goalInput.parse(task.scope);
- if(!company||!jobId)throw Error("Incomplete scope");
- const url="https://boards-api.greenhouse.io/v1/boards/"+company+"/jobs/"+jobId;
- const res=await fetch(url,{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
- const baseline=(task.scope as Record<string,string>).baseline;
- if(res.status===404)return {message:baseline?"This opening is no longer listed. "+url:"I couldn’t locate this opening. Check its URL.",closed:true};
- if(!res.ok)throw Error("Provider unavailable");
- const item=z.object({id:z.number(),title:z.string().max(300),location:z.object({name:z.string().max(300)}),content:z.string().max(500000).optional()}).parse(await res.json());
- if(String(item.id)!==jobId)throw Error("Wrong opening");
- const hash=createHash("sha256").update(JSON.stringify(item)).digest("hex");
- return {baseline:hash,message:baseline && baseline!==hash?"Opening updated · "+item.title+" · "+item.location.name+" https://boards.greenhouse.io/"+company+"/jobs/"+jobId:null,closed:false};
-}
-
-export async function runDue(id:string,userId:string){
- const now=new Date();
- const task=await db.$transaction(async tx=>{
-   const claim=await tx.assistantTask.updateMany({where:{id,userId,...due(now)},data:{
-     state:"running",attempts:{increment:1},version:{increment:1},leaseUntil:new Date(now.getTime()+120000)
-   }});
-   if(!claim.count)return null;
-   const row=await tx.assistantTask.findUniqueOrThrow({where:{id}});
-   await tx.assistantRun.updateMany({where:{taskId:id,endedAt:null},data:{state:"failed",endedAt:now}});
-   await tx.assistantRun.create({data:{taskId:id,state:"running",attempt:row.attempts}});
-   return row;
- });
- if(!task)return "skipped";
- if(task.attempts>task.budget)return settle(task,"failed","Check limit reached.","budget");
- let result:string|null=task.goal;
- let wakeAt:Date|null=null;
- let baseline:string|undefined;
- try{
-   if(task.kind==="work"){
-     result=await report({userId,conversationId:task.conversationId??undefined,workspace:task.workspace,timeZone:task.timeZone},task.goal);
-   }else{
-    const scope=goalInput.parse(task.scope);
-    if(task.kind==="opening"){
-      const update=await checkOpening(task);
-      result=update.message;baseline=update.baseline;
-      if(!update.closed)wakeAt=new Date(Date.now()+day);
-    }else if(task.kind==="subscription"){
-      const p=localParts(now,task.timeZone);
-      wakeAt=renewal(p.year,p.month,scope.at!,task.timeZone);
-      result=task.goal+" renews today · $"+(scope.cents!/100).toFixed(2);
-    }else if(task.kind==="reminder"){
-      result="Reminder · "+task.goal;
-      if(scope.everyHours)wakeAt=new Date(Date.now()+scope.everyHours*3600000);
-    }else throw Error("Unsupported wake");
-   }
- }catch{
-   if(task.attempts>=Math.min(3,task.budget) || task.kind==="opening"){
-     return settle(task,"failed","I couldn’t verify the result. Check the source and permissions.","blocked");
-   }
-   return settle(task,"waiting_for_event",null,"retry",new Date(Date.now()+60000*task.attempts));
- }
- if(wakeAt && (wakeAt>=task.expiresAt || task.attempts>=task.budget))wakeAt=null;
- const verified=await db.assistantTask.updateMany({where:{id,userId,state:"running",version:task.version,paused:false},data:{state:"verifying"}});
- if(!verified.count)return "superseded";
- return settle({...task,state:"verifying"},wakeAt?"waiting_for_event":"completed",result,"wake:"+task.attempts,wakeAt,baseline);
+async function checkOpening(task: AssistantTask) {
+  const { company, jobId } = goalInput.parse(task.scope);
+  if (!company || !jobId) throw Error("Incomplete scope");
+  const url =
+    "https://boards-api.greenhouse.io/v1/boards/" + company + "/jobs/" + jobId;
+  const res = await fetch(url, {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+  });
+  const baseline = (task.scope as Record<string, string>).baseline;
+  if (res.status === 404)
+    return {
+      message: baseline
+        ? "This opening is no longer listed. " + url
+        : "I couldn’t locate this opening. Check its URL.",
+      closed: true,
+    };
+  if (!res.ok) throw Error("Provider unavailable");
+  const item = z
+    .object({
+      id: z.number(),
+      title: z.string().max(300),
+      location: z.object({ name: z.string().max(300) }),
+      content: z.string().max(500000).optional(),
+    })
+    .parse(await res.json());
+  if (String(item.id) !== jobId) throw Error("Wrong opening");
+  const hash = createHash("sha256").update(JSON.stringify(item)).digest("hex");
+  return {
+    baseline: hash,
+    message:
+      baseline && baseline !== hash
+        ? "Opening updated · " +
+          item.title +
+          " · " +
+          item.location.name +
+          " https://boards.greenhouse.io/" +
+          company +
+          "/jobs/" +
+          jobId
+        : null,
+    closed: false,
+  };
 }
 
-export const wakeAssistant=inngest.createFunction({
- id:"assistant-wake",retries:2,concurrency:{limit:2,key:"event.data.userId"},triggers:{event:"assistant/wake"}
-},async({event,step})=>{
- const {id,userId}=z.object({id:z.string(),userId:z.string()}).parse(event.data);
- return step.run("claim-and-verify",()=>runDue(id,userId));
-});
-
-export async function sweep(){
- const now=new Date();
- await db.$transaction([
-  db.assistantTask.updateMany({where:{expiresAt:{lte:now},state:{in:["queued","running","waiting_for_approval","waiting_for_event"]}},data:{state:"canceled",result:"Expired",version:{increment:1}}}),
-  db.pendingAction.updateMany({where:{status:"pending",expiresAt:{lte:now}},data:{status:"expired",resolvedAt:now}}),
-  db.assistantTask.updateMany({where:{kind:"approval",state:"verifying",updatedAt:{lt:new Date(Date.now()-300000)}},data:{state:"failed",result:"Outcome uncertain. Check the provider before retrying."}}),
-  db.pendingAction.updateMany({where:{status:"executing",claimedAt:{lt:new Date(Date.now()-300000)}},data:{status:"uncertain",resolvedAt:now}})
- ]);
- return db.assistantTask.findMany({where:due(now),select:{id:true,userId:true},orderBy:{wakeAt:"asc"},take:200});
+export async function runDue(id: string, userId: string) {
+  const now = new Date();
+  const task = await db.$transaction(async (tx) => {
+    const claim = await tx.assistantTask.updateMany({
+      where: { id, userId, ...due(now) },
+      data: {
+        state: "running",
+        attempts: { increment: 1 },
+        version: { increment: 1 },
+        leaseUntil: new Date(now.getTime() + 120000),
+      },
+    });
+    if (!claim.count) return null;
+    const row = await tx.assistantTask.findUniqueOrThrow({ where: { id } });
+    await tx.assistantRun.updateMany({
+      where: { taskId: id, endedAt: null },
+      data: { state: "failed", endedAt: now },
+    });
+    await tx.assistantRun.create({
+      data: { taskId: id, state: "running", attempt: row.attempts },
+    });
+    return row;
+  });
+  if (!task) return "skipped";
+  if (task.attempts > task.budget)
+    return settle(task, "failed", "Check limit reached.", "budget");
+  let result: string | null = task.goal;
+  let wakeAt: Date | null = null;
+  let baseline: string | undefined;
+  try {
+    if (task.kind === "work") {
+      result = await report(
+        {
+          userId,
+          conversationId: task.conversationId ?? undefined,
+          workspace: task.workspace,
+          timeZone: task.timeZone,
+        },
+        task.goal,
+      );
+    } else {
+      const scope = goalInput.parse(task.scope);
+      if (task.kind === "opening") {
+        const update = await checkOpening(task);
+        result = update.message;
+        baseline = update.baseline;
+        if (!update.closed) wakeAt = new Date(Date.now() + day);
+      } else if (task.kind === "subscription") {
+        const p = localParts(now, task.timeZone);
+        wakeAt = renewal(p.year, p.month, scope.at!, task.timeZone);
+        result =
+          task.goal + " renews today · $" + (scope.cents! / 100).toFixed(2);
+      } else if (task.kind === "reminder") {
+        result = "Reminder · " + task.goal;
+        if (scope.everyHours)
+          wakeAt = new Date(Date.now() + scope.everyHours * 3600000);
+      } else throw Error("Unsupported wake");
+    }
+  } catch {
+    if (task.attempts >= Math.min(3, task.budget) || task.kind === "opening") {
+      return settle(
+        task,
+        "failed",
+        "I couldn’t verify the result. Check the source and permissions.",
+        "blocked",
+      );
+    }
+    return settle(
+      task,
+      "waiting_for_event",
+      null,
+      "retry",
+      new Date(Date.now() + 60000 * task.attempts),
+    );
+  }
+  if (wakeAt && (wakeAt >= task.expiresAt || task.attempts >= task.budget))
+    wakeAt = null;
+  const verified = await db.assistantTask.updateMany({
+    where: {
+      id,
+      userId,
+      state: "running",
+      version: task.version,
+      paused: false,
+    },
+    data: { state: "verifying" },
+  });
+  if (!verified.count) return "superseded";
+  return settle(
+    { ...task, state: "verifying" },
+    wakeAt ? "waiting_for_event" : "completed",
+    result,
+    "wake:" + task.attempts,
+    wakeAt,
+    baseline,
+  );
 }
-export const assistantClock=inngest.createFunction({id:"assistant-clock",triggers:{cron:"* * * * *"}},async({step})=>{
- const tasks=await step.run("due",sweep);
- if(tasks.length)await step.sendEvent("resume",tasks.map(data=>({name:"assistant/wake",data})));
- const mail=await step.run("unsent",()=>db.scheduledEmail.findMany({where:{status:"scheduled",sendAt:{lte:new Date()}},take:100,select:{id:true,userId:true}}));
- if(mail.length)await step.sendEvent("recover-scheduled",mail.map(row=>({name:"email/scheduled.send",data:{scheduledId:row.id,userId:row.userId}})));
-});
+
+export const wakeAssistant = inngest.createFunction(
+  {
+    id: "assistant-wake",
+    retries: 2,
+    concurrency: { limit: 2, key: "event.data.userId" },
+    triggers: { event: "assistant/wake" },
+  },
+  async ({ event, step }) => {
+    const { id, userId } = z
+      .object({ id: z.string(), userId: z.string() })
+      .parse(event.data);
+    return step.run("claim-and-verify", () => runDue(id, userId));
+  },
+);
+
+export async function sweep() {
+  const now = new Date();
+  await db.$transaction([
+    db.assistantTask.updateMany({
+      where: {
+        expiresAt: { lte: now },
+        state: {
+          in: [
+            "queued",
+            "running",
+            "waiting_for_approval",
+            "waiting_for_event",
+          ],
+        },
+      },
+      data: { state: "canceled", result: "Expired", version: { increment: 1 } },
+    }),
+    db.pendingAction.updateMany({
+      where: { status: "pending", expiresAt: { lte: now } },
+      data: { status: "expired", resolvedAt: now },
+    }),
+    db.assistantTask.updateMany({
+      where: {
+        kind: "approval",
+        state: "verifying",
+        updatedAt: { lt: new Date(Date.now() - 300000) },
+      },
+      data: {
+        state: "failed",
+        result: "Outcome uncertain. Check the provider before retrying.",
+      },
+    }),
+    db.pendingAction.updateMany({
+      where: {
+        status: "executing",
+        claimedAt: { lt: new Date(Date.now() - 300000) },
+      },
+      data: { status: "uncertain", resolvedAt: now },
+    }),
+  ]);
+  return db.assistantTask.findMany({
+    where: due(now),
+    select: { id: true, userId: true },
+    orderBy: { wakeAt: "asc" },
+    take: 200,
+  });
+}
+export const assistantClock = inngest.createFunction(
+  { id: "assistant-clock", triggers: { cron: "* * * * *" } },
+  async ({ step }) => {
+    const tasks = await step.run("due", sweep);
+    if (tasks.length)
+      await step.sendEvent(
+        "resume",
+        tasks.map((data) => ({ name: "assistant/wake", data })),
+      );
+    const mail = await step.run("unsent", () =>
+      db.scheduledEmail.findMany({
+        where: { status: "scheduled", sendAt: { lte: new Date() } },
+        take: 100,
+        select: { id: true, userId: true },
+      }),
+    );
+    if (mail.length)
+      await step.sendEvent(
+        "recover-scheduled",
+        mail.map((row) => ({
+          name: "email/scheduled.send",
+          data: { scheduledId: row.id, userId: row.userId },
+        })),
+      );
+  },
+);

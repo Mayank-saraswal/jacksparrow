@@ -10,7 +10,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif,
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
@@ -59,7 +60,7 @@
 
 :root {
   /* Warm off-white "loading" background instead of stark white, brand-matched. */
-  --background: oklch(98.81% 0.000 0);
+  --background: oklch(98.81% 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(0.985 0.008 74);
   --card-foreground: oklch(0.145 0 0);
@@ -139,8 +140,7 @@
   html {
     @apply font-sans;
   }
-} 
-
+}
 
 /* ── Landing page animations (Firecrawl-style) ─────────────────────────────── */
 @keyframes js-marquee {
@@ -195,7 +195,11 @@
       linear-gradient(to right, var(--border) 1px, transparent 1px),
       linear-gradient(to bottom, var(--border) 1px, transparent 1px);
     background-size: 56px 56px;
-    -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black, transparent);
+    -webkit-mask-image: radial-gradient(
+      ellipse 70% 60% at 50% 0%,
+      black,
+      transparent
+    );
     mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black, transparent);
   }
 }
@@ -229,17 +233,24 @@
       linear-gradient(to bottom, var(--border) 1px, transparent 1px);
     background-size: 101px 101px;
     background-position: center top;
-    -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 35%, black, transparent 78%);
-    mask-image: radial-gradient(ellipse 75% 70% at 50% 35%, black, transparent 78%);
+    -webkit-mask-image: radial-gradient(
+      ellipse 75% 70% at 50% 35%,
+      black,
+      transparent 78%
+    );
+    mask-image: radial-gradient(
+      ellipse 75% 70% at 50% 35%,
+      black,
+      transparent 78%
+    );
   }
   /* Soft warm "sunrise" glow behind the hero headline. */
   .fc-sunrise {
-    background:
-      radial-gradient(
-        ellipse 60% 50% at 50% 0%,
-        color-mix(in oklch, var(--primary) 18%, transparent),
-        transparent 70%
-      );
+    background: radial-gradient(
+      ellipse 60% 50% at 50% 0%,
+      color-mix(in oklch, var(--primary) 18%, transparent),
+      transparent 70%
+    );
   }
   /* Inset gloss + drop shadow matching the reference flame button. */
   .fc-cta {
@@ -250,10 +261,18 @@
   }
   /* Minimal rose/peach gradient card background */
   .fc-card-gradient {
-    background: linear-gradient(180deg, #ffffff 0%, oklch(97.1% 0.013 17.38) 100%);
+    background: linear-gradient(
+      180deg,
+      #ffffff 0%,
+      oklch(97.1% 0.013 17.38) 100%
+    );
   }
   .dark .fc-card-gradient {
-    background: linear-gradient(180deg, oklch(0.205 0 0) 0%, oklch(0.15 0 0) 100%);
+    background: linear-gradient(
+      180deg,
+      oklch(0.205 0 0) 0%,
+      oklch(0.15 0 0) 100%
+    );
   }
 }
 :root:not(.dark) {
@@ -264,14 +283,48 @@
   --muted-foreground: #686860;
   --primary: #d74a10;
 }
-.dark {color-scheme: dark;}
-button:not(:disabled),select {cursor:pointer}
-button:focus-visible,a:focus-visible { outline:2px solid var(--ring);outline-offset:3px }
-.prose-answer { overflow-wrap:anywhere; line-height:1.75; }
-.prose-answer :is(p,li,pre,table,h1,h2,h3) { margin-block:.55em }
-.prose-answer :is(h1,h2,h3) { font-weight:600;font-size:1.1em }
-.prose-answer :is(ul,ol) {list-style:revert;padding-left:1.35em}
-.prose-answer a { color:var(--primary); text-decoration:underline }
-.prose-answer pre { overflow:auto;padding:1em;background:var(--muted);border-radius:12px }
-.prose-answer table { display:block;overflow:auto }
-.prose-answer :is(td,th) { padding:.5em 1em;border:1px solid var(--border); }
+.dark {
+  color-scheme: dark;
+}
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.prose-answer {
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+}
+.prose-answer :is(p, li, pre, table, h1, h2, h3) {
+  margin-block: 0.55em;
+}
+.prose-answer :is(h1, h2, h3) {
+  font-weight: 600;
+  font-size: 1.1em;
+}
+.prose-answer :is(ul, ol) {
+  list-style: revert;
+  padding-left: 1.35em;
+}
+.prose-answer a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.prose-answer pre {
+  overflow: auto;
+  padding: 1em;
+  background: var(--muted);
+  border-radius: 12px;
+}
+.prose-answer table {
+  display: block;
+  overflow: auto;
+}
+.prose-answer :is(td, th) {
+  padding: 0.5em 1em;
+  border: 1px solid var(--border);
+}

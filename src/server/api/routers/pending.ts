@@ -3,7 +3,7 @@ import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { decide, replaceEmail } from "@/server/agent/approval";
 import { accountLabel } from "@/server/agent/binding";
 import { summarizePendingAction } from "@/server/agent/pending";
-const target=protectedProcedure.input(z.object({id:z.string()}));
+const target = protectedProcedure.input(z.object({ id: z.string() }));
 export const pendingRouter = createTRPCRouter({
   list: protectedProcedure.query(async ({ ctx }) => {
     const rows = await ctx.db.pendingAction.findMany({
@@ -16,7 +16,10 @@ export const pendingRouter = createTRPCRouter({
       channel: r.channel,
       draftPayload: r.draftPayload,
       summary: summarizePendingAction(r.kind, r.draftPayload),
-      createdAt:r.createdAt,expiresAt:r.expiresAt,conversationId:r.conversationId,account:accountLabel(r.binding),
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      conversationId: r.conversationId,
+      account: accountLabel(r.binding),
     }));
   }),
 
@@ -26,8 +29,15 @@ export const pendingRouter = createTRPCRouter({
     });
   }),
 
-
- approve:target.mutation(({ctx,input})=>decide(ctx.userId,input.id,"approve")),
- reject:target.mutation(({ctx,input})=>decide(ctx.userId,input.id,"reject")),
- updateDraft:target.input(z.object({draftPayload:z.record(z.string(),z.unknown())})).mutation(({ctx,input})=>replaceEmail(ctx.userId,input.id,input.draftPayload))
+  approve: target.mutation(({ ctx, input }) =>
+    decide(ctx.userId, input.id, "approve"),
+  ),
+  reject: target.mutation(({ ctx, input }) =>
+    decide(ctx.userId, input.id, "reject"),
+  ),
+  updateDraft: target
+    .input(z.object({ draftPayload: z.record(z.string(), z.unknown()) }))
+    .mutation(({ ctx, input }) =>
+      replaceEmail(ctx.userId, input.id, input.draftPayload),
+    ),
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import {usePathname} from "next/navigation";
+import { usePathname } from "next/navigation";
 import * as React from "react";
 import { Sparkle, Tray } from "@phosphor-icons/react";
 
@@ -10,7 +10,7 @@ import { ChatPanel } from "./chat-panel";
 import { PendingTray } from "./pending-tray";
 
 export function AgentDock() {
-  const pathname=usePathname();
+  const pathname = usePathname();
   const utils = api.useUtils();
   const [chatOpen, setChatOpen] = React.useState(false);
   const [trayOpen, setTrayOpen] = React.useState(false);
@@ -33,24 +33,33 @@ export function AgentDock() {
 
   return (
     <>
-      {!/^\/(dashboard|activity|automations|subscriptions)/.test(pathname)&&<div id="tour-dock" className="fixed right-4 bottom-4 z-40 flex items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          className="relative rounded-full"
-          onClick={() => setTrayOpen(true)}
+      {!/^\/(dashboard|activity|automations|subscriptions)/.test(pathname) && (
+        <div
+          id="tour-dock"
+          className="fixed right-4 bottom-4 z-40 flex items-center gap-2"
         >
-          <Tray /> Pending
-          {n > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
-              {n}
-            </span>
-          )}
-        </Button>
-        <Button size="sm" className="rounded-full" onClick={() => setChatOpen(true)}>
-          <Sparkle weight="fill" /> Ask AI
-        </Button>
-      </div>}
+          <Button
+            variant="outline"
+            size="sm"
+            className="relative rounded-full"
+            onClick={() => setTrayOpen(true)}
+          >
+            <Tray /> Pending
+            {n > 0 && (
+              <span className="bg-primary text-primary-foreground absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full text-[10px] font-semibold">
+                {n}
+              </span>
+            )}
+          </Button>
+          <Button
+            size="sm"
+            className="rounded-full"
+            onClick={() => setChatOpen(true)}
+          >
+            <Sparkle weight="fill" /> Ask AI
+          </Button>
+        </div>
+      )}
 
       <ChatPanel
         open={chatOpen}

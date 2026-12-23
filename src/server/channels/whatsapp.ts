@@ -40,7 +40,10 @@ async function send(payload: Record<string, unknown>): Promise<void> {
   });
 }
 
-export async function sendWhatsappText(to: string, body: string): Promise<void> {
+export async function sendWhatsappText(
+  to: string,
+  body: string,
+): Promise<void> {
   await send({ to, type: "text", text: { body: body.slice(0, 4096) } });
 }
 
@@ -57,9 +60,18 @@ export async function sendWhatsappApproval(
       body: { text: body.slice(0, 1024) },
       action: {
         buttons: [
-          { type: "reply", reply: { id: `approve:${actionId}`, title: "Approve" } },
-          { type: "reply", reply: { id: `edit:${actionId}`, title: "Edit in app" } },
-          { type: "reply", reply: { id: `reject:${actionId}`, title: "Reject" } },
+          {
+            type: "reply",
+            reply: { id: `approve:${actionId}`, title: "Approve" },
+          },
+          {
+            type: "reply",
+            reply: { id: `edit:${actionId}`, title: "Edit in app" },
+          },
+          {
+            type: "reply",
+            reply: { id: `reject:${actionId}`, title: "Reject" },
+          },
         ],
       },
     },

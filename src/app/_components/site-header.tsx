@@ -7,12 +7,24 @@ import { OrganizationSwitcher, SignInButton, UserButton } from "@clerk/nextjs";
 import { getDemoLoginUrl } from "@/app/actions/demo-login";
 
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 
 export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
   const [loadingUser, setLoadingUser] = useState<string | null>(null);
 
-  if(process.env.NODE_ENV!=="development" || process.env.NEXT_PUBLIC_DEMO!=="1")return <SignInButton mode="modal" forceRedirectUrl="/dashboard">{children}</SignInButton>;
+  if (
+    process.env.NODE_ENV !== "development" ||
+    process.env.NEXT_PUBLIC_DEMO !== "1"
+  )
+    return (
+      <SignInButton mode="modal" forceRedirectUrl="/dashboard">
+        {children}
+      </SignInButton>
+    );
   const handleDemoLogin = async (email: string) => {
     try {
       setLoadingUser(email);
@@ -20,74 +32,126 @@ export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
       window.location.href = url;
     } catch (err) {
       console.error(err);
-      alert("Failed to generate demo login link. " + (err instanceof Error ? err.message : ""));
+      alert(
+        "Failed to generate demo login link. " +
+          (err instanceof Error ? err.message : ""),
+      );
       setLoadingUser(null);
     }
   };
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        {children}
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 p-2 flex flex-col gap-1 shadow-xl">
-        <p className="text-[10px] font-semibold text-muted-foreground mb-1 px-2 uppercase tracking-wider">Default</p>
-        <SignInButton mode="modal" forceRedirectUrl="/dashboard" signUpForceRedirectUrl="/dashboard">
-          <button className="text-sm px-2 py-2 hover:bg-muted rounded-md transition-colors font-medium flex items-center gap-2 text-left w-full">
-            <span className="size-6 flex items-center justify-center bg-primary/10 rounded-full">
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="flex w-64 flex-col gap-1 p-2 shadow-xl"
+      >
+        <p className="text-muted-foreground mb-1 px-2 text-[10px] font-semibold tracking-wider uppercase">
+          Default
+        </p>
+        <SignInButton
+          mode="modal"
+          forceRedirectUrl="/dashboard"
+          signUpForceRedirectUrl="/dashboard"
+        >
+          <button className="hover:bg-muted flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium transition-colors">
+            <span className="bg-primary/10 flex size-6 items-center justify-center rounded-full">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo/FIRE_SVG_Animated.svg" alt="Hedwigs" className="size-4" />
+              <img
+                src="/logo/FIRE_SVG_Animated.svg"
+                alt="Hedwigs"
+                className="size-4"
+              />
             </span>
             Standard Sign In
           </button>
         </SignInButton>
 
-        <div className="my-1 border-t border-border mx-1" />
-        
-        <p className="text-[10px] font-semibold text-muted-foreground mb-1 mt-1 px-2 uppercase tracking-wider">Hackathon Demo</p>
-        <button 
+        <div className="border-border mx-1 my-1 border-t" />
+
+        <p className="text-muted-foreground mt-1 mb-1 px-2 text-[10px] font-semibold tracking-wider uppercase">
+          Hackathon Demo
+        </p>
+        <button
           onClick={() => handleDemoLogin("piyush@chaicode.com")}
           disabled={loadingUser !== null}
-          className="text-sm px-2 py-2 hover:bg-muted rounded-md transition-colors font-medium flex items-center justify-between gap-2 w-full text-left disabled:opacity-50"
+          className="hover:bg-muted flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm font-medium transition-colors disabled:opacity-50"
         >
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo/piyush-garg.webp" alt="Piyush Sir" className="size-6 rounded-full object-cover" /> Login as Piyush Sir
+            <img
+              src="/logo/piyush-garg.webp"
+              alt="Piyush Sir"
+              className="size-6 rounded-full object-cover"
+            />{" "}
+            Login as Piyush Sir
           </div>
-          {loadingUser === "piyush@chaicode.com" && <span className="text-xs text-muted-foreground animate-pulse">Loading...</span>}
+          {loadingUser === "piyush@chaicode.com" && (
+            <span className="text-muted-foreground animate-pulse text-xs">
+              Loading...
+            </span>
+          )}
         </button>
-        <button 
+        <button
           onClick={() => handleDemoLogin("hitesh@chaicode.com")}
           disabled={loadingUser !== null}
-          className="text-sm px-2 py-2 hover:bg-muted rounded-md transition-colors font-medium flex items-center justify-between gap-2 w-full text-left disabled:opacity-50"
+          className="hover:bg-muted flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm font-medium transition-colors disabled:opacity-50"
         >
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo/hiteshsir.jpg" alt="Hitesh Sir" className="size-6 rounded-full object-cover" /> Login as Hitesh Sir
+            <img
+              src="/logo/hiteshsir.jpg"
+              alt="Hitesh Sir"
+              className="size-6 rounded-full object-cover"
+            />{" "}
+            Login as Hitesh Sir
           </div>
-          {loadingUser === "hitesh@chaicode.com" && <span className="text-xs text-muted-foreground animate-pulse">Loading...</span>}
+          {loadingUser === "hitesh@chaicode.com" && (
+            <span className="text-muted-foreground animate-pulse text-xs">
+              Loading...
+            </span>
+          )}
         </button>
-        <button 
+        <button
           onClick={() => handleDemoLogin("manu@aceternity.com")}
           disabled={loadingUser !== null}
-          className="text-sm px-2 py-2 hover:bg-muted rounded-md transition-colors font-medium flex items-center justify-between gap-2 w-full text-left disabled:opacity-50"
+          className="hover:bg-muted flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm font-medium transition-colors disabled:opacity-50"
         >
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo/mannupaji.jpg" alt="Manu Paji" className="size-6 rounded-full object-cover" /> Login as Manu Paji
+            <img
+              src="/logo/mannupaji.jpg"
+              alt="Manu Paji"
+              className="size-6 rounded-full object-cover"
+            />{" "}
+            Login as Manu Paji
           </div>
-          {loadingUser === "manu@aceternity.com" && <span className="text-xs text-muted-foreground animate-pulse">Loading...</span>}
+          {loadingUser === "manu@aceternity.com" && (
+            <span className="text-muted-foreground animate-pulse text-xs">
+              Loading...
+            </span>
+          )}
         </button>
-        <button 
+        <button
           onClick={() => handleDemoLogin("dev@corsair.com")}
           disabled={loadingUser !== null}
-          className="text-sm px-2 py-2 hover:bg-muted rounded-md transition-colors font-medium flex items-center justify-between gap-2 w-full text-left disabled:opacity-50"
+          className="hover:bg-muted flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm font-medium transition-colors disabled:opacity-50"
         >
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo/devjain.jpg" alt="Dev Jain" className="size-6 rounded-full object-cover" /> Login as Dev Jain
+            <img
+              src="/logo/devjain.jpg"
+              alt="Dev Jain"
+              className="size-6 rounded-full object-cover"
+            />{" "}
+            Login as Dev Jain
           </div>
-          {loadingUser === "dev@corsair.com" && <span className="text-xs text-muted-foreground animate-pulse">Loading...</span>}
+          {loadingUser === "dev@corsair.com" && (
+            <span className="text-muted-foreground animate-pulse text-xs">
+              Loading...
+            </span>
+          )}
         </button>
       </PopoverContent>
     </Popover>
@@ -114,12 +178,18 @@ export function SiteHeader({ userId }: { userId: string | null }) {
 
         <div className="landing-nav-actions">
           {userId ? (
-            <Link href="/dashboard" prefetch={true} className="landing-nav-login">
+            <Link
+              href="/dashboard"
+              prefetch={true}
+              className="landing-nav-login"
+            >
               Dashboard
             </Link>
           ) : (
             <DemoLoginPopover>
-              <button className="landing-nav-login" type="button">Log in</button>
+              <button className="landing-nav-login" type="button">
+                Log in
+              </button>
             </DemoLoginPopover>
           )}
           <Link
@@ -162,7 +232,9 @@ export function SiteHeader({ userId }: { userId: string | null }) {
           </>
         ) : (
           <DemoLoginPopover>
-            <Button variant="ghost" size="sm">Sign in</Button>
+            <Button variant="ghost" size="sm">
+              Sign in
+            </Button>
           </DemoLoginPopover>
         )}
       </nav>

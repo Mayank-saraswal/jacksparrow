@@ -1,68 +1,232 @@
 "use client";
-import {useState} from "react";
+import { useState } from "react";
 import Link from "next/link";
 import Markdown from "react-markdown";
-import {CheckCircle,Clock,WarningCircle,XCircle,ArrowsClockwise} from "@phosphor-icons/react";
-import {api} from "@/trpc/react";
-import {Reviews} from "@/app/_components/review";
-import {Button} from "@/components/ui/button";
-import {Input} from "@/components/ui/input";
+import {
+  CheckCircle,
+  Clock,
+  WarningCircle,
+  XCircle,
+  ArrowsClockwise,
+} from "@phosphor-icons/react";
+import { api } from "@/trpc/react";
+import { Reviews } from "@/app/_components/review";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
-const labels={queued:"Queued",running:"Working",waiting_for_event:"Watching",waiting_for_approval:"Needs review",verifying:"Verifying",completed:"Completed",failed:"Blocked",canceled:"Stopped"};
-export function Work({automations=false}:{automations?:boolean}){
- const query=api.assistant.list.useQuery();
- const [edit,setEdit]=useState("");
- const change=api.assistant.change.useMutation({onSuccess:async()=>{setEdit("");await query.refetch()}});
- const seen=api.assistant.seen.useMutation({onSuccess:()=>void query.refetch()});
- const tasks=query.data?.tasks.filter(t=>!automations||!["approval","work"].includes(t.kind))??[];
- const events=query.data?.events??[];
- return <main className="mx-auto w-full max-w-2xl px-5 py-10">
-  <h1 className="font-serif text-4xl tracking-tight">{automations?"Automations":"Activity"}</h1>
-  <p className="mt-2 mb-7 text-sm text-muted-foreground">{automations?"Manage reminders, renewals and the places I check for updates.":"Review drafts and see what happened while you were away."}</p>
-  {!automations&&<Reviews/>}
-  {!automations&&!!events.length&&<button className="mb-4 text-sm text-primary" onClick={()=>seen.mutate(events.map(e=>e.id))}>Mark {events.length} updates read</button>}
-  {query.isLoading&&<p role="status">Loading…</p>}
-  {query.error&&<button onClick={()=>void query.refetch()}>Couldn’t load activity. Retry</button>}
-  {change.error&&<p role="alert" className="text-destructive">{change.error.message}</p>}
-  {!tasks.length&&query.data&&<Link href="/dashboard" className="block rounded-xl border p-5">Start in chat with “Remind me tomorrow morning to review my plans.” →</Link>}
-  {tasks.map(t=>{
-   const {id,version}=t;
-   const active=!["completed","failed","canceled"].includes(t.state);
-   const Icon=t.state==="completed"?CheckCircle:t.state==="failed"?WarningCircle:t.state==="canceled"?XCircle:t.state==="running"?ArrowsClockwise:Clock;
-   const watch=!["approval","work"].includes(t.kind);
-   function act(action:"pause"|"resume"|"activate"|"cancel"){change.mutate({id,version,action})}
-   return <article key={id} className="flex gap-4 border-t py-5 text-sm">
-    <Icon className={t.state==="completed"?"text-emerald-600":"text-muted-foreground"} size={21}/>
-    <div className="min-w-0 flex-1 space-y-2 [overflow-wrap:anywhere]">
-     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      {events.some(e=>e.taskId===id)&&<span aria-label="Unread" className="size-2 rounded-full bg-primary"/>}
-      {t.paused?"Paused":t.result==="Expired"?"Expired":labels[t.state]} · {t.updatedAt.toLocaleDateString()}</div>
-     <h2 className="line-clamp-3 font-medium">{t.goal}</h2>
-     {watch&&<p className="text-xs leading-5 text-muted-foreground">
-      {t.kind} · {t.scope.source} {t.scope.sender} {t.scope.threadId} {t.scope.company} {t.scope.jobId}
-      {typeof t.scope.cents==="number"&&" · $"+(t.scope.cents/100).toFixed(2)+" monthly"}
-      {t.scope.everyHours&&" · every "+t.scope.everyHours+" hours"}
-      {t.wakeAt&&" · "+t.wakeAt.toLocaleString("en",{timeZone:t.timeZone})+" "+t.timeZone}
-      <br/>Stops on {t.scope.stop} · Expires {t.expiresAt.toLocaleDateString()}
-     </p>}
-     {t.result&&<div className="prose-answer"><Markdown skipHtml components={{img:()=>null,a:({href,children})=><a href={href} target="_blank" rel="noreferrer">{children}</a>}}>{t.result}</Markdown></div>}
-     {active&&t.kind!=="approval"&&<div className="flex flex-wrap gap-2">
-      {watch&&t.state==="waiting_for_approval"&&<Button size="sm" onClick={()=>act("activate")}>Activate</Button>}
-      {watch&&t.state==="waiting_for_event"&&<>
-       <Button variant="outline" size="sm" onClick={()=>act(t.paused?"resume":"pause")}>{t.paused?"Resume":"Pause"}</Button>
-       <Button variant="outline" size="sm" onClick={()=>setEdit(edit===id?"":id)}>Edit</Button></>}
-      <Button variant="ghost" size="sm" onClick={()=>act("cancel")}>Cancel</Button>
-     </div>}
-     {edit===id&&<form className="space-y-2" onSubmit={e=>{
-       e.preventDefault();const data=new FormData(e.currentTarget);const date=data.get("at");
-       change.mutate({id,version,action:"edit",goal:String(data.get("goal")),at:date?new Date(String(date)).toISOString():undefined});
-     }}>
-      <Input required aria-label="Name" name="goal" defaultValue={t.goal}/>
-      {["subscription","reminder"].includes(t.kind)&&<label>New time (local)<Input type="datetime-local" name="at"/></label>}
-      <Button size="sm" disabled={change.isPending}>Save</Button>
-     </form>}
-    </div>
-   </article>
-  })}
- </main>
+const labels = {
+  queued: "Queued",
+  running: "Working",
+  waiting_for_event: "Watching",
+  waiting_for_approval: "Needs review",
+  verifying: "Verifying",
+  completed: "Completed",
+  failed: "Blocked",
+  canceled: "Stopped",
+};
+export function Work({ automations = false }: { automations?: boolean }) {
+  const query = api.assistant.list.useQuery();
+  const [edit, setEdit] = useState("");
+  const change = api.assistant.change.useMutation({
+    onSuccess: async () => {
+      setEdit("");
+      await query.refetch();
+    },
+  });
+  const seen = api.assistant.seen.useMutation({
+    onSuccess: () => void query.refetch(),
+  });
+  const tasks =
+    query.data?.tasks.filter(
+      (t) => !automations || !["approval", "work"].includes(t.kind),
+    ) ?? [];
+  const events = query.data?.events ?? [];
+  return (
+    <main className="mx-auto w-full max-w-2xl px-5 py-10">
+      <h1 className="font-serif text-4xl tracking-tight">
+        {automations ? "Automations" : "Activity"}
+      </h1>
+      <p className="text-muted-foreground mt-2 mb-7 text-sm">
+        {automations
+          ? "Manage reminders, renewals and the places I check for updates."
+          : "Review drafts and see what happened while you were away."}
+      </p>
+      {!automations && <Reviews />}
+      {!automations && !!events.length && (
+        <button
+          className="text-primary mb-4 text-sm"
+          onClick={() => seen.mutate(events.map((e) => e.id))}
+        >
+          Mark {events.length} updates read
+        </button>
+      )}
+      {query.isLoading && <p role="status">Loading…</p>}
+      {query.error && (
+        <button onClick={() => void query.refetch()}>
+          Couldn’t load activity. Retry
+        </button>
+      )}
+      {change.error && (
+        <p role="alert" className="text-destructive">
+          {change.error.message}
+        </p>
+      )}
+      {!tasks.length && query.data && (
+        <Link href="/dashboard" className="block rounded-xl border p-5">
+          Start in chat with “Remind me tomorrow morning to review my plans.” →
+        </Link>
+      )}
+      {tasks.map((t) => {
+        const { id, version } = t;
+        const active = !["completed", "failed", "canceled"].includes(t.state);
+        const Icon =
+          t.state === "completed"
+            ? CheckCircle
+            : t.state === "failed"
+              ? WarningCircle
+              : t.state === "canceled"
+                ? XCircle
+                : t.state === "running"
+                  ? ArrowsClockwise
+                  : Clock;
+        const watch = !["approval", "work"].includes(t.kind);
+        function act(action: "pause" | "resume" | "activate" | "cancel") {
+          change.mutate({ id, version, action });
+        }
+        return (
+          <article key={id} className="flex gap-4 border-t py-5 text-sm">
+            <Icon
+              className={
+                t.state === "completed"
+                  ? "text-emerald-600"
+                  : "text-muted-foreground"
+              }
+              size={21}
+            />
+            <div className="min-w-0 flex-1 space-y-2 [overflow-wrap:anywhere]">
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                {events.some((e) => e.taskId === id) && (
+                  <span
+                    aria-label="Unread"
+                    className="bg-primary size-2 rounded-full"
+                  />
+                )}
+                {t.paused
+                  ? "Paused"
+                  : t.result === "Expired"
+                    ? "Expired"
+                    : labels[t.state]}{" "}
+                · {t.updatedAt.toLocaleDateString()}
+              </div>
+              <h2 className="line-clamp-3 font-medium">{t.goal}</h2>
+              {watch && (
+                <p className="text-muted-foreground text-xs leading-5">
+                  {t.kind} · {t.scope.source} {t.scope.sender}{" "}
+                  {t.scope.threadId} {t.scope.company} {t.scope.jobId}
+                  {typeof t.scope.cents === "number" &&
+                    " · $" + (t.scope.cents / 100).toFixed(2) + " monthly"}
+                  {t.scope.everyHours &&
+                    " · every " + t.scope.everyHours + " hours"}
+                  {t.wakeAt &&
+                    " · " +
+                      t.wakeAt.toLocaleString("en", { timeZone: t.timeZone }) +
+                      " " +
+                      t.timeZone}
+                  <br />
+                  Stops on {t.scope.stop} · Expires{" "}
+                  {t.expiresAt.toLocaleDateString()}
+                </p>
+              )}
+              {t.result && (
+                <div className="prose-answer">
+                  <Markdown
+                    skipHtml
+                    components={{
+                      img: () => null,
+                      a: ({ href, children }) => (
+                        <a href={href} target="_blank" rel="noreferrer">
+                          {children}
+                        </a>
+                      ),
+                    }}
+                  >
+                    {t.result}
+                  </Markdown>
+                </div>
+              )}
+              {active && t.kind !== "approval" && (
+                <div className="flex flex-wrap gap-2">
+                  {watch && t.state === "waiting_for_approval" && (
+                    <Button size="sm" onClick={() => act("activate")}>
+                      Activate
+                    </Button>
+                  )}
+                  {watch && t.state === "waiting_for_event" && (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => act(t.paused ? "resume" : "pause")}
+                      >
+                        {t.paused ? "Resume" : "Pause"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEdit(edit === id ? "" : id)}
+                      >
+                        Edit
+                      </Button>
+                    </>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => act("cancel")}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              )}
+              {edit === id && (
+                <form
+                  className="space-y-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const data = new FormData(e.currentTarget);
+                    const date = data.get("at");
+                    change.mutate({
+                      id,
+                      version,
+                      action: "edit",
+                      goal: data.get("goal") as string,
+                      at: date
+                        ? new Date(date as string).toISOString()
+                        : undefined,
+                    });
+                  }}
+                >
+                  <Input
+                    required
+                    aria-label="Name"
+                    name="goal"
+                    defaultValue={t.goal}
+                  />
+                  {["subscription", "reminder"].includes(t.kind) && (
+                    <label>
+                      New time (local)
+                      <Input type="datetime-local" name="at" />
+                    </label>
+                  )}
+                  <Button size="sm" disabled={change.isPending}>
+                    Save
+                  </Button>
+                </form>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </main>
+  );
 }

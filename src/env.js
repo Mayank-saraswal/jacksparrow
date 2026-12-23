@@ -24,7 +24,7 @@ export const env = createEnv({
     // disabled when absent.
     MICROSOFT_CLIENT_ID: z.string().optional(),
     MICROSOFT_CLIENT_SECRET: z.string().optional(),
-    // Supabase Realtime (browser). Project URL + a publishable/anon key.
+    // Optional legacy export storage.
     // (client section below) and the service-role key for server-side Storage.
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
     // Slack OAuth credentials (org-level). Optional.
@@ -67,7 +67,9 @@ export const env = createEnv({
     // Dodo Payments billing (Phase 3). Optional: billing is disabled when absent.
     DODO_PAYMENTS_API_KEY: z.string().optional(),
     DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
-    DODO_PAYMENTS_ENVIRONMENT: z.enum(["test_mode", "live_mode"]).default("test_mode"),
+    DODO_PAYMENTS_ENVIRONMENT: z
+      .enum(["test_mode", "live_mode"])
+      .default("test_mode"),
     DODO_PRODUCT_PRO_MONTHLY: z.string().optional(),
     DODO_PRODUCT_PRO_YEARLY: z.string().optional(),
     DODO_PRODUCT_BUSINESS_MONTHLY: z.string().optional(),
@@ -102,9 +104,8 @@ export const env = createEnv({
    */
   client: {
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string().min(1),
-    // Supabase Realtime (browser). Optional: realtime is disabled when absent.
+    // Optional legacy export storage.
     NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional(),
   },
 
   /**
@@ -160,7 +161,8 @@ export const env = createEnv({
     DODO_PRODUCT_PRO_YEARLY: process.env.DODO_PRODUCT_PRO_YEARLY,
     DODO_PRODUCT_BUSINESS_MONTHLY: process.env.DODO_PRODUCT_BUSINESS_MONTHLY,
     DODO_PRODUCT_BUSINESS_YEARLY: process.env.DODO_PRODUCT_BUSINESS_YEARLY,
-    DODO_PRODUCT_ENTERPRISE_MONTHLY: process.env.DODO_PRODUCT_ENTERPRISE_MONTHLY,
+    DODO_PRODUCT_ENTERPRISE_MONTHLY:
+      process.env.DODO_PRODUCT_ENTERPRISE_MONTHLY,
     DODO_PRODUCT_ENTERPRISE_YEARLY: process.env.DODO_PRODUCT_ENTERPRISE_YEARLY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     MEM0_API_KEY: process.env.MEM0_API_KEY,
@@ -177,7 +179,6 @@ export const env = createEnv({
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
       process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   },
   /**
    * Run `build` or `dev` with `SKIP_ENV_VALIDATION` to skip env validation. This is especially

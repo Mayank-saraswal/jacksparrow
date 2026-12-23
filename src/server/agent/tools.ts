@@ -1,14 +1,19 @@
 import "server-only";
 
-import {propose} from "./approval";
-import {gateTools} from "./policy";
+import { propose } from "./approval";
+import { gateTools } from "./policy";
 import { tool } from "ai";
 import { z } from "zod";
 
 import type { Prisma } from "../../../generated/prisma";
 import { env } from "@/env";
 import { db } from "@/server/db";
-import { getTenant, getOrgTenant, isConnected, type TenantRef } from "@/server/corsair";
+import {
+  getTenant,
+  getOrgTenant,
+  isConnected,
+  type TenantRef,
+} from "@/server/corsair";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
 import { resolveTaskProvider } from "@/server/tasks/provider";
@@ -45,36 +50,38 @@ export function buildAgentTools(
   userId: string,
   channel = "web",
   orgId: string | null = null,
-  conversationId?:string,
-  readOnly=false,
-  onDraft?:(id:string)=>void,
+  conversationId?: string,
+  readOnly = false,
+  onDraft?: (id: string) => void,
 ) {
-/** Inserts a pending action and returns the message the model should relay. */
-async function createPending(
-  userId: string,
-  channel: string,
-  kind: PendingKind,
-  payload: Record<string, unknown>,
-): Promise<string> {
-  await db.user.upsert({
-    where: { id: userId },
-    create: { id: userId },
-    update: {},
-  });
-  const action=await propose({conversationId,workspace:orgId,
-    data: {
-      userId,
-      channel,
-      kind,
-      draftPayload: payload as Prisma.InputJsonValue,
-      corsairOperationPath: OPERATION_PATH[kind],
-      status: "pending",
-    },
-  });
-  onDraft?.(action.id);
-  const summary = summarizePendingAction(kind, payload);
-  return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
-}
+  /** Inserts a pending action and returns the message the model should relay. */
+  async function createPending(
+    userId: string,
+    channel: string,
+    kind: PendingKind,
+    payload: Record<string, unknown>,
+  ): Promise<string> {
+    await db.user.upsert({
+      where: { id: userId },
+      create: { id: userId },
+      update: {},
+    });
+    const action = await propose({
+      conversationId,
+      workspace: orgId,
+      data: {
+        userId,
+        channel,
+        kind,
+        draftPayload: payload as Prisma.InputJsonValue,
+        corsairOperationPath: OPERATION_PATH[kind],
+        status: "pending",
+      },
+    });
+    onDraft?.(action.id);
+    const summary = summarizePendingAction(kind, payload);
+    return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
+  }
 
   const tenant = getTenant(userId);
   const ref: TenantRef = { kind: "user", userId };
@@ -334,7 +341,13 @@ async function createPending(
           const res = await orgTenant.hubspot.api.contacts.search({
             query: email,
             limit: 1,
-            properties: ["email", "firstname", "lastname", "company", "lifecyclestage"],
+            properties: [
+              "email",
+              "firstname",
+              "lastname",
+              "company",
+              "lifecyclestage",
+            ],
           });
           const contact = (res as { results?: Record<string, unknown>[] })
             .results?.[0];
@@ -579,11 +592,15 @@ async function createPending(
       }),
       execute: async ({ provider }) => {
         const resolved = await resolveSchedulingProvider(userId, provider);
-        if (!resolved.ok) return { error: "not-connected", plugin: "scheduling" };
+        if (!resolved.ok)
+          return { error: "not-connected", plugin: "scheduling" };
         try {
           const res = await resolved.provider.listEventTypes();
           if (!res.ok)
-            return { error: "listing-unsupported", plugin: resolved.provider.app };
+            return {
+              error: "listing-unsupported",
+              plugin: resolved.provider.app,
+            };
           return { provider: resolved.provider.app, links: res.links };
         } catch (err) {
           return { error: err instanceof Error ? err.message : String(err) };
@@ -600,11 +617,15 @@ async function createPending(
       }),
       execute: async ({ eventTypeId, provider }) => {
         const resolved = await resolveSchedulingProvider(userId, provider);
-        if (!resolved.ok) return { error: "not-connected", plugin: "scheduling" };
+        if (!resolved.ok)
+          return { error: "not-connected", plugin: "scheduling" };
         try {
           const res = await resolved.provider.listEventTypes();
           if (!res.ok)
-            return { error: "listing-unsupported", plugin: resolved.provider.app };
+            return {
+              error: "listing-unsupported",
+              plugin: resolved.provider.app,
+            };
           const link = res.links.find((l) => l.eventTypeId === eventTypeId);
           if (!link) return { error: "not-found" };
           return { url: link.url, name: link.name };
@@ -616,7 +637,8 @@ async function createPending(
 
     // ── Tasks (Todoist / Asana / Phase-2 providers) ───────────────────────
     taskListProjects: tool({
-      description: "List projects in the user's connected task app (Todoist/Asana).",
+      description:
+        "List projects in the user's connected task app (Todoist/Asana).",
       inputSchema: z.object({
         provider: z.enum(["todoist", "asana"]).optional(),
       }),
@@ -671,7 +693,8 @@ async function createPending(
     }),
 
     firefliesGetTranscript: tool({
-      description: "Get a Fireflies transcript by id (title, attendees, sentences).",
+      description:
+        "Get a Fireflies transcript by id (title, attendees, sentences).",
       inputSchema: z.object({ meetingId: z.string().min(1) }),
       execute: async ({ meetingId }) => {
         if (!(await isConnected(ref, "fireflies")))
@@ -689,7 +712,8 @@ async function createPending(
 
     // ── Support desk (Zendesk / Intercom) ─────────────────────────────────
     supportFindTicket: tool({
-      description: "Find support tickets for a requester email (org Zendesk/Intercom).",
+      description:
+        "Find support tickets for a requester email (org Zendesk/Intercom).",
       inputSchema: z.object({ email: z.string().email() }),
       execute: async ({ email }) => {
         const gate = await orgGate("support");
@@ -708,7 +732,8 @@ async function createPending(
     }),
 
     supportTicketContext: tool({
-      description: "Get a support ticket's status, priority, assignee, last update.",
+      description:
+        "Get a support ticket's status, priority, assignee, last update.",
       inputSchema: z.object({ ticketId: z.string().min(1) }),
       execute: async ({ ticketId }) => {
         const gate = await orgGate("support");
@@ -782,5 +807,5 @@ async function createPending(
       },
     }),
   };
-  return gateTools(tools,userId,orgId,readOnly);
+  return gateTools(tools, userId, orgId, readOnly);
 }

@@ -1,4 +1,4 @@
-import {propose} from "@/server/agent/approval";
+import { propose } from "@/server/agent/approval";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -148,7 +148,8 @@ export const followupsRouter = createTRPCRouter({
         "Thanks!",
       ].join("\n");
 
-      const action = await propose({workspace:ctx.orgId,
+      const action = await propose({
+        workspace: ctx.orgId,
         data: {
           userId: ctx.userId,
           channel: "web",

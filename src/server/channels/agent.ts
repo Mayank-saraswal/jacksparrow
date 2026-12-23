@@ -1,6 +1,6 @@
 import "server-only";
-import {turn} from "@/server/agent/runtime";
-import {db} from "@/server/db";
+import { turn } from "@/server/agent/runtime";
+import { db } from "@/server/db";
 export interface ResolveResult {
   userId: string | null;
   justLinked: boolean;
@@ -20,7 +20,10 @@ export async function resolveOrLink(
   });
   if (link) return { userId: link.userId, justLinked: false };
 
-  const code = text.replace(/^\/(link|start)\s+/i, "").trim().toUpperCase();
+  const code = text
+    .replace(/^\/(link|start)\s+/i, "")
+    .trim()
+    .toUpperCase();
   if (code.length >= 4 && code.length <= 12) {
     const lc = await db.linkCode.findUnique({ where: { code } });
     if (lc?.channel === channel && lc.expiresAt > new Date()) {
@@ -36,10 +39,22 @@ export async function resolveOrLink(
   return { userId: null, justLinked: false };
 }
 
-
-export async function runChannelAgent(userId:string,channel:string,text:string){
- const result=await turn({userId,channel,text:text.slice(0,16000)});
- const answer=await result.response.text();
- const pending=await db.pendingAction.findMany({where:{userId,channel,status:"pending",id:{in:result.drafts}}});
- return {text:answer || (pending.length?"Review your draft below.":"I couldn’t confirm a result."),pending};
+export async function runChannelAgent(
+  userId: string,
+  channel: string,
+  text: string,
+) {
+  const result = await turn({ userId, channel, text: text.slice(0, 16000) });
+  const answer = await result.response.text();
+  const pending = await db.pendingAction.findMany({
+    where: { userId, channel, status: "pending", id: { in: result.drafts } },
+  });
+  return {
+    text:
+      answer ||
+      (pending.length
+        ? "Review your draft below."
+        : "I couldn’t confirm a result."),
+    pending,
+  };
 }

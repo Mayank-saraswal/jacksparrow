@@ -1,74 +1,214 @@
 import "server-only";
 import { db } from "@/server/db";
-import {inngest} from "@/inngest/client";
-import {goalInput,zone,type Goal} from "@/lib/goal";
-import {accountKey} from "./binding";
-import type {AssistantTask} from "../../../generated/prisma";
+import { inngest } from "@/inngest/client";
+import { goalInput, zone, type Goal } from "@/lib/goal";
+import { accountKey } from "./binding";
+import type { AssistantTask } from "../../../generated/prisma";
 
-export type Identity={userId:string;timeZone:string;conversationId?:string;workspace?:string|null};
-export const day=86400000;
-const maxAge=366*day;
-export async function schedule(identity:Identity,input:Goal,review=false){
- const {userId}=identity;
- zone.parse(identity.timeZone);
- const spec=goalInput.parse(input);
- const {kind,goal,threadId,company,jobId,cents}=spec;
- const now=Date.now();
- const expiresAt=new Date(spec.until??now+maxAge);
- if(expiresAt.getTime()<=now || expiresAt.getTime()>now+maxAge)throw Error("Choose an end date within a year.");
- let wakeAt:Date|null=new Date(spec.at??0);
- let account:string|undefined;
- let source="clock";
- if(kind==="reply"){
-   if(!threadId)throw Error("Select an email thread.");
-   source="gmail";account=await accountKey(userId,source);
-   wakeAt=null;
- }else if(kind==="opening"){
-   if(!company || !jobId)throw Error("Provide a Greenhouse job URL.");
-   source="greenhouse";wakeAt=new Date(now);
- }else{
-   if(wakeAt.getTime()<=now || wakeAt>=expiresAt || (kind==="subscription" && !cents))throw Error("Choose a future date and include the renewal amount for subscriptions.");
- }
- const recurring=kind==="subscription"||kind==="opening"||Boolean(spec.everyHours);
- const scope={...spec,source,account,stop:kind==="opening"?"closed or expired":kind==="reply"?"first inbound reply":recurring?"expiry or check limit":"first delivery"};
- return db.assistantTask.create({data:{...identity,goal,kind,scope,expiresAt,wakeAt,budget:recurring?366:3,state:review?"waiting_for_approval":"waiting_for_event"}});
-}
-export async function enqueue(identity:Identity,goal:string){
- const task=await db.assistantTask.create({data:{...identity,kind:"work",goal,scope:{source:"connected reads",stop:"one report"},wakeAt:new Date(),expiresAt:new Date(Date.now()+3600000)}});
- // The indexed due row is the outbox. The minute sweep retries a lost dispatch.
- await inngest.send({name:"assistant/wake",data:{id:task.id,userId:task.userId}}).catch(()=>undefined);
- return task;
-}
-
-export async function onReply(input:{userId:string;threadId:string;sender:string;messageId:string;at:Date;labels:string[]}){
- if(!input.sender || !input.threadId || !input.labels.includes("INBOX") || ["SENT","DRAFT","SPAM","TRASH"].some(label=>input.labels.includes(label)))return 0;
- const tasks=await db.assistantTask.findMany({where:{userId:input.userId,kind:"reply",state:"waiting_for_event",paused:false,
- scope:{path:["threadId"],equals:input.threadId},createdAt:{lt:input.at},expiresAt:{gt:new Date()}}});
- if(!tasks.length)return 0;
- const key=await accountKey(input.userId,"gmail").catch(()=>null);
- let matched=0;
- for(const task of tasks){
-   const scope=task.scope as Record<string,string>;
-   if(scope.sender && scope.sender.toLowerCase()!==input.sender.toLowerCase())continue;
-   if(!key || key!==scope.account){
-     await settle(task,"failed","Gmail connection changed. Reconnect and start a new watch.","connection");continue;
-   }
-   matched+=await settle(task,"completed","New reply from "+input.sender+" · https://mail.google.com/mail/u/0/#inbox/"+encodeURIComponent(input.threadId),"gmail:"+input.messageId);
- }
- return matched;
-}
-
-export function settle(task:AssistantTask,state:"failed"|"completed"|"waiting_for_event",message:string|null,key:string,wakeAt:Date|null=null,baseline?:string){
- return db.$transaction(async tx=>{
-  const {count}=await tx.assistantTask.updateMany({where:{id:task.id,userId:task.userId,version:task.version,paused:false,state:task.state,...(state!=="failed" && {expiresAt:{gt:new Date()}})},
-   data:{state,result:message??task.result,version:{increment:1},leaseUntil:null,wakeAt,...(baseline && {scope:{...task.scope as Record<string,string>,baseline}})}});
-  if(!count)return 0;
-  if(message)await tx.assistantEvent.create({data:{taskId:task.id,key,message}});
-  if(task.attempts)await tx.assistantRun.updateMany({where:{taskId:task.id,attempt:task.attempts,endedAt:null},data:{state,endedAt:new Date()}});
-  if(task.conversationId && message){
-   const conv=await tx.chatConversation.findFirst({where:{id:task.conversationId,userId:task.userId}});
-   if(conv)await tx.chatConversation.update({where:{id:conv.id},data:{updatedAt:new Date(),messages:{create:{role:"assistant",content:message}}}});
+export type Identity = {
+  userId: string;
+  timeZone: string;
+  conversationId?: string;
+  workspace?: string | null;
+};
+export const day = 86400000;
+const maxAge = 366 * day;
+export async function schedule(
+  identity: Identity,
+  input: Goal,
+  review = false,
+) {
+  const { userId } = identity;
+  zone.parse(identity.timeZone);
+  const spec = goalInput.parse(input);
+  const { kind, goal, threadId, company, jobId, cents } = spec;
+  const now = Date.now();
+  const expiresAt = new Date(spec.until ?? now + maxAge);
+  if (expiresAt.getTime() <= now || expiresAt.getTime() > now + maxAge)
+    throw Error("Choose an end date within a year.");
+  let wakeAt: Date | null = new Date(spec.at ?? 0);
+  let account: string | undefined;
+  let source = "clock";
+  if (kind === "reply") {
+    if (!threadId) throw Error("Select an email thread.");
+    source = "gmail";
+    account = await accountKey(userId, source);
+    wakeAt = null;
+  } else if (kind === "opening") {
+    if (!company || !jobId) throw Error("Provide a Greenhouse job URL.");
+    source = "greenhouse";
+    wakeAt = new Date(now);
+  } else {
+    if (
+      wakeAt.getTime() <= now ||
+      wakeAt >= expiresAt ||
+      (kind === "subscription" && !cents)
+    )
+      throw Error(
+        "Choose a future date and include the renewal amount for subscriptions.",
+      );
   }
-  return 1;
- });
+  const recurring =
+    kind === "subscription" || kind === "opening" || Boolean(spec.everyHours);
+  const scope = {
+    ...spec,
+    source,
+    account,
+    stop:
+      kind === "opening"
+        ? "closed or expired"
+        : kind === "reply"
+          ? "first inbound reply"
+          : recurring
+            ? "expiry or check limit"
+            : "first delivery",
+  };
+  return db.assistantTask.create({
+    data: {
+      ...identity,
+      goal,
+      kind,
+      scope,
+      expiresAt,
+      wakeAt,
+      budget: recurring ? 366 : 3,
+      state: review ? "waiting_for_approval" : "waiting_for_event",
+    },
+  });
+}
+export async function enqueue(identity: Identity, goal: string) {
+  const task = await db.assistantTask.create({
+    data: {
+      ...identity,
+      kind: "work",
+      goal,
+      scope: { source: "connected reads", stop: "one report" },
+      wakeAt: new Date(),
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  // The indexed due row is the outbox. The minute sweep retries a lost dispatch.
+  await inngest
+    .send({
+      name: "assistant/wake",
+      data: { id: task.id, userId: task.userId },
+    })
+    .catch(() => undefined);
+  return task;
+}
+
+export async function onReply(input: {
+  userId: string;
+  threadId: string;
+  sender: string;
+  messageId: string;
+  at: Date;
+  labels: string[];
+}) {
+  if (
+    !input.sender ||
+    !input.threadId ||
+    !input.labels.includes("INBOX") ||
+    ["SENT", "DRAFT", "SPAM", "TRASH"].some((label) =>
+      input.labels.includes(label),
+    )
+  )
+    return 0;
+  const tasks = await db.assistantTask.findMany({
+    where: {
+      userId: input.userId,
+      kind: "reply",
+      state: "waiting_for_event",
+      paused: false,
+      scope: { path: ["threadId"], equals: input.threadId },
+      createdAt: { lt: input.at },
+      expiresAt: { gt: new Date() },
+    },
+  });
+  if (!tasks.length) return 0;
+  const key = await accountKey(input.userId, "gmail").catch(() => null);
+  let matched = 0;
+  for (const task of tasks) {
+    const scope = task.scope as Record<string, string>;
+    if (
+      scope.sender &&
+      scope.sender.toLowerCase() !== input.sender.toLowerCase()
+    )
+      continue;
+    if (!key || key !== scope.account) {
+      await settle(
+        task,
+        "failed",
+        "Gmail connection changed. Reconnect and start a new watch.",
+        "connection",
+      );
+      continue;
+    }
+    matched += await settle(
+      task,
+      "completed",
+      "New reply from " +
+        input.sender +
+        " · https://mail.google.com/mail/u/0/#inbox/" +
+        encodeURIComponent(input.threadId),
+      "gmail:" + input.messageId,
+    );
+  }
+  return matched;
+}
+
+export function settle(
+  task: AssistantTask,
+  state: "failed" | "completed" | "waiting_for_event",
+  message: string | null,
+  key: string,
+  wakeAt: Date | null = null,
+  baseline?: string,
+) {
+  return db.$transaction(async (tx) => {
+    const { count } = await tx.assistantTask.updateMany({
+      where: {
+        id: task.id,
+        userId: task.userId,
+        version: task.version,
+        paused: false,
+        state: task.state,
+        ...(state !== "failed" && { expiresAt: { gt: new Date() } }),
+      },
+      data: {
+        state,
+        result: message ?? task.result,
+        version: { increment: 1 },
+        leaseUntil: null,
+        wakeAt,
+        ...(baseline && {
+          scope: { ...(task.scope as Record<string, string>), baseline },
+        }),
+      },
+    });
+    if (!count) return 0;
+    if (message)
+      await tx.assistantEvent.create({
+        data: { taskId: task.id, key, message },
+      });
+    if (task.attempts)
+      await tx.assistantRun.updateMany({
+        where: { taskId: task.id, attempt: task.attempts, endedAt: null },
+        data: { state, endedAt: new Date() },
+      });
+    if (task.conversationId && message) {
+      const conv = await tx.chatConversation.findFirst({
+        where: { id: task.conversationId, userId: task.userId },
+      });
+      if (conv)
+        await tx.chatConversation.update({
+          where: { id: conv.id },
+          data: {
+            updatedAt: new Date(),
+            messages: { create: { role: "assistant", content: message } },
+          },
+        });
+    }
+    return 1;
+  });
 }

@@ -7,7 +7,8 @@ import { OrgIntegrations } from "./_components/org-integrations";
 import { ScoreInboxButton } from "./_components/score-inbox-button";
 
 const ERROR_MESSAGES: Record<string, string> = {
-  oauth_failed: "Something went wrong connecting your account. Please try again.",
+  oauth_failed:
+    "Something went wrong connecting your account. Please try again.",
   invalid_state:
     "The connection request expired or was tampered with. Please try again.",
   missing_code_or_state:
@@ -28,7 +29,8 @@ export default async function IntegrationsPage({
     typeof params.connected === "string" ? params.connected : undefined;
   const errorKey = typeof params.error === "string" ? params.error : undefined;
   const errorMessage = errorKey
-    ? (ERROR_MESSAGES[errorKey] ?? `Connection failed (${errorKey}). Please try again.`)
+    ? (ERROR_MESSAGES[errorKey] ??
+      `Connection failed (${errorKey}). Please try again.`)
     : undefined;
 
   return (
@@ -40,9 +42,9 @@ export default async function IntegrationsPage({
         <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
           Connectors
         </h1>
-        <p className="mt-2 max-w-md text-sm text-muted-foreground">
-          Connect your accounts to power your inbox. We pull your recent mail and
-          calendar in the background as soon as you connect.
+        <p className="text-muted-foreground mt-2 max-w-md text-sm">
+          Connect your accounts to power your inbox. We pull your recent mail
+          and calendar in the background as soon as you connect.
         </p>
       </header>
 
@@ -52,14 +54,17 @@ export default async function IntegrationsPage({
         </div>
       )}
       {errorMessage && (
-        <div className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div className="border-destructive/30 bg-destructive/10 text-destructive mb-5 rounded-lg border px-3 py-2 text-xs">
           {errorMessage}
         </div>
       )}
 
       <IntegrationsList />
-      <details className="my-5"><summary>Workspace connectors and sync</summary><OrgIntegrations />
-      <ScoreInboxButton /></details>
+      <details className="my-5">
+        <summary>Workspace connectors and sync</summary>
+        <OrgIntegrations />
+        <ScoreInboxButton />
+      </details>
     </main>
   );
 }

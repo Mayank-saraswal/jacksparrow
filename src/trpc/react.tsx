@@ -27,11 +27,15 @@ export type RouterInputs = inferRouterInputs<AppRouter>;
 export type RouterOutputs = inferRouterOutputs<AppRouter>;
 
 export function TRPCReactProvider(props: { children: React.ReactNode }) {
-  const {userId,orgId}=useAuth();
-  return <ScopedQueries key={JSON.stringify([userId,orgId])}>{props.children}</ScopedQueries>;
+  const { userId, orgId } = useAuth();
+  return (
+    <ScopedQueries key={JSON.stringify([userId, orgId])}>
+      {props.children}
+    </ScopedQueries>
+  );
 }
-function ScopedQueries(props:{children:React.ReactNode}) {
-  const [queryClient]=useState(createQueryClient);
+function ScopedQueries(props: { children: React.ReactNode }) {
+  const [queryClient] = useState(createQueryClient);
 
   const [trpcClient] = useState(() =>
     api.createClient({
@@ -60,7 +64,9 @@ function ScopedQueries(props:{children:React.ReactNode}) {
     </api.Provider>
   );
 
-  return <QueryClientProvider client={queryClient}>{inner}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={queryClient}>{inner}</QueryClientProvider>
+  );
 }
 
 function getBaseUrl() {

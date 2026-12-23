@@ -14,7 +14,10 @@ export function verifyTelegramSecret(header: string | null): boolean {
   return header === env.TELEGRAM_WEBHOOK_SECRET;
 }
 
-async function call(method: string, body: Record<string, unknown>): Promise<void> {
+async function call(
+  method: string,
+  body: Record<string, unknown>,
+): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   await fetch(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
