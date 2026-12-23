@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { type Metadata } from "next";
 
 import { ClerkProvider, Show } from "@clerk/nextjs";
@@ -22,9 +23,19 @@ export const metadata: Metadata = {
   icons: [{ rel: "icon", url: "/logo/hedwigs.svg", type: "image/svg+xml" }],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  if (process.env.HEDWIGS_PUBLIC_ONLY === "1") {
+    // Protected pages depend on the signed-in provider tree. During maintenance
+    // only the routes admitted by middleware may render without those providers.
+    await connection();
+    return (
+      <html lang="en" className="font-sans">
+        <body>{children}</body>
+      </html>
+    );
+  }
   return (
     <ClerkProvider appearance={{ theme: [dark] }}>
       <html lang="en" className="font-sans" suppressHydrationWarning>

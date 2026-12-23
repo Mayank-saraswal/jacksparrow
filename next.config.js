@@ -4,8 +4,22 @@
  */
 import "./src/env.js";
 
+if (
+  process.env.VERCEL_ENV === "production" &&
+  process.env.HEDWIGS_PUBLIC_ONLY !== "1" &&
+  process.env.HEDWIGS_PRODUCTION_READY !== "1"
+) {
+  throw new Error(
+    "Select the local planner or complete database verification before deployment.",
+  );
+}
+
 /** @type {import("next").NextConfig} */
 const config = {
+  // Freeze this public boolean into both middleware and server components.
+  env: {
+    HEDWIGS_PUBLIC_ONLY: process.env.HEDWIGS_PUBLIC_ONLY === "1" ? "1" : "0",
+  },
   // Pin the file-tracing root to this project. Without this, Next walks UP the
   // directory tree looking for a lockfile and can land on the Windows user
   // profile (C:\Users\<you>), then crashes scanning the protected
@@ -19,7 +33,11 @@ const config = {
   },
   experimental: {
     serverActions: {
-      allowedOrigins: ["jacksparrow.mayanksaraswal.in", "www.hedwigs.site", "hedwigs.site"],
+      allowedOrigins: [
+        "jacksparrow.mayanksaraswal.in",
+        "www.hedwigs.site",
+        "hedwigs.site",
+      ],
     },
   },
 };

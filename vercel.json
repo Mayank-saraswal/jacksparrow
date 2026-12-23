@@ -1,7 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": [
-    "sin1"
-  ],
-  "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_REF\" = main && test \"$HEDWIGS_PRODUCTION_READY\" != 1"
+  "regions": ["sin1"],
+  "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_REF\" = main && test \"$HEDWIGS_PRODUCTION_READY\" != 1 && test \"$HEDWIGS_PUBLIC_ONLY\" != 1"
 }

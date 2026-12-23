@@ -53,12 +53,45 @@ try {
     if (response) break;
     await delay(300);
   }
-  assert.equal(response?.status, 200);
-  assert.deepEqual(await response.json(), { ok: true });
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  console.log(
-    "Standalone readiness returned HTTP 200 with pgvector and assistant migrations.",
-  );
+  if (process.argv.includes("--planner")) {
+    assert.equal(response?.status, 503);
+    assert.deepEqual(await response.json(), { ok: false, mode: "planner" });
+    const landing = await fetch(origin + "/");
+    assert.equal(landing.status, 200);
+    assert.match(await landing.text(), /Chat and account sync are paused/);
+    for (const path of [
+      "/api/chat",
+      "/api/inngest",
+      "/api/webhooks/corsair",
+      "/api/trpc/assistant.add",
+    ]) {
+      const blocked = await fetch(origin + path, {
+        method: "POST",
+        redirect: "manual",
+      });
+      assert.equal(blocked.status, 503, path);
+      assert.equal(blocked.headers.get("cache-control"), "no-store");
+      assert.equal(blocked.headers.get("retry-after"), "3600");
+    }
+    const dashboard = await fetch(origin + "/dashboard", {
+      redirect: "manual",
+    });
+    assert.equal(dashboard.status, 307);
+    assert.equal(
+      new URL(dashboard.headers.get("location"), origin).pathname,
+      "/",
+    );
+    console.log(
+      "Planner landing returned HTTP 200 and account writes and webhook acknowledgements stayed closed.",
+    );
+  } else {
+    assert.equal(response?.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    console.log(
+      "Standalone readiness returned HTTP 200 with pgvector and assistant migrations.",
+    );
+  }
 } finally {
   if (child && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, "exit");

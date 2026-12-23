@@ -1,3 +1,4 @@
+import { RoutinePlanner } from "./routine-planner";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowUpRight, ArrowDown, Plus } from "@phosphor-icons/react/dist/ssr";
@@ -46,9 +47,21 @@ const questions = [
   ],
 ] as const;
 
-export function Landing({ signedIn }: { signedIn: boolean }) {
-  const start = signedIn ? "/dashboard" : "/sign-up";
-  const action = signedIn ? "Open chat" : "Get started";
+export function Landing({
+  signedIn,
+  planner = false,
+  maintenance = false,
+}: {
+  signedIn: boolean;
+  planner?: boolean;
+  maintenance?: boolean;
+}) {
+  const start = planner ? "#request" : signedIn ? "/dashboard" : "/sign-up";
+  const action = planner
+    ? "Plan reminders"
+    : signedIn
+      ? "Open chat"
+      : "Get started";
   return (
     <main className="valley">
       <section className="valley-hero" aria-labelledby="hero-title">
@@ -71,9 +84,9 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             />
             Hedwigs
           </Link>
-          <HomeMenu signedIn={signedIn} />
+          <HomeMenu signedIn={signedIn} planner={planner} />
           <div className="valley-login">
-            {!signedIn && <Link href="/sign-in">Sign in</Link>}
+            {!planner && !signedIn && <Link href="/sign-in">Sign in</Link>}
             <Link className="valley-button" href={start}>
               {action} <ArrowUpRight size={17} />
             </Link>
@@ -102,10 +115,17 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             Your day, <em>taken care of.</em>
           </h1>
           <p>
-            Hedwigs is your personal AI assistant for planning your day, keeping
-            up with email, and following through.
+            {planner
+              ? maintenance
+                ? "Plan reminders on this device and export them to your calendar. Chat and account sync are paused for database maintenance."
+                : "Preview reminders on this device and download the dates for your calendar. No account or app access needed."
+              : "Hedwigs is your personal AI assistant for planning your day, keeping up with email, and following through."}
           </p>
-          <LandingChatInput signedIn={signedIn} />
+          {planner ? (
+            <RoutinePlanner />
+          ) : (
+            <LandingChatInput signedIn={signedIn} />
+          )}
         </div>
         <a
           className="valley-explore"
@@ -157,52 +177,72 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
               </span>
             ))}
           </div>
-          <Link
-            href={signedIn ? "/integrations" : "/sign-up"}
-            className="valley-textlink"
-          >
-            Connect your apps <ArrowUpRight />
-          </Link>
+          {!planner && (
+            <Link
+              href={signedIn ? "/integrations" : "/sign-up"}
+              className="valley-textlink"
+            >
+              Connect your apps <ArrowUpRight />
+            </Link>
+          )}
         </section>
-        <section id="pricing" className="valley-pricing">
-          <small>Pricing</small>
-          <h2>
-            Start <em>for free.</em>
-          </h2>
-          <div>
-            {plans.map(([name, price, summary]) => (
-              <article key={name}>
-                <h3>{name}</h3>
-                <strong>{price}</strong>
-                {price.startsWith("$") && " / month"}
-                <p>{summary}</p>
-                <Link
-                  className="valley-textlink"
-                  href={
-                    name === "Enterprise"
-                      ? "mailto:sales@hedwigs.site"
+        {!planner && (
+          <section id="pricing" className="valley-pricing">
+            <small>Pricing</small>
+            <h2>
+              Start <em>for free.</em>
+            </h2>
+            <div>
+              {plans.map(([name, price, summary]) => (
+                <article key={name}>
+                  <h3>{name}</h3>
+                  <strong>{price}</strong>
+                  {price.startsWith("$") && " / month"}
+                  <p>{summary}</p>
+                  <Link
+                    className="valley-textlink"
+                    href={
+                      name === "Enterprise"
+                        ? "mailto:sales@hedwigs.site"
+                        : signedIn
+                          ? "/settings/billing"
+                          : start
+                    }
+                  >
+                    {name === "Enterprise"
+                      ? "Contact sales"
                       : signedIn
-                        ? "/settings/billing"
-                        : start
-                  }
-                >
-                  {name === "Enterprise"
-                    ? "Contact sales"
-                    : signedIn
-                      ? "View plan"
-                      : action}
-                  <ArrowUpRight />
-                </Link>
-              </article>
-            ))}
-          </div>
-        </section>
+                        ? "View plan"
+                        : action}
+                    <ArrowUpRight />
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
         <section id="faq" className="valley-faq">
           <h2>
             Good to <em>know.</em>
           </h2>
           <div>
-            {questions.map(([q, a]) => (
+            {(planner
+              ? [
+                  [
+                    "Where is my reminder saved?",
+                    "The preview runs in this tab. Download the calendar file and import it into your calendar app to save the listed reminders.",
+                  ],
+                  [
+                    "Will reminders keep repeating?",
+                    "The file includes only the dates you preview. Calendar alerts depend on your app and notification settings.",
+                  ],
+                  [
+                    "Can the planner see my account?",
+                    "The local planner has no access to your account or connected apps.",
+                  ],
+                ]
+              : questions
+            ).map(([q, a]) => (
               <details key={q}>
                 <summary>
                   {q}
@@ -224,6 +264,11 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             />
             Hedwigs
           </Link>
+          {!maintenance && (
+            <Link href={planner ? "/" : "/?planner=1"}>
+              {planner ? "Back to Hedwigs" : "Try the reminder planner"}
+            </Link>
+          )}
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
           <Link href={start}>{action}</Link>

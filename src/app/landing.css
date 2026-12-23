@@ -671,3 +671,33 @@
     transition: none !important;
   }
 }
+.valley-dates,
+.valley-hint {
+  text-align: left;
+  border-top: 1px solid #e3eae6;
+  padding: 14px 0 4px;
+  margin-top: 10px;
+  font-size: 15px;
+  color: #143434;
+  overflow-wrap: anywhere;
+}
+.valley-dates small {
+  display: block;
+  font-size: 13px;
+  color: #465e5d;
+}
+.valley-dates ol {
+  margin: 12px 0;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+.valley-dates button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #143434;
+  color: #fff;
+  border-radius: 24px;
+  padding: 10px 17px;
+  margin-bottom: 9px;
+}

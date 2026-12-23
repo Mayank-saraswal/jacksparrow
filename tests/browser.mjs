@@ -140,6 +140,32 @@ try {
     }
     await page.getByText("How do I manage personal information?").click();
     assert.equal(await page.locator("details[open]").count(), 1);
+    await page.getByRole("link", { name: "Try the reminder planner" }).click();
+    await page.waitForURL("**/?planner=1");
+    await page.getByText(/No account or app access needed/).waitFor();
+    await page.goto("http://fixture.test/?planner");
+    await page.getByText(/account sync are paused/).waitFor();
+    await page.getByRole("button", { name: "Weekdays", exact: true }).click();
+    await page.getByText(/Fri, Dec 18, 2026/).waitFor();
+    await page.getByText(/Mon, Dec 21, 2026/).waitFor();
+    await capture("planner");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download these 3 events" }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), "hedwigs-reminders.ics");
+    const body = readFileSync(await file.path(), "utf8");
+    assert.equal(body.match(/BEGIN:VEVENT/g)?.length, 3);
+    assert(body.includes("DTSTART:20261221T083000Z"));
+    await page
+      .getByLabel("Plan reminders", { exact: true })
+      .fill("Kal shaam 7 baje yaad dilana ki walk");
+    await page.getByLabel("Preview reminders").click();
+    await page.getByText("Download one event").waitFor();
+    assert.equal(await page.locator('a[href^="/sign"]').count(), 0);
+    console.log(
+      name,
+      "device-only planner, local times and calendar export passed",
+    );
     await page.goto("http://fixture.test/?signed");
     await page.getByRole("button", { name: "Plan my day" }).click();
     await page.getByLabel("Ask Hedwigs").fill("Check my personal notes");

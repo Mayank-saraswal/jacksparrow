@@ -1,5 +1,9 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
+import {
+  type NextFetchEvent,
+  type NextRequest,
+  NextResponse,
+} from "next/server";
 
 /**
  * Routes that require an authenticated Clerk session. Only team tools need a workspace.
@@ -22,7 +26,7 @@ const isProtectedRoute = createRouteMatcher([
   "/scheduled(.*)",
 ]);
 
-export default clerkMiddleware(async (auth, req) => {
+const withClerk = clerkMiddleware(async (auth, req) => {
   if (isProtectedRoute(req)) {
     await auth.protect();
 
@@ -34,6 +38,26 @@ export default clerkMiddleware(async (auth, req) => {
     }
   }
 });
+
+// A public-only release can serve a local planner while the source database
+// is unavailable. Providers must see retryable failures, never a false receipt.
+export default function middleware(req: NextRequest, event: NextFetchEvent) {
+  if (process.env.HEDWIGS_PUBLIC_ONLY !== "1") return withClerk(req, event);
+  const { pathname } = req.nextUrl;
+  if (["GET", "HEAD"].includes(req.method)) {
+    if (["/", "/terms", "/privacy"].includes(pathname))
+      return NextResponse.next();
+    if (!/^\/(?:api|trpc)(?:\/|$)/.test(pathname))
+      return NextResponse.redirect(new URL("/", req.url));
+  }
+  return NextResponse.json(
+    { ok: false, mode: "planner" },
+    {
+      status: 503,
+      headers: { "Cache-Control": "no-store", "Retry-After": "3600" },
+    },
+  );
+}
 
 export const config = {
   matcher: [

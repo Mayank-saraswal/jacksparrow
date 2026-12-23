@@ -120,23 +120,29 @@ export function LandingChatInput({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-function Navigation() {
+function Navigation({ planner }: { planner: boolean }) {
   return (
     <>
       <a href="#features">How it works</a>
       <a href="#integrations">Connectors</a>
-      <a href="#pricing">Pricing</a>
+      {!planner && <a href="#pricing">Pricing</a>}
       <a href="#faq">FAQ</a>
     </>
   );
 }
 
-export function HomeMenu({ signedIn }: { signedIn: boolean }) {
+export function HomeMenu({
+  signedIn,
+  planner,
+}: {
+  signedIn: boolean;
+  planner: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="valley-menu">
       <nav aria-label="Main navigation">
-        <Navigation />
+        <Navigation planner={planner} />
       </nav>
       <Drawer.Root open={open} onOpenChange={setOpen} swipeDirection="right">
         <Drawer.Trigger aria-label="Open menu">
@@ -153,12 +159,18 @@ export function HomeMenu({ signedIn }: { signedIn: boolean }) {
                 </Drawer.Close>
               </header>
               <nav aria-label="Main navigation" onClick={() => setOpen(false)}>
-                <Navigation />
+                <Navigation planner={planner} />
                 <Link
                   className="valley-button"
-                  href={signedIn ? "/dashboard" : "/sign-up"}
+                  href={
+                    planner ? "#request" : signedIn ? "/dashboard" : "/sign-up"
+                  }
                 >
-                  {signedIn ? "Open chat" : "Get started"}
+                  {planner
+                    ? "Plan reminders"
+                    : signedIn
+                      ? "Open chat"
+                      : "Get started"}
                 </Link>
               </nav>
             </Drawer.Popup>

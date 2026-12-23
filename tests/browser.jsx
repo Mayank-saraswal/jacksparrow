@@ -12,7 +12,11 @@ localStorage.setItem("hedwigs_tour_completed", "1");
 const route = location.pathname;
 createRoot(document.getElementById("root")).render(
   route === "/" ? (
-    <Landing signedIn={location.search === "?signed"} />
+    <Landing
+      signedIn={location.search === "?signed"}
+      planner={location.search.startsWith("?planner")}
+      maintenance={location.search === "?planner"}
+    />
   ) : (
     <Layout>
       {route === "/automations" ? (
