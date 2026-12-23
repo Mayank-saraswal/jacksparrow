@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
   const [loadingUser, setLoadingUser] = useState<string | null>(null);
 
+  if(process.env.NODE_ENV!=="development" || process.env.NEXT_PUBLIC_DEMO!=="1")return <SignInButton mode="modal" forceRedirectUrl="/dashboard">{children}</SignInButton>;
   const handleDemoLogin = async (email: string) => {
     try {
       setLoadingUser(email);

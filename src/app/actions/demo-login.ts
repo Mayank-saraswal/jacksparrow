@@ -3,6 +3,7 @@
 import { clerkClient } from "@clerk/nextjs/server";
 
 export async function getDemoLoginUrl(email: string) {
+  if(process.env.NODE_ENV!=="development" || !process.env.DEMO_EMAILS?.split(",").includes(email))throw new Error("Demo unavailable");
   try {
     const client = await clerkClient();
     const users = await client.users.getUserList({ emailAddress: [email] });

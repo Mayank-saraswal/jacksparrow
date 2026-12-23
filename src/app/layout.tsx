@@ -1,6 +1,6 @@
 
 import { type Metadata } from "next";
-import { Geist } from "next/font/google";
+import { GeistSans as geist } from "geist/font/sans";
 import { ClerkProvider, Show, UserButton, OrganizationSwitcher } from "@clerk/nextjs";
 import Link from "next/link";
 import "@/styles/globals.css";
@@ -19,14 +19,9 @@ import { dark } from "@clerk/themes";
 
 export const metadata: Metadata = {
   title: "Hedwigs",
-  description: "Your AI-powered inbox.",
+  description: "Your personal assistant for conversations, reminders and connected apps.",
   icons: [{ rel: "icon", url: "/logo/FIRE_SVG_Animated.svg", type: "image/svg+xml" }],
 };
-
-const geist = Geist({
-  subsets: ["latin"],
-  variable: "--font-geist-sans",
-});
 
 export default function RootLayout({
   children,
@@ -38,13 +33,13 @@ export default function RootLayout({
     >
       <html
         lang="en"
-        className={cn(geist.variable, "font-sans", "dark")}
-        style={{ colorScheme: "dark" }}
+        className={cn(geist.variable, "font-sans")} suppressHydrationWarning
       >
         <body>
+          <script dangerouslySetInnerHTML={{__html:"try { document.documentElement.classList.toggle('dark', (localStorage.getItem('appearance') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark':'light')) === 'dark') } catch {}"}}/>
           <TRPCReactProvider>
             <ToastProvider>
-            <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur">
+            <Show when="signed-out"><header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur">
               <div className="flex items-center gap-6">
                 <Link
                   href="/"
@@ -93,7 +88,7 @@ export default function RootLayout({
                   </Show>
                 </nav>
               </div>
-            </header>
+            </header></Show>
             <Show when="signed-in">
               <ShortcutProvider>
                 <CommandContextProvider>

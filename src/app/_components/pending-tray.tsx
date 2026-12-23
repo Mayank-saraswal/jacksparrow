@@ -1,4 +1,5 @@
 "use client";
+import {Preview} from "./review";
 
 import * as React from "react";
 import { Check, X as XIcon, PencilSimple } from "@phosphor-icons/react";
@@ -143,7 +144,7 @@ export function PendingTray({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-foreground/90">{item.summary}</p>
+                  <Preview item={item}/>
                 )}
 
                 {!isEditing && (
@@ -151,7 +152,7 @@ export function PendingTray({
                     <Button
                       size="xs"
                       onClick={() => approve.mutate({ id: item.id })}
-                      disabled={approve.isPending}
+                      disabled={approve.isPending||!item.expiresAt||item.expiresAt<=new Date()}
                     >
                       <Check /> Approve
                     </Button>

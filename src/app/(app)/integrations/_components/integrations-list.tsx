@@ -171,7 +171,7 @@ export function IntegrationsList() {
             {hoveredCard === plugin && (
               <motion.div
                 layoutId="integrationHoverBg"
-                className="absolute inset-0 bg-neutral-900/60 shadow-sm border border-neutral-800/50 rounded-xl -z-10"
+                className="absolute inset-0 bg-muted shadow-sm border border-border rounded-xl -z-10"
                 transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
               />
             )}

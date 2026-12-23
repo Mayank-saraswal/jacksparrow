@@ -7,7 +7,7 @@ import "driver.js/dist/driver.css";
 export function ProductTour() {
   useEffect(() => {
     const hasSeenTour = localStorage.getItem("hedwigs_tour_completed");
-    if (hasSeenTour) return;
+    if (hasSeenTour || !location.search.includes("tour=1")) return;
 
     const timer = setTimeout(() => {
       const dynamicSteps: DriveStep[] = [];
@@ -53,7 +53,7 @@ export function ProductTour() {
       const driverObj = driver({
         showProgress: true,
         animate: true,
-        allowClose: false,
+        allowClose: true,
         popoverClass: "driverjs-theme-dark",
         steps: dynamicSteps,
         onDestroyStarted: () => {

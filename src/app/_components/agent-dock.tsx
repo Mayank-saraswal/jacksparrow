@@ -1,5 +1,6 @@
 "use client";
 
+import {usePathname} from "next/navigation";
 import * as React from "react";
 import { Sparkle, Tray } from "@phosphor-icons/react";
 
@@ -9,12 +10,13 @@ import { ChatPanel } from "./chat-panel";
 import { PendingTray } from "./pending-tray";
 
 export function AgentDock() {
+  const pathname=usePathname();
   const utils = api.useUtils();
   const [chatOpen, setChatOpen] = React.useState(false);
   const [trayOpen, setTrayOpen] = React.useState(false);
   const [prompt, setPrompt] = React.useState("");
   const count = api.pending.count.useQuery(undefined, {
-    refetchInterval: 8000,
+    refetchInterval: 60000,
   });
   const n = count.data ?? 0;
 
@@ -31,7 +33,7 @@ export function AgentDock() {
 
   return (
     <>
-      <div id="tour-dock" className="fixed right-4 bottom-4 z-40 flex items-center gap-2">
+      {!/^\/(dashboard|activity|automations|subscriptions)/.test(pathname)&&<div id="tour-dock" className="fixed right-4 bottom-4 z-40 flex items-center gap-2">
         <Button
           variant="outline"
           size="sm"
@@ -48,7 +50,7 @@ export function AgentDock() {
         <Button size="sm" className="rounded-full" onClick={() => setChatOpen(true)}>
           <Sparkle weight="fill" /> Ask AI
         </Button>
-      </div>
+      </div>}
 
       <ChatPanel
         open={chatOpen}

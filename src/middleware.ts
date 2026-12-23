@@ -14,6 +14,7 @@ const isProtectedRoute = createRouteMatcher([
   "/team(.*)",
   "/settings(.*)",
   "/dashboard(.*)",
+  "/activity(.*)", "/automations(.*)", "/subscriptions(.*)",
   "/inbox(.*)",
   "/calendar(.*)",
   "/scheduled(.*)",
@@ -25,7 +26,7 @@ export default clerkMiddleware(async (auth, req) => {
     
     // Force organization creation
     const { orgId } = await auth();
-    if (!orgId) {
+    if (!orgId && !/^\/(dashboard|activity|automations|subscriptions|settings$)/.test(req.nextUrl.pathname)) {
       const onboardingUrl = new URL("/onboarding", req.url);
       return NextResponse.redirect(onboardingUrl);
     }

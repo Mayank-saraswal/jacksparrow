@@ -38,7 +38,7 @@ export default async function IntegrationsPage({
           Connections
         </SectionLabel>
         <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
-          Integrations
+          Connectors
         </h1>
         <p className="mt-2 max-w-md text-sm text-muted-foreground">
           Connect your accounts to power your inbox. We pull your recent mail and
@@ -58,8 +58,8 @@ export default async function IntegrationsPage({
       )}
 
       <IntegrationsList />
-      <OrgIntegrations />
-      <ScoreInboxButton />
+      <details className="my-5"><summary>Workspace connectors and sync</summary><OrgIntegrations />
+      <ScoreInboxButton /></details>
     </main>
   );
 }
