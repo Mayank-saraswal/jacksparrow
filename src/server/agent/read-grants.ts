@@ -1,7 +1,17 @@
 import "server-only";
 import { resolveMailPlugin } from "@/server/mail/provider";
+import { z } from "zod";
 import { accountKey } from "./binding";
 import type { Identity } from "./goals";
+
+export const reportChoice = z.enum(["gmail", "outlook", "todoist", "asana"]);
+export type ReportChoice = z.infer<typeof reportChoice>;
+export function choiceFor(goal: string) {
+  const has = (app: ReportChoice) =>
+    new RegExp("\\b" + app + "\\b", "i").test(goal);
+  if (has("gmail") && has("outlook")) return "mailbox";
+  if (has("asana") && has("todoist")) return "task app";
+}
 
 // One provider per source per report. Store only the non-secret account
 // fingerprints already used to bind drafts. Reject ambiguous alternatives.
@@ -9,6 +19,7 @@ export async function reportBindings(
   { userId, workspace }: Identity,
   goal: string,
   sources: string[],
+  selected?: ReportChoice,
 ) {
   const accounts: Record<string, string> = {};
   await Promise.all(
@@ -18,7 +29,11 @@ export async function reportBindings(
         const requested = ["gmail", "outlook"].filter((name) =>
           new RegExp("\\b" + name + "\\b", "i").test(goal),
         );
-        if (requested.length > 1) throw Error("Select one mailbox");
+        if (requested.length > 1) {
+          if (selected !== "gmail" && selected !== "outlook")
+            throw Error("Select one mailbox");
+          requested.splice(0, 2, selected);
+        }
         plugin =
           requested[0] ?? (await resolveMailPlugin({ kind: "user", userId }));
       }
@@ -26,6 +41,11 @@ export async function reportBindings(
         const requested = ["asana", "todoist"].filter((name) =>
           new RegExp("\\b" + name + "\\b", "i").test(goal),
         );
+        if (
+          requested.length === 2 &&
+          (selected === "asana" || selected === "todoist")
+        )
+          requested.splice(0, 2, selected);
         if (requested.length !== 1) throw Error("Select one task app");
         plugin = requested[0]!;
       }

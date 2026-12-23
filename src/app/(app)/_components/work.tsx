@@ -118,14 +118,18 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   : t.result === "Expired"
                     ? "Expired"
                     : t.kind === "work" && t.state === "waiting_for_event"
-                      ? "Continuing research"
+                      ? t.scope.choice
+                        ? "Waiting for your reply"
+                        : "Continuing research"
                       : labels[t.state]}{" "}
                 · {t.updatedAt.toLocaleDateString()}
               </div>
               <h2 className="line-clamp-3 font-medium">{t.goal}</h2>
               {t.kind === "work" && (
                 <p className="text-muted-foreground text-xs">
-                  Read access · {t.scope.source}
+                  {t.scope.choice ? "No apps accessed" : "Read access"} ·{" "}
+                  {t.scope.source}{" "}
+                  {t.scope.selected && " · " + t.scope.selected}
                   {active && Number(t.scope.steps) > 1 && (
                     <>
                       <span className="ml-2">

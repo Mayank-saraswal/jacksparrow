@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { reportGroups, reportNotes } from "./report-plan";
-import { reportBindings } from "./read-grants";
+import { reportBindings, reportChoice, choiceFor } from "./read-grants";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { db } from "@/server/db";
@@ -19,6 +19,8 @@ import {
   requestedSources,
   schedule,
   enqueue,
+  chooseSource,
+  askSource,
   type Identity,
 } from "./goals";
 import { buildAgentTools } from "./tools";
@@ -128,6 +130,7 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
   const grants = z
     .object({
       source: z.string(),
+      selected: reportChoice.optional(),
       steps: z.number().int().optional(),
       notes: reportNotes.default([]),
       accounts: z.record(z.string(), z.string()).default({}),
@@ -140,7 +143,12 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
     grants.source !== (sources.join(", ") || "conversation only")
   )
     throw Error("Scope changed");
-  const current = await reportBindings(identity, goal, sources);
+  const current = await reportBindings(
+    identity,
+    goal,
+    sources,
+    grants.selected,
+  );
   if (
     Object.keys(current).length !== Object.keys(grants.accounts).length ||
     Object.entries(current).some(([name, key]) => key !== grants.accounts[name])
@@ -173,6 +181,11 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
     undefined,
     grants.accounts,
   );
+  if (grants.selected)
+    config.system +=
+      " The user clarified the provider choice. Use only " +
+      grants.selected +
+      " for the ambiguous pair. Do not imply you checked the other app.";
   if (staged) {
     for (const name of Object.keys(config.tools)) {
       const source = registry[name as keyof typeof registry].source;
@@ -328,6 +341,10 @@ export async function turn(args: {
     await saveAnswer(identity, answer);
     return { conversationId, drafts, response: new Response(answer) };
   }
+  if (existing && !attachment) {
+    const resolution = await chooseSource(identity, text);
+    if (resolution) return reply(resolution);
+  }
   if (
     !attachment &&
     /^(?:what(?:'s| is|’s) pending|what needs my attention|show (?:my )?pending tasks|kya pending hai|mere pending kaam(?: batao)?)[.!?]?$/i.test(
@@ -455,8 +472,9 @@ export async function turn(args: {
       return reply("AI reports are unavailable until a model is configured.");
     if (restrictsAccess(text))
       return reply(
-        "Which sources should I use? Please list only the apps I may read for this report.",
+        "Which sources should I use? Please resend the report request naming only the apps I may read.",
       );
+    if (choiceFor(text)) return reply(await askSource(identity, text));
     try {
       await enqueue(identity, text);
     } catch (error) {

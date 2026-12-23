@@ -4,7 +4,12 @@ import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
 import { goalInput, jobLink, zone, tomorrow, type Goal } from "@/lib/goal";
 import { reportGroups, clearReportNotes } from "./report-plan";
-import { reportBindings } from "./read-grants";
+import {
+  reportBindings,
+  type ReportChoice,
+  choiceFor,
+  reportChoice,
+} from "./read-grants";
 import { accountKey } from "./binding";
 import type { AssistantTask } from "../../../generated/prisma";
 
@@ -162,30 +167,158 @@ export function requestedSources(text: string) {
   };
   return Object.keys(patterns).filter((key) => patterns[key]!.test(text));
 }
-export async function enqueue(identity: Identity, goal: string) {
+// These questions have no wake time or account access. An explicit fresh
+// user choice can only narrow a pair of apps in the original request.
+export async function askSource(identity: Identity, goal: string) {
+  const choice = choiceFor(goal);
+  if (!identity.conversationId || !choice) throw Error("No provider choice");
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM users WHERE id=${identity.userId} FOR UPDATE`;
+    await tx.assistantTask.updateMany({
+      where: {
+        userId: identity.userId,
+        conversationId: identity.conversationId,
+        kind: "work",
+        state: "waiting_for_event",
+        wakeAt: null,
+      },
+      data: { state: "canceled", version: { increment: 1 } },
+    });
+    await tx.assistantTask.create({
+      data: {
+        ...identity,
+        goal,
+        kind: "work",
+        state: "waiting_for_event",
+        expiresAt: new Date(Date.now() + 900000),
+        scope: {
+          source: "Awaiting " + choice + " selection",
+          choice,
+          stop: "reply or 15 minutes",
+        },
+      },
+    });
+  });
+  const names = choice === "mailbox" ? "Gmail or Outlook" : "Todoist or Asana";
+  return (
+    "Select one " +
+    choice +
+    " for this report. Reply with " +
+    names +
+    " in this chat within 15 minutes, or say “cancel report”."
+  );
+}
+
+export async function chooseSource(identity: Identity, text: string) {
+  if (!identity.conversationId) return;
+  const response =
+    /^(?:use |only )?(gmail|outlook|todoist|asana|cancel report)(?: only)?[.!]?$/i.exec(
+      text,
+    );
+  if (!response) return;
+  const answer = response[1]!.toLowerCase();
+  const where = {
+    userId: identity.userId,
+    workspace: identity.workspace ?? null,
+    conversationId: identity.conversationId,
+    kind: "work",
+    state: "waiting_for_event" as const,
+    wakeAt: null,
+    paused: false,
+    expiresAt: { gt: new Date() },
+  };
+  const task = await db.assistantTask.findFirst({
+    where,
+    orderBy: { createdAt: "desc" },
+  });
+  if (!task)
+    return "There’s no open report question here. Send the full request to start a new report.";
+  if (answer === "cancel report") {
+    const { count } = await db.assistantTask.updateMany({
+      where: { ...where, id: task.id, version: task.version },
+      data: { state: "canceled", version: { increment: 1 } },
+    });
+    return count
+      ? "I canceled this report."
+      : "The report changed. Check Activity.";
+  }
+  const selected = reportChoice.parse(answer);
+  const required = choiceFor(task.goal);
+  if (
+    required !==
+      (selected === "gmail" || selected === "outlook"
+        ? "mailbox"
+        : "task app") ||
+    required !== (task.scope as Record<string, string>).choice
+  )
+    return "Please choose one of the two apps I asked about.";
+  try {
+    await enqueue(identity, task.goal, { task, selected });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Reconnect "))
+      return (
+        error.message + " You can answer the same question until it expires."
+      );
+    if (error instanceof Error && error.message.startsWith("Select "))
+      return "Please send a new request naming one mailbox and one task app.";
+    throw error;
+  }
+  return (
+    "I’ve queued the report with " +
+    selected +
+    " selected. You can follow it in Activity."
+  );
+}
+
+export async function enqueue(
+  identity: Identity,
+  goal: string,
+  choice?: { task: AssistantTask; selected: ReportChoice },
+) {
   const sources = requestedSources(goal);
   if (restrictsAccess(goal)) throw Error("Clarify scope first");
-  const accounts = await reportBindings(identity, goal, sources);
+  const accounts = await reportBindings(
+    identity,
+    goal,
+    sources,
+    choice?.selected,
+  );
   const stages = reportGroups(sources).length;
   const steps = stages > 1 ? stages + 1 : 1;
-  const task = await db.assistantTask.create({
-    data: {
-      ...identity,
-      kind: "work",
-      budget: steps + 2,
-      goal,
-      scope: {
-        source: sources.join(", ") || "conversation only",
-        sources,
-        accounts,
-        stop: "one report",
-        steps,
-        progress: 0,
-      },
-      wakeAt: new Date(),
-      expiresAt: new Date(Date.now() + 3600000),
+  const data = {
+    ...identity,
+    kind: "work",
+    state: "queued" as const,
+    budget: steps + 2,
+    goal,
+    scope: {
+      source: sources.join(", ") || "conversation only",
+      sources,
+      accounts,
+      stop: "one report",
+      steps,
+      progress: 0,
+      selected: choice?.selected,
     },
-  });
+    wakeAt: new Date(),
+    expiresAt: new Date(Date.now() + 3600000),
+  };
+  const task = choice
+    ? await db.assistantTask.update({
+        where: {
+          id: choice.task.id,
+          userId: identity.userId,
+          conversationId: identity.conversationId,
+          workspace: identity.workspace ?? null,
+          version: choice.task.version,
+          state: "waiting_for_event",
+          wakeAt: null,
+          paused: false,
+          expiresAt: { gt: new Date() },
+        },
+        data: { ...data, version: { increment: 1 } },
+      })
+    : await db.assistantTask.create({ data });
   await wakeReport(task);
   return task;
 }

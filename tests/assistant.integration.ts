@@ -1182,3 +1182,49 @@ it("verifies Lever regions, rejects substituted links and recovers from intermit
     vi.unstubAllGlobals();
   }
 });
+
+it("resumes only an explicit source choice in the original chat and leaves an expired question inert", async () => {
+  const goal =
+    "Research Gmail and Outlook in the background for the Orchid launch";
+  const ask = async () => {
+    const question = await chat(goal);
+    expect(await question.text()).toContain("15 minutes");
+    const cid = question.headers.get("x-conversation-id")!;
+    const pending = await db.assistantTask.findFirstOrThrow({
+      where: { conversationId: cid, userId },
+    });
+    expect(pending.wakeAt).toBeNull();
+    expect(await runDue(pending.id, userId)).toBe("skipped");
+    return { cid, id: pending.id };
+  };
+  const { cid, id } = await ask();
+  expect(await (await chat("Asana only", cid)).text()).toContain("two apps");
+  expect((await get(id)).state).toBe("waiting_for_event");
+  await db.$disconnect();
+  const answer = await chat("Use Gmail", cid);
+  expect(await answer.text()).toContain("queued");
+  const selected = await get(id);
+  expect(selected.scope).toMatchObject({
+    selected: "gmail",
+    accounts: { gmail: expect.any(String) },
+  });
+  expect(JSON.stringify(selected.scope)).not.toContain("outlook");
+  expect(await (await chat("Outlook", cid)).text()).toContain("no open");
+  expect(await db.assistantTask.count({ where: { conversationId: cid } })).toBe(
+    1,
+  );
+  const canceled = await ask();
+  expect(await (await chat("cancel report", canceled.cid)).text()).toContain(
+    "canceled",
+  );
+  expect((await get(canceled.id)).state).toBe("canceled");
+  const expired = await ask();
+  await db.assistantTask.update({
+    where: { id: expired.id },
+    data: { expiresAt: past() },
+  });
+  expect(await (await chat("Use Gmail", expired.cid)).text()).toContain(
+    "no open",
+  );
+  expect(await runDue(expired.id, userId)).toBe("skipped");
+});
