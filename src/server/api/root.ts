@@ -1,3 +1,4 @@
+import {assistantRouter} from "./routers/assistant";
 import { billingRouter } from "@/server/api/routers/billing";
 import { calendarRouter } from "@/server/api/routers/calendar";
 import { chatRouter } from "@/server/api/routers/chat";
@@ -27,6 +28,7 @@ import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
  * All routers added in /api/routers should be manually added here.
  */
 export const appRouter = createTRPCRouter({
+  assistant:assistantRouter,
   integrations: integrationsRouter,
   inbox: inboxRouter,
   calendar: calendarRouter,

@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     undefined;
 
   logger.info("DEBUG: Webhook entry", {
-    url: request.url,
+
     tenantIdParam: tenantId,
   });
 
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
     // the associated user.
     let resolvedTenantId = tenantId === "default" ? undefined : tenantId;
     if (!resolvedTenantId && typeof body === "object" && body !== null) {
-      logger.info("DEBUG: Gmail webhook body received", { body });
+
       const b = body as any;
       if (b.message?.data) {
         try {
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
           logger.warn("Failed to parse Gmail webhook payload for tenant resolution", {
             error: e.message,
             stack: e.stack,
-            data: b.message.data,
+
           });
         }
       }
@@ -113,13 +113,13 @@ export async function POST(request: NextRequest) {
     const options = resolvedTenantId ? { tenantId: resolvedTenantId } : undefined;
     const result = await processWebhook(corsair, headers, body, options);
 
-    if (result.plugin) {
+    if (result.plugin && result.response?.success!==false && (result.response?.statusCode??200)<400) {
       const action = result.action ?? null;
       logger.info("corsair webhook handled", {
         tenantId,
         plugin: result.plugin,
         action,
-        resultResponse: JSON.stringify(result.response),
+
       });
 
       // Hand off to Inngest for cache upsert + embedding + realtime push.
@@ -170,6 +170,7 @@ export async function POST(request: NextRequest) {
             action,
             corsairEntityId,
           });
+          return NextResponse.json({success:false},{status:503});
         }
       }
     } else {

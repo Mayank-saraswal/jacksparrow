@@ -33,10 +33,11 @@ export async function searchMemories(
   if (!key || !query.trim()) return [];
 
   try {
-    const res = await fetch(`${MEM0_BASE}/memories/search/`, {
+    const res = await fetch(`https://api.mem0.ai/v3/memories/search/`, {
       method: "POST",
+      signal:AbortSignal.timeout(1500),
       headers: authHeaders(key),
-      body: JSON.stringify({ query, user_id: userId, limit }),
+      body: JSON.stringify({ query,filters:{user_id:userId},top_k:limit }),
     });
     if (!res.ok) {
       logger.warn("mem0.search failed", { status: res.status });
@@ -69,6 +70,7 @@ export async function addMemories(
   try {
     const res = await fetch(`${MEM0_BASE}/memories/`, {
       method: "POST",
+      signal:AbortSignal.timeout(1500),
       headers: authHeaders(key),
       body: JSON.stringify({ messages, user_id: userId }),
     });

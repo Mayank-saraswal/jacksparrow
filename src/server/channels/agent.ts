@@ -1,12 +1,6 @@
 import "server-only";
-
-import { generateText, stepCountIs } from "ai";
-import { openai } from "@ai-sdk/openai";
-
-import { env } from "@/env";
-import { db } from "@/server/db";
-import { buildAgentTools } from "@/server/agent/tools";
-
+import {turn} from "@/server/agent/runtime";
+import {db} from "@/server/db";
 export interface ResolveResult {
   userId: string | null;
   justLinked: boolean;
@@ -42,106 +36,10 @@ export async function resolveOrLink(
   return { userId: null, justLinked: false };
 }
 
-const SYSTEM = [
-  "You are Hedwigs, an assistant for the user's Gmail and Google Calendar,",
-  "reachable over chat. Use read tools to look things up. For any action that",
-  "sends email, creates/deletes events, or RSVPs, use the matching draft tool —",
-  "these create a pending action the user approves with the buttons. Never claim",
-  "an action is done; say it's drafted and awaiting approval. Resolve relative",
-  "dates to absolute ISO datetimes before calling tools. Keep replies short.",
-].join(" ");
 
-export async function runChannelAgent(
-  userId: string,
-  channel: string,
-  text: string,
-) {
-  if (!env.OPENAI_API_KEY) {
-    return { text: "AI is not configured yet.", pending: [] };
-  }
-  const start = new Date();
-  
-  // Find or create conversation thread for this channel
-  let conversation = await db.chatConversation.findFirst({
-    where: { userId, title: `channel:${channel}` },
-  });
-  
-  conversation ??= await db.chatConversation.create({
-    data: { userId, title: `channel:${channel}` },
-  });
-
-  // Fetch last 15 messages for context
-  const history = await db.chatMessage.findMany({
-    where: { conversationId: conversation.id },
-    orderBy: { createdAt: "desc" },
-    take: 15,
-  });
-  history.reverse(); // put back in chronological order
-
-  const messages: { role: "user" | "assistant"; content: string }[] = history.map((m) => ({
-    role: m.role as "user" | "assistant",
-    content: m.content,
-  }));
-  messages.push({ role: "user", content: text });
-
-  // Save the incoming user message
-  await db.chatMessage.create({
-    data: {
-      conversationId: conversation.id,
-      role: "user",
-      content: text,
-    },
-  });
-
-  let resultText: string;
-  try {
-    const result = await generateText({
-      model: openai("gpt-4o-mini"),
-      system: `${SYSTEM} Today is ${new Date().toISOString()}.`,
-      messages,
-      tools: buildAgentTools(userId, channel),
-      stopWhen: stepCountIs(6),
-    });
-    resultText = result.text;
-  } catch (err) {
-    resultText = `Sorry, I hit an error: ${
-      err instanceof Error ? err.message : String(err)
-    }`;
-  }
-
-  const pending = await db.pendingAction.findMany({
-    where: {
-      userId,
-      channel,
-      status: "pending",
-      createdAt: { gte: start },
-    },
-    orderBy: { createdAt: "asc" },
-  });
-
-  // Always say something, even if the model returned only a tool call.
-  const fallback =
-    pending.length > 0
-      ? "I've drafted that — approve it below."
-      : "Done.";
-
-  const finalReply = resultText.trim() || fallback;
-
-  // Save the assistant's reply for future context
-  await db.chatMessage.create({
-    data: {
-      conversationId: conversation.id,
-      role: "assistant",
-      content: finalReply,
-    },
-  });
-
-  return {
-    text: finalReply,
-    pending: pending.map((p) => ({
-      id: p.id,
-      kind: p.kind,
-      draftPayload: p.draftPayload,
-    })),
-  };
+export async function runChannelAgent(userId:string,channel:string,text:string){
+ const result=await turn({userId,channel,text:text.slice(0,16000)});
+ const answer=await result.response.text();
+ const pending=await db.pendingAction.findMany({where:{userId,channel,status:"pending",id:{in:result.drafts}}});
+ return {text:answer || (pending.length?"Review your draft below.":"I couldn’t confirm a result."),pending};
 }

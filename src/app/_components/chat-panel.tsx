@@ -31,6 +31,7 @@ export function ChatPanel({
   onActivity?: () => void;
 }) {
   const { orgId } = useAuth();
+  const thread=React.useRef<string|undefined>(undefined);
   const [messages, setMessages] = React.useState<Msg[]>([]);
   const [input, setInput] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -51,11 +52,12 @@ export function ChatPanel({
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next, orgId }),
+        body: JSON.stringify({ messages:next.slice(-1),orgId,conversationId:thread.current,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone }),
       });
       if (!res.ok || !res.body) {
         throw new Error(await res.text());
       }
+      thread.current=res.headers.get("x-conversation-id")??undefined;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let acc = "";
