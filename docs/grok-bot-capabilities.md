@@ -13,7 +13,7 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 
 | User goal | Hedwigs today | Next evaluation and remaining engineering |
 |---|---|---|
-| “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. Measure delivery lag and duplicate rate across a worker outage. A calendar import is independent of future edits to a server task. |
+| “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. [Outage recovery](#recurring-reminders-after-downtime) now covers competing workers. Measure delivery lag and duplicates with a live queue and an opted-in device. A calendar import is independent of future edits to a server task. |
 | Prepare my day and highlight urgent messages | A scoped daily brief checks pending reviews and commitments. Activity filters recent personal Gmail priorities. Multi-source reports checkpoint read stages. | A unified daily digest with changes since the last acknowledged brief and verified source links is incomplete. Test omissions and irrelevant notices using synthetic calendars, inboxes and files. |
 | Keep track of changes while I am away | Reply watches, renewals, Greenhouse and Lever job changes, public GitHub stable releases and targeted Docs watches. Gmail has a bounded cached replay path. | Expose opt-in, event-specific Slack, issue and PR triggers with replay protection. Test duplicates, disconnections, edits, stale deliveries and tenant changes for each. |
 | Draft a reply, schedule a meeting, update a CRM or ticket | Existing registry covers corresponding proposals and scoped reads. Approval binds exact drafts. Gmail has a Sent receipt check. | Exercise real consent and revocation in isolated provider accounts. Add uncertain-outcome reconciliation per provider before expanding write permissions. |
@@ -28,3 +28,17 @@ The tests use controlled examples, a real database and synthetic providers. Meas
 ## Calendar behavior
 
 The [local scheduler](../src/lib/routine.ts) distinguishes calendar times from elapsed-hour intervals. If a DST transition removes a time, the scheduler skips that occurrence. A repeated hour is used once. The [calendar writer](../src/lib/calendar-file.ts) follows [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html) for UTC event times, escaping, line folding and display alarms. Only the displayed dates are exported. Importing a file is a user action. The app has no delivery receipt for calendar alarms.
+
+## Recurring reminders after downtime
+
+On 23 December 2026 we reviewed the [Grok Bot trigger reference](https://docs.grok.com/grok-bot/routine-triggers), which describes delayed scheduled runs, and [RFC 5545 §3.3.10](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.3.10), which excludes nonexistent local times. Hedwigs chooses to deliver only a due occurrence from the current local day. That freshness rule is our product decision.
+
+Before the fix, a worker that still held Friday’s pending wake skipped Monday’s reminder too. The [worker](../src/inngest/jobs/assistant.ts) now checks the saved time zone, cadence and earliest unprocessed wake. It commits at most one current notice and the next future wake together. Recovery costs the same bounded calendar scan regardless of the length of the outage. This applies to local calendar reminders. Elapsed-hour intervals and one-time reminders keep their existing behavior.
+
+| Synthetic check | Result |
+|---|---|
+| Chat scheduled the same weekday reminder twice. PostgreSQL disconnected on Friday and reconnected Monday at 08:16 in Kolkata. Two workers raced and a third retried. | Before the fix, zero events. After the fix, one 08:15 reminder in chat and one event, with Tuesday at 08:15 scheduled next. Cancellation blocked Tuesday’s run. |
+| “Roz shaam 6 baje yaad dilana ki walk” through WhatsApp, with a three-day gap | No events at 17:59. At 18:00 two delivery attempts produced one mocked send to the selected link. |
+| Weekend, Monday before the slot, Kolkata midnight, and New York clock changes | The [calendar tests](../src/lib/routine.test.ts) skipped invalid times and weekends and selected one occurrence for the repeated hour. |
+
+The [integration cases](../tests/assistant.integration.ts) use a controlled clock and isolated PostgreSQL. They exercise application entry points with mocked delivery. Live Inngest latency, provider receipts and device delivery remain unmeasured.

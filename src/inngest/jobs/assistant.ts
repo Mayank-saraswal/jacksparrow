@@ -9,7 +9,7 @@ import { getTenant } from "@/server/corsair";
 import { accountKey } from "@/server/agent/binding";
 import { report } from "@/server/agent/runtime";
 import { day, settle, wakeReport } from "@/server/agent/goals";
-import { nextReminder } from "@/lib/routine";
+import { reminderWindow } from "@/lib/routine";
 import { goalInput, jobLink, localParts, renewal, tomorrow } from "@/lib/goal";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
@@ -337,15 +337,15 @@ export async function runDue(id: string, userId: string) {
       } else if (task.kind === "reminder") {
         result = "Reminder · " + task.goal;
         if (scope.cadence && scope.at) {
-          wakeAt = nextReminder(scope.cadence, scope.at, task.timeZone, now);
-          // An outage spanning multiple occurrences yields at most one current notice.
-          const today = localParts(now, task.timeZone);
-          const dueDate = localParts(task.wakeAt!, task.timeZone);
-          if (
-            today.day !== dueDate.day ||
-            today.month !== dueDate.month ||
-            today.year !== dueDate.year
-          )
+          const { next, dueToday } = reminderWindow(
+            scope.cadence,
+            scope.at,
+            task.timeZone,
+            now,
+          );
+          wakeAt = next;
+          // wakeAt is the earliest unprocessed occurrence, possibly days old.
+          if (!dueToday || !task.wakeAt || dueToday < task.wakeAt)
             result = null;
         } else if (scope.everyHours) {
           const interval = scope.everyHours * 3600000;

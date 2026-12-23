@@ -1499,38 +1499,99 @@ it("resolves an ambiguous clock time after restart and schedules only one remind
   expect(fake.stream).toHaveBeenCalledTimes(count);
 });
 
-it("schedules a local routine once, resumes after downtime and honors cancellation", async () => {
+it("recovers today's weekday reminder once after missing Friday and the weekend", async () => {
   const before = fake.stream.mock.calls.length;
   const label = "review Mira's weekly plan";
   const prompt = "Remind me every weekday at 8:15 AM to " + label;
-  const replies = await Promise.all([chat(prompt), chat(prompt)]);
-  for (const r of replies) expect(await r.text()).toContain("Weekdays");
-  const rows = await db.assistantTask.findMany({
-    where: { userId, kind: "reminder", goal: label },
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-03-06T02:40Z")); // Friday, 08:10 in Kolkata
+    const replies = await Promise.all([chat(prompt), chat(prompt)]);
+    for (const r of replies) expect(await r.text()).toContain("Weekdays");
+    const rows = await db.assistantTask.findMany({
+      where: { userId, kind: "reminder", goal: label },
+    });
+    expect(rows).toHaveLength(1);
+    const { id, conversationId, wakeAt } = rows[0]!;
+    expect(wakeAt).toEqual(new Date("2026-03-06T02:45Z"));
+
+    await db.$disconnect();
+    vi.setSystemTime(new Date("2026-03-09T02:46Z")); // Monday, 08:16
+    expect(await sweep()).toContainEqual({ id, userId });
+    await Promise.all([runDue(id, userId), runDue(id, userId)]);
+    expect(await runDue(id, userId)).toBe("skipped");
+    const done = await get(id);
+    expect(done.events.map((event) => event.message)).toEqual([
+      "Reminder · " + label,
+    ]);
+    expect(done.wakeAt).toEqual(new Date("2026-03-10T02:45Z"));
+    expect(
+      await db.chatMessage.count({
+        where: {
+          conversationId: conversationId!,
+          role: "assistant",
+          content: "Reminder · " + label,
+        },
+      }),
+    ).toBe(1);
+    await api.change({ id, version: done.version, action: "cancel" });
+    vi.setSystemTime(new Date("2026-03-10T02:46Z"));
+    expect(await runDue(id, userId)).toBe("skipped");
+    expect(fake.stream).toHaveBeenCalledTimes(before);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a Hinglish routine quiet before today's slot and delivers once to the opted-in phone", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const link = await db.channelLink.create({
+    data: { userId: owner, channel: "whatsapp", externalChatId: randomUUID() },
   });
-  expect(rows).toHaveLength(1);
-  const t = rows[0]!;
-  expect(t.wakeAt!.toISOString().slice(11, 16)).toBe("02:45");
-  await db.assistantTask.update({
-    where: { id: t.id },
-    data: { wakeAt: new Date(Date.now() - 2 * 86400000) },
-  });
-  await db.$disconnect();
-  await Promise.all([runDue(t.id, userId), runDue(t.id, userId)]);
-  const late = await get(t.id);
-  expect(late.events).toHaveLength(0);
-  expect(late.wakeAt!.getTime()).toBeGreaterThan(Date.now());
-  await db.assistantTask.update({
-    where: { id: t.id },
-    data: { wakeAt: new Date(Date.now() - 2) },
-  });
-  await Promise.all([runDue(t.id, userId), runDue(t.id, userId)]);
-  const done = await get(t.id);
-  expect(done.events).toHaveLength(1);
-  expect(done.wakeAt!.toISOString().slice(11, 16)).toBe("02:45");
-  await api.change({ id: t.id, version: done.version, action: "cancel" });
-  expect(await runDue(t.id, userId)).toBe("skipped");
-  expect(fake.stream).toHaveBeenCalledTimes(before);
+  await assistantRouter
+    .createCaller(ctx(owner))
+    .preferences({ deliveryLinkId: link.id, timeZone });
+  const sent = fake.notify.mock.calls.length;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-03-03T12:29Z"));
+    const { text } = await runChannelAgent(
+      owner,
+      "whatsapp",
+      "Roz shaam 6 baje yaad dilana ki walk",
+    );
+    expect(text).toContain("Daily");
+    const { id } = await db.assistantTask.findFirstOrThrow({
+      where: { userId: owner },
+    });
+
+    vi.setSystemTime(new Date("2026-03-06T12:29Z"));
+    await runDue(id, owner);
+    const early = await get(id);
+    expect(early.events).toHaveLength(0);
+    expect(early.wakeAt).toEqual(new Date("2026-03-06T12:30Z"));
+
+    vi.setSystemTime(early.wakeAt!);
+    await runDue(id, owner);
+    const { events } = await get(id);
+    expect(events).toHaveLength(1);
+    await Promise.all([
+      deliver(events[0]!.id, owner),
+      deliver(events[0]!.id, owner),
+    ]);
+    expect(fake.notify).toHaveBeenCalledTimes(sent + 1);
+    expect(fake.notify).toHaveBeenLastCalledWith(
+      "whatsapp",
+      link.externalChatId,
+      "Reminder · walk",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps recurring reminder intent on linked channels and requests an unambiguous time", async () => {
   const hindi = await runChannelAgent(
     userId,
     "telegram",

@@ -14,14 +14,15 @@ const days = [
 
 // Calendar recurrence is based on the requested wall clock, not worker latency.
 // A missing wall time is skipped. A repeated hour is used only once that day.
-export function nextLocalRun(
+function localSchedule(
   cadence: Cadence,
   hour: number,
   minute: number,
   zone: string,
-  after = new Date(),
+  after: Date,
 ) {
   const local = localParts(after, zone);
+  let dueToday: Date | null = null;
   for (let offset = 0; offset <= 14; offset++) {
     const wall = new Date(
       Date.UTC(local.year, local.month - 1, local.day + offset, hour, minute),
@@ -35,14 +36,38 @@ export function nextLocalRun(
     )
       continue;
     const instant = wallTime(wall, zone);
-    if (instant <= after) continue;
     const p = localParts(instant, zone);
     if (
-      Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) === wall.getTime()
+      Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) !== wall.getTime()
     )
-      return instant;
+      continue;
+    if (instant > after) return { next: instant, dueToday };
+    // Only today's occurrence can still be useful after an outage.
+    if (offset === 0) dueToday = instant;
   }
   throw Error("No valid date for this schedule.");
+}
+
+export function nextLocalRun(
+  cadence: Cadence,
+  hour: number,
+  minute: number,
+  zone: string,
+  after = new Date(),
+) {
+  return localSchedule(cadence, hour, minute, zone, after).next;
+}
+
+export function reminderWindow(
+  cadence: Cadence,
+  anchor: string,
+  zone: string,
+  now: Date,
+) {
+  const start = new Date(anchor);
+  const { hour, minute } = localParts(start, zone);
+  const { next, dueToday } = localSchedule(cadence, hour, minute, zone, now);
+  return { next, dueToday: dueToday && dueToday >= start ? dueToday : null };
 }
 
 export function nextReminder(
@@ -51,8 +76,7 @@ export function nextReminder(
   zone: string,
   after = new Date(),
 ) {
-  const { hour, minute } = localParts(new Date(anchor), zone);
-  return nextLocalRun(cadence, hour, minute, zone, after);
+  return reminderWindow(cadence, anchor, zone, after).next;
 }
 
 const english =
