@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
-import { goalInput, zone, type Goal } from "@/lib/goal";
+import { goalInput, zone, tomorrow, type Goal } from "@/lib/goal";
 import { accountKey } from "./binding";
 import type { AssistantTask } from "../../../generated/prisma";
 
@@ -29,7 +29,12 @@ export async function schedule(
   let wakeAt: Date | null = new Date(spec.at ?? 0);
   let account: string | undefined;
   let source = "clock";
-  if (kind === "reply") {
+  if (kind === "briefing") {
+    source = "personal activity";
+    wakeAt = tomorrow(identity.timeZone);
+    if (wakeAt >= expiresAt)
+      throw Error("Choose an end date after tomorrow morning.");
+  } else if (kind === "reply") {
     if (!threadId) throw Error("Select an email thread.");
     source = "gmail";
     account = await accountKey(userId, source);
@@ -51,7 +56,10 @@ export async function schedule(
   if (kind === "subscription" && wakeAt)
     wakeAt = new Date(Math.max(now, wakeAt.getTime() - day));
   const recurring =
-    kind === "subscription" || kind === "opening" || Boolean(spec.everyHours);
+    kind === "briefing" ||
+    kind === "subscription" ||
+    kind === "opening" ||
+    Boolean(spec.everyHours);
   const scope = {
     ...spec,
     source,
@@ -65,17 +73,32 @@ export async function schedule(
             ? "expiry or check limit"
             : "first delivery",
   };
-  return db.assistantTask.create({
-    data: {
-      ...identity,
-      goal,
-      kind,
-      scope,
-      expiresAt,
-      wakeAt,
-      budget: recurring ? 366 : 3,
-      state: review ? "waiting_for_approval" : "waiting_for_event",
-    },
+  const data = {
+    ...identity,
+    goal,
+    kind,
+    scope,
+    expiresAt,
+    wakeAt,
+    budget: recurring ? 366 : 3,
+    state: review
+      ? ("waiting_for_approval" as const)
+      : ("waiting_for_event" as const),
+  };
+  if (kind !== "briefing") return db.assistantTask.create({ data });
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
+    const existing = await tx.assistantTask.findFirst({
+      where: {
+        userId,
+        kind,
+        workspace: identity.workspace ?? null,
+        expiresAt: { gt: new Date() },
+        state: { notIn: ["completed", "failed", "canceled"] },
+      },
+    });
+    if (existing) return existing;
+    return tx.assistantTask.create({ data });
   });
 }
 // Only the originating request can expand a report's read scope.

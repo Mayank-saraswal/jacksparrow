@@ -5,7 +5,7 @@ import { db } from "@/server/db";
 import { runApproved } from "@/server/agent/approval";
 import { report } from "@/server/agent/runtime";
 import { day, settle } from "@/server/agent/goals";
-import { goalInput, localParts, renewal } from "@/lib/goal";
+import { goalInput, localParts, renewal, tomorrow } from "@/lib/goal";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
 function due(now: Date): Prisma.AssistantTaskWhereInput {
@@ -68,6 +68,57 @@ async function checkOpening(task: AssistantTask) {
   };
 }
 
+// A briefing has no connector tools. Only visible commitments in this exact
+// workspace can contribute. Changes to a review revision invalidate the digest.
+async function morningBrief(task: AssistantTask, now: Date) {
+  const rows = await db.assistantTask.findMany({
+    where: {
+      userId: task.userId,
+      workspace: task.workspace,
+      paused: false,
+      expiresAt: { gt: now },
+      OR: [
+        { kind: "approval", state: "waiting_for_approval" },
+        {
+          kind: { in: ["reminder", "subscription"] },
+          state: "waiting_for_event",
+          wakeAt: { gte: now, lt: tomorrow(task.timeZone) },
+        },
+      ],
+    },
+    select: { id: true, kind: true, goal: true, wakeAt: true, updatedAt: true },
+    orderBy: [{ wakeAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+    take: 6,
+  });
+  const baseline = createHash("sha256")
+    .update(JSON.stringify(rows))
+    .digest("hex");
+  const unchanged =
+    (task.scope as Record<string, string>).baseline === baseline;
+  const lines = rows.map((r) => {
+    const at = r.wakeAt?.toLocaleString("en-US", {
+      timeZone: task.timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    const label =
+      r.kind === "approval"
+        ? "Review"
+        : r.kind === "subscription"
+          ? "Renewal alert at " + at
+          : at;
+    return "• " + label + " · " + r.goal.replace(/\s+/g, " ").slice(0, 140);
+  });
+  return {
+    baseline,
+    message:
+      !lines.length || unchanged
+        ? null
+        : "Good morning. Here’s what needs your attention.\n\n" +
+          lines.join("\n\n"),
+  };
+}
+
 export async function runDue(id: string, userId: string) {
   const now = new Date();
   const record = await db.assistantTask.findFirst({
@@ -115,7 +166,12 @@ export async function runDue(id: string, userId: string) {
       );
     } else {
       const scope = goalInput.parse(task.scope);
-      if (task.kind === "opening") {
+      if (task.kind === "briefing") {
+        const brief = await morningBrief(task, now);
+        result = brief.message;
+        baseline = brief.baseline;
+        wakeAt = tomorrow(task.timeZone);
+      } else if (task.kind === "opening") {
         const update = await checkOpening(task);
         result = update.message;
         baseline = update.baseline;

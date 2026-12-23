@@ -552,3 +552,82 @@ it("requires activation and resumes a recurring manual reminder after pause", as
   expect(saved.state).toBe("waiting_for_event");
   expect(saved.wakeAt!.getTime()).toBeGreaterThan(Date.now());
 });
+
+it("connects the Expo client to HTTP chat and tRPC batch routes with the same session", async () => {
+  const { service } = await import("../mobile/src/client");
+  const { fetchRequestHandler } = await import("@trpc/server/adapters/fetch");
+  const { createTRPCRouter } = await import("@/server/api/trpc");
+  const { chatRouter } = await import("@/server/api/routers/chat");
+  const router = createTRPCRouter({
+    assistant: assistantRouter,
+    pending: pendingRouter,
+    chat: chatRouter,
+  });
+  const client = service(
+    "https://fixture.test",
+    async () => "fixture",
+    async (input, init) => {
+      const req = new Request(input, init);
+      expect(req.headers.get("Authorization")).toBe("Bearer fixture");
+      if (new URL(req.url).pathname === "/api/chat") return POST(req);
+      return fetchRequestHandler({
+        endpoint: "/api/trpc",
+        req,
+        router,
+        createContext: () => ctx(userId),
+      });
+    },
+  );
+  const content = "Remind me in 5 minutes to check the Expo client";
+  const conversation = await client.chat({ text: content }, () => {});
+  expect((await client.history(conversation))[0]?.content).toBe(content);
+  const data = await client.load();
+  expect(data.history.some((h) => h.id === conversation)).toBe(true);
+  const task = data.feed.tasks.find((t) => t.goal === "check the Expo client")!;
+  expect(task.wakeAt).toBeInstanceOf(Date);
+  await client.mutate("assistant.change", {
+    id: task.id,
+    version: task.version,
+    action: "cancel",
+  });
+  expect((await get(task.id)).state).toBe("canceled");
+});
+it("deduplicates morning briefs, suppresses empty or unchanged lists and excludes other owners", async () => {
+  const recipient = randomUUID();
+  await db.user.create({ data: { id: recipient } });
+  const identity = { userId: recipient, timeZone: "UTC" };
+  const [a, b] = await Promise.all(
+    [1, 2].map(() =>
+      schedule(identity, { kind: "briefing", goal: "Morning brief" }),
+    ),
+  );
+  expect(a!.id).toBe(b!.id);
+  const id = a!.id;
+  const tick = async () => {
+    await due(id);
+    await runDue(id, recipient);
+    return (await get(id)).events;
+  };
+  expect(await tick()).toHaveLength(0);
+  const at = new Date(Date.now() + 600000).toISOString();
+  await schedule(identity, {
+    kind: "reminder",
+    goal: "Check travel documents",
+    at,
+  });
+  await schedule(
+    { userId, timeZone },
+    { kind: "reminder", goal: "Another owner", at },
+  );
+  const events = await tick();
+  expect(events).toHaveLength(1);
+  expect(events[0]?.message).toContain("Check travel documents");
+  expect(events[0]?.message).not.toContain("Another owner");
+  expect(await tick()).toHaveLength(1);
+});
+it("asks for a usable reminder time without scheduling invalid work", async () => {
+  const before = await db.assistantTask.count({ where: { userId } });
+  const answer = await chat("Remind me in 0 minutes");
+  expect(await answer.text()).toContain("future time");
+  expect(await db.assistantTask.count({ where: { userId } })).toBe(before);
+});

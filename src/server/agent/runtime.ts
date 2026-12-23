@@ -179,6 +179,26 @@ export async function turn(args: {
     await saveAnswer(identity, answer);
     return { conversationId, drafts, response: new Response(answer) };
   }
+  if (
+    !attachment &&
+    /^(?:send me|give me|enable|start) (?:a |my )?(?:daily )?morning brief(?:ing)?[.!]?$/i.test(
+      text,
+    )
+  ) {
+    const brief = await schedule(identity, {
+      kind: "briefing",
+      goal: "Morning brief",
+    });
+    if (brief.paused || brief.state === "waiting_for_approval")
+      return reply(
+        "Your morning brief is inactive. You can review and enable it in Automations.",
+      );
+    return reply(
+      "I’ll check your open reviews and upcoming reminders every morning at 9 (" +
+        brief.timeZone +
+        "). I’ll only send a brief when the list changes. Manage it in Automations.",
+    );
+  }
   const reminder =
     /^remind me (?:tomorrow morning|in (\d{1,4}) (minutes?|hours?|days?))\b(?:\s+(?:to )?(.+))?[.!]?$/i.exec(
       text,
@@ -196,6 +216,13 @@ export async function turn(args: {
                   : 60000),
         )
       : tomorrow(timeZone);
+    if (
+      at.getTime() <= Date.now() ||
+      at.getTime() >= Date.now() + 366 * 86400000
+    )
+      return reply("What future time within the next year should I use?");
+    if (reminder[3]?.length && reminder[3].length > 300)
+      return reply("What short label should I use for this reminder?");
     await schedule(identity, {
       kind: "reminder",
       goal: (reminder[3] ?? "Your reminder").slice(0, 300),

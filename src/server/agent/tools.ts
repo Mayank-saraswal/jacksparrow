@@ -110,7 +110,7 @@ export function buildAgentTools(
   const tools = {
     proposeGoal: tool({
       description:
-        "Propose a reminder, monthly subscription, Gmail reply watch or Greenhouse job monitor. The user activates it in Automations.",
+        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch or Greenhouse job monitor. The user activates it in Automations.",
       inputSchema: goalInput,
       execute: async (args) => {
         if (proposed) return "One proposal per turn.";

@@ -13,7 +13,7 @@ export const zone = z
   });
 export const goalInput = z.object({
   goal: z.string().trim().min(1).max(300),
-  kind: z.enum(["reminder", "reply", "subscription", "opening"]),
+  kind: z.enum(["reminder", "reply", "subscription", "opening", "briefing"]),
   at: z
     .string()
     .datetime({ offset: true })

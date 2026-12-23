@@ -12,6 +12,7 @@ const options = {
   reminder: "Reminder",
   reply: "Email reply",
   opening: "Job opening",
+  briefing: "Morning brief",
 } as const;
 export function NewWatch() {
   const [open, setOpen] = useState(false);
@@ -55,7 +56,10 @@ export function NewWatch() {
             e.preventDefault();
             setError("");
             const data = new FormData(e.currentTarget);
-            const field = (name: string) => String(data.get(name) ?? "").trim();
+            const field = (name: string) => {
+              const value = data.get(name);
+              return typeof value === "string" ? value.trim() : "";
+            };
             const spec: Goal = { kind, goal: field("goal") };
             if (field("end")) spec.until = new Date(field("end")).toISOString();
             if (kind === "reminder") {
@@ -72,7 +76,7 @@ export function NewWatch() {
                 );
               spec.threadId = id;
               spec.sender = field("sender") || undefined;
-            } else {
+            } else if (kind === "opening") {
               const match =
                 /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?(?:\?.*)?$/.exec(
                   field("url"),
@@ -114,6 +118,8 @@ export function NewWatch() {
           <label className="block space-y-1">
             What should I track?
             <Input
+              key={kind}
+              defaultValue={kind === "briefing" ? "Morning brief" : ""}
               name="goal"
               required
               maxLength={300}
@@ -124,7 +130,12 @@ export function NewWatch() {
               }
             />
           </label>
-          {kind === "reminder" ? (
+          {kind === "briefing" ? (
+            <p className="text-muted-foreground text-xs">
+              At 9 am local time, I’ll check open reviews and the next day’s
+              reminders and renewal alerts. I’ll skip empty or unchanged lists.
+            </p>
+          ) : kind === "reminder" ? (
             <div className="flex flex-wrap gap-4">
               <label className="min-w-0 flex-1 space-y-1">
                 When (local time)
