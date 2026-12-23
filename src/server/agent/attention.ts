@@ -11,7 +11,13 @@ export async function attention({
   const open = { userId, workspace, paused: false, expiresAt: { gt: now } };
   const [reviews, due, running] = await Promise.all([
     db.assistantTask.findMany({
-      where: { ...open, state: "waiting_for_approval" },
+      where: {
+        ...open,
+        OR: [
+          { state: "waiting_for_approval" },
+          { state: "waiting_for_event", kind: "work", wakeAt: null },
+        ],
+      },
       orderBy: { expiresAt: "asc" },
       take: 4,
       select: { goal: true, expiresAt: true, kind: true },
@@ -52,7 +58,11 @@ export async function attention({
               "- " +
               label(t.goal) +
               " · " +
-              (t.kind === "approval" ? "approve" : "activate") +
+              (t.kind === "approval"
+                ? "approve"
+                : t.kind === "work"
+                  ? "choose an app in chat"
+                  : "activate") +
               " by " +
               stamp(t.expiresAt),
           )

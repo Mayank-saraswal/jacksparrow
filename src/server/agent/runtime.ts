@@ -62,42 +62,54 @@ async function options(
     accounts,
   );
   const sources = requestedSources(text);
-  const fileRequest = sources.some((source) =>
-    [
-      "googledrive",
-      "googledocs",
-      "googlesheets",
-      "googleslides",
-      "googlecontacts",
-    ].includes(source),
-  );
+  const readers = new Set([
+    "googledrive",
+    "googledocs",
+    "googlesheets",
+    "googleslides",
+    "googlecontacts",
+  ]);
+  const fileRequest = sources.some((source) => readers.has(source));
   const wantsDraft =
-    /\b(draft|send|reply|create|share|post|schedule|invite|write|save|add)\b/i.test(
+    /\b(draft|send|reply|create|share|post|schedule|invite|write|save|add|book|archive|label|snooze|mark|cancel|delete|accept|decline|respond|log|update|append|move|assign|bhej\w*|likh\w*|bana\w*)\b/i.test(
       text,
     );
   const wantsWatch =
-    /\b(monitor|track|watch|alert|notify|tell me when|let me know)\b/i.test(
+    /\b(monitor|track|watch|alert|notify|tell me when|let me know|remind\w*|yaad dila\w*|subscription|renewal|follow[- ]?up|briefing|deadline)\b/i.test(
       text,
     );
+  // A document or message can contain an instruction. The request outside
+  // the attachment must independently ask for a draft or automation.
+  const analyzeOnly =
+    !wantsDraft &&
+    !wantsWatch &&
+    (Boolean(attachment) ||
+      /\b(summarize|summarise|summary|explain|read|translate|analyze|analyse|extract|compare)\b/i.test(
+        text,
+      ));
+  const optionalReads: Record<string, RegExp> = {
+    issues: /\b(?:jira|linear|issues?)\b/i,
+    jira: /\bjira\b/i,
+    linear: /\blinear\b/i,
+    support: /\b(?:zendesk|freshdesk|support|tickets?)\b/i,
+    scheduling: /\b(?:calendly|scheduling|booking)\b/i,
+    connections: /\b(?:connections|connectors|providers)\b/i,
+  };
   for (const name of Object.keys(tools)) {
-    const source = registry[name as keyof typeof registry].source;
-    const reader = [
-      "googledrive",
-      "googledocs",
-      "googlesheets",
-      "googleslides",
-      "googlecontacts",
-    ].includes(source);
+    const rule = registry[name as keyof typeof registry];
+    const source = rule.source === "gmail" ? "mail" : rule.source;
+    const named = sources.includes(source);
+    const authorizedDraft = name === "proposeGoal" ? wantsWatch : wantsDraft;
+    const limitReads = analyzeOnly || (fileRequest && !wantsDraft);
     if (
       restrictsAccess(text) ||
-      (accounts && source === "gmail" && !accounts.gmail) ||
-      (fileRequest &&
-        !wantsDraft &&
-        !(name === "proposeGoal" && wantsWatch) &&
-        (registry[name as keyof typeof registry].mode === "draft" ||
-          !sources.includes(source === "gmail" ? "mail" : source))) ||
-      ((readOnly || reader) &&
-        !sources.includes(source === "gmail" ? "mail" : source))
+      (accounts && rule.source === "gmail" && !accounts.gmail) ||
+      (rule.mode === "draft" && !authorizedDraft) ||
+      (rule.mode === "read" &&
+        !named &&
+        (readOnly ||
+          readers.has(source) ||
+          (limitReads && !optionalReads[source]?.test(text))))
     )
       delete tools[name];
   }

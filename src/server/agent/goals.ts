@@ -242,6 +242,8 @@ export async function chooseSource(identity: Identity, text: string) {
       ? "I canceled this report."
       : "The report changed. Check Activity.";
   }
+  if (/\bonly\b/i.test(text) && requestedSources(task.goal).length > 1)
+    return "This report includes other apps. Send a fresh report request naming just the one app you want me to use.";
   const selected = reportChoice.parse(answer);
   const required = choiceFor(task.goal);
   if (
