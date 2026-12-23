@@ -16,6 +16,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 |---|---|
 | “Remind me every Monday at 5 PM to wrap up” | One calendar schedule anchored to the local time. Pause, resume or cancel from Automations. |
 | “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |
+| “Aaj ka brief dikhao” or “Show me today’s brief” | Show open reviews and today’s remaining alerts in local time. This leaves schedules unchanged. |
 | “Give me a morning brief” | A daily check at 09:00 for current reviews and upcoming reminder or renewal alerts. Suppresses empty and unchanged lists. |
 | “Remember that my project is Iris” | A private editable fact available to web, linked channels, Expo and the report worker. |
 | “Research my inbox and calendar in the background” | A short acknowledgment and persistent bounded read-only report. Missing requested provider evidence blocks completion. |

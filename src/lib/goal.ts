@@ -185,8 +185,8 @@ export function renewal(
     timeZone,
   );
 }
-export function tomorrow(timeZone: string) {
-  const p = localParts(new Date(), timeZone);
+export function tomorrow(timeZone: string, now = new Date()) {
+  const p = localParts(now, timeZone);
   return wallTime(
     new Date(Date.UTC(p.year, p.month - 1, p.day + 1, 9)),
     timeZone,

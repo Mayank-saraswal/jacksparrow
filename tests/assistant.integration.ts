@@ -662,6 +662,137 @@ it("deduplicates morning briefs, suppresses empty or unchanged lists and exclude
   expect(events[0]?.message).not.toContain("Another owner");
   expect(await tick()).toHaveLength(1);
 });
+it("starts morning briefs at the next local nine and keeps both reviews and alerts visible", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const identity = { userId: owner, timeZone };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-06-01T03:29Z")); // 08:59 in Kolkata
+    const { id, wakeAt } = await schedule(identity, {
+      kind: "briefing",
+      goal: "Morning brief",
+    });
+    expect(wakeAt).toEqual(new Date("2026-06-01T03:30Z"));
+    expect(await runDue(id, owner)).toBe("skipped");
+    await db.assistantTask.createMany({
+      data: Array.from({ length: 7 }, (_, i) => ({
+        ...identity,
+        kind: "approval",
+        state: "waiting_for_approval" as const,
+        goal: "Draft " + i,
+        expiresAt: new Date(Date.UTC(2026, 5, 1, 10 - i)),
+      })),
+    });
+    const reminder = await schedule(identity, {
+      kind: "reminder",
+      goal: "Leave for school",
+      at: "2026-06-01T11:00:00Z",
+    });
+    vi.setSystemTime(wakeAt!);
+    const tick = async () => {
+      await Promise.all([runDue(id, owner), runDue(id, owner)]);
+      return get(id);
+    };
+    const first = await tick();
+    expect(first.wakeAt).toEqual(new Date("2026-06-02T03:30Z"));
+    expect(first.events).toHaveLength(1);
+    const text = first.events[0]!.message;
+    expect(text.match(/• /g)).toHaveLength(6);
+    expect(text).toContain("Review by Jun 1, 9:30 AM · Draft 6");
+    expect(text).toContain("Jun 1, 4:30 PM · Leave for school");
+    expect(text).not.toContain("Draft 0");
+    expect(text).toContain("More items in Activity");
+    await due(id);
+    expect((await tick()).events).toHaveLength(1);
+    await db.assistantTask.update({
+      where: { id: reminder.id },
+      data: { goal: "Pick up Mira" },
+    });
+    await due(id);
+    const edited = await tick();
+    expect(edited.events).toHaveLength(2);
+    expect(edited.result).toContain("Pick up Mira");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reads today's brief in English and Hinglish without scheduling work or crossing local midnight", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  await db.userPreference.create({ data: { userId: owner, timeZone } });
+  const identity = { userId: owner, timeZone };
+  const calls = fake.stream.mock.calls.length;
+  const previous = fake.user;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    fake.user = owner;
+    vi.setSystemTime(new Date("2026-06-01T17:30Z"));
+    expect(await (await chat("Mujhe aaj ka brief batao")).text()).toContain(
+      "No open reviews or remaining alerts today",
+    );
+    const add = (goal: string, at: string, workspace?: string) =>
+      schedule({ ...identity, workspace }, { kind: "reminder", goal, at });
+    await add("Pack the tickets", "2026-06-01T18:29:00Z");
+    await add("After midnight", "2026-06-01T18:30:00Z");
+    await add("Other workspace", "2026-06-01T18:00:00Z", "unrelated");
+    const paused = await add("Paused task", "2026-06-01T18:00:00Z");
+    await db.assistantTask.update({
+      where: { id: paused.id },
+      data: { paused: true },
+    });
+    const answer = await (await chat("Show me today's brief")).text();
+    expect(answer).toContain("Jun 1, 11:59 PM · Pack the tickets");
+    expect(answer).toContain(timeZone);
+    expect(answer).not.toMatch(/After midnight|Other workspace|Paused task/);
+    for (const channel of ["telegram", "whatsapp"]) {
+      const reply = await runChannelAgent(
+        owner,
+        channel,
+        "Aaj ka brief dikhao",
+      );
+      expect(reply.text).toBe(answer);
+    }
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(4);
+    expect(fake.stream).toHaveBeenCalledTimes(calls);
+    const { id } = await schedule(identity, {
+      kind: "briefing",
+      goal: "Morning brief",
+    });
+    const brief = await get(id);
+    expect(brief.wakeAt).toEqual(new Date("2026-06-02T03:30Z"));
+  } finally {
+    fake.user = previous;
+    vi.useRealTimers();
+  }
+});
+
+it("stops a morning brief without emitting workspace details after membership removal", async () => {
+  const workspace = randomUUID();
+  await db.organization.create({ data: { id: workspace, name: "Fixture" } });
+  const member = await db.membership.create({
+    data: { orgId: workspace, userId },
+  });
+  const identity = { userId, workspace, timeZone };
+  const { id } = await schedule(identity, {
+    kind: "briefing",
+    goal: "Morning brief",
+  });
+  await schedule(identity, {
+    kind: "reminder",
+    goal: "Private review",
+    at: future(),
+  });
+  await db.membership.delete({ where: { id: member.id } });
+  await due(id);
+  await runDue(id, userId);
+  const stopped = await get(id);
+  expect(stopped.state).toBe("failed");
+  expect(stopped.events).toHaveLength(0);
+  expect(stopped.result).toBeNull();
+});
+
 it("asks for a usable reminder time without scheduling invalid work", async () => {
   const before = await db.assistantTask.count({ where: { userId } });
   const answer = await chat("Remind me in 0 minutes");

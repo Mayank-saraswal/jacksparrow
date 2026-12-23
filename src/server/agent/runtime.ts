@@ -15,6 +15,7 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
+import { readBrief } from "./briefing";
 import { rememberCommand } from "./recall";
 import { contextFor, saveAnswer } from "./context";
 import {
@@ -369,6 +370,20 @@ export async function turn(args: {
     )
   )
     return reply(await attention(identity));
+  if (
+    !attachment &&
+    /^(?:(?:show|give) me today['’]s brief(?:ing)?|(?:mujhe )?aaj ka brief(?:ing)?(?: dikhao| batao)?)[.!?]?$/i.test(
+      text,
+    )
+  ) {
+    const brief = await readBrief(identity, new Date(), "today");
+    if (!brief) return reply("I couldn’t verify access to that workspace.");
+    return reply(
+      brief.body
+        ? "Open reviews and today’s remaining alerts\n\n" + brief.body
+        : "No open reviews or remaining alerts today (" + timeZone + ").",
+    );
+  }
   if (
     !attachment &&
     /^(?:send me|give me|enable|start) (?:a |my )?(?:daily )?morning brief(?:ing)?[.!]?$/i.test(

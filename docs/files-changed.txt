@@ -176,6 +176,7 @@ M	src/middleware.ts
 A	src/server/agent/approval.ts
 A	src/server/agent/attention.ts
 A	src/server/agent/binding.ts
+A	src/server/agent/briefing.ts
 A	src/server/agent/context.ts
 M	src/server/agent/execute.ts
 A	src/server/agent/goals.ts

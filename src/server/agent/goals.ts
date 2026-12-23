@@ -3,15 +3,8 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
-import {
-  goalInput,
-  jobLink,
-  localParts,
-  zone,
-  tomorrow,
-  type Goal,
-} from "@/lib/goal";
-import { nextReminder } from "@/lib/routine";
+import { goalInput, jobLink, localParts, zone, type Goal } from "@/lib/goal";
+import { nextLocalRun, nextReminder } from "@/lib/routine";
 import { reportGroups, clearReportNotes } from "./report-plan";
 import {
   reportBindings,
@@ -73,9 +66,9 @@ export async function schedule(
   }
   if (kind === "briefing") {
     source = "personal activity";
-    wakeAt = tomorrow(identity.timeZone);
+    wakeAt = nextLocalRun("daily", 9, 0, identity.timeZone, new Date(now));
     if (wakeAt >= expiresAt)
-      throw Error("Choose an end date after tomorrow morning.");
+      throw Error("Choose an end date after the next 9 AM brief.");
   } else if (kind === "release") {
     if (!spec.repository) throw Error("Select a public GitHub repository");
     source = "GitHub releases";

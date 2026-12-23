@@ -95,4 +95,6 @@ The Expo client refreshes on foreground, coalesces live hints, reconnects on str
 
 ## Morning brief
 
-“Give me a morning brief” creates one optional daily commitment check per owner and workspace. A transaction locks the owner row and reuses an existing active or pending brief. The worker checks up to six current reviews and upcoming reminder or renewal alert times before the next local 09:00. It ranks reviews first, fingerprints the selected records and emits nothing for an empty or identical selection. Only a changed summary becomes an Activity event. It does not call a model, open email bodies or contact anyone. Pause, expiry and the usual version guards apply.
+“Give me a morning brief” creates one daily commitment check per owner and workspace. A transaction locks the owner row and reuses an existing active or pending brief. A new check starts at the next local 09:00. Scheduled summaries cover open approvals and upcoming reminder or renewal alerts before the following local 09:00. “Aaj ka brief dikhao” and “Show me today's brief” return open approvals and alerts remaining on the current local date without scheduling anything.
+
+The [briefing reader](../src/server/agent/briefing.ts) rechecks workspace membership, reserves space for each nonempty category, then fills six places in deadline order. It labels dates and reports overflow. The worker fingerprints the selected records, overflow status and time zone. Empty and unchanged summaries stay silent. No model, inbox or third-party call is needed. Pause, expiry and task version guards apply.

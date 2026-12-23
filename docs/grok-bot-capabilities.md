@@ -14,7 +14,7 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 | User goal | Hedwigs today | Next evaluation and remaining engineering |
 |---|---|---|
 | “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. [Outage recovery](#recurring-reminders-after-downtime) now covers competing workers. Measure delivery lag and duplicates with a live queue and an opted-in device. A calendar import is independent of future edits to a server task. |
-| Prepare my day and highlight urgent messages | A scoped daily brief checks pending reviews and commitments. Activity filters recent personal Gmail priorities. Multi-source reports checkpoint read stages. | A unified daily digest with changes since the last acknowledged brief and verified source links is incomplete. Test omissions and irrelevant notices using synthetic calendars, inboxes and files. |
+| Prepare my day and highlight urgent messages | [Scheduled and on-demand briefs](#morning-briefs-and-local-deadlines) surface time-sensitive reviews and alerts together. Activity filters recent personal Gmail priorities. Multi-source reports checkpoint read stages. | A unified daily digest with changes since the last acknowledged brief and verified source links is incomplete. Test omissions and irrelevant notices using synthetic calendars, inboxes and files. |
 | Keep track of changes while I am away | Reply watches, renewals, Greenhouse and Lever job changes, public GitHub stable releases and targeted Docs watches. Gmail has a bounded cached replay path. | Expose opt-in, event-specific Slack, issue and PR triggers with replay protection. Test duplicates, disconnections, edits, stale deliveries and tenant changes for each. |
 | Draft a reply, schedule a meeting, update a CRM or ticket | Existing registry covers corresponding proposals and scoped reads. Approval binds exact drafts. Gmail has a Sent receipt check. | Exercise real consent and revocation in isolated provider accounts. Add uncertain-outcome reconciliation per provider before expanding write permissions. |
 | Reuse a learned process | Explicit preferences, editable memory, summaries, source selection, time questions and narrow recurring tasks. | Introduce versioned user-owned procedures, input schemas, dry runs, read budgets and approval boundaries. Never promote a tool response to a standing instruction. |
@@ -42,3 +42,20 @@ Before the fix, a worker that still held Friday’s pending wake skipped Monday�
 | Weekend, Monday before the slot, Kolkata midnight, and New York clock changes | The [calendar tests](../src/lib/routine.test.ts) skipped invalid times and weekends and selected one occurrence for the repeated hour. |
 
 The [integration cases](../tests/assistant.integration.ts) use a controlled clock and isolated PostgreSQL. They exercise application entry points with mocked delivery. Live Inngest latency, provider receipts and device delivery remain unmeasured.
+
+## Morning briefs and local deadlines
+
+On 23 December 2026 Firecrawl retrieved the [Grok Bot morning briefing example](https://docs.grok.com/grok-bot/use-cases) and [PostgreSQL guidance on ordered limits](https://www.postgresql.org/docs/current/queries-limit.html). The example highlights changes requiring attention. PostgreSQL recommends a unique order when limiting results. Reserving one place for each category is a Hedwigs design choice.
+
+The [shared briefing reader](../src/server/agent/briefing.ts) checks existing commitments for one owner and workspace. Each of two reads returns at most seven rows ordered by deadline and ID. The first six places include both categories when available. Dates and time zone distinguish tomorrow’s early alerts from today’s. “Aaj ka brief dikhao” and “Show me today's brief” are one-time reads. “Give me a morning brief” schedules a daily check.
+
+The [integration tests](../tests/assistant.integration.ts) passed four focused cases on fresh local PostgreSQL, with a controlled clock for date boundaries and mocked external services.
+
+| Scenario | Observed result |
+|---|---|
+| Two concurrent requests, then empty and repeated checks | One schedule. No empty or repeated notification. Other owners stayed out of the result. |
+| Enable at 08:59 in Kolkata with seven pending reviews and a later reminder | Before the change the first wake was a day late. It now fires at 09:00 the same day. Competing workers produced one notice containing the five earliest reviews, the reminder and an overflow hint. A reminder edit produced one new notice. |
+| One-time brief through chat, Telegram and WhatsApp | Matching output included the 23:59 alert and excluded local midnight, paused work and a different workspace. No new task or model stream. A new schedule after 09:00 starts the following day. |
+| Workspace membership removed before a scheduled wake | The task stopped with no new event or workspace summary. |
+
+These briefs do not fetch the inbox, calendar or files. A unified digest of changes since the last acknowledged brief and links to authorized source records remain open. Existing scheduled briefs can show a refreshed summary once when the new fingerprint replaces the previous format.
