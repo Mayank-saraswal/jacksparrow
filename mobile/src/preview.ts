@@ -1,0 +1,79 @@
+import type { Service, Task } from "./client";
+const now = new Date();
+const subscriptions: [string, number, number][] = [
+  ["Notion", 2, 1200],
+  ["Google One", 6, 299],
+  ["Spotify", 18, 1299],
+  ["Figma", 21, 1600],
+  ["Dropbox", 24, 1199],
+  ["Netflix", 28, 1799],
+];
+const tasks: Task[] = subscriptions.map(([goal, day, cents], i) => ({
+  id: String(i),
+  goal,
+  kind: "subscription",
+  version: 0,
+  timeZone: "UTC",
+  state: "waiting_for_event",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(+now + 365 * 86400000),
+  scope: {
+    cents,
+    at: new Date(
+      Date.UTC(now.getFullYear(), now.getMonth() - 1, day, 9),
+    ).toISOString(),
+  },
+}));
+export const preview: Service = {
+  async load() {
+    return {
+      history: [],
+      drafts: [
+        {
+          id: "preview",
+          summary: "Send design notes",
+          account: "Gmail · Studio",
+          draftPayload: {
+            to: ["studio@example.test"],
+            subject: "Design review",
+            body: "Hi Maya, Thursday at 2 works for me.",
+          },
+          expiresAt: new Date(+now + 86400000),
+        },
+      ],
+      feed: {
+        tasks,
+        events: [
+          {
+            id: "demo",
+            delivery: "in_app",
+            message: "The design team replied to your proposal.",
+          },
+        ],
+        prefs: null,
+      },
+    };
+  },
+  async settings() {
+    return { links: [], memories: [], apps: [] };
+  },
+  async history() {
+    return [];
+  },
+  async mutate() {
+    throw Error("Preview only");
+  },
+  async chat(_, show) {
+    show(
+      "This is a local preview. Connect your Hedwigs server to run tasks and keep your history.",
+    );
+    return "preview";
+  },
+  async live(signal) {
+    if (!signal.aborted)
+      await new Promise<void>((r) =>
+        signal.addEventListener("abort", () => r(), { once: true }),
+      );
+  },
+};

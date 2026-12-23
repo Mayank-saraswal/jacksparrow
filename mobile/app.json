@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Hedwigs",
+    "slug": "hedwigs-mobile",
+    "scheme": "hedwigs",
+    "version": "1.0.0",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "site.hedwigs.assistant",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "site.hedwigs.assistant"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-web-browser"
+    ]
+  }
+}

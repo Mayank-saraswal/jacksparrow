@@ -1,0 +1,934 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Linking,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import ArrowUp from "lucide-react-native/icons/arrow-up";
+import Bell from "lucide-react-native/icons/bell";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
+import CircleUserRound from "lucide-react-native/icons/circle-user-round";
+import History from "lucide-react-native/icons/history";
+import MessagesSquare from "lucide-react-native/icons/messages-square";
+import Paperclip from "lucide-react-native/icons/paperclip";
+import Plus from "lucide-react-native/icons/plus";
+import Radio from "lucide-react-native/icons/radio";
+import Trash2 from "lucide-react-native/icons/trash-2";
+import { getDocumentAsync } from "expo-document-picker";
+import { File } from "expo-file-system";
+import type { Service, Account, Data, Message } from "./client";
+import { Label, Card, s, Field, Action, Bird, usePalette } from "./theme";
+import { Calendar } from "./Calendar";
+
+const tabs = [
+  ["Chat", MessagesSquare],
+  ["Activity", Radio],
+  ["Watches", Bell],
+  ["Renewals", CalendarDays],
+  ["Profile", CircleUserRound],
+] as const;
+type Tab = (typeof tabs)[number][0];
+const states: Record<string, string> = {
+  waiting_for_approval: "Review needed",
+  waiting_for_event: "Watching",
+  running: "In progress",
+  failed: "Blocked",
+  verifying: "Verifying",
+  completed: "Done",
+  canceled: "Stopped",
+  queued: "Queued",
+};
+const empty: Data = {
+  drafts: [],
+  history: [],
+  feed: { tasks: [], events: [], prefs: null },
+};
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+function confirm(title: string, action: () => void) {
+  if (Platform.OS === "web") {
+    if (window.confirm(title)) action();
+    return;
+  }
+  Alert.alert(title, undefined, [
+    { text: "Go back", style: "cancel" },
+    { text: "Confirm", onPress: action },
+  ]);
+}
+function Content({ text }: { text: string }) {
+  const p = usePalette();
+  return (
+    <Text selectable style={{ fontSize: 16, color: p.ink, lineHeight: 24 }}>
+      {text.split(/(https?:\/\/[^\s)\]]+)/g).map((part, i) =>
+        /^https?:\/\//.test(part) ? (
+          <Text
+            key={i}
+            accessibilityRole="link"
+            style={{ color: p.accent, textDecorationLine: "underline" }}
+            onPress={() =>
+              confirm("Open " + part + "?", () => {
+                void Linking.openURL(part).catch(() =>
+                  Alert.alert("Could not open link"),
+                );
+              })
+            }
+          >
+            {part}
+          </Text>
+        ) : (
+          part
+        ),
+      )}
+    </Text>
+  );
+}
+export function Home({
+  api,
+  name,
+  url,
+  logout,
+}: {
+  api: Service;
+  name: string;
+  url: string;
+  logout?: () => Promise<unknown>;
+}) {
+  const p = usePalette(),
+    preview = !url;
+  const [tab, setTab] = useState<Tab>("Chat"),
+    [showHistory, toggleHistory] = useState(false);
+  const [data, setData] = useState(empty),
+    [settings, setSettings] = useState<Account>();
+  const [error, issue] = useState(""),
+    [ready, setReady] = useState(false),
+    [pending, lock] = useState(false),
+    [active, focus] = useState(true);
+  const [thread, setThread] = useState<string>(),
+    [messages, update] = useState<Message[]>([]),
+    [text, write] = useState("");
+  const [file, attach] = useState<{ name: string; text: string }>();
+  const [form, setForm] = useState<"subscription" | "reminder" | null>(null),
+    [goal, setGoal] = useState(""),
+    [value, setValue] = useState(""),
+    [when, setWhen] = useState("");
+  const [memory, save] = useState("");
+  const scroll = useRef<React.ElementRef<typeof ScrollView>>(null),
+    version = useRef(0),
+    busy = useRef(false);
+  const refresh = useCallback(async () => {
+    if (busy.current || !active) return;
+    const n = ++version.current;
+    try {
+      const [snapshot, history] = await Promise.all([
+        api.load(),
+        thread && !preview ? api.history(thread) : undefined,
+      ]);
+      if (n !== version.current) return;
+      setData(snapshot);
+      setReady(true);
+      if (history) update(history);
+      if (tab === "Profile") {
+        const a = await api.settings();
+        if (n === version.current) setSettings(a);
+      }
+    } catch {
+      if (n === version.current)
+        issue("Can’t sync right now. Reconnect and pull down to refresh.");
+    }
+  }, [api, active, tab, thread, preview]);
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (v) =>
+      focus(v === "active"),
+    );
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    void refresh();
+    return () => {
+      version.current++;
+    };
+  }, [refresh]);
+  useEffect(() => {
+    if (!active || preview) return;
+    const ctrl = new AbortController();
+    let retry: ReturnType<typeof setTimeout>,
+      batch: ReturnType<typeof setTimeout>;
+    const sync = () => {
+      clearTimeout(batch);
+      batch = setTimeout(() => void latest.current(), 250);
+    };
+    const connect = async () => {
+      try {
+        await api.live(ctrl.signal, sync);
+      } catch {
+        /* REST refresh stays available */
+      }
+      if (!ctrl.signal.aborted) retry = setTimeout(() => void connect(), 5000);
+    };
+    void connect();
+    const fallback = setInterval(() => void latest.current(), 60000);
+    return () => {
+      ctrl.abort();
+      clearInterval(fallback);
+      clearTimeout(retry);
+      clearTimeout(batch);
+    };
+  }, [api, active, preview]);
+  function begin() {
+    if (busy.current) return false;
+    busy.current = true;
+    version.current++;
+    lock(true);
+    issue("");
+    return true;
+  }
+  function end() {
+    busy.current = false;
+    lock(false);
+  }
+  function go(t: Tab) {
+    if (busy.current) return;
+    issue("");
+    setTab(t);
+    toggleHistory(false);
+    setForm(null);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }
+  async function mutate(path: string, input: unknown, after?: () => void) {
+    if (preview)
+      return issue("Preview only. Connect your account to save changes.");
+    if (!begin()) return;
+    try {
+      await api.mutate(path, input);
+      after?.();
+    } catch {
+      issue("Couldn’t confirm the change. Check Activity before trying again.");
+    } finally {
+      end();
+      void latest.current();
+    }
+  }
+  async function send() {
+    const content = text.trim();
+    if (!content || !begin()) return;
+    const items = [...messages, { role: "user", content }];
+    update(items);
+    write("");
+    try {
+      const id = await api.chat(
+        { conversationId: thread, text: content, attachment: file?.text },
+        (answer) => update([...items, { role: "assistant", content: answer }]),
+      );
+      attach(undefined);
+      setThread(id);
+    } catch {
+      issue(
+        "I couldn’t confirm this request. Check Activity and recent chats before resending.",
+      );
+      write(content);
+    } finally {
+      end();
+      const n = version.current;
+      void api
+        .load()
+        .then((snapshot) => {
+          if (n === version.current) setData(snapshot);
+        })
+        .catch(() => {});
+    }
+  }
+  async function pick() {
+    try {
+      const res = await getDocumentAsync({
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (res.canceled) return;
+      const a = res.assets[0];
+      if (
+        !a ||
+        !/\.(txt|md|csv)$/i.test(a.name) ||
+        (a.size ?? Infinity) > 24000
+      )
+        throw Error();
+      const text = await (a.file ?? new File(a.uri)).text();
+      if (!text.trim() || text.length > 24000) throw Error();
+      attach({ name: a.name, text });
+      issue("");
+    } catch {
+      issue("Choose a nonempty TXT, CSV or Markdown file up to 24 KB.");
+    }
+  }
+  function add() {
+    if (!goal.trim()) return issue("Give this a name.");
+    const sub = form === "subscription";
+    const date = new Date(when.trim() + (sub ? "T09:00" : ":00"));
+    if (
+      !/^\d{4}-\d\d-\d\d$/.test(when.slice(0, 10)) ||
+      (!sub && !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(when)) ||
+      !Number.isFinite(+date) ||
+      date.getDate() !== Number(when.slice(8, 10)) ||
+      +date <= Date.now() ||
+      +date > Date.now() + 365 * 86400000
+    )
+      return issue("Choose a valid future date in the next year.");
+    if (sub && (!/^\d{1,7}(\.\d{1,2})?$/.test(value) || +value <= 0))
+      return issue("Enter a monthly amount in USD.");
+    void mutate(
+      "assistant.add",
+      {
+        timeZone: timeZone(),
+        spec: {
+          goal: goal.trim(),
+          kind: form,
+          at: date.toISOString(),
+          ...(sub && { cents: Math.round(+value * 100) }),
+        },
+      },
+      () => {
+        setForm(null);
+        setGoal("");
+        setValue("");
+        setWhen("");
+      },
+    );
+  }
+  const { feed, drafts } = data;
+  const activeCount = feed.tasks.filter((t) =>
+    ["queued", "verifying", "running"].includes(t.state),
+  ).length;
+  const report = feed.events[0];
+  const chat = tab === "Chat" && !showHistory;
+  const opened = () => {
+    if (url)
+      void Linking.openURL(url + "/integrations").catch(() =>
+        issue("Open Connectors on the web."),
+      );
+  };
+  return (
+    <View
+      style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: 750 }}
+    >
+      <View style={[s.row, { paddingHorizontal: 15, paddingVertical: 7 }]}>
+        {tab === "Chat" && (
+          <Action
+            name="Recent chats"
+            disabled={pending}
+            onPress={() => toggleHistory(!showHistory)}
+          >
+            <History size={21} color={p.ink} />
+          </Action>
+        )}
+        <Text
+          style={{
+            color: p.ink,
+            fontWeight: "600",
+            fontSize: 18,
+            textAlign: "center",
+            flex: 1,
+          }}
+        >
+          {tab === "Chat"
+            ? showHistory
+              ? "Recent chats"
+              : "Hedwigs"
+            : tab === "Renewals"
+              ? "Subscriptions"
+              : tab === "Watches"
+                ? "Automations"
+                : tab}
+        </Text>
+        {tab === "Chat" && (
+          <Action
+            name="New chat"
+            disabled={pending}
+            onPress={() => {
+              setThread(undefined);
+              update([]);
+              write("");
+              attach(undefined);
+              issue("");
+              toggleHistory(false);
+            }}
+          >
+            <Plus color={p.ink} size={22} />
+          </Action>
+        )}
+      </View>
+      {preview && (
+        <Text style={{ color: p.accent, textAlign: "center", fontSize: 12 }}>
+          Offline preview · sample data
+        </Text>
+      )}
+      {!!error && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            issue("");
+            void refresh();
+          }}
+        >
+          <Text accessibilityRole="alert" style={{ color: p.err, padding: 12 }}>
+            {error} Tap to refresh.
+          </Text>
+        </Pressable>
+      )}
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={{ padding: 18, gap: 15, flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={() => {
+              issue("");
+              void refresh();
+            }}
+          />
+        }
+        onContentSizeChange={() => {
+          if (chat && messages.length)
+            scroll.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        {!ready && !error && <ActivityIndicator />}
+        {showHistory &&
+          (!data.history.length ? (
+            <Label muted>Your saved chats will appear here.</Label>
+          ) : (
+            data.history.map((item) => (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (pending) return;
+                  setThread(item.id);
+                  update([]);
+                  toggleHistory(false);
+                  attach(undefined);
+                  write("");
+                }}
+              >
+                <Card>
+                  <Label>{item.title}</Label>
+                </Card>
+              </Pressable>
+            ))
+          ))}
+        {chat && (
+          <>
+            {!messages.length && !thread && (
+              <View
+                style={{
+                  flex: 1,
+                  gap: 16,
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Bird />
+                <Label
+                  style={{
+                    fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
+                    fontSize: 35,
+                    lineHeight: 44,
+                    letterSpacing: -1,
+                  }}
+                >
+                  Hello, {name}.
+                </Label>
+                <View style={[s.wrap, { justifyContent: "center" }]}>
+                  {[
+                    ["Plan my day", "Plan my day using my calendar."],
+                    [
+                      "Catch me up",
+                      "Summarize my inbox and flag anything urgent.",
+                    ],
+                    ["Remind me", "Remind me tomorrow morning to "],
+                  ].map(([title, prompt]) => (
+                    <Action
+                      key={title}
+                      name={title!}
+                      onPress={() => write(prompt!)}
+                    />
+                  ))}
+                </View>
+                {feed.prefs?.notify !== false && report && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => go("Activity")}
+                  >
+                    <Card>
+                      <Text
+                        numberOfLines={3}
+                        style={{ color: p.ink, lineHeight: 20 }}
+                      >
+                        ● {report.message}
+                      </Text>
+                    </Card>
+                  </Pressable>
+                )}
+                {!!drafts.length && (
+                  <Action
+                    name={"Review drafts · " + drafts.length}
+                    onPress={() => go("Activity")}
+                  />
+                )}
+              </View>
+            )}
+            {messages.map((m, i) => (
+              <View
+                key={i}
+                style={
+                  m.role === "user"
+                    ? {
+                        backgroundColor: p.soft,
+                        borderRadius: 19,
+                        padding: 13,
+                        maxWidth: "89%",
+                        alignSelf: "flex-end",
+                      }
+                    : { paddingVertical: 6 }
+                }
+              >
+                <Content text={m.content} />
+              </View>
+            ))}
+            {pending && <ActivityIndicator />}
+            {!!messages.length && !!drafts.length && (
+              <Action
+                name="Review pending actions"
+                onPress={() => go("Activity")}
+              />
+            )}
+            {!!activeCount && (
+              <Action
+                name={"Working · " + activeCount}
+                onPress={() => go("Activity")}
+              />
+            )}
+          </>
+        )}
+        {tab === "Activity" && (
+          <>
+            {drafts.map((d) => (
+              <Card key={d.id}>
+                <Label style={s.heading}>Review · {d.summary}</Label>
+                <Label muted style={s.small}>
+                  {d.account} ·{" "}
+                  {d.expiresAt
+                    ? "Expires " + d.expiresAt.toLocaleString()
+                    : "Needs new approval"}
+                </Label>
+                {Object.entries(d.draftPayload)
+                  .filter(([, v]) => v != null && v !== "")
+                  .map(([k, v]) => (
+                    <Label key={k}>
+                      {k} · {typeof v === "string" ? v : JSON.stringify(v)}
+                    </Label>
+                  ))}
+                <View style={s.wrap}>
+                  <Action
+                    primary
+                    name="Approve"
+                    disabled={
+                      pending || !d.expiresAt || +d.expiresAt <= Date.now()
+                    }
+                    onPress={() =>
+                      confirm(
+                        "Approve this exact action on " + d.account + "?",
+                        () => void mutate("pending.approve", { id: d.id }),
+                      )
+                    }
+                  />
+                  <Action
+                    name="Reject"
+                    disabled={pending}
+                    onPress={() => void mutate("pending.reject", { id: d.id })}
+                  />
+                </View>
+              </Card>
+            ))}
+            {feed.events.map((e) => (
+              <Card key={e.id}>
+                <Content text={e.message} />
+                {e.delivery === "uncertain" && (
+                  <Label>Couldn’t verify linked chat delivery.</Label>
+                )}
+                <Action
+                  name="Mark read"
+                  onPress={() => void mutate("assistant.seen", [e.id])}
+                />
+              </Card>
+            ))}
+          </>
+        )}
+        {tab === "Watches" &&
+          !form &&
+          !feed.tasks.some(
+            (t) => t.kind === "briefing" && t.state === "waiting_for_event",
+          ) && (
+            <Action
+              name="Morning brief"
+              onPress={() =>
+                confirm(
+                  "Check open reviews, reminders and renewal alerts at 9 am daily for up to a year? Empty and unchanged lists stay quiet.",
+                  () =>
+                    void mutate("assistant.add", {
+                      timeZone: timeZone(),
+                      spec: { kind: "briefing", goal: "Morning brief" },
+                    }),
+                )
+              }
+            />
+          )}
+        {tab === "Watches" && !form && (
+          <Action
+            name="New reminder"
+            onPress={() => {
+              setWhen("");
+              setForm("reminder");
+            }}
+          />
+        )}
+        {tab === "Renewals" && !form && ready && (
+          <Calendar
+            tasks={feed.tasks}
+            add={() => {
+              setWhen("");
+              setForm("subscription");
+            }}
+          />
+        )}
+        {form && (
+          <Card>
+            <Label style={s.heading}>
+              {form === "subscription"
+                ? "Track monthly renewals"
+                : "New reminder"}
+            </Label>
+            <Field
+              placeholder={
+                form === "subscription" ? "Service" : "Remind me to…"
+              }
+              maxLength={300}
+              value={goal}
+              onChangeText={setGoal}
+            />
+            {form === "subscription" && (
+              <Field
+                placeholder="Monthly USD"
+                keyboardType="decimal-pad"
+                value={value}
+                onChangeText={setValue}
+              />
+            )}
+            <Label muted style={s.small}>
+              {form === "subscription"
+                ? "Next renewal at 9 am. Alert one day before."
+                : "Local time"}{" "}
+              · {timeZone()}
+            </Label>
+            <Field
+              placeholder={
+                form === "subscription" ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:MM"
+              }
+              autoCapitalize="none"
+              onChangeText={setWhen}
+              value={when}
+            />
+            <View style={s.wrap}>
+              <Action primary name="Save" disabled={pending} onPress={add} />
+              <Action name="Close" onPress={() => setForm(null)} />
+            </View>
+          </Card>
+        )}
+        {(tab === "Watches" || tab === "Activity") && (
+          <>
+            {ready && !feed.tasks.length && !drafts.length && (
+              <Label muted>
+                Start in chat with a reminder or a research request.
+              </Label>
+            )}
+            {feed.tasks
+              .filter(
+                (t) =>
+                  tab === "Activity" || !["work", "approval"].includes(t.kind),
+              )
+              .map((t) => {
+                const change = (action: string) =>
+                  void mutate("assistant.change", {
+                    action,
+                    id: t.id,
+                    version: t.version,
+                  });
+                const watch = !["work", "approval"].includes(t.kind);
+                return (
+                  <Card key={t.id}>
+                    <Label muted style={s.small}>
+                      {t.paused ? "Paused" : (states[t.state] ?? t.state)} ·{" "}
+                      {t.scope.source ?? t.kind}
+                    </Label>
+                    <Label style={s.heading}>{t.goal}</Label>
+                    {watch && (
+                      <Label muted style={s.small}>
+                        {[
+                          t.scope.sender,
+                          t.scope.threadId,
+                          t.scope.company,
+                          t.scope.jobId,
+                          t.scope.cents
+                            ? "$" +
+                              (t.scope.cents / 100).toFixed(2) +
+                              " monthly"
+                            : null,
+                          t.scope.everyHours
+                            ? "Every " + t.scope.everyHours + " hours"
+                            : null,
+                          t.wakeAt?.toLocaleString(),
+                          t.scope.stop,
+                          "Expires " + t.expiresAt.toLocaleDateString(),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Label>
+                    )}
+                    {t.result && <Content text={t.result} />}
+                    <View style={s.wrap}>
+                      {watch && t.state === "waiting_for_approval" && (
+                        <Action
+                          name="Activate"
+                          onPress={() => change("activate")}
+                        />
+                      )}
+                      {watch && t.state === "waiting_for_event" && (
+                        <Action
+                          name={t.paused ? "Resume" : "Pause"}
+                          onPress={() => change(t.paused ? "resume" : "pause")}
+                        />
+                      )}
+                      {(["queued", "running", "waiting_for_event"].includes(
+                        t.state,
+                      ) ||
+                        (watch && t.state === "waiting_for_approval")) && (
+                        <Action
+                          name="Cancel"
+                          onPress={() =>
+                            confirm("Stop this task?", () => change("cancel"))
+                          }
+                        />
+                      )}
+                    </View>
+                  </Card>
+                );
+              })}
+          </>
+        )}
+        {tab === "Profile" && (
+          <>
+            <Label style={s.heading}>Personalization</Label>
+            <Card>
+              <Action
+                name={
+                  feed.prefs?.notify === false
+                    ? "Show updates in chat"
+                    : "Hide updates in chat"
+                }
+                onPress={() =>
+                  void mutate("assistant.preferences", {
+                    notify: feed.prefs?.notify === false,
+                  })
+                }
+              />
+              <Label muted>
+                Remote recall sends queries to Mem0 if configured.
+              </Label>
+              <Action
+                name={
+                  feed.prefs?.recall
+                    ? "Disable remote recall"
+                    : "Enable remote recall"
+                }
+                onPress={() =>
+                  void mutate("assistant.preferences", {
+                    recall: !feed.prefs?.recall,
+                  })
+                }
+              />
+              {settings?.memories.map((m) => (
+                <View key={m.id} style={s.row}>
+                  <View style={s.fill}>
+                    <Label>{m.text}</Label>
+                    <Label muted style={s.small}>
+                      {m.kind} · {m.source.split("/")[0]}
+                    </Label>
+                  </View>
+                  <Action
+                    name="Forget"
+                    onPress={() =>
+                      confirm(
+                        "Remove this saved memory?",
+                        () => void mutate("assistant.forget", m.id),
+                      )
+                    }
+                  >
+                    <Trash2 size={18} color={p.err} />
+                  </Action>
+                </View>
+              ))}
+              <Field
+                placeholder="A fact to remember"
+                value={memory}
+                onChangeText={save}
+                maxLength={500}
+              />
+              <Action
+                name="Save memory"
+                disabled={!memory.trim()}
+                onPress={() =>
+                  void mutate(
+                    "assistant.remember",
+                    { text: memory, kind: "fact" },
+                    () => save(""),
+                  )
+                }
+              />
+            </Card>
+            <Label style={s.heading}>Offline notifications</Label>
+            <Card>
+              <Action
+                name="Activity only"
+                primary={!feed.prefs?.deliveryLinkId}
+                onPress={() =>
+                  void mutate("assistant.preferences", { deliveryLinkId: null })
+                }
+              />
+              {settings?.links.map((l) => (
+                <Action
+                  name={l.channel + " · " + l.externalChatId.slice(-4)}
+                  primary={l.id === feed.prefs?.deliveryLinkId}
+                  key={l.id}
+                  onPress={() =>
+                    confirm(
+                      "Send reminders to this chat?",
+                      () =>
+                        void mutate("assistant.preferences", {
+                          deliveryLinkId: l.id,
+                        }),
+                    )
+                  }
+                />
+              ))}
+              <Label muted style={s.small}>
+                Link Telegram or WhatsApp in web settings. Only reminders
+                include the text. Other notices point to Activity.
+              </Label>
+            </Card>
+            <Label style={s.heading}>Connectors</Label>
+            {settings?.apps.map((a) => (
+              <Label key={a.plugin}>
+                {a.plugin} · {a.state.replaceAll("_", " ")}
+              </Label>
+            ))}
+            <Action
+              name="Manage connectors on the web"
+              disabled={!url}
+              onPress={opened}
+            />
+            {logout && (
+              <Action
+                name="Sign out"
+                onPress={() =>
+                  void logout().catch(() => issue("Could not sign out."))
+                }
+              />
+            )}
+          </>
+        )}
+      </ScrollView>
+      {chat && (
+        <View style={{ padding: 10, gap: 6 }}>
+          {file && (
+            <Action
+              name={"Remove " + file.name}
+              onPress={() => attach(undefined)}
+            />
+          )}
+          <View style={s.row}>
+            <Action
+              name="Attach text"
+              onPress={() => void pick()}
+              disabled={pending || preview}
+            >
+              <Paperclip size={19} color={p.ink} />
+            </Action>
+            <Field
+              style={{ flex: 1 }}
+              placeholder="Message Hedwigs"
+              multiline
+              value={text}
+              onChangeText={write}
+              maxLength={16000}
+              editable={!pending}
+            />
+            <Action
+              name="Send"
+              primary
+              disabled={pending || !text.trim()}
+              onPress={() => void send()}
+            >
+              <ArrowUp size={22} color={p.paper} />
+            </Action>
+          </View>
+        </View>
+      )}
+      <View
+        style={[
+          s.row,
+          {
+            borderTopWidth: 1,
+            borderColor: p.line,
+            paddingHorizontal: 4,
+            paddingVertical: 8,
+          },
+        ]}
+      >
+        {tabs.map(([label, Icon]) => (
+          <Pressable
+            key={label}
+            disabled={pending}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: label === tab }}
+            onPress={() => go(label)}
+            style={{
+              flex: 1,
+              minHeight: 46,
+              justifyContent: "center",
+              alignItems: "center",
+              gap: 5,
+            }}
+          >
+            <Icon color={tab === label ? p.accent : p.sub} size={21} />
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: "500",
+                color: tab === label ? p.accent : p.sub,
+              }}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
