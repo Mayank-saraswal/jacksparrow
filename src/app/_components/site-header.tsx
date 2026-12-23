@@ -58,11 +58,7 @@ export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
           <button className="hover:bg-muted flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium transition-colors">
             <span className="bg-primary/10 flex size-6 items-center justify-center rounded-full">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/logo/FIRE_SVG_Animated.svg"
-                alt="Hedwigs"
-                className="size-4"
-              />
+              <img src="/logo/hedwigs.svg" alt="Hedwigs" className="size-4" />
             </span>
             Standard Sign In
           </button>
@@ -161,48 +157,7 @@ export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
 export function SiteHeader({ userId }: { userId: string | null }) {
   const pathname = usePathname();
 
-  if (pathname === "/") {
-    return (
-      <header className="landing-nav">
-        <Link href="/" className="landing-brand" aria-label="Hedwigs home">
-          <span className="landing-brand-mark">H</span>
-          <span>Hedwigs</span>
-        </Link>
-
-        <nav className="landing-nav-links" aria-label="Main navigation">
-          <Link href="#product">Product</Link>
-          <Link href="#how-it-works">How it works</Link>
-          <Link href="#integrations">Integrations</Link>
-          <Link href="#security">Security</Link>
-        </nav>
-
-        <div className="landing-nav-actions">
-          {userId ? (
-            <Link
-              href="/dashboard"
-              prefetch={true}
-              className="landing-nav-login"
-            >
-              Dashboard
-            </Link>
-          ) : (
-            <DemoLoginPopover>
-              <button className="landing-nav-login" type="button">
-                Log in
-              </button>
-            </DemoLoginPopover>
-          )}
-          <Link
-            href={userId ? "/dashboard" : "/sign-up"}
-            className="landing-pill landing-pill-dark landing-nav-cta"
-          >
-            Get started
-          </Link>
-        </div>
-      </header>
-    );
-  }
-
+  if (pathname === "/") return null;
   return (
     <header className="border-border bg-background/80 sticky top-0 z-40 flex h-12 items-center justify-between border-b px-4 backdrop-blur">
       <Link
@@ -210,7 +165,7 @@ export function SiteHeader({ userId }: { userId: string | null }) {
         className="flex items-center gap-1.5 text-sm font-semibold tracking-tight"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo/FIRE_SVG_Animated.svg" alt="" className="size-5" />
+        <img src="/logo/hedwigs.svg" alt="" className="size-5" />
         Hedwigs
       </Link>
       <nav className="flex items-center gap-3">

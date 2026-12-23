@@ -13,6 +13,8 @@ import Link from "next/link";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { api } from "@/trpc/react";
+import Image from "next/image";
+import { takeLandingDraft } from "@/lib/landing-draft";
 import { Reviews } from "@/app/_components/review";
 
 interface Msg {
@@ -33,23 +35,6 @@ const suggestions = [
   [BellSimple, "Set a reminder", "Remind me tomorrow morning to "],
 ] as const;
 
-function Bird() {
-  return (
-    <svg
-      viewBox="0 0 120 96"
-      className="mb-4 h-20 drop-shadow-[0_8px_10px_#ff651720]"
-      aria-hidden
-    >
-      <path fill="#ffa537" d="M4 31 62 46 81 78 43 61Z" />
-      <path fill="#e75115" d="m4 31 39 30 38 17-53-14Z" />
-      <path fill="#ff7026" d="m28 9 48 35 5 34-28-23Z" />
-      <path fill="#bd3508" d="M53 55 81 78 72 57Z" />
-      <path fill="#ff8735" d="m81 78-9-21 18-28 8 23Z" />
-      <path fill="#f45e13" d="m90 29 14 9 12 14-18 0Z" />
-      <path fill="#b83d0c" d="m104 38 12 14-13-4Z" />
-    </svg>
-  );
-}
 export function DashboardChat({
   firstName,
   initialMessages = [],
@@ -67,6 +52,14 @@ export function DashboardChat({
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null),
     ta = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (initial) return;
+    const draft = takeLandingDraft();
+    if (draft) {
+      setInput(draft);
+      ta.current?.focus();
+    }
+  }, [initial]);
   const utils = api.useUtils();
   const feed = api.assistant.list.useQuery();
   const history = api.chat.getConversation.useQuery(
@@ -210,7 +203,14 @@ export function DashboardChat({
       >
         {empty && (
           <>
-            <Bird />
+            <Image
+              src="/logo/hedwigs.svg"
+              className="mb-4 drop-shadow-md"
+              width={94}
+              height={75}
+              alt=""
+              unoptimized
+            />
             <h1 className="mb-8 text-center font-serif text-4xl tracking-[-.045em] sm:text-5xl">
               Hello, {firstName}.
             </h1>

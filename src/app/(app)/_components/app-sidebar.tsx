@@ -101,7 +101,7 @@ export function AppSidebar() {
         <div className="mb-6 hidden items-center gap-2 px-2 py-1 md:flex">
           <Image
             unoptimized
-            src="/logo/FIRE_SVG_Animated.svg"
+            src="/logo/hedwigs.svg"
             width="24"
             height="24"
             alt=""

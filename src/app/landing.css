@@ -1,0 +1,613 @@
+.valley {
+  --ink: #102f31;
+  --soft: #465e5d;
+  --page: #fafbf7;
+  --line: #dbe3de;
+  --paper: #fff;
+  --accent: #156653;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    450 16px/1.5 "DM Sans",
+    sans-serif;
+}
+.valley :is(button, a, summary) {
+  cursor: pointer;
+}
+.valley :focus-visible {
+  outline: 3px solid #147e75;
+  outline-offset: 4px;
+}
+.valley-hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  min-height: max(750px, 100svh);
+  background: #bfe1ee;
+  display: flex;
+  flex-direction: column;
+}
+.valley .valley-scenery {
+  z-index: -2;
+  object-fit: fill;
+  object-position: center bottom;
+}
+.valley-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  padding: clamp(22px, 3.6vh, 42px) clamp(28px, 5vw, 94px);
+  align-items: center;
+  font-weight: 550;
+  font-size: 15px;
+  position: relative;
+  z-index: 4;
+}
+.valley-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  font-weight: 750;
+  font-size: 26px;
+  letter-spacing: -1.5px;
+}
+.valley-login,
+.valley-menu nav,
+.valley-button,
+.valley-textlink,
+.valley-ideas,
+.valley-ideas button,
+.valley-body footer,
+.valley-connect span {
+  display: flex;
+  align-items: center;
+}
+.valley-login {
+  justify-self: end;
+  gap: 28px;
+}
+.valley-menu nav {
+  gap: clamp(26px, 3.2vw, 58px);
+}
+.valley-menu button {
+  display: none;
+}
+.valley-button {
+  background: #153535;
+  color: white;
+  gap: 10px;
+  padding: 12px 21px;
+  border-radius: 999px;
+  line-height: 1.35;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+.valley-button:hover {
+  background: #24524d;
+  transform: translateY(-2px);
+}
+.valley nav a:hover,
+.valley-login a:not(.valley-button):hover,
+.valley footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.valley-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: clamp(16px, 6.5svh, 100px) 20px 175px;
+}
+.valley-flight {
+  position: relative;
+  width: 90px;
+  margin-bottom: 22px;
+}
+.valley-flight svg {
+  position: absolute;
+  top: 6px;
+  left: -97px;
+  width: 202px;
+  opacity: 0.55;
+}
+.valley-flight img {
+  transform: rotate(-10deg);
+  filter: drop-shadow(2px 10px 7px #66401a22);
+  animation: valley-air 7s ease-in-out infinite;
+}
+@keyframes valley-air {
+  50% {
+    transform: rotate(-4deg) translateY(-5px);
+  }
+}
+.valley h1,
+.valley h2,
+.valley-pricing strong {
+  font-family: Newsreader, Georgia, serif;
+  font-weight: 420;
+  letter-spacing: -0.058em;
+  line-height: 1.03;
+  text-wrap: balance;
+}
+.valley h1 {
+  font-size: clamp(4em, 6.6vw, 7.3em);
+}
+.valley em {
+  font-style: italic;
+  font-weight: 410;
+  letter-spacing: -0.052em;
+}
+.valley-intro > p {
+  font-size: clamp(17px, 1.38vw, 21px);
+  line-height: 1.5;
+  letter-spacing: -0.025em;
+  max-width: 30em;
+  color: #2e5052;
+  margin: 14px 0 34px;
+  text-wrap: balance;
+}
+.valley-form {
+  width: min(640px, 100%);
+  position: relative;
+}
+.valley-compose {
+  padding: 20px 17px 15px 23px;
+  border-radius: 26px;
+  background: #fffefdf7;
+  border: 1px solid #fff;
+  box-shadow:
+    0 2px 3px #213a3912,
+    0 12px 42px -8px #13333230,
+    0 0 0 1px #23423e18;
+  text-align: left;
+  color: #153535;
+  transition: box-shadow 0.25s;
+}
+.valley-compose:focus-within {
+  box-shadow:
+    0 0 0 3px #35867674,
+    0 12px 46px -8px #13333240;
+}
+.valley-compose textarea {
+  display: block;
+  resize: none;
+  width: 100%;
+  line-height: 1.4;
+  min-height: 52px;
+  outline: none !important;
+  font-size: 18px;
+  letter-spacing: -0.018em;
+  padding: 1px 4px 1px 0;
+}
+.valley-compose textarea::placeholder {
+  color: #738080;
+  opacity: 1;
+}
+.valley-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  color: #556b69;
+}
+.valley-actions button,
+.valley-explore {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ef5615;
+  color: #fff;
+  transition: transform 0.18s;
+  flex: none;
+}
+.valley-actions button:hover {
+  transform: translateY(-2px);
+  background: #d54307;
+}
+.valley-ideas {
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.valley-ideas button {
+  border-radius: 40px;
+  gap: 7px;
+  background: #fffffff2;
+  color: #244746;
+  padding: 10px 16px;
+  box-shadow: 0 2px 8px #1c49481c;
+  font-size: 14px;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+.valley-ideas button:hover {
+  background: #fff;
+  transform: translateY(-2px);
+}
+.valley-ideas button:first-child svg {
+  color: #dd5408;
+}
+.valley-form [role="alert"] {
+  margin: 12px 0;
+  padding: 12px;
+  background: #fff;
+  color: #582b1c;
+  border-radius: 18px;
+}
+.valley-form [role="alert"] a {
+  text-decoration: underline;
+}
+.valley-explore {
+  position: absolute;
+  bottom: 26px;
+  align-self: center;
+  background: #0a2c2c5c;
+  border: 1px solid #fffb;
+  backdrop-filter: blur(6px);
+}
+.valley-explore:hover {
+  transform: translateY(3px);
+}
+.valley-body {
+  max-width: 1184px;
+  margin: auto;
+  padding: 0 36px;
+}
+.valley-body section {
+  padding: clamp(60px, 9vw, 136px) 0;
+  border-bottom: 1px solid var(--line);
+}
+.valley h2 {
+  font-size: clamp(44px, 5.25vw, 76px);
+}
+.valley-body p {
+  max-width: 416px;
+  color: var(--soft);
+  margin: 19px 0 26px;
+  font-size: 17px;
+  line-height: 1.62;
+}
+.valley-body small {
+  display: block;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  margin-bottom: 24px;
+}
+.valley-feature,
+.valley-faq {
+  display: grid;
+  grid-template-columns: 1fr 1.16fr;
+  gap: 7%;
+}
+.valley-sample {
+  border-radius: 24px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: clamp(14px, 2vw, 32px);
+  box-shadow: 0 18px 35px -18px #1333321f;
+}
+.valley-examples {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.valley-examples button {
+  padding: 8px 12px;
+  border-radius: 20px;
+  font-size: 14px;
+}
+.valley-examples [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--page);
+}
+.valley-dialog {
+  padding-top: 28px;
+  min-height: 240px;
+}
+.valley-dialog div {
+  border-radius: 18px 18px 4px 18px;
+  background: var(--page);
+  padding: 12px 18px;
+  margin-left: auto;
+  width: fit-content;
+  max-width: 90%;
+}
+.valley-dialog p {
+  margin: 24px 0 8px;
+  color: var(--ink);
+}
+.valley-dialog small {
+  text-transform: none;
+  font-weight: 500;
+  letter-spacing: normal;
+  font-size: 14px;
+  margin: 0;
+}
+.valley-textlink {
+  font-weight: 650;
+  gap: 8px;
+  color: var(--accent);
+  width: fit-content;
+}
+.valley-textlink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.valley-connect {
+  text-align: center;
+}
+.valley-connect div {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  max-width: 770px;
+  margin: 42px auto;
+}
+.valley-connect span {
+  gap: 10px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.valley-connect a {
+  margin: auto;
+}
+.valley-pricing > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 36px;
+  gap: 20px;
+}
+.valley-pricing article {
+  border-top: 1px solid var(--line);
+  padding: 22px 0;
+}
+.valley-pricing h3 {
+  font-weight: 660;
+  margin-bottom: 28px;
+}
+.valley-pricing strong {
+  font-size: 40px;
+}
+.valley-pricing p {
+  min-height: 5em;
+  font-size: 16px;
+}
+.valley-faq details {
+  border-bottom: 1px solid var(--line);
+}
+.valley-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 0;
+  gap: 14px;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.valley-faq summary::-webkit-details-marker {
+  display: none;
+}
+.valley-faq [open] svg {
+  transform: rotate(45deg);
+}
+.valley-body footer {
+  padding: 36px 0;
+  gap: 24px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.valley-body footer .valley-brand {
+  margin-right: auto;
+}
+.dark .valley {
+  --page: #11282a;
+  --paper: #1b3837;
+  --ink: #f1f8f6;
+  --soft: #b9cecd;
+  --accent: #9fe0bb;
+  --line: #345253;
+}
+.dark .valley-hero:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#042133d9, #07314bbd, #0e2c38a8);
+}
+.dark .valley-intro > p {
+  color: #fff;
+}
+.dark .valley-button {
+  background: #fff;
+  color: #143334;
+}
+@media (min-width: 1700px) {
+  .valley-hero {
+    min-height: max(850px, 100svh);
+  }
+}
+@media (max-width: 960px) {
+  .valley-header {
+    grid-template-columns: 1fr auto auto;
+    gap: 16px;
+  }
+  .valley-menu {
+    order: 3;
+  }
+  .valley-menu button {
+    display: flex;
+    padding: 7px;
+  }
+  .valley-menu nav {
+    display: none;
+  }
+  .valley-menu nav[data-open="true"] {
+    display: flex;
+    position: absolute;
+    flex-direction: column;
+    gap: 0;
+    align-items: stretch;
+    right: 24px;
+    top: 85%;
+    border-radius: 16px;
+    background: var(--paper);
+    padding: 8px;
+    box-shadow: 0 15px 35px #1333322b;
+  }
+  .valley-menu a {
+    padding: 12px 28px;
+  }
+  .valley-feature,
+  .valley-faq {
+    grid-template-columns: 1fr;
+    gap: 42px;
+  }
+  .valley-pricing > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .valley .valley-scenery {
+    object-fit: cover;
+  }
+}
+@media (max-width: 650px) {
+  .valley-header {
+    padding: 19px 16px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .valley-login {
+    gap: 12px;
+  }
+  .valley-brand {
+    font-size: 22px;
+    gap: 4px;
+    letter-spacing: -1px;
+  }
+  .valley-brand img {
+    width: 31px;
+  }
+  .valley-header .valley-button {
+    padding: 10px 13px;
+    font-size: 13px;
+  }
+  .valley-header .valley-button svg {
+    display: none;
+  }
+  .valley-hero {
+    min-height: max(730px, 100svh);
+  }
+  .valley .valley-scenery {
+    width: 170% !important;
+    left: -35% !important;
+    max-width: none;
+    object-fit: fill;
+  }
+  .valley-intro {
+    padding: clamp(33px, 6svh, 80px) 16px 156px;
+  }
+  .valley-flight {
+    width: 72px;
+    margin-bottom: 20px;
+  }
+  .valley-flight svg {
+    width: 170px;
+    left: -82px;
+  }
+  .valley h1 {
+    font-size: clamp(49px, 13.8vw, 76px);
+    line-height: 0.99;
+  }
+  .valley h1 em {
+    display: block;
+  }
+  .valley-intro > p {
+    font-size: 16px;
+    line-height: 1.45;
+    margin: 12px 0 24px;
+    max-width: 340px;
+  }
+  .valley-compose {
+    padding: 16px 14px 12px 17px;
+    border-radius: 22px;
+  }
+  .valley-compose textarea {
+    font-size: 16px;
+    min-height: 50px;
+  }
+  .valley-actions button {
+    height: 38px;
+    width: 38px;
+  }
+  .valley-ideas {
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .valley-ideas button {
+    font-size: 12px;
+    gap: 4px;
+    padding: 10px 9px;
+  }
+  .valley-ideas button svg {
+    width: 14px;
+  }
+  .valley-body {
+    padding: 0 22px;
+  }
+  .valley-pricing > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .valley-pricing p {
+    min-height: 0;
+  }
+  .valley-connect span {
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+  .valley-examples button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .valley-dialog p {
+    font-size: 16px;
+  }
+  .valley-body footer .valley-brand {
+    width: 100%;
+  }
+}
+@media (max-width: 370px) {
+  .valley-ideas button svg {
+    display: none;
+  }
+  .valley-ideas button {
+    padding: 9px 7px;
+  }
+  .valley-login .valley-button {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .valley-flight img {
+    animation: none;
+  }
+  .valley * {
+    transition: none !important;
+  }
+}

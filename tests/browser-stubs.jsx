@@ -4,6 +4,8 @@ export default function Anchor({
   children,
   prefetch,
   unoptimized,
+  fill,
+  priority,
   ...props
 }) {
   return href ? (
@@ -11,7 +13,14 @@ export default function Anchor({
       {children}
     </a>
   ) : (
-    <img {...props} />
+    <img
+      {...props}
+      style={
+        fill
+          ? { width: "100%", height: "100%", position: "absolute", inset: 0 }
+          : undefined
+      }
+    />
   );
 }
 export const usePathname = () => location.pathname;
@@ -49,6 +58,17 @@ const tasks = items.map(([goal, day, cents], i) => ({
   },
 }));
 const data = {
+  "feed.getInsights": [
+    {
+      id: "first",
+      label: "urgent",
+      threadId: "demo",
+      title: "Review the launch plan",
+      sender: "Maya",
+      reason: "Feedback due tomorrow.",
+      timestamp: new Date(),
+    },
+  ],
   "assistant.list": {
     tasks,
     events: [{ id: "1", message: "The design team replied to your proposal." }],

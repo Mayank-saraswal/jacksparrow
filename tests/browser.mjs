@@ -59,24 +59,24 @@ try {
         });
       if (path === "/app.js")
         return route.fulfill({ contentType: "text/javascript", body: js });
-      if (path === "/font")
+      if (/^\/(fonts|logo|images)\/[a-zA-Z0-9._-]+$/.test(path)) {
+        const mime = {
+          svg: "image/svg+xml",
+          png: "image/png",
+          webp: "image/webp",
+          woff2: "font/woff2",
+        }[path.split(".").pop()];
         return route.fulfill({
-          contentType: "font/woff2",
-          body: readFileSync(
-            "node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2",
-          ),
-        });
-      if (path === "/logo/FIRE_SVG_Animated.svg")
-        return route.fulfill({
-          contentType: "image/svg+xml",
+          contentType: mime,
           body: readFileSync("public" + path),
         });
+      }
       return route.fulfill({
         contentType: "text/html",
         body:
           "<!doctype html><meta charset=utf-8><style>" +
           styles +
-          '@font-face{font-family:Geist;src:url(/font)} :root{--font-geist-sans:Geist}body{font-family:Geist,sans-serif}</style><div id="root"></div><script type="module" src="/app.js"></script>',
+          '</style><div id="root"></div><script type="module" src="/app.js"></script>',
       });
     });
     const capture = async (key) => {
@@ -86,6 +86,39 @@ try {
       );
       await page.screenshot({ path: dir + "/" + name + "-" + key + ".png" });
     };
+    await page.goto("http://fixture.test/");
+    await page.getByRole("heading", { name: /Your day/ }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await capture("landing");
+    if (width < 600) {
+      await page.getByLabel("Open menu").click();
+      await page.getByRole("link", { name: "Pricing" }).click();
+      await page.waitForURL("**/#pricing");
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    await page.getByRole("button", { name: "Follow up", exact: true }).click();
+    await page.getByText("Gmail reply watch", { exact: true }).waitFor();
+    await page.getByText("How do I manage personal information?").click();
+    assert.equal(await page.locator("details[open]").count(), 1);
+    await page.goto("http://fixture.test/?signed");
+    await page.getByRole("button", { name: "Plan my day" }).click();
+    await page.getByLabel("Ask Hedwigs").fill("Check my personal notes");
+    await page.getByLabel("Continue to chat").click();
+    await page.waitForURL("http://fixture.test/dashboard");
+    await page.getByLabel("Message Hedwigs").waitFor();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("textarea")?.value === "Check my personal notes",
+    );
+    await page.reload();
+    await page.getByText("Hello, Mayank.").waitFor();
+    assert.equal(await page.getByLabel("Message Hedwigs").inputValue(), "");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    console.log(
+      name,
+      "landing, main menu, examples, FAQ and one-time private chat draft passed",
+    );
     await page.goto("http://fixture.test/dashboard");
     await page.getByText("Hello, Mayank.").waitFor();
     await capture("chat");
@@ -166,6 +199,7 @@ try {
     await page.goto("http://fixture.test/activity");
     await page.getByRole("button", { name: "Approve" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
+    await page.getByText("Review the launch plan").waitFor();
     await capture("activity");
     console.log(
       name,
