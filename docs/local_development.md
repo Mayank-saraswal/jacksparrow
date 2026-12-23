@@ -6,7 +6,7 @@ Use Node 24 (tested) or Node 22.13+ and Bun for the web lockfile. Install the we
 
 * Set `DATABASE_URL` to a Neon pooled Postgres URL and `DIRECT_URL` to the direct endpoint for **the same branch and database**. Use the generated TLS settings. For local Postgres use both URLs pointing to a dedicated development database. Install pgvector and make sure the role can create the extension. A transaction pool cannot hold a LISTEN session.
 * Set `APP_URL`, both Clerk keys and a development `CORSAIR_KEK` (32 random bytes, e.g. `openssl rand -base64 32`). Back up the KEK securely. Existing ciphertext requires the original KEK. The app boots without Google OAuth keys. The separate Corsair setup script currently requires a Google client id and secret. Use development credentials for actual connector tests. Keep organization membership webhooks configured with `CLERK_WEBHOOK_SIGNING_SECRET`.
-* `OPENAI_API_KEY` enables model-based turns. Keep it blank in isolated testing. `HEDWIGS_FAST_MODEL` and `HEDWIGS_REASONING_MODEL` select models that support tools and structured output. Remote recall requires both `MEM0_API_KEY` and explicit user consent. No Supabase browser key is needed. The legacy export storage URL and service-role key are optional.
+* Set server-only `LITELLM_API_KEY` for the [Corsair LLM Gateway](vercel-gateway.md). Direct OpenAI is used only if the gateway key is absent and `OPENAI_API_KEY` is present. Leave both keys blank for isolated testing. Run `npm run ai:budget` with the gateway key in an exported variable or ignored `.env.local` to read spend without inference. `HEDWIGS_FAST_MODEL` and `HEDWIGS_REASONING_MODEL` select models that support tools and structured output. Remote recall requires both `MEM0_API_KEY` and explicit user consent. No Supabase browser key is needed. The legacy export storage URL and service-role key are optional.
 * Leave unused optional providers empty. Use a local Inngest development server with `INNGEST_DEV=1`. Never carry the dev flag or build-only validation bypass into production.
 
 ## New and existing databases
@@ -34,7 +34,11 @@ Open [Chat](http://localhost:3000/dashboard) and [Inngest](http://localhost:8288
 
 **Connector setup** — only in an authorized development environment, register your own OAuth redirects at `{APP_URL}/api/integrations/{plugin}/callback`, then run `bun run corsair:setup` to store credentials in that database. Webhooks require your own reachable HTTPS origin. Register the correct provider callback and signature configuration. Gmail reply watches require a working Gmail Pub/Sub topic, connector event ingestion and an active mailbox watch. Link Telegram and WhatsApp under Settings and opt into one notification destination. Messages with real providers may cost money. Use the mocked test suite for offline evaluation.
 
+Enable the Google People and Slides APIs before requesting those grants. Register `{APP_URL}/api/integrations/googlecontacts/callback` and `{APP_URL}/api/integrations/googleslides/callback`. Confirm the app requests only `contacts.readonly` and `presentations.readonly` for these connectors. Each user must grant access. Run the setup script only for the intended environment. An empty Neon database has no connector records.
+
 ## Hosting
+
+Vercel is the selected host. Review the [branch-specific setup and readiness checks](vercel-gateway.md). Keep Inngest environments separate for preview and production. A reachable web build alone cannot run offline reminders.
 
 The Dockerfile builds standalone Next.js and runs Node as a non-root user. Pass the public Clerk publishable key at build time and runtime. Use the standard Clerk environment variables. For local standalone checks use HOSTNAME=localhost and a matching localhost URL. The Docker service binds 0.0.0.0. Supply secrets at runtime. Run reviewed migrations separately from a checkout with the Prisma CLI before switching traffic. The container entrypoint checks database URLs and starts the app without performing migrations.
 

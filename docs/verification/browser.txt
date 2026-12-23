@@ -1,6 +1,6 @@
 > hedwigs@0.1.0 test:browser
 > node tests/browser.mjs
 
-desktop chat send, calendar, month totals, sorting, email, job and document watch forms and approval rendering passed
-mobile chat send, calendar, month totals, sorting, email, job and document watch forms and approval rendering passed
+desktop chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed
+mobile chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed
 Exit code 0

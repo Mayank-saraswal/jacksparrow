@@ -2,6 +2,8 @@
 
 [Architecture](architecture.md) · [Initial audit and OpenBot research](assistant-research.md) · [Evaluation and screenshots](assistant-delivery.md) · [Development and migrations](local_development.md)
 
+> This page records the original hosting comparison. The selected host is now Vercel. See [current Vercel setup, gateway and launch checks](vercel-gateway.md). The Railway steps below are retained for reference.
+
 ## What was verified
 
 * The release branch is `assistant/neon-runtime`. Its base is `88f9910`. The existing main-branch workflow targets DigitalOcean. Publishing this branch leaves that workflow's target alone.

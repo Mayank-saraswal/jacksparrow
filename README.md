@@ -2,7 +2,7 @@
 
 A personal assistant for the web, Android, iOS and linked Telegram and WhatsApp chats. Start at **Chat**. Ask a question, set a reminder or queue a read-only report. Review the exact proposed changes in **Activity**, manage watches in **Automations**, and track monthly USD renewals in **Subscriptions**. The meeting calendar, inbox, channels, organization tools and scheduled mail remain available.
 
-[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Deployment setup](docs/deployment-research.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
+[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Vercel, Corsair and production checks](docs/vercel-gateway.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
 
 ![Chat on desktop](docs/screens/desktop-chat.png)
 
@@ -33,4 +33,4 @@ bun run dev
 
 In a second terminal run `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest`. Open [Chat](http://localhost:3000/dashboard). Both the Node service and worker delivery must remain available for offline tasks. For an existing installation follow the migration procedure in the local guide. Keep real service and billing keys out of tests.
 
-This project began as Jack Sparrow for the Corsair × Chaicode Hackathon. This branch contains local development work. No cloud database, deployment or app-store release is included.
+This project began as Jack Sparrow for the Corsair × Chaicode Hackathon. The assistant branch builds on Vercel. The separate Neon database has a verified empty application schema. Connecting the preview to Neon, moving live data and publishing native apps remain separate steps.

@@ -3,18 +3,18 @@
 
 Starting Metro Bundler
 
-| (node:16904) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (node:20832) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 | (Use `node --trace-warnings ...` to show where the warning was created)
-| (node:16904) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (node:20832) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 | (Use `node --trace-warnings ...` to show where the warning was created)
-Android Bundled 20510ms index.ts (986 modules)
-iOS Bundled 41563ms index.ts (987 modules)
-
-› android bundles (1):
-_expo/static/js/android/index-578ac5a34788cc11b568311bc5112085.hbc (3.7MB)
+iOS Bundled 20322ms index.ts (987 modules)
+Android Bundled 36416ms index.ts (986 modules)
 
 › ios bundles (1):
-_expo/static/js/ios/index-381b09fcf1d47bec67fe92d5d05de7b2.hbc (3.7MB)
+_expo/static/js/ios/index-70d3c82e2a8fdadda04e0817d9b00a58.hbc (3.7MB)
+
+› android bundles (1):
+_expo/static/js/android/index-d3eedf63fbc7e50db1280c5234b8b9aa.hbc (3.7MB)
 
 › Files (1):
 metadata.json (244B)

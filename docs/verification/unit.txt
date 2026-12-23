@@ -5,8 +5,8 @@
  RUN  v4.1.8 <checkout>
 
 
- Test Files  25 passed (25)
-      Tests  214 passed (214)
-   Start at  16:31:48
-   Duration  4.30s (transform 1.23s, setup 0ms, import 3.00s, tests 640ms, environment 5ms)
+ Test Files  26 passed (26)
+      Tests  216 passed (216)
+   Start at  17:31:20
+   Duration  7.33s (transform 2.28s, setup 0ms, import 5.89s, tests 1.39s, environment 6ms)
 Exit code 0

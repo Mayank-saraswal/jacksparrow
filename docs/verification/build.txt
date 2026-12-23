@@ -6,7 +6,7 @@
      · serverActions
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 50s
+ ✓ Compiled successfully in 52s
    Linting and checking validity of types ...
    Collecting page data ...
    Generating static pages (0/31) ...
@@ -20,7 +20,7 @@
 Route (app)                                 Size  First Load JS
 ┌ ƒ /                                    5.22 kB         119 kB
 ├ ƒ /_not-found                             1 kB         103 kB
-├ ƒ /activity                              148 B         234 kB
+├ ƒ /activity                              151 B         253 kB
 ├ ƒ /api/channels/telegram                 165 B         102 kB
 ├ ƒ /api/channels/whatsapp                 165 B         102 kB
 ├ ƒ /api/chat                              165 B         102 kB
@@ -34,7 +34,7 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /api/webhooks/clerk                    165 B         102 kB
 ├ ƒ /api/webhooks/corsair                  165 B         102 kB
 ├ ƒ /api/webhooks/dodo                     165 B         102 kB
-├ ƒ /automations                           147 B         234 kB
+├ ƒ /automations                           151 B         253 kB
 ├ ƒ /calendar                            8.51 kB         195 kB
 ├ ƒ /dashboard                           3.41 kB         247 kB
 ├ ƒ /dashboard/c/[id]                    3.41 kB         247 kB
@@ -52,7 +52,7 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /settings/organization/security      5.11 kB         175 kB
 ├ ƒ /sign-in/[[...sign-in]]                348 B         147 kB
 ├ ƒ /sign-up/[[...sign-up]]                348 B         147 kB
-├ ƒ /subscriptions                       9.85 kB         201 kB
+├ ƒ /subscriptions                       10.4 kB         201 kB
 ├ ƒ /team                                11.1 kB         181 kB
 └ ƒ /terms                                 576 B         115 kB
 + First Load JS shared by all             102 kB
