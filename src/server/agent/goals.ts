@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
-import { goalInput, zone, tomorrow, type Goal } from "@/lib/goal";
+import { goalInput, jobLink, zone, tomorrow, type Goal } from "@/lib/goal";
 import { reportGroups, clearReportNotes } from "./report-plan";
 import { reportBindings } from "./read-grants";
 import { accountKey } from "./binding";
@@ -54,8 +54,10 @@ export async function schedule(
     account = await accountKey(userId, source);
     wakeAt = null;
   } else if (kind === "opening") {
-    if (!company || !jobId) throw Error("Provide a Greenhouse job URL.");
-    source = "greenhouse";
+    if (!jobLink(spec.board, company, jobId))
+      throw Error("Provide a Greenhouse or Lever job URL.");
+    source = spec.board ?? "greenhouse";
+    spec.everyHours = 24;
     wakeAt = new Date(now);
   } else {
     if (
@@ -75,19 +77,21 @@ export async function schedule(
     kind === "opening" ||
     Boolean(spec.everyHours);
   const watchKey =
-    kind === "release"
-      ? "release:" + spec.repository
-      : kind === "document"
-        ? createHash("sha256")
-            .update(
-              JSON.stringify([
-                account,
-                spec.documentId,
-                spec.phrase?.toLowerCase(),
-              ]),
-            )
-            .digest("hex")
-        : undefined;
+    kind === "opening"
+      ? "opening:" + jobLink(spec.board, company, jobId)
+      : kind === "release"
+        ? "release:" + spec.repository
+        : kind === "document"
+          ? createHash("sha256")
+              .update(
+                JSON.stringify([
+                  account,
+                  spec.documentId,
+                  spec.phrase?.toLowerCase(),
+                ]),
+              )
+              .digest("hex")
+          : undefined;
   const scope = {
     watchKey,
     ...spec,
@@ -262,6 +266,7 @@ export function settle(
   key: string,
   wakeAt: Date | null = null,
   baseline?: string,
+  failures?: number,
 ) {
   return db.$transaction(async (tx) => {
     const { count } = await tx.assistantTask.updateMany({
@@ -288,8 +293,12 @@ export function settle(
               }),
             },
           }),
-        ...(baseline && {
-          scope: { ...(task.scope as Record<string, string>), baseline },
+        ...((baseline !== undefined || failures !== undefined) && {
+          scope: {
+            ...(task.scope as Record<string, string>),
+            ...(baseline && { baseline }),
+            failures: failures ?? 0,
+          },
         }),
       },
     });

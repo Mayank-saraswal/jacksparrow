@@ -9,7 +9,7 @@ import { getTenant } from "@/server/corsair";
 import { accountKey } from "@/server/agent/binding";
 import { report } from "@/server/agent/runtime";
 import { day, settle, wakeReport } from "@/server/agent/goals";
-import { goalInput, localParts, renewal, tomorrow } from "@/lib/goal";
+import { goalInput, jobLink, localParts, renewal, tomorrow } from "@/lib/goal";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
 function due(now: Date): Prisma.AssistantTaskWhereInput {
@@ -71,47 +71,85 @@ async function checkDocument(task: AssistantTask) {
     clearTimeout(timer);
   }
 }
+class TemporaryReadFailure extends Error {}
+
 async function checkOpening(task: AssistantTask) {
-  const { company, jobId } = goalInput.parse(task.scope);
-  if (!company || !jobId) throw Error("Incomplete scope");
+  const { board = "greenhouse", company, jobId } = goalInput.parse(task.scope);
+  const link = jobLink(board, company, jobId);
+  if (!link || !company || !jobId) throw Error("Incomplete scope");
   const url =
-    "https://boards-api.greenhouse.io/v1/boards/" + company + "/jobs/" + jobId;
+    board === "greenhouse"
+      ? "https://boards-api.greenhouse.io/v1/boards/" +
+        company +
+        "/jobs/" +
+        jobId
+      : (board === "lever"
+          ? "https://api.lever.co/v0/postings/"
+          : "https://api.eu.lever.co/v0/postings/") +
+        company +
+        "/" +
+        jobId +
+        "?mode=json";
   const res = await fetch(url, {
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(8000),
+  }).catch(() => {
+    throw new TemporaryReadFailure();
   });
   const baseline = (task.scope as Record<string, string>).baseline;
   if (res.status === 404)
     return {
       message: baseline
-        ? "This opening is no longer listed. " + url
+        ? "This opening is no longer listed. " + link
         : "I couldn’t locate this opening. Check its URL.",
       closed: true,
     };
+  if (res.status === 429 || res.status >= 500) throw new TemporaryReadFailure();
   if (!res.ok) throw Error("Provider unavailable");
-  const item = z
-    .object({
-      id: z.number(),
-      title: z.string().max(300),
-      location: z.object({ name: z.string().max(300) }),
-      content: z.string().max(500000).optional(),
-    })
-    .parse(await res.json());
+  const data: unknown = await res.json();
+  const item =
+    board === "greenhouse"
+      ? z
+          .object({
+            id: z.number(),
+            title: z.string().max(300),
+            location: z.object({ name: z.string().max(300) }),
+            content: z.string().max(500000).optional(),
+          })
+          .parse(data)
+      : z
+          .object({
+            id: z.string().uuid(),
+            text: z.string().max(300),
+            categories: z.object({
+              location: z.string().max(300).optional(),
+              commitment: z.string().max(300).optional(),
+              team: z.string().max(300).optional(),
+            }),
+            descriptionPlain: z.string().max(500000).optional(),
+            lists: z
+              .array(z.object({ text: z.string(), content: z.string() }))
+              .max(60)
+              .optional(),
+            salaryRange: z
+              .object({
+                currency: z.string(),
+                interval: z.string(),
+                min: z.number(),
+                max: z.number(),
+              })
+              .nullish(),
+            workplaceType: z.string().optional(),
+          })
+          .parse(data);
   if (String(item.id) !== jobId) throw Error("Wrong opening");
   const hash = createHash("sha256").update(JSON.stringify(item)).digest("hex");
   return {
     baseline: hash,
     message:
       baseline && baseline !== hash
-        ? "Opening updated · " +
-          item.title +
-          " · " +
-          item.location.name +
-          " https://boards.greenhouse.io/" +
-          company +
-          "/jobs/" +
-          jobId
+        ? "Opening updated · " + task.goal + "\n\n[View opening](" + link + ")"
         : null,
     closed: false,
   };
@@ -301,11 +339,13 @@ export async function runDue(id: string, userId: string) {
           wakeAt = new Date(Date.now() + scope.everyHours * 3600000);
       } else throw Error("Unsupported wake");
     }
-  } catch {
+  } catch (error) {
+    const failures =
+      Number((task.scope as Record<string, number>).failures ?? 0) + 1;
     if (
-      task.attempts >=
-        (task.kind === "work" ? task.budget : Math.min(3, task.budget)) ||
-      task.kind === "opening" ||
+      task.attempts >= task.budget ||
+      failures >= 3 ||
+      (task.kind === "opening" && !(error instanceof TemporaryReadFailure)) ||
       task.kind === "document"
     ) {
       return settle(
@@ -320,7 +360,9 @@ export async function runDue(id: string, userId: string) {
       "waiting_for_event",
       null,
       "retry",
-      new Date(Date.now() + 60000 * task.attempts),
+      new Date(Date.now() + 60000 * failures),
+      undefined,
+      failures,
     );
   }
   if (wakeAt && (wakeAt >= task.expiresAt || task.attempts >= task.budget))

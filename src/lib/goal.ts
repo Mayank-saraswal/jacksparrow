@@ -24,6 +24,49 @@ export function publicRepoFromUrl(input: string) {
   const repo = githubRepository.safeParse(match?.[1]);
   return repo.success ? repo.data : undefined;
 }
+const jobBoard = z.enum(["greenhouse", "lever", "lever-eu"]);
+const postingId = z.string().regex(/^\d{1,18}$/);
+const leverId = z.string().uuid();
+const companySlug = z.string().regex(/^[a-zA-Z0-9_-]{1,90}$/);
+export function jobLink(board: unknown, company: unknown, jobId: unknown) {
+  const b = jobBoard.safeParse(board ?? "greenhouse");
+  const slug = companySlug.safeParse(company);
+  if (!b.success || !slug.success) return;
+  if (b.data === "greenhouse") {
+    const id = postingId.safeParse(jobId);
+    if (id.success)
+      return (
+        "https://job-boards.greenhouse.io/" + slug.data + "/jobs/" + id.data
+      );
+    return;
+  }
+  const id = leverId.safeParse(jobId);
+  if (id.success)
+    return (
+      (b.data === "lever"
+        ? "https://jobs.lever.co/"
+        : "https://jobs.eu.lever.co/") +
+      slug.data +
+      "/" +
+      id.data
+    );
+}
+export function parseJobLink(url: string) {
+  const gh =
+    /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?(?:[?#].*)?$/.exec(
+      url,
+    );
+  const lever =
+    /^https:\/\/jobs\.(eu\.)?lever\.co\/([\w-]+)\/([a-f0-9-]+)(?:\/apply)?\/?(?:[?#].*)?$/i.exec(
+      url,
+    );
+  const board = gh ? "greenhouse" : lever?.[1] ? "lever-eu" : "lever";
+  const company = gh?.[1] ?? lever?.[2];
+  const jobId = gh?.[2] ?? lever?.[3];
+  if (company && jobId && jobLink(board, company, jobId))
+    return { board, company, jobId } as const;
+}
+
 export const goalInput = z.object({
   goal: z.string().trim().min(1).max(300),
   kind: z.enum([
@@ -62,15 +105,9 @@ export const goalInput = z.object({
     ),
   sender: z.string().email().optional(),
   everyHours: z.number().int().min(1).max(8760).optional(),
-  company: z
-    .string()
-    .regex(/^[a-zA-Z0-9_-]{1,90}$/)
-    .optional()
-    .describe("Greenhouse board slug"),
-  jobId: z
-    .string()
-    .regex(/^\d{1,18}$/)
-    .optional(),
+  board: jobBoard.optional(),
+  company: companySlug.optional().describe("Job board site slug"),
+  jobId: z.union([postingId, leverId]).optional(),
   cents: z
     .number()
     .int()

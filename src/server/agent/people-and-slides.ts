@@ -74,6 +74,12 @@ export function peopleAndSlides(
             .includes(name.normalize("NFC").toLowerCase())
         )
           return { error: "Provide a name in the request" };
+        // Google requires a fresh search index. Discard the warm-up result.
+        await tenant.googlecontacts.api.contacts.search({
+          query: "",
+          pageSize: 1,
+          readMask: ["names"],
+        });
         const result = contacts.parse(
           await tenant.googlecontacts.api.contacts.search({
             query: name,

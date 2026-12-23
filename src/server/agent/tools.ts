@@ -1,6 +1,11 @@
 import "server-only";
 
-import { goalInput, publicRepoFromUrl } from "@/lib/goal";
+import {
+  goalInput,
+  jobLink,
+  parseJobLink,
+  publicRepoFromUrl,
+} from "@/lib/goal";
 import { schedule } from "./goals";
 import { propose } from "./approval";
 import { workspaceReaders } from "./workspace-readers";
@@ -115,10 +120,23 @@ export function buildAgentTools(
     ...workspaceReaders(tenant, request),
     proposeGoal: tool({
       description:
-        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, a daily public GitHub release watch, or Greenhouse job monitor. The user activates it in Automations.",
+        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, a daily public GitHub release watch, or a job monitor for an explicit Greenhouse, Lever or EU Lever link. The user activates it in Automations.",
       inputSchema: goalInput,
       execute: async (args) => {
         if (proposed) return "One proposal per turn.";
+        if (args.kind === "opening") {
+          const target = jobLink(args.board, args.company, args.jobId);
+          if (
+            !target ||
+            !request.split(/\s+/).some((word) => {
+              const job = parseJobLink(word);
+              return (
+                job && jobLink(job.board, job.company, job.jobId) === target
+              );
+            })
+          )
+            return "Ask for the full Greenhouse or Lever job link.";
+        }
         if (
           args.kind === "document" &&
           (!args.documentId ||

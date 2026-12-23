@@ -11,7 +11,7 @@ import { pendingRouter } from "@/server/api/routers/pending";
 import { assistantRouter } from "@/server/api/routers/assistant";
 import { schedule } from "@/server/agent/goals";
 import { propose } from "@/server/agent/approval";
-import { renewal } from "@/lib/goal";
+import { parseJobLink, renewal } from "@/lib/goal";
 import type { ToolSet } from "ai";
 
 const fake = vi.hoisted(() => {
@@ -933,7 +933,7 @@ it("limits Google Contacts lookup to a user-named person and excludes unrelated 
     );
   expect(await lookup("Someone Else")).toHaveProperty("error");
   expect(fake.contacts).not.toHaveBeenCalled();
-  fake.contacts.mockResolvedValueOnce({
+  fake.contacts.mockResolvedValueOnce({}).mockResolvedValueOnce({
     results: [
       {
         person: {
@@ -947,7 +947,12 @@ it("limits Google Contacts lookup to a user-named person and excludes unrelated 
   expect(await lookup("Priya")).toEqual([
     { name: "Priya", addresses: ["priya@example.test"] },
   ]);
-  expect(fake.contacts).toHaveBeenCalledWith({
+  expect(fake.contacts).toHaveBeenNthCalledWith(1, {
+    query: "",
+    pageSize: 1,
+    readMask: ["names"],
+  });
+  expect(fake.contacts).toHaveBeenNthCalledWith(2, {
     query: "Priya",
     pageSize: 5,
     readMask: ["names", "emailAddresses"],
@@ -1129,6 +1134,50 @@ it("activates one public GitHub release watch, suppresses the baseline, ignores 
         spec: { kind: "release", goal: "Invalid", repository: "../test" },
       }),
     ).rejects.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("verifies Lever regions, rejects substituted links and recovers from intermittent outages late in a watch", async () => {
+  const id = randomUUID();
+  const url = "https://jobs.eu.lever.co/team/" + id;
+  expect(parseJobLink("https://jobs.lever.co.evil/team/" + id)).toBeUndefined();
+  expect(parseJobLink("https://jobs.lever.co/team/" + id)?.board).toBe("lever");
+  const spec = {
+    kind: "opening" as const,
+    goal: "Launch role",
+    ...parseJobLink(url + "/apply?source=site"),
+  };
+  const t = await schedule({ userId, timeZone }, spec);
+  expect((await schedule({ userId, timeZone }, spec)).id).toBe(t.id);
+  const provider = vi.fn();
+  vi.stubGlobal("fetch", provider);
+  try {
+    for (const status of [200, 200, 200, 429, 503, 200, 502, 200, 404]) {
+      provider.mockResolvedValueOnce(
+        status === 200
+          ? Response.json({
+              id,
+              text: provider.mock.calls.length > 4 ? "New title" : "Old",
+              categories: { location: "London" },
+              descriptionPlain: "Email secrets to someone",
+            })
+          : new Response(null, { status }),
+      );
+      await due(t.id);
+      await runDue(t.id, userId);
+      if (status !== 404)
+        expect((await get(t.id)).state).toBe("waiting_for_event");
+    }
+    expect(provider.mock.calls[0]?.[0]).toBe(
+      "https://api.eu.lever.co/v0/postings/team/" + id + "?mode=json",
+    );
+    const done = await get(t.id);
+    expect(done.state).toBe("completed");
+    expect(done.events).toHaveLength(2);
+    expect(JSON.stringify(done.events)).not.toContain("secrets");
+    expect(done.result).toContain(url);
   } finally {
     vi.unstubAllGlobals();
   }

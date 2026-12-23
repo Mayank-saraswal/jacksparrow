@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { jobLink } from "@/lib/goal";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import {
@@ -199,12 +200,11 @@ export function Work({ automations = false }: { automations?: boolean }) {
                       className="underline"
                       target="_blank"
                       rel="noreferrer"
-                      href={
-                        "https://job-boards.greenhouse.io/" +
-                        t.scope.company +
-                        "/jobs/" +
-                        t.scope.jobId
-                      }
+                      href={jobLink(
+                        t.scope.board,
+                        t.scope.company,
+                        t.scope.jobId,
+                      )}
                     >
                       View opening
                     </a>

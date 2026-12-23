@@ -5,7 +5,7 @@ import Link from "next/link";
 import { api } from "@/trpc/react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { publicRepoFromUrl, type Goal } from "@/lib/goal";
+import { parseJobLink, publicRepoFromUrl, type Goal } from "@/lib/goal";
 
 type Kind = Exclude<Goal["kind"], "subscription">;
 const options = {
@@ -95,16 +95,10 @@ export function NewWatch() {
               spec.documentId = match[1];
               spec.phrase = field("phrase") || undefined;
             } else if (kind === "opening") {
-              const match =
-                /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?(?:\?.*)?$/.exec(
-                  field("url"),
-                );
-              if (!match)
-                return setError(
-                  "Paste a Greenhouse job link from boards.greenhouse.io or job-boards.greenhouse.io.",
-                );
-              spec.company = match[1];
-              spec.jobId = match[2];
+              const job = parseJobLink(field("url"));
+              if (!job)
+                return setError("Paste the full Greenhouse or Lever job link.");
+              Object.assign(spec, job);
             }
             add.mutate({
               spec,
@@ -183,7 +177,7 @@ export function NewWatch() {
                   ? "Google Doc link"
                   : kind === "reply"
                     ? "Gmail thread link"
-                    : "Greenhouse job link"}
+                    : "Greenhouse or Lever job link"}
               <Input
                 key={kind}
                 name="url"
