@@ -40,6 +40,8 @@ Run `npm run ai:budget` with the key exported or in an ignored `.env.local`. It 
 3. Register `/api/inngest` with matching preview event and signing keys. Check Vercel authentication for incoming provider traffic. Confirm a closed-app reminder arrives, reconnect two clients, revoke a grant and replay one synthetic event. Inspect in-app and opted-in delivery receipts.
 4. Follow the [data migration and rollback guide](local_development.md) before any cutover. Reconcile active approvals, outstanding sends, audit history and encrypted accounts. The previous DigitalOcean workflow requires manual dispatch. The Vercel Git build ignore command holds main until `HEDWIGS_PRODUCTION_READY=1`. Leave this unset until production configuration, data migration, rollback and traffic cutover are approved and verified. The flag controls Git builds. Manual deployment and promotion still need independent release controls.
 
+See the [source access and cutover report](neon-cutover.md) for the optional device-only release and required production checks. See the [public Grok Bot task matrix](grok-bot-capabilities.md) for specific examples and unimplemented workflows.
+
 ## Seven remaining evaluation areas
 
 [xAI's public design notes](https://grok.com/news/designing-grok-bot) describe persistent agents, presence, tools, a computer and proactive work. [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot) inform other interaction choices. The areas below are an engineering assessment. They do not represent a proprietary product benchmark, a percentage of parity or a count of individual bugs.

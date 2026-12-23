@@ -4,10 +4,15 @@ GitHub branch `assistant/neon-runtime`, based on `88f9910`. [Exact file manifest
 
 The GitHub branch has been published. A fresh Neon database has the verified schema and no production user data. Vercel built the preview. Following branch-only Sensitive configuration, the authenticated Vercel preview health check returned HTTP 200. The [interaction report](interaction-research.md) covers the new landing page and the inbox feature merge. No production traffic or live data was moved. No paid model or live connector action was used for verification. The legacy example environment file contained credential-like Calendly, Zendesk, HubSpot and Clerk webhook values. Those have been cleared in the template. Rotate any that were valid before connecting providers. Previous Git history remains unchanged.
 
+## Recurring reminder and migration checks
+
+See the [Grok Bot comparison](grok-bot-capabilities.md) and [transfer status](neon-cutover.md). The [snapshot test](verification/copy.txt) verified 134 synthetic rows and rollback after a field mismatch. [Planner mode](verification/planner.txt) served the public page in an isolated build and refused account operations. No live user records were accessed. [Desktop](screens/desktop-planner.png) and [phone](screens/mobile-planner.png) captures show the optional maintenance wording. In a normal build open `/?planner=1` for the same device-only calendar tool without the maintenance notice.
+
 ## What you can try
 
 | Request or action | Expected experience |
 |---|---|
+| “Remind me every Monday at 5 PM to wrap up” | One calendar schedule anchored to the local time. Pause, resume or cancel from Automations. |
 | “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |
 | “Give me a morning brief” | A daily check at 09:00 for current reviews and upcoming reminder or renewal alerts. Suppresses empty and unchanged lists. |
 | “Remember that my project is Iris” | A private editable fact available to web, linked channels, Expo and the report worker. |
@@ -32,8 +37,8 @@ Testing used Node 24.22.3 on Linux, isolated loopback PostgreSQL, an in-memory p
 |---|---|
 | [TypeScript](verification/typecheck.txt), [lint](verification/lint.txt), [Next build](verification/build.txt) | Passed. Next 15 completed 32 static generation steps. The lint command emits its Next 16 deprecation notice. Standalone output includes the Linux Prisma engine. |
 | [Standalone startup](verification/standalone.txt) and [Neon](verification/neon.txt) | The built server returned HTTP 200 on localhost with an isolated full schema and HTTP 503 on the no-vector control. The readiness query also passed independently on Neon. The Vercel preview returned HTTP 200 after its branch-specific database configuration. |
-| [Web units](verification/unit.txt) | 219 passed across 27 files. The real AI SDK formats generation and embedding requests against a mock gateway and fails closed on a rate limit. |
-| [Integration](verification/integration.txt) | 40 passed across two files. Calls real HTTP chat, Prisma, authenticated SSE handler, tRPC procedures, worker handlers and the Expo network adapter. Inngest delivery, Clerk identity, model and remote provider calls are mocked. A local test also provisions synthetic credentials with the real Corsair SDK and validates the generated OAuth scopes and rejected cross-account callbacks. One case exercises actual AI SDK multi-step generation with a scripted model. An additional 30-message sample checks durable acknowledgments in two languages without generation. The two Prisma missing-row errors in the trace are expected for the competing approval and tenant guard checks. |
+| [Web units](verification/unit.txt) | 223 passed across 29 files. The real AI SDK formats generation and embedding requests against a mock gateway and fails closed on a rate limit. |
+| [Integration](verification/integration.txt) | 41 passed across two files. Calls real HTTP chat, Prisma, authenticated SSE handler, tRPC procedures, worker handlers and the Expo network adapter. Inngest delivery, Clerk identity, model and remote provider calls are mocked. A local test also provisions synthetic credentials with the real Corsair SDK and validates the generated OAuth scopes and rejected cross-account callbacks. One case exercises actual AI SDK multi-step generation with a scripted model. An additional 30-message sample checks durable acknowledgments in two languages without generation. The two Prisma missing-row errors in the trace are expected for the competing approval and tenant guard checks. |
 | [Fresh database](verification/bootstrap.txt) and [vector ranking](verification/pgvector.txt) | PGlite with pgvector accepted baseline, 20 recorded historical migrations and both new migrations. A repeat bootstrap refused a nonempty schema. Ranking excluded a misfiled account and a second owner. Compatibility rollback preserved fixture rows. |
 | [Browser](verification/browser.txt) | Chromium passed 1366 × 850 and 390 × 844 landing, tab focus, draft handoff, mobile drawer, 320px dark layout, chat, navigation, calendar totals, forward and backward turns, sort selector, form inputs and review rendering. Real React components with fixture auth, routing, query and network adapters. |
 | [Expo typecheck](verification/expo-typecheck.txt) and [client tests](verification/expo-tests.txt) | Six tests passed covering origin validation, no-token handling, UTF-8 fragments, non-replay on failures, SSE parsing and renewal dates. |
@@ -44,7 +49,7 @@ Testing used Node 24.22.3 on Linux, isolated loopback PostgreSQL, an in-memory p
 * **Task success and recovery** — deterministic assertions passed for closing the response, competing wakes, a disconnected Prisma client, an expired running lease, lost dispatch, budgeted continuation, paused and canceled work, revised drafts, expiry, rejection and access changes. Time-based scenarios advance task due times directly. Worker restarts are simulated with persisted state and reconnection. Live Inngest crash recovery was not exercised.
 * **Notification precision** — the Gmail fixture emitted one true notification for one relevant thread. Other-owner, other-thread, sent and repeated events emitted zero extras. The opening fixture suppressed baseline and unchanged content, reported an edit and stopped on removal. One opted-in Telegram call won a delivery race, and unlinking prevented the next. A new morning brief produced no empty or repeated notice. This sample is too small for a real-world precision estimate.
 * **Effects and authorization** — concurrent approvals and wakes produced a single mocked send. The timeout case searched Sent using the stable message id and did not replay the write. No prohibited send was observed in the tested cases. A malicious scripted model could at most create a waiting review in interactive mode. The background tool set did not offer that write. This is limited evidence, not a security certification.
-* **Response time and cost** — the first deterministic reminder response on loopback took 97 ms. The 30-message sequential warm sample measured 48.0 ms median and 76.9 ms p95, with 30 persisted reminders and zero generation calls. A previous run measured 15.6 ms median and 30.3 ms p95 under lighter load. This is timing inside the HTTP handler with mocked auth, not network latency. The web build reports 160 kB first-load JavaScript for the landing page, 252 kB for chat and 201 kB for subscriptions. These are build estimates. No paid inference occurred. Real token costs, answer quality, model first token latency, live notification lag, tail latency and hosted uptime remain unmeasured.
+* **Response time and cost** — the first deterministic reminder response on loopback took 376 ms. The 30-message sequential warm sample under concurrent build and browser load measured 80.9 ms median and 173.8 ms p95, with 30 persisted reminders and zero generation calls. A previous run measured 15.6 ms median and 30.3 ms p95 under lighter load. This is timing inside the HTTP handler with mocked auth, not network latency. The web build reports 160 kB first-load JavaScript for the landing page, 252 kB for chat and 201 kB for subscriptions. These are build estimates. No paid inference occurred. Real token costs, answer quality, model first token latency, live notification lag, tail latency and hosted uptime remain unmeasured.
 * **Product comparison** — keep Inngest for the existing functions, event routing and durable jobs. Use Vercel with region-aware database placement and bounded streams. The [comparison and deployment checks](vercel-gateway.md) separate product observations from hypotheses.
 * **Resumption and relevance** — a mailbox stage survives a later calendar failure and database reconnect. The final synthesis gets zero tools and publishes one event. Public job watches tolerate temporary outages. Duplicate GitHub watches reuse a single task and older releases do not alert. A report question has no scheduled wake until an explicit reply. An uploaded instruction in a summary cannot grant tools.
 
@@ -61,7 +66,8 @@ SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 npm run lint -- --no-cache
 SKIP_ENV_VALIDATION=1 npx eslint tests/*.integration.ts --no-cache
 npm run test:bootstrap
 npm run test:vector
-export TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/hedwigs_test_local
+node tests/verified-copy.mjs
+export TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/hedwigs_test_$(date +%s)
 npm run test:db
 npm run test:integration
 # Use installed Chromium, set CHROMIUM_PATH, or install the Playwright browser.
@@ -69,6 +75,9 @@ npm run test:browser
 # Fixture-only Clerk public key for local standalone testing.
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 npm run build
 node tests/standalone.mjs
+# Optional separate planner build on localhost
+HEDWIGS_PUBLIC_ONLY=1 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk SKIP_ENV_VALIDATION=1 NEXT_TELEMETRY_DISABLED=1 npm run build
+node tests/standalone.mjs --planner
 cd mobile
 npm ci
 npm run typecheck

@@ -1,0 +1,8 @@
+▲ Next.js 15.5.19
+   - Local:        http://localhost:31477
+   - Network:      http://localhost:31477
+
+ ✓ Starting...
+ ✓ Ready in 714ms
+Planner landing returned HTTP 200 and account writes and webhook acknowledgements stayed closed.
+Exit code 0

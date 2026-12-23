@@ -7,6 +7,4 @@ For existing projects, migrate to the ESLint CLI:
 npx @next/codemod@canary next-lint-to-eslint-cli .
 
 ✔ No ESLint warnings or errors
-
-Direct eslint tests/*.integration.ts --no-cache also passed with no diagnostics.
 Exit code 0

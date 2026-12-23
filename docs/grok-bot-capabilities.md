@@ -1,0 +1,30 @@
+# Grok Bot task comparison and Hedwigs evaluations
+
+Research on 23 December 2026 used Firecrawl to read the public documentation linked below. These sources establish advertised tasks, examples and controls. They provide no common evaluation score or private implementation details. A public example does not establish success in every account or environment.
+
+## What the product describes
+
+* The [overview](https://docs.grok.com/grok-bot/overview), [introduction](https://grok.com/news/introducing-grok-bot) and [design notes](https://grok.com/news/designing-grok-bot) describe persistent work, memory, delegation between bots, and a shared cloud computer. The introduction gives examples of outbound research, preparing a demo, CRM follow-up and pipeline operations.
+* [Use cases](https://docs.grok.com/grok-bot/use-cases) describes morning briefs, inbox sorting and drafts, competitor research, travel comparisons and meeting prep. It also covers sales development, matching invoices, marketing, talent sourcing, paid media, expenses, product analytics, defect reproduction and account health.
+* [Computer and connected apps](https://docs.grok.com/grok-bot/computer-and-apps) describes observing work, manual takeover for sensitive steps, OAuth connections and app-specific permissions. Example integrations include Gmail, Calendar, Sheets, Docs, Slack, Asana, Stripe and data warehouses. API credits, admin policy and provider grants affect availability.
+* [Skills and routines](https://docs.grok.com/grok-bot/skills-routines-and-automations) describes saving a repeatable procedure with inputs, verification and safety boundaries, demonstration, scheduling, event triggers, test runs where supported, pause, edit and removal. The [trigger reference](https://docs.grok.com/grok-bot/routine-triggers) distinguishes schedules, Slack, GitHub, Teams, Linear, Sentry, PagerDuty, bot email, Gmail, webhooks and watched apps or pages.
+
+## Evidence and next tests
+
+| User goal | Hedwigs today | Next evaluation and remaining engineering |
+|---|---|---|
+| “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. Measure delivery lag and duplicate rate across a worker outage. A calendar import is independent of future edits to a server task. |
+| Prepare my day and highlight urgent messages | A scoped daily brief checks pending reviews and commitments. Activity filters recent personal Gmail priorities. Multi-source reports checkpoint read stages. | A unified daily digest with changes since the last acknowledged brief and verified source links is incomplete. Test omissions and irrelevant notices using synthetic calendars, inboxes and files. |
+| Keep track of changes while I am away | Reply watches, renewals, Greenhouse and Lever job changes, public GitHub stable releases and targeted Docs watches. Gmail has a bounded cached replay path. | Expose opt-in, event-specific Slack, issue and PR triggers with replay protection. Test duplicates, disconnections, edits, stale deliveries and tenant changes for each. |
+| Draft a reply, schedule a meeting, update a CRM or ticket | Existing registry covers corresponding proposals and scoped reads. Approval binds exact drafts. Gmail has a Sent receipt check. | Exercise real consent and revocation in isolated provider accounts. Add uncertain-outcome reconciliation per provider before expanding write permissions. |
+| Reuse a learned process | Explicit preferences, editable memory, summaries, source selection, time questions and narrow recurring tasks. | Introduce versioned user-owned procedures, input schemas, dry runs, read budgets and approval boundaries. Never promote a tool response to a standing instruction. |
+| Assemble a deck, compare flights, reconcile invoices or run analytics | Some source reads and summaries are possible. Slides is a reader. | No end-to-end deck authoring, travel inventory, expense ledger, ad controls or general purchasing. Start with a non-writing travel comparison and an evidence-backed meeting brief. Measure citation fidelity, incomplete inputs and unsupported claims. |
+| Observe a cloud computer or delegate to several persistent bots | The current runtime coordinates bounded tools and durable stages. | No general remote computer, browser takeover, shared login state or multi-bot delegation. These require isolation, explicit grants, audit trails, user takeover and separate cost limits. |
+
+## Limits of the comparison
+
+The tests use controlled examples, a real database and synthetic providers. Measure successful outcomes, cost per successful task, first useful response, evidence fidelity, notification precision, recovery and unauthorized actions on a representative consented bilingual set. Compare like-for-like tasks under the same permission constraints. Neither provider access nor a passing fixture suite establishes equal intelligence.
+
+## Calendar behavior
+
+The [local scheduler](../src/lib/routine.ts) distinguishes calendar times from elapsed-hour intervals. If a DST transition removes a time, the scheduler skips that occurrence. A repeated hour is used once. The [calendar writer](../src/lib/calendar-file.ts) follows [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html) for UTC event times, escaping, line folding and display alarms. Only the displayed dates are exported. Importing a file is a user action. The app has no delivery receipt for calendar alarms.

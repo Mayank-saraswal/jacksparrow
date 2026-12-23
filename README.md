@@ -2,9 +2,11 @@
 
 A personal assistant for the web, Android, iOS and linked Telegram and WhatsApp chats. Start at **Chat**. Ask a question, set a reminder or queue a read-only report. Review the exact proposed changes in **Activity**, manage watches in **Automations**, and track monthly USD renewals in **Subscriptions**. The meeting calendar, inbox, channels, organization tools and scheduled mail remain available.
 
-[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Interaction design](docs/interaction-research.md) · [Vercel, Corsair and production checks](docs/vercel-gateway.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
+[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Grok Bot task comparison](docs/grok-bot-capabilities.md) · [Neon transfer status](docs/neon-cutover.md) · [Interaction design](docs/interaction-research.md) · [Vercel, Corsair and production checks](docs/vercel-gateway.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
 
 [![Hedwigs home](docs/screens/desktop-landing.png)](docs/assistant-delivery.md#screenshots)
+
+Try “Remind me every weekday at 8:30 AM to check my priorities” or “Roz shaam 6 baje yaad dilana ki walk”. The local [reminder planner](docs/screens/mobile-planner.png) at `/?planner=1` lets you review dates and download a calendar file without creating a server task.
 
 ## Try the phone UI without keys
 

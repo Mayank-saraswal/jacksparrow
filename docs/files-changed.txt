@@ -10,8 +10,10 @@ A	docs/assistant-delivery.md
 A	docs/assistant-research.md
 A	docs/deployment-research.md
 A	docs/files-changed.txt
+A	docs/grok-bot-capabilities.md
 A	docs/interaction-research.md
 M	docs/local_development.md
+A	docs/neon-cutover.md
 A	docs/screens/desktop-activity.png
 A	docs/screens/desktop-automations.png
 A	docs/screens/desktop-calendar.png
@@ -19,6 +21,7 @@ A	docs/screens/desktop-chat.png
 A	docs/screens/desktop-document-watch.png
 A	docs/screens/desktop-examples.png
 A	docs/screens/desktop-landing.png
+A	docs/screens/desktop-planner.png
 A	docs/screens/expo-activity.png
 A	docs/screens/expo-calendar.png
 A	docs/screens/expo-chat.png
@@ -31,10 +34,12 @@ A	docs/screens/mobile-examples.png
 A	docs/screens/mobile-landing.png
 A	docs/screens/mobile-menu.png
 A	docs/screens/mobile-narrow-dark.png
+A	docs/screens/mobile-planner.png
 A	docs/vercel-gateway.md
 A	docs/verification/bootstrap.txt
 A	docs/verification/browser.txt
 A	docs/verification/build.txt
+A	docs/verification/copy.txt
 A	docs/verification/expo-go-status.txt
 A	docs/verification/expo-native-export.txt
 A	docs/verification/expo-preview.txt
@@ -45,6 +50,7 @@ A	docs/verification/integration.txt
 A	docs/verification/lint.txt
 A	docs/verification/neon.txt
 A	docs/verification/pgvector.txt
+A	docs/verification/planner.txt
 A	docs/verification/standalone.txt
 A	docs/verification/typecheck.txt
 A	docs/verification/unit.txt
@@ -77,6 +83,7 @@ A	mobile/src/renewals.ts
 A	mobile/src/theme.tsx
 A	mobile/test/client.test.mjs
 A	mobile/tsconfig.json
+M	next.config.js
 M	package.json
 A	prisma/migrations/20261223000000_assistant/migration.sql
 A	prisma/migrations/20261223000100_delivery/migration.sql
@@ -100,6 +107,7 @@ A	scripts/bootstrap-neon.mjs
 M	scripts/corsair-setup.ts
 A	scripts/gateway-budget.mjs
 A	scripts/test-database.mjs
+A	scripts/verified-copy.mjs
 M	src/app/(app)/_components/app-sidebar.tsx
 A	src/app/(app)/_components/new-watch.tsx
 M	src/app/(app)/_components/product-tour.tsx
@@ -127,6 +135,7 @@ M	src/app/_components/landing-chat-input.tsx
 A	src/app/_components/landing.tsx
 M	src/app/_components/pending-tray.tsx
 A	src/app/_components/review.tsx
+A	src/app/_components/routine-planner.tsx
 M	src/app/_components/site-header.tsx
 M	src/app/actions/demo-login.ts
 M	src/app/api/channels/telegram/route.ts
@@ -152,12 +161,16 @@ A	src/inngest/jobs/insight.ts
 A	src/inngest/jobs/recover-replies.ts
 M	src/inngest/jobs/scheduling.ts
 M	src/inngest/jobs/sync.ts
+A	src/lib/calendar-file.test.ts
+A	src/lib/calendar-file.ts
 A	src/lib/goal.ts
 M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
 A	src/lib/landing-draft.ts
 A	src/lib/reminder-time.test.ts
 A	src/lib/reminder-time.ts
+A	src/lib/routine.test.ts
+A	src/lib/routine.ts
 D	src/lib/supabase.ts
 M	src/middleware.ts
 A	src/server/agent/approval.ts
@@ -215,6 +228,7 @@ A	tests/connectors.integration.ts
 A	tests/expo-preview.mjs
 A	tests/standalone.mjs
 A	tests/vector.mjs
+A	tests/verified-copy.mjs
 M	tsconfig.json
 A	vercel.json
 A	vitest.integration.ts
