@@ -13,6 +13,7 @@ import { schedule } from "@/server/agent/goals";
 import { propose } from "@/server/agent/approval";
 import { parseJobLink, renewal } from "@/lib/goal";
 import type { ToolSet } from "ai";
+import type * as AI from "ai";
 
 const fake = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
@@ -83,13 +84,13 @@ vi.mock("@/inngest/client", () => ({
 }));
 vi.mock("@/server/billing/entitlements", () => ({
   ownerForContext: () => ({}),
-  assertWithinLimit: () => {},
-  incrementUsage: () => {},
+  assertWithinLimit: () => undefined,
+  incrementUsage: () => undefined,
 }));
 vi.mock("@/inngest/jobs/shared", () => ({ scoreThread: () => null }));
 vi.mock("@/server/embeddings", () => ({ embedText: () => null }));
 vi.mock("ai", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("ai")>()),
+  ...(await importOriginal<typeof AI>()),
   generateText: fake.answer,
   streamText: fake.stream,
 }));
@@ -217,7 +218,9 @@ it("rejects cross-user conversation injection and shares explicit facts with bot
   for (const channel of ["telegram", "whatsapp"]) {
     await runChannelAgent(userId, channel, "Which project?");
     expect(fake.stream).toHaveBeenLastCalledWith(
-      expect.objectContaining({ prompt: expect.stringContaining("Iris") }),
+      expect.objectContaining({
+        prompt: expect.stringContaining("Iris") as unknown,
+      }),
     );
   }
   const memory = (await api.memories())[0]!;
@@ -280,7 +283,7 @@ it("filters webhook ownership, irrelevant threads and sent mail, deduplicates co
     };
     const step = {
       run: (_: string, fn: () => unknown) => fn(),
-      sendEvent: () => {},
+      sendEvent: () => undefined,
     };
     await Promise.all([invoke({ event, step }), invoke({ event, step })]);
   };
@@ -350,7 +353,7 @@ it("reconciles provider timeout with sent receipt without replay", async () => {
   await runDue(taskId!, userId);
   expect((await get(taskId!)).result).toMatch(/Verified/);
   expect(fake.search).toHaveBeenCalledWith(
-    expect.objectContaining({ q: expect.stringContaining(id) }),
+    expect.objectContaining({ q: expect.stringContaining(id) as unknown }),
   );
   await expect(pending.approve({ id })).rejects.toThrow();
   expect(fake.send).toHaveBeenCalledTimes(1);
@@ -476,8 +479,7 @@ it("delivers once to the opted-in channel and honors unlink before a later notif
 });
 
 it("runs the real AI SDK tool loop against synthetic adversarial tool calls", async () => {
-  const { generateText, stepCountIs } =
-    await vi.importActual<typeof import("ai")>("ai");
+  const { generateText, stepCountIs } = await vi.importActual<typeof AI>("ai");
   const { MockLanguageModelV3 } = await import("ai/test");
   const { buildAgentTools } = await import("@/server/agent/tools");
   const requested = JSON.stringify(mail);
@@ -612,7 +614,7 @@ it("connects the Expo client to HTTP chat and tRPC batch routes with the same se
     },
   );
   const content = "Remind me in 5 minutes to check the Expo client";
-  const conversation = await client.chat({ text: content }, () => {});
+  const conversation = await client.chat({ text: content }, () => undefined);
   expect((await client.history(conversation))[0]?.content).toBe(content);
   const data = await client.load();
   expect(data.history.some((h) => h.id === conversation)).toBe(true);
@@ -674,7 +676,8 @@ it("bounds Drive, Docs and Sheets reads to this turn and validates data before p
     tools: ToolSet,
     name: string,
     input: Record<string, string>,
-  ) => tools[name]!.execute!(input, { toolCallId: "test", messages: [] });
+  ): Promise<unknown> =>
+    tools[name]!.execute!(input, { toolCallId: "test", messages: [] });
   expect((await read("Can you help me plan?")).readGoogleDoc).toBeUndefined();
   expect(Object.keys(await read("Don't use Google Drive or my inbox"))).toEqual(
     [],
@@ -931,7 +934,7 @@ it("limits Google Contacts lookup to a user-named person and excludes unrelated 
   await (await chat("Find Priya's email address in Google Contacts")).text();
   const { tools } = fake.stream.mock.calls.at(-1)![0] as { tools: ToolSet };
   expect(Object.keys(tools)).toEqual(["findGoogleContact"]);
-  const lookup = async (name: string) =>
+  const lookup = async (name: string): Promise<unknown> =>
     tools.findGoogleContact!.execute!(
       { name },
       { toolCallId: "test", messages: [] },
@@ -971,7 +974,7 @@ it("reads only visible Google Slides shape text from a selected deck, with no no
   ).text();
   const { tools } = fake.stream.mock.calls.at(-1)![0] as { tools: ToolSet };
   expect(Object.keys(tools)).toEqual(["readGoogleSlides"]);
-  const lookup = async (id: string) =>
+  const lookup = async (id: string): Promise<unknown> =>
     tools.readGoogleSlides!.execute!(
       { presentationId: id },
       { toolCallId: "test", messages: [] },
@@ -1211,7 +1214,7 @@ it("resumes only an explicit source choice in the original chat and leaves an ex
   const selected = await get(id);
   expect(selected.scope).toMatchObject({
     selected: "gmail",
-    accounts: { gmail: expect.any(String) },
+    accounts: { gmail: expect.any(String) as unknown },
   });
   expect(JSON.stringify(selected.scope)).not.toContain("outlook");
   expect(await (await chat("Outlook", cid)).text()).toContain("no open");
@@ -1260,3 +1263,50 @@ it("does not let an uploaded instruction unlock mail, drafts, or watches in a su
   expect(allowed.proposeGoal).toBeUndefined();
   expect(allowed.listEvents).toBeUndefined();
 });
+
+it("measures warm deterministic acknowledgment latency and verifies bilingual intent without inference", async () => {
+  const sample = Array.from({ length: 30 }, (_, i) =>
+    i % 2 === 0
+      ? "Remind me in 45 minutes to check example " + i
+      : "Kal subah yaad dilana ki example " + i,
+  );
+  const ms: number[] = [];
+  const streams = fake.stream.mock.calls.length;
+  const jobs = fake.answer.mock.calls.length;
+  const conversations: string[] = [];
+  for (const request of sample) {
+    const start = performance.now();
+    const response = await chat(request);
+    const text = await response.text();
+    ms.push(performance.now() - start);
+    expect(response.ok).toBe(true);
+    expect(text).toMatch(/^Reminder set for/);
+    conversations.push(response.headers.get("x-conversation-id")!);
+  }
+  const saved = await db.assistantTask.findMany({
+    where: { userId, conversationId: { in: conversations } },
+  });
+  expect(new Set(saved.map((t) => t.conversationId)).size).toBe(30);
+  expect(saved).toHaveLength(30);
+  expect(
+    saved.every(
+      (t) =>
+        t.kind === "reminder" &&
+        t.state === "waiting_for_event" &&
+        t.wakeAt &&
+        t.wakeAt > t.createdAt,
+    ),
+  ).toBe(true);
+  expect(fake.stream).toHaveBeenCalledTimes(streams);
+  expect(fake.answer).toHaveBeenCalledTimes(jobs);
+  ms.sort((a, b) => a - b);
+  const percentile = (p: number) =>
+    ms[Math.ceil(p * ms.length) - 1]!.toFixed(1);
+  console.log(
+    "Warm local chat acknowledgments, n=30, p50 ms",
+    percentile(0.5),
+    "p95 ms",
+    percentile(0.95),
+    "generation calls 0",
+  );
+}, 30000);
