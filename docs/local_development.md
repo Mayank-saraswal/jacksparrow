@@ -5,7 +5,7 @@
 Use Node 24 (tested) or Node 22.13+ and Bun for the web lockfile. Install the web app from the repository root with `bun install --frozen-lockfile`. Copy `.env.example` to a local ignored `.env` and fill the server variables. Run `bun run db:generate`. Prisma 6 generates the platform-specific client during installation.
 
 * Set `DATABASE_URL` to a Neon pooled Postgres URL and `DIRECT_URL` to the direct endpoint for **the same branch and database**. Use the generated TLS settings. For local Postgres use both URLs pointing to a dedicated development database. Install pgvector and make sure the role can create the extension. A transaction pool cannot hold a LISTEN session.
-* Set `APP_URL`, both Clerk keys and a development `CORSAIR_KEK` (32 random bytes, e.g. `openssl rand -base64 32`). Back up the KEK securely. Existing ciphertext requires the original KEK. Google OAuth client id and secret are required by the current environment schema. Use development credentials for actual connector tests. Keep organization membership webhooks configured with `CLERK_WEBHOOK_SIGNING_SECRET`.
+* Set `APP_URL`, both Clerk keys and a development `CORSAIR_KEK` (32 random bytes, e.g. `openssl rand -base64 32`). Back up the KEK securely. Existing ciphertext requires the original KEK. The app boots without Google OAuth keys. The separate Corsair setup script currently requires a Google client id and secret. Use development credentials for actual connector tests. Keep organization membership webhooks configured with `CLERK_WEBHOOK_SIGNING_SECRET`.
 * `OPENAI_API_KEY` enables model-based turns. Keep it blank in isolated testing. `HEDWIGS_FAST_MODEL` and `HEDWIGS_REASONING_MODEL` select models that support tools and structured output. Remote recall requires both `MEM0_API_KEY` and explicit user consent. No Supabase browser key is needed. The legacy export storage URL and service-role key are optional.
 * Leave unused optional providers empty. Use a local Inngest development server with `INNGEST_DEV=1`. Never carry the dev flag or build-only validation bypass into production.
 
@@ -20,7 +20,7 @@ Use Node 24 (tested) or Node 22.13+ and Bun for the web lockfile. Install the we
 3. For a separately approved cutover, quiesce web writes, providers and workers, transfer the final changes, verify parity, then switch both URLs together. Keep the old database protected and inactive. Coordinate any rollback with outstanding provider receipts and reconcile new writes before switching back.
 4. [Rollback SQL](../prisma/rollback-assistant.sql) disables live and immutable-review triggers with workers stopped and preserves rows and columns. It is a compatibility rollback. It does not undo provider actions, delete history or reset the migration ledger. Reinstall the trigger definitions from the assistant migration and verify them before resuming the new workers. Prefer reverting to a verified branch snapshot when possible.
 
-No transfer, key rotation, deployment or provider registration was performed during development.
+A fresh Neon schema has been provisioned. See [deployment notes](deployment-research.md) before connecting a service or considering a transfer.
 
 ## Running locally
 
@@ -36,6 +36,6 @@ Open [Chat](http://localhost:3000/dashboard) and [Inngest](http://localhost:8288
 
 ## Hosting
 
-The Dockerfile builds standalone Next.js and runs Node as a non-root user. Pass the public Clerk publishable key at build time. Supply secrets at runtime. Run reviewed migrations separately from a checkout with the Prisma CLI before switching traffic. The container entrypoint checks database URLs and starts the app without performing migrations.
+The Dockerfile builds standalone Next.js and runs Node as a non-root user. Pass the public Clerk publishable key at build time and runtime. Use the standard Clerk environment variables. For local standalone checks use HOSTNAME=localhost and a matching localhost URL. The Docker service binds 0.0.0.0. Supply secrets at runtime. Run reviewed migrations separately from a checkout with the Prisma CLI before switching traffic. The container entrypoint checks database URLs and starts the app without performing migrations.
 
 For Railway, choose an always-on service near the Neon region and keep a direct connection budget per replica. Use managed Inngest event and signing keys and register the public `/api/inngest` route. Verify streaming through the real proxy, heartbeat, forced reconnect, cold starts, pool saturation and job lag in staging. The existing GitHub workflow targets DigitalOcean on pushes to main. Review that workflow before merging. No Railway project or service was created.

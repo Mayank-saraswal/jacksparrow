@@ -1,12 +1,12 @@
 > hedwigs-mobile@1.0.0 test
 > node --experimental-strip-types --test --test-isolation=none test/*.test.mjs
 
-✔ origin disallows paths, embedded credentials and insecure remote endpoints (1.373514ms)
-✔ signed-out requests cannot use the network (9.508162ms)
-✔ split UTF-8 replies retain characters and one latest message (67.140739ms)
-✔ failed and interrupted sends never replay themselves (3.146168ms)
-✔ SSE only invalidates for assistant or reconnect frames (1.205996ms)
-✔ leap months, renewal timezone, pauses and expiry (1.304327ms)
+✔ origin disallows paths, embedded credentials and insecure remote endpoints (7.512803ms)
+✔ signed-out requests cannot use the network (17.119464ms)
+✔ split UTF-8 replies retain characters and one latest message (114.597365ms)
+✔ failed and interrupted sends never replay themselves (3.226723ms)
+✔ SSE only invalidates for assistant or reconnect frames (3.844727ms)
+✔ leap months, renewal timezone, pauses and expiry (2.289115ms)
 ℹ tests 6
 ℹ suites 0
 ℹ pass 6
@@ -14,4 +14,5 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 200.039512
+ℹ duration_ms 374.815443
+Exit code 0

@@ -6,7 +6,7 @@
      · serverActions
 
    Creating an optimized production build ...
- ✓ Compiled successfully in 54s
+ ✓ Compiled successfully in 50s
    Linting and checking validity of types ...
    Collecting page data ...
    Generating static pages (0/31) ...
@@ -21,24 +21,25 @@ Route (app)                                 Size  First Load JS
 ┌ ƒ /                                    5.22 kB         119 kB
 ├ ƒ /_not-found                             1 kB         103 kB
 ├ ƒ /activity                              148 B         234 kB
-├ ƒ /api/channels/telegram                 162 B         102 kB
-├ ƒ /api/channels/whatsapp                 162 B         102 kB
-├ ƒ /api/chat                              162 B         102 kB
-├ ƒ /api/draft                             162 B         102 kB
-├ ƒ /api/inngest                           162 B         102 kB
-├ ƒ /api/integrations/[plugin]/callback    162 B         102 kB
-├ ƒ /api/integrations/[plugin]/connect     162 B         102 kB
-├ ƒ /api/live                              162 B         102 kB
-├ ƒ /api/trpc/[trpc]                       162 B         102 kB
-├ ƒ /api/webhooks/clerk                    162 B         102 kB
-├ ƒ /api/webhooks/corsair                  162 B         102 kB
-├ ƒ /api/webhooks/dodo                     162 B         102 kB
+├ ƒ /api/channels/telegram                 165 B         102 kB
+├ ƒ /api/channels/whatsapp                 165 B         102 kB
+├ ƒ /api/chat                              165 B         102 kB
+├ ƒ /api/draft                             165 B         102 kB
+├ ƒ /api/health                            165 B         102 kB
+├ ƒ /api/inngest                           165 B         102 kB
+├ ƒ /api/integrations/[plugin]/callback    165 B         102 kB
+├ ƒ /api/integrations/[plugin]/connect     165 B         102 kB
+├ ƒ /api/live                              165 B         102 kB
+├ ƒ /api/trpc/[trpc]                       165 B         102 kB
+├ ƒ /api/webhooks/clerk                    165 B         102 kB
+├ ƒ /api/webhooks/corsair                  165 B         102 kB
+├ ƒ /api/webhooks/dodo                     165 B         102 kB
 ├ ƒ /automations                           147 B         234 kB
 ├ ƒ /calendar                            8.51 kB         195 kB
 ├ ƒ /dashboard                           3.41 kB         247 kB
 ├ ƒ /dashboard/c/[id]                    3.41 kB         247 kB
 ├ ƒ /inbox                               20.2 kB         285 kB
-├ ƒ /integrations                          10 kB         235 kB
+├ ƒ /integrations                        10.2 kB         235 kB
 ├ ƒ /onboarding                            348 B         147 kB
 ├ ƒ /privacy                               576 B         115 kB
 ├ ƒ /scheduled                            4.4 kB         174 kB
@@ -51,7 +52,7 @@ Route (app)                                 Size  First Load JS
 ├ ƒ /settings/organization/security      5.11 kB         175 kB
 ├ ƒ /sign-in/[[...sign-in]]                348 B         147 kB
 ├ ƒ /sign-up/[[...sign-up]]                348 B         147 kB
-├ ƒ /subscriptions                       9.78 kB         201 kB
+├ ƒ /subscriptions                       9.85 kB         201 kB
 ├ ƒ /team                                11.1 kB         181 kB
 └ ƒ /terms                                 576 B         115 kB
 + First Load JS shared by all             102 kB
@@ -63,3 +64,4 @@ Route (app)                                 Size  First Load JS
 ƒ Middleware                             88.5 kB
 
 ƒ  (Dynamic)  server-rendered on demand
+Exit code 0

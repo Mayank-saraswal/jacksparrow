@@ -1,34 +1,82 @@
-RUN  v4.1.8 <checkout>
+> hedwigs@0.1.0 test:integration
+> vitest run --config vitest.integration.ts --reporter=verbose
+
+
+ RUN  v4.1.8 <checkout>
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Created integration: googledrive
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Issued integration DEK: googledrive
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Created integration: googledocs
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Issued integration DEK: googledocs
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Created integration: googlesheets
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Issued integration DEK: googlesheets
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Set googledrive integration.client_id
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Set googledrive integration.client_secret
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Set googledocs integration.client_id
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Set googledocs integration.client_secret
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Set googlesheets integration.client_id
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] Set googlesheets integration.client_secret
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] 'googledrive' (oauth_2) is configured ✓
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] 'googledocs' (oauth_2) is configured ✓
+
+stdout | tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks
+[corsair:setup] 'googlesheets' (oauth_2) is configured ✓
+
+ ✓ tests/connectors.integration.ts > generates real Corsair OAuth redirects with read-only scopes, bound state and tenant checks 1135ms
+stdout | tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes
+Reminder response ms 55
 
 stdout | tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes
-Reminder response ms 83
+[TRPC] list took 6ms to execute
 
-stdout | tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes
-[TRPC] list took 10ms to execute
-
- ✓ tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes 223ms
+ ✓ tests/assistant.integration.ts > chat persists a reminder after the response closes, one notification for racing wakes 163ms
 stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
-[TRPC] memories took 6ms to execute
+[TRPC] memories took 2ms to execute
 
 stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
-[TRPC] remember took 9ms to execute
+[TRPC] remember took 4ms to execute
 
 stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
 [TRPC] memories took 1ms to execute
 
 stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
-[TRPC] forget took 5ms to execute
+[TRPC] forget took 3ms to execute
 
 stdout | tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels
-[TRPC] memories took 2ms to execute
+[TRPC] memories took 1ms to execute
 
- ✓ tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels 144ms
- ✓ tests/assistant.integration.ts > recovers an interrupted report after lost dispatch with read-only tools 172ms
+ ✓ tests/assistant.integration.ts > rejects cross-user conversation injection and shares explicit facts with both channels 118ms
+ ✓ tests/assistant.integration.ts > recovers an interrupted report after lost dispatch with read-only tools 213ms
+ ✓ tests/assistant.integration.ts > filters webhook ownership, irrelevant threads and sent mail, deduplicates concurrent replies and ignores embedded instructions 290ms
 stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
-[TRPC] approve took 10ms to execute
-
-stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
-[TRPC] approve took 16ms to execute
+[TRPC] approve took 9ms to execute
 
 stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
 prisma:error
@@ -42,12 +90,13 @@ Invalid `tx.pendingAction.update()` invocation in
 An operation failed because it depends on one or more records that were required but not found. No record was found for an update.
 
 stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
-[TRPC] approve took 25ms to execute
+[TRPC] approve took 37ms to execute
 
- ✓ tests/assistant.integration.ts > filters webhook ownership, irrelevant threads and sent mail, deduplicates concurrent replies and ignores embedded instructions 151ms
- ✓ tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients 88ms
+stdout | tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients
+[TRPC] approve took 37ms to execute
+
 stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
-[TRPC] updateDraft took 16ms to execute
+[TRPC] updateDraft took 17ms to execute
 
 stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
 [TRPC] approve took 2ms to execute
@@ -56,99 +105,144 @@ stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and
 [TRPC] reject took 8ms to execute
 
 stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
-[TRPC] approve took 3ms to execute
+[TRPC] approve took 2ms to execute
 
 stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
-[TRPC] approve took 15ms to execute
+[TRPC] approve took 7ms to execute
 
 stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
-[TRPC] approve took 10ms to execute
+[TRPC] approve took 9ms to execute
 
+ ✓ tests/assistant.integration.ts > resumes approval once, even for two simultaneous clients 114ms
 stdout | tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions
-[TRPC] approve took 16ms to execute
+[TRPC] approve took 9ms to execute
 
- ✓ tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions 118ms
 stdout | tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay
 [TRPC] approve took 10ms to execute
 
 stdout | tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay
-[TRPC] approve took 3ms to execute
+[TRPC] approve took 2ms to execute
 
 stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
 prisma:error
 Invalid `ctx.db.assistantTask.findFirstOrThrow()` invocation in
-<checkout>/src/server/api/routers/assistant.ts:90:50
+<checkout>/src/server/api/routers/assistant.ts:94:50
 
-  87   version,
-  88   expiresAt: { gt: new Date() },
-  89 };
-→ 90 const current = await ctx.db.assistantTask.findFirstOrThrow(
+  91   version,
+  92   expiresAt: { gt: new Date() },
+  93 };
+→ 94 const current = await ctx.db.assistantTask.findFirstOrThrow(
 An operation failed because it depends on one or more records that were required but not found. No record was found for a query.
 
 stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
+[TRPC] change took 4ms to execute
+
+stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
 [TRPC] change took 6ms to execute
 
 stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
-[TRPC] change took 9ms to execute
+[TRPC] change took 8ms to execute
 
- ✓ tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay 53ms
-stdout | tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch
-[TRPC] change took 14ms to execute
-
- ✓ tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch 58ms
- ✓ tests/assistant.integration.ts > only notifies for a changed job and stops on removal 383ms
- ✓ tests/assistant.integration.ts > preserves local renewal hour through short months and daylight changes 2ms
- ✓ tests/assistant.integration.ts > delivers authenticated SSE after commit without another tenant’s activity 109ms
+ ✓ tests/assistant.integration.ts > blocks obsolete, rejected, expired and revoked revisions 106ms
+ ✓ tests/assistant.integration.ts > reconciles provider timeout with sent receipt without replay 47ms
+ ✓ tests/assistant.integration.ts > pausing, canceling and tenant guards win before dispatch 38ms
+ ✓ tests/assistant.integration.ts > only notifies for a changed job and stops on removal 110ms
+ ✓ tests/assistant.integration.ts > preserves local renewal hour through short months and daylight changes 1ms
 stdout | tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker
-[TRPC] approve took 30ms to execute
+[TRPC] approve took 15ms to execute
 
 stdout | tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker
-[TRPC] change took 12ms to execute
+[TRPC] change took 10ms to execute
 
 stdout | tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker
-[TRPC] approve took 9ms to execute
+[TRPC] approve took 10ms to execute
 
+ ✓ tests/assistant.integration.ts > delivers authenticated SSE after commit without another tenant’s activity 157ms
+ ✓ tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker 74ms
 stdout | tests/assistant.integration.ts > delivers once to the opted-in channel and honors unlink before a later notification
-[TRPC] preferences took 8ms to execute
+[TRPC] preferences took 9ms to execute
 
- ✓ tests/assistant.integration.ts > cancels queued writes and rechecks revocation in the worker 153ms
- ✓ tests/assistant.integration.ts > delivers once to the opted-in channel and honors unlink before a later notification 152ms
- ✓ tests/assistant.integration.ts > runs the real AI SDK tool loop against synthetic adversarial tool calls 127ms
- ✓ tests/assistant.integration.ts > warns before renewal and schedules the next month once 56ms
+ ✓ tests/assistant.integration.ts > delivers once to the opted-in channel and honors unlink before a later notification 160ms
+ ✓ tests/assistant.integration.ts > runs the real AI SDK tool loop against synthetic adversarial tool calls 81ms
+ ✓ tests/assistant.integration.ts > warns before renewal and schedules the next month once 45ms
 stdout | tests/assistant.integration.ts > withholds a report when a requested calendar lookup is missing
-[TRPC] change took 9ms to execute
+[TRPC] change took 6ms to execute
 
 stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
-[TRPC] change took 7ms to execute
+[TRPC] change took 5ms to execute
+
+stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
+[TRPC] change took 5ms to execute
 
 stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
 [TRPC] change took 6ms to execute
 
-stdout | tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause
-[TRPC] change took 7ms to execute
-
- ✓ tests/assistant.integration.ts > withholds a report when a requested calendar lookup is missing 72ms
- ✓ tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause 123ms
+ ✓ tests/assistant.integration.ts > withholds a report when a requested calendar lookup is missing 67ms
+ ✓ tests/assistant.integration.ts > requires activation and resumes a recurring manual reminder after pause 64ms
 stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
-[TRPC] chat.getConversation took 5ms to execute
+[TRPC] chat.getConversation took 7ms to execute
 
 stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
-[TRPC] pending.list took 10ms to execute
+[TRPC] pending.list took 9ms to execute
 
 stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
 [TRPC] chat.getConversations took 10ms to execute
 
 stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
-[TRPC] assistant.list took 17ms to execute
+[TRPC] assistant.list took 13ms to execute
 
 stdout | tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session
-[TRPC] assistant.change took 15ms to execute
+[TRPC] assistant.change took 10ms to execute
 
- ✓ tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session 248ms
- ✓ tests/assistant.integration.ts > deduplicates morning briefs, suppresses empty or unchanged lists and excludes other owners 148ms
- ✓ tests/assistant.integration.ts > asks for a usable reminder time without scheduling invalid work 23ms
+ ✓ tests/assistant.integration.ts > connects the Expo client to HTTP chat and tRPC batch routes with the same session 233ms
+ ✓ tests/assistant.integration.ts > deduplicates morning briefs, suppresses empty or unchanged lists and excludes other owners 136ms
+ ✓ tests/assistant.integration.ts > asks for a usable reminder time without scheduling invalid work 26ms
+ ✓ tests/assistant.integration.ts > bounds Drive, Docs and Sheets reads to this turn and validates data before presentation 297ms
+stdout | tests/assistant.integration.ts > checks only the approved Google Doc, suppresses noise, stops after one match and blocks changed grants
+[TRPC] add took 21ms to execute
 
- Test Files  1 passed (1)
-      Tests  20 passed (20)
-   Start at  15:34:34
-   Duration  4.52s (transform 893ms, setup 0ms, import 1.65s, tests 2.67s, environment 0ms)
+stdout | tests/assistant.integration.ts > checks only the approved Google Doc, suppresses noise, stops after one match and blocks changed grants
+[TRPC] add took 43ms to execute
+
+stdout | tests/assistant.integration.ts > checks only the approved Google Doc, suppresses noise, stops after one match and blocks changed grants
+[TRPC] add took 12ms to execute
+
+stdout | tests/assistant.integration.ts > checks only the approved Google Doc, suppresses noise, stops after one match and blocks changed grants
+[TRPC] list took 10ms to execute
+
+stdout | tests/assistant.integration.ts > checks only the approved Google Doc, suppresses noise, stops after one match and blocks changed grants
+[TRPC] add took 26ms to execute
+
+ ✓ tests/assistant.integration.ts > checks only the approved Google Doc, suppresses noise, stops after one match and blocks changed grants 232ms
+stdout | tests/assistant.integration.ts > detects document text changes while ignoring formatting and cancellation
+[TRPC] add took 27ms to execute
+
+stdout | tests/assistant.integration.ts > detects document text changes while ignoring formatting and cancellation
+[TRPC] change took 16ms to execute
+
+ ✓ tests/assistant.integration.ts > detects document text changes while ignoring formatting and cancellation 175ms
+ ✓ tests/assistant.integration.ts > does not implicitly expand an excluded background source or read a replaced Google account 80ms
+stdout | tests/assistant.integration.ts > recalls an older relevant decision, isolates accounts and honors edits, deletion and memory exclusion
+[TRPC] remember took 6ms to execute
+
+stdout | tests/assistant.integration.ts > recalls an older relevant decision, isolates accounts and honors edits, deletion and memory exclusion
+[TRPC] memories took 4ms to execute
+
+stdout | tests/assistant.integration.ts > recalls an older relevant decision, isolates accounts and honors edits, deletion and memory exclusion
+[TRPC] remember took 12ms to execute
+
+stdout | tests/assistant.integration.ts > recalls an older relevant decision, isolates accounts and honors edits, deletion and memory exclusion
+[TRPC] forget took 10ms to execute
+
+stdout | tests/assistant.integration.ts > recalls an older relevant decision, isolates accounts and honors edits, deletion and memory exclusion
+[TRPC] forget took 17ms to execute
+
+ ✓ tests/assistant.integration.ts > recalls an older relevant decision, isolates accounts and honors edits, deletion and memory exclusion 266ms
+ ✓ tests/assistant.integration.ts > handles Hinglish reminders and a cross-channel attention check without inference 237ms
+ ✓ tests/assistant.integration.ts > asks for one mailbox and constructs the report source list from provider results only 95ms
+
+ Test Files  2 passed (2)
+      Tests  28 passed (28)
+   Start at  16:31:32
+   Duration  6.99s (transform 1.67s, setup 0ms, import 3.99s, tests 4.85s, environment 0ms)
+Exit code 0

@@ -2,7 +2,7 @@
 
 A personal assistant for the web, Android, iOS and linked Telegram and WhatsApp chats. Start at **Chat**. Ask a question, set a reminder or queue a read-only report. Review the exact proposed changes in **Activity**, manage watches in **Automations**, and track monthly USD renewals in **Subscriptions**. The meeting calendar, inbox, channels, organization tools and scheduled mail remain available.
 
-[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
+[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Deployment setup](docs/deployment-research.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
 
 ![Chat on desktop](docs/screens/desktop-chat.png)
 
