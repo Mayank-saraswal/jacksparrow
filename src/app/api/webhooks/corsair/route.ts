@@ -2,14 +2,16 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
 import { processWebhook } from "corsair";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { corsair } from "@/server/corsair";
 import { inngest } from "@/inngest/client";
 import { logger } from "@/server/logger";
-import { captureException, captureMessage } from "@/server/observability/sentry";
+import {
+  captureException,
+  captureMessage,
+} from "@/server/observability/sentry";
 import { db } from "@/server/db";
 
 type ProcessWebhookArgs = Parameters<typeof processWebhook>;
@@ -34,7 +36,6 @@ export async function POST(request: NextRequest) {
     undefined;
 
   logger.info("DEBUG: Webhook entry", {
-    url: request.url,
     tenantIdParam: tenantId,
   });
 
@@ -77,20 +78,24 @@ export async function POST(request: NextRequest) {
     // the associated user.
     let resolvedTenantId = tenantId === "default" ? undefined : tenantId;
     if (!resolvedTenantId && typeof body === "object" && body !== null) {
-      logger.info("DEBUG: Gmail webhook body received", { body });
       const b = body as any;
       if (b.message?.data) {
         try {
-          const decoded = Buffer.from(b.message.data, "base64").toString("utf8");
+          const decoded = Buffer.from(b.message.data, "base64").toString(
+            "utf8",
+          );
           const parsed = JSON.parse(decoded);
           if (parsed.emailAddress) {
             const { createClerkClient } = await import("@clerk/nextjs/server");
             const customClerk = createClerkClient({
               secretKey: process.env.CLERK_SECRET_KEY?.trim(),
-              publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim()
+              publishableKey:
+                process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim(),
             });
-            
-            const users = await customClerk.users.getUserList({ emailAddress: [parsed.emailAddress] });
+
+            const users = await customClerk.users.getUserList({
+              emailAddress: [parsed.emailAddress],
+            });
             const firstUser = users.data[0];
             if (firstUser) {
               resolvedTenantId = firstUser.id;
@@ -101,25 +106,32 @@ export async function POST(request: NextRequest) {
             }
           }
         } catch (e: any) {
-          logger.warn("Failed to parse Gmail webhook payload for tenant resolution", {
-            error: e.message,
-            stack: e.stack,
-            data: b.message.data,
-          });
+          logger.warn(
+            "Failed to parse Gmail webhook payload for tenant resolution",
+            {
+              error: e.message,
+              stack: e.stack,
+            },
+          );
         }
       }
     }
 
-    const options = resolvedTenantId ? { tenantId: resolvedTenantId } : undefined;
+    const options = resolvedTenantId
+      ? { tenantId: resolvedTenantId }
+      : undefined;
     const result = await processWebhook(corsair, headers, body, options);
 
-    if (result.plugin) {
+    if (
+      result.plugin &&
+      result.response?.success !== false &&
+      (result.response?.statusCode ?? 200) < 400
+    ) {
       const action = result.action ?? null;
       logger.info("corsair webhook handled", {
         tenantId,
         plugin: result.plugin,
         action,
-        resultResponse: JSON.stringify(result.response),
       });
 
       // Hand off to Inngest for cache upsert + embedding + realtime push.
@@ -129,9 +141,9 @@ export async function POST(request: NextRequest) {
       } else if (resolvedTenantId && result.plugin === "gmail") {
         try {
           const entities = await db.corsairEntity.findMany({
-            where: { 
+            where: {
               account: { tenantId: resolvedTenantId },
-              updatedAt: { gte: new Date(Date.now() - 15000) }
+              updatedAt: { gte: new Date(Date.now() - 15000) },
             },
             orderBy: { updatedAt: "desc" },
             take: 20,
@@ -139,12 +151,18 @@ export async function POST(request: NextRequest) {
           });
           entityIds = entities.map((e) => e.id);
         } catch (e) {
-          logger.error("Failed to fetch recent entities for gmail webhook", { error: e });
+          logger.error("Failed to fetch recent entities for gmail webhook", {
+            error: e,
+          });
         }
       }
 
       for (const corsairEntityId of entityIds) {
-        logger.info("DEBUG: Sending to Inngest", { resolvedTenantId, corsairEntityId, plugin: result.plugin });
+        logger.info("DEBUG: Sending to Inngest", {
+          resolvedTenantId,
+          corsairEntityId,
+          plugin: result.plugin,
+        });
         try {
           await inngest.send({
             name: "corsair/webhook.received",
@@ -170,6 +188,7 @@ export async function POST(request: NextRequest) {
             action,
             corsairEntityId,
           });
+          return NextResponse.json({ success: false }, { status: 503 });
         }
       }
     } else {
@@ -179,10 +198,8 @@ export async function POST(request: NextRequest) {
 
     const response = result.response;
     const status = response?.statusCode ?? 200;
-    const payload =
-      response?.returnToSender ??
-      response?.data ??
-      { success: response?.success ?? true };
+    const payload = response?.returnToSender ??
+      response?.data ?? { success: response?.success ?? true };
 
     return NextResponse.json(payload, {
       status,

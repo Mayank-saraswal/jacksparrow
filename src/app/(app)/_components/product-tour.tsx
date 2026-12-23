@@ -7,7 +7,7 @@ import "driver.js/dist/driver.css";
 export function ProductTour() {
   useEffect(() => {
     const hasSeenTour = localStorage.getItem("hedwigs_tour_completed");
-    if (hasSeenTour) return;
+    if (hasSeenTour || !location.search.includes("tour=1")) return;
 
     const timer = setTimeout(() => {
       const dynamicSteps: DriveStep[] = [];
@@ -17,7 +17,8 @@ export function ProductTour() {
           element: "#tour-sidebar",
           popover: {
             title: "Your Command Center",
-            description: "Access your Inbox, Calendar, Team, and Integrations all from this central sidebar. Everything you need is one click away.",
+            description:
+              "Access your Inbox, Calendar, Team, and Integrations all from this central sidebar. Everything you need is one click away.",
             side: "right",
             align: "start",
           },
@@ -29,7 +30,8 @@ export function ProductTour() {
           element: "#tour-chat",
           popover: {
             title: "Meet Your AI Assistant",
-            description: "This isn't just a chat box. Ask it to 'schedule a meeting with Bob' or 'draft a reply', and it will orchestrate your inbox for you.",
+            description:
+              "This isn't just a chat box. Ask it to 'schedule a meeting with Bob' or 'draft a reply', and it will orchestrate your inbox for you.",
             side: "left",
             align: "center",
           },
@@ -41,7 +43,8 @@ export function ProductTour() {
           element: "#tour-dock",
           popover: {
             title: "Quick Actions & AI",
-            description: "Access your pending tasks and your AI assistant from here at any time. (Tip: Hit Cmd+K anywhere to open the command menu!)",
+            description:
+              "Access your pending tasks and your AI assistant from here at any time. (Tip: Hit Cmd+K anywhere to open the command menu!)",
             side: "left",
             align: "end",
           },
@@ -53,7 +56,7 @@ export function ProductTour() {
       const driverObj = driver({
         showProgress: true,
         animate: true,
-        allowClose: false,
+        allowClose: true,
         popoverClass: "driverjs-theme-dark",
         steps: dynamicSteps,
         onDestroyStarted: () => {
@@ -73,7 +76,9 @@ export function ProductTour() {
   }, []);
 
   return (
-    <style dangerouslySetInnerHTML={{ __html: `
+    <style
+      dangerouslySetInnerHTML={{
+        __html: `
       .driverjs-theme-dark {
         background-color: #0a0a0a !important;
         color: #ededed !important;
@@ -135,6 +140,8 @@ export function ProductTour() {
         background: rgba(0, 0, 0, 0.75) !important;
         backdrop-filter: blur(2px) !important;
       }
-    `}} />
+    `,
+      }}
+    />
   );
 }

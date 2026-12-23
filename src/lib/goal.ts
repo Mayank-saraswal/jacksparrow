@@ -1,0 +1,178 @@
+import { z } from "zod";
+
+export const zone = z
+  .string()
+  .max(80)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+export const githubRepository = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_-][a-z0-9._-]{0,99}$/);
+export function publicRepoFromUrl(input: string) {
+  const match =
+    /^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)(?:\/releases)?\/?$/i.exec(
+      input,
+    );
+  const repo = githubRepository.safeParse(match?.[1]);
+  return repo.success ? repo.data : undefined;
+}
+const jobBoard = z.enum(["greenhouse", "lever", "lever-eu"]);
+const postingId = z.string().regex(/^\d{1,18}$/);
+const leverId = z.string().uuid();
+const companySlug = z.string().regex(/^[a-zA-Z0-9_-]{1,90}$/);
+export function jobLink(board: unknown, company: unknown, jobId: unknown) {
+  const b = jobBoard.safeParse(board ?? "greenhouse");
+  const slug = companySlug.safeParse(company);
+  if (!b.success || !slug.success) return;
+  if (b.data === "greenhouse") {
+    const id = postingId.safeParse(jobId);
+    if (id.success)
+      return (
+        "https://job-boards.greenhouse.io/" + slug.data + "/jobs/" + id.data
+      );
+    return;
+  }
+  const id = leverId.safeParse(jobId);
+  if (id.success)
+    return (
+      (b.data === "lever"
+        ? "https://jobs.lever.co/"
+        : "https://jobs.eu.lever.co/") +
+      slug.data +
+      "/" +
+      id.data
+    );
+}
+export function parseJobLink(url: string) {
+  const gh =
+    /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?(?:[?#].*)?$/.exec(
+      url,
+    );
+  const lever =
+    /^https:\/\/jobs\.(eu\.)?lever\.co\/([\w-]+)\/([a-f0-9-]+)(?:\/apply)?\/?(?:[?#].*)?$/i.exec(
+      url,
+    );
+  const board = gh ? "greenhouse" : lever?.[1] ? "lever-eu" : "lever";
+  const company = gh?.[1] ?? lever?.[2];
+  const jobId = gh?.[2] ?? lever?.[3];
+  if (company && jobId && jobLink(board, company, jobId))
+    return { board, company, jobId } as const;
+}
+
+export const goalInput = z.object({
+  goal: z.string().trim().min(1).max(300),
+  kind: z.enum([
+    "reminder",
+    "reply",
+    "subscription",
+    "opening",
+    "briefing",
+    "document",
+    "release",
+  ]),
+  at: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe("Next reminder or first renewal instant with offset"),
+  threadId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,160}$/)
+    .optional(),
+  repository: githubRepository
+    .optional()
+    .describe("Public GitHub repository, owner/name"),
+  documentId: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{8,180}$/)
+    .optional(),
+  phrase: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      "Stop when this literal phrase is present. Omit to track text changes.",
+    ),
+  sender: z.string().email().optional(),
+  everyHours: z.number().int().min(1).max(8760).optional(),
+  board: jobBoard.optional(),
+  company: companySlug.optional().describe("Job board site slug"),
+  jobId: z.union([postingId, leverId]).optional(),
+  cents: z
+    .number()
+    .int()
+    .positive()
+    .max(100000000)
+    .optional()
+    .describe("Monthly USD amount in cents"),
+  until: z.string().datetime({ offset: true }).optional(),
+});
+export type Goal = z.infer<typeof goalInput>;
+
+export function localParts(date: Date, timeZone: string) {
+  const values = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, Number(p.value)]),
+  );
+  return {
+    year: values.year!,
+    month: values.month!,
+    day: values.day!,
+    hour: values.hour!,
+    minute: values.minute!,
+  };
+}
+// Convert wall time with a second offset pass for DST boundaries.
+export function wallTime(date: Date, timeZone: string) {
+  let instant = date;
+  for (let i = 0; i < 3; i++) {
+    const p = localParts(instant, timeZone);
+    const diff =
+      date.getTime() - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    if (!diff) break;
+    instant = new Date(instant.getTime() + diff);
+  }
+  return instant;
+}
+export function renewal(
+  year: number,
+  month: number,
+  anchor: string,
+  timeZone: string,
+) {
+  const p = localParts(new Date(anchor), timeZone);
+  const day = Math.min(
+    p.day,
+    new Date(Date.UTC(year, month + 1, 0)).getUTCDate(),
+  );
+  return wallTime(
+    new Date(Date.UTC(year, month, day, p.hour, p.minute)),
+    timeZone,
+  );
+}
+export function tomorrow(timeZone: string) {
+  const p = localParts(new Date(), timeZone);
+  return wallTime(
+    new Date(Date.UTC(p.year, p.month - 1, p.day + 1, 9)),
+    timeZone,
+  );
+}

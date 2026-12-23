@@ -1,0 +1,17 @@
+▲ Next.js 15.5.19
+   - Local:        http://localhost:31477
+   - Network:      http://localhost:31477
+
+ ✓ Starting...
+ ✓ Ready in 543ms
+Standalone readiness returned HTTP 200 with pgvector and assistant migrations.
+
+Previous control run on the loopback PostgreSQL fixture without pgvector
+▲ Next.js 15.5.19
+   - Local:        http://localhost:31476
+   - Network:      http://localhost:31476
+
+ ✓ Starting...
+ ✓ Ready in 490ms
+503 {"ok":false}
+Exit code 0

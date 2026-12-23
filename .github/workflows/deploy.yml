@@ -1,9 +1,7 @@
 name: Deploy to DigitalOcean
 
 on:
-  push:
-    branches:
-      - main
+  # Vercel is the primary host. The legacy droplet requires a manual release.
   workflow_dispatch:
 
 env:

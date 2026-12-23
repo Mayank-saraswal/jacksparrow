@@ -1,0 +1,109 @@
+import React from "react";
+export default function Anchor({
+  href,
+  children,
+  prefetch,
+  unoptimized,
+  fill,
+  priority,
+  ...props
+}) {
+  return href ? (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ) : (
+    <img
+      {...props}
+      style={
+        fill
+          ? { width: "100%", height: "100%", position: "absolute", inset: 0 }
+          : undefined
+      }
+    />
+  );
+}
+export const usePathname = () => location.pathname;
+export const useRouter = () => ({ push: (href) => location.assign(href) });
+export const UserButton = () => (
+  <span className="grid size-7 place-items-center rounded-full bg-orange-200 text-xs font-semibold text-orange-900">
+    M
+  </span>
+);
+export const OrganizationSwitcher = () => (
+  <span className="text-xs">Personal</span>
+);
+export const useAuth = () => ({ userId: "fixture" });
+export const useRealtimeSync = () => undefined;
+const items = [
+  ["Notion", 2, 1200],
+  ["Google One", 6, 299],
+  ["Spotify", 18, 1299],
+  ["Figma", 21, 1600],
+  ["Dropbox", 24, 1199],
+  ["Netflix", 28, 1799],
+];
+const tasks = items.map(([goal, day, cents], i) => ({
+  id: String(i),
+  kind: "subscription",
+  state: "waiting_for_event",
+  goal,
+  timeZone: "UTC",
+  expiresAt: new Date("2027-11-01"),
+  updatedAt: new Date(),
+  scope: {
+    source: "clock",
+    at: new Date(Date.UTC(2026, 11, day, 9)).toISOString(),
+    cents,
+  },
+}));
+const data = {
+  "feed.getInsights": [
+    {
+      id: "first",
+      label: "urgent",
+      threadId: "demo",
+      title: "Review the launch plan",
+      sender: "Maya",
+      reason: "Feedback due tomorrow.",
+      timestamp: new Date(),
+    },
+  ],
+  "assistant.list": {
+    tasks,
+    events: [{ id: "1", message: "The design team replied to your proposal." }],
+  },
+  "pending.list":
+    location.pathname === "/activity"
+      ? [
+          {
+            id: "9",
+            account: "Gmail · Studio",
+            kind: "send_email",
+            draftPayload: {
+              to: ["studio@example.test"],
+              subject: "Design review",
+              body: "Hi Maya, Thursday at 2 works for me. See you then!",
+            },
+            expiresAt: new Date("2026-12-18T14:00Z"),
+          },
+        ]
+      : [],
+  "chat.getConversations": [
+    "Friday’s design review",
+    "Research for the Berlin trip",
+    "Plan my week",
+  ].map((title, i) => ({ id: String(i), title })),
+};
+const nested = (path = []) =>
+  new Proxy(() => undefined, {
+    get: (_, name) =>
+      name === "useQuery"
+        ? () => ({ data: data[path.join(".")] })
+        : name === "useMutation"
+          ? () => ({ mutate() {} })
+          : name === "useUtils"
+            ? () => nested()
+            : nested([...path, name]),
+  });
+export const api = nested();

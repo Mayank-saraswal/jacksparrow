@@ -15,6 +15,7 @@ import "dotenv/config";
 import { Pool } from "pg";
 import { createCorsair } from "corsair";
 import { setupCorsair } from "corsair/setup";
+import { googleReaders } from "../src/server/plugins/google-read";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
 import { hubspot } from "@corsair-dev/hubspot";
@@ -62,6 +63,7 @@ async function main() {
     plugins: [
       gmail(),
       googlecalendar(),
+      ...googleReaders(),
       outlook(),
       slack({
         authType: "oauth_2",
@@ -99,6 +101,10 @@ async function main() {
     },
   };
 
+  for (const reader of googleReaders()) {
+    credentials[reader.id] = credentials.googlecalendar;
+  }
+
   if (MICROSOFT_CLIENT_ID && MICROSOFT_CLIENT_SECRET) {
     credentials.outlook = {
       client_id: MICROSOFT_CLIENT_ID,
@@ -135,19 +141,19 @@ async function main() {
     }
   }
 
-  const output = await setupCorsair(corsair, {
+  await setupCorsair(corsair, {
     // Integration-level credentials are shared across all tenants.
     credentials,
   });
 
-  console.log(output);
+  console.log("Corsair setup completed.");
   if (GMAIL_PUBSUB_TOPIC) {
     console.log(`Gmail topic_id set to ${GMAIL_PUBSUB_TOPIC}`);
   }
   await pool.end();
 }
 
-main().catch((err) => {
-  console.error(err);
+main().catch(() => {
+  console.error("Corsair setup failed. Check database access, KEK and OAuth configuration.");
   process.exit(1);
 });

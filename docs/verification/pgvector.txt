@@ -1,0 +1,9 @@
+
+> hedwigs@0.1.0 test:vector
+> node tests/vector.mjs
+
+applied prisma/neon/baseline.sql
+applied prisma/migrations/20261223000000_assistant/migration.sql
+applied prisma/migrations/20261223000100_delivery/migration.sql
+pgvector cosine order and tenant/account isolation passed
+rollback preserved fixture data

@@ -1,0 +1,250 @@
+import { z } from "zod";
+import {
+  createTRPCRouter,
+  protectedProcedure as user,
+} from "@/server/api/trpc";
+import { goalInput, zone } from "@/lib/goal";
+import { clearReportNotes } from "@/server/agent/report-plan";
+import { day, schedule } from "@/server/agent/goals";
+
+const text = z.string().trim().min(1).max(500);
+export const assistantRouter = createTRPCRouter({
+  list: user.query(async ({ ctx }) => {
+    const userId = ctx.userId;
+    const tenant = {
+      userId,
+      OR: [{ workspace: null }, { workspace: ctx.orgId }],
+    };
+    const [tasks, prefs, events] = await Promise.all([
+      ctx.db.assistantTask.findMany({
+        where: tenant,
+        orderBy: { updatedAt: "desc" },
+        take: 150,
+      }),
+      ctx.db.userPreference.findUnique({
+        where: { userId },
+        select: {
+          deliveryLinkId: true,
+          notify: true,
+          recall: true,
+          timeZone: true,
+        },
+      }),
+      ctx.db.assistantEvent.findMany({
+        where: { task: tenant, seen: false },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        select: { id: true, message: true, taskId: true, delivery: true },
+      }),
+    ]);
+    return {
+      tasks: tasks.map(({ scope, ...task }) => {
+        const safe = { ...(scope as Record<string, string | number>) };
+        delete safe.account;
+        delete safe.accounts;
+        delete safe.notes;
+        delete safe.watchKey;
+        delete safe.baseline;
+        delete safe.failures;
+        delete safe.activeSince;
+        delete safe.options;
+        delete safe.sources;
+        return { ...task, scope: safe };
+      }),
+      prefs,
+      events,
+    };
+  }),
+  seen: user.input(z.array(z.string()).max(10)).mutation(({ ctx, input }) =>
+    ctx.db.assistantEvent.updateMany({
+      where: { id: { in: input }, task: { userId: ctx.userId } },
+      data: { seen: true },
+    }),
+  ),
+  add: user
+    .input(z.object({ timeZone: zone, spec: goalInput }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.userId;
+      await ctx.db.user.upsert({
+        where: { id: userId },
+        create: { id: userId },
+        update: {},
+      });
+      const { id } = await schedule(
+        { userId, timeZone: input.timeZone },
+        input.spec,
+      );
+      return { id };
+    }),
+  change: user
+    .input(
+      z.object({
+        id: z.string(),
+        version: z.number().int(),
+        action: z.enum(["cancel", "activate", "pause", "resume", "edit"]),
+        goal: text.optional(),
+        at: z.string().datetime().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { action, id, version } = input;
+      const userId = ctx.userId;
+      const where = {
+        id,
+        userId,
+        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        version,
+        expiresAt: { gt: new Date() },
+      };
+      const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
+      if (
+        current.kind === "approval" &&
+        (action !== "cancel" || current.state !== "queued")
+      )
+        throw Error("Review the exact draft instead.");
+      if (current.kind === "reminder" && !current.wakeAt && action !== "cancel")
+        throw Error("Answer the time question in chat.");
+      if (current.kind === "work" && action !== "cancel")
+        throw Error("Only cancellation is available for reports.");
+      if (action === "cancel") {
+        return ctx.db.$transaction(async (tx) => {
+          await tx.assistantTask.update({
+            where: {
+              ...where,
+              state: {
+                in: [
+                  "queued",
+                  "running",
+                  "waiting_for_event",
+                  "waiting_for_approval",
+                  "verifying",
+                ],
+              },
+            },
+            data: {
+              state: "canceled",
+              ...(current.kind === "work" && {
+                scope: clearReportNotes(current.scope),
+              }),
+              version: { increment: 1 },
+              paused: false,
+            },
+          });
+          if (current.kind === "approval")
+            await tx.pendingAction.updateMany({
+              where: { taskId: id, userId, status: "approved" },
+              data: { status: "canceled", resolvedAt: new Date() },
+            });
+          await tx.assistantRun.updateMany({
+            where: { taskId: id, endedAt: null },
+            data: { state: "canceled", endedAt: new Date() },
+          });
+          return { id };
+        });
+      }
+      const wakeAt = input.at ? new Date(input.at) : undefined;
+      if (
+        wakeAt &&
+        (!["reminder", "subscription"].includes(current.kind) ||
+          wakeAt <= new Date() ||
+          wakeAt >= current.expiresAt)
+      )
+        throw Error("Choose a future date before expiry.");
+      const scope = current.scope as Record<string, string>;
+      return ctx.db.assistantTask.update({
+        where: {
+          ...where,
+          state:
+            action === "activate"
+              ? "waiting_for_approval"
+              : "waiting_for_event",
+        },
+        data: {
+          version: { increment: 1 },
+          ...(action === "edit"
+            ? {
+                goal: input.goal,
+                wakeAt:
+                  current.kind === "subscription" && wakeAt
+                    ? new Date(Math.max(Date.now(), wakeAt.getTime() - day))
+                    : wakeAt,
+                scope: {
+                  ...scope,
+                  goal: input.goal ?? current.goal,
+                  at: input.at ?? scope.at,
+                },
+              }
+            : {
+                paused: action === "pause",
+                state: "waiting_for_event",
+                ...(current.kind === "reply" &&
+                  (action === "activate" ||
+                    (action === "resume" && current.paused)) && {
+                    scope: { ...scope, activeSince: Date.now() },
+                  }),
+              }),
+        },
+        select: { id: true },
+      });
+    }),
+  preferences: user
+    .input(
+      z.object({
+        deliveryLinkId: z.string().nullable().optional(),
+        notify: z.boolean().optional(),
+        recall: z.boolean().optional(),
+        timeZone: zone.optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.userId;
+      await ctx.db.user.upsert({
+        where: { id: userId },
+        create: { id: userId },
+        update: {},
+      });
+      if (input.deliveryLinkId)
+        await ctx.db.channelLink.findFirstOrThrow({
+          where: { userId, id: input.deliveryLinkId },
+        });
+      return ctx.db.userPreference.upsert({
+        where: { userId },
+        create: { userId, ...input },
+        update: input,
+      });
+    }),
+  memories: user.query(({ ctx }) =>
+    ctx.db.assistantMemory.findMany({
+      where: { userId: ctx.userId },
+      orderBy: { updatedAt: "desc" },
+    }),
+  ),
+  remember: user
+    .input(
+      z.object({
+        id: z.string().optional(),
+        kind: z.enum(["fact", "preference", "project", "interest", "decision"]),
+        text,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = ctx.userId;
+      const data = { text: input.text, kind: input.kind, source: "settings" };
+      if (input.id)
+        return ctx.db.assistantMemory.update({
+          where: { id: input.id, userId },
+          data,
+        });
+      await ctx.db.user.upsert({
+        where: { id: userId },
+        create: { id: userId },
+        update: {},
+      });
+      return ctx.db.assistantMemory.create({ data: { userId, ...data } });
+    }),
+  forget: user.input(z.string()).mutation(({ ctx, input }) =>
+    ctx.db.assistantMemory.deleteMany({
+      where: { id: input, userId: ctx.userId },
+    }),
+  ),
+});

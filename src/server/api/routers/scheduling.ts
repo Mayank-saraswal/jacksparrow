@@ -1,3 +1,4 @@
+import { accountKey } from "@/server/agent/binding";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -53,16 +54,20 @@ export const schedulingRouter = createTRPCRouter({
       const row = await ctx.db.scheduledEmail.create({
         data: {
           userId: ctx.userId,
+          binding: await accountKey(ctx.userId, "gmail"),
           draftPayload: input.draft,
           sendAt,
           status: "scheduled",
         },
       });
 
-      await inngest.send({
-        name: "email/scheduled.send",
-        data: { scheduledId: row.id, userId: ctx.userId },
-      });
+      // The minute sweep recovers a lost dispatch from the scheduled row.
+      await inngest
+        .send({
+          name: "email/scheduled.send",
+          data: { scheduledId: row.id, userId: ctx.userId },
+        })
+        .catch(() => undefined);
 
       // Send-Later (not the undo-send window) is an auditable scheduling action.
       if (!input.useUndoDelay && input.sendAt) {
@@ -96,7 +101,7 @@ export const schedulingRouter = createTRPCRouter({
         throw new Error(`Cannot cancel a ${row.status} email`);
       }
       await ctx.db.scheduledEmail.update({
-        where: { id: input.id },
+        where: { id: input.id, userId: ctx.userId, status: "scheduled" },
         data: { status: "canceled" },
       });
       audit(ctx, "email.canceled", {
@@ -123,17 +128,20 @@ export const schedulingRouter = createTRPCRouter({
         throw new Error("Only failed emails can be retried");
       }
       const updated = await ctx.db.scheduledEmail.update({
-        where: { id: input.id },
+        where: { id: input.id, userId: ctx.userId, status: "failed" },
         data: {
           status: "scheduled",
           sendAt: new Date(),
           error: null,
         },
       });
-      await inngest.send({
-        name: "email/scheduled.send",
-        data: { scheduledId: updated.id, userId: ctx.userId },
-      });
+      // The minute sweep recovers a lost dispatch from the scheduled row.
+      await inngest
+        .send({
+          name: "email/scheduled.send",
+          data: { scheduledId: updated.id, userId: ctx.userId },
+        })
+        .catch(() => undefined);
       return { ok: true };
     }),
 

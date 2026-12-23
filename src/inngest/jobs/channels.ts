@@ -2,13 +2,13 @@ import { inngest } from "../client";
 import { db } from "@/server/db";
 import { env } from "@/env";
 import { resolveOrLink, runChannelAgent } from "@/server/channels/agent";
-import { sendChannelText, sendChannelApproval } from "@/server/channels/dispatch";
 import {
-  summarizePendingAction,
-  executePendingAction,
-  confirmationCopy,
-} from "@/server/agent/pending";
-
+  sendChannelText,
+  sendChannelApproval,
+} from "@/server/channels/dispatch";
+import { decide } from "@/server/agent/approval";
+import { accountLabel } from "@/server/agent/binding";
+import { summarizePendingAction } from "@/server/agent/pending";
 /**
  * Command channels (Phase 10) — Telegram & WhatsApp. Inbound messages run the
  * agent (drafting PendingActions); callback button taps approve/reject/edit.
@@ -54,12 +54,21 @@ export const channelMessageReceived = inngest.createFunction(
       await sendChannelText(channel, externalChatId, agent.text);
     }
     for (const p of agent.pending) {
-      await sendChannelApproval(
-        channel,
-        externalChatId,
+      const preview = [
         summarizePendingAction(p.kind, p.draftPayload),
-        p.id,
-      );
+        accountLabel(p.binding),
+        JSON.stringify(p.draftPayload),
+        p.expiresAt?.toISOString(),
+      ].join("\n");
+      if (preview.length > 980) {
+        await sendChannelText(
+          channel,
+          externalChatId,
+          "Review the full draft in Hedwigs: " + env.APP_URL + "/activity",
+        );
+        continue;
+      }
+      await sendChannelApproval(channel, externalChatId, preview, p.id);
     }
     return { replied: true, pending: agent.pending.length };
   },
@@ -79,74 +88,27 @@ export const channelCallbackReceived = inngest.createFunction(
       actionId: string;
     };
 
-    const action = await db.pendingAction.findUnique({
-      where: { id: actionId },
-    });
     const link = await db.channelLink.findUnique({
       where: { channel_externalChatId: { channel, externalChatId } },
     });
-    
-    let ctx;
-    if (!action) ctx = { ok: false as const, reason: "missing" };
-    else if (link?.userId !== action.userId) ctx = { ok: false as const, reason: "unauthorized" };
-    else if (action.status !== "pending") ctx = { ok: false as const, reason: "resolved" };
-    else ctx = {
-      ok: true as const,
-      userId: action.userId,
-      kind: action.kind,
-      draftPayload: action.draftPayload,
-    };
-
-    if (!ctx.ok) {
-      await sendChannelText(channel, externalChatId, "That action is no longer available.");
-      return { skipped: ctx.reason };
-    }
-
+    if (!link) return { skipped: true };
     if (decision === "edit") {
       await sendChannelText(
         channel,
         externalChatId,
-        `Open the app to edit: ${env.APP_URL}/inbox`,
+        "Edit your draft in Hedwigs: " + env.APP_URL + "/activity",
       );
       return { edit: true };
     }
-
-    if (decision === "reject") {
-      await db.pendingAction.update({
-        where: { id: actionId },
-        data: { status: "rejected", resolvedAt: new Date() },
-      });
-      await sendChannelText(channel, externalChatId, "Cancelled ❌");
-      return { rejected: true };
-    }
-
-    // approve — execute exactly once.
-    let exec;
-    try {
-      const res = await executePendingAction(
-        ctx.userId,
-        ctx.kind,
-        ctx.draftPayload,
-      );
-      await db.pendingAction.update({
-        where: { id: actionId },
-        data: { status: "executed", resolvedAt: new Date() },
-      });
-      exec = { ok: true as const, summary: res.summary };
-    } catch (err) {
-      exec = {
-        ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-
-    await sendChannelText(
-      channel,
-      externalChatId,
-      exec.ok
-        ? `${confirmationCopy(ctx.kind)} ${exec.summary}`
-        : `Failed: ${exec.error}`,
+    if (decision !== "approve" && decision !== "reject")
+      return { skipped: true };
+    const result = await decide(link.userId, actionId, decision, channel).catch(
+      () => ({
+        ok: false,
+        summary: "Unable to confirm. Check Activity before retrying.",
+      }),
     );
-    return { executed: exec.ok };
+    await sendChannelText(channel, externalChatId, result.summary);
+    return { ok: result.ok };
   },
 );

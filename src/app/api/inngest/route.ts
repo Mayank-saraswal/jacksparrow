@@ -1,3 +1,6 @@
+import { recoverReplies } from "@/inngest/jobs/recover-replies";
+import { assistantDelivery } from "@/inngest/jobs/delivery";
+import { wakeAssistant, assistantClock } from "@/inngest/jobs/assistant";
 // src/app/api/inngest/route.ts
 import { serve } from "inngest/next";
 import { inngest } from "../../../inngest/client";
@@ -36,9 +39,14 @@ import {
   styleProfileRegenerate,
 } from "../../../inngest/functions";
 
+export const maxDuration = 120;
 export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [
+    wakeAssistant,
+    assistantClock,
+    recoverReplies,
+    assistantDelivery,
     processTask,
     backfillIntegration,
     corsairWebhookReceived,

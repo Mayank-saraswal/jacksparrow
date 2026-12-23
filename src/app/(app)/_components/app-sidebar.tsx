@@ -1,175 +1,211 @@
 "use client";
-
+import Image from "next/image";
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { motion } from "framer-motion";
+import { UserButton, OrganizationSwitcher, useAuth } from "@clerk/nextjs";
 import {
-  SquaresFour,
   Tray,
   CalendarBlank,
   UsersThree,
   PlugsConnected,
   GearSix,
-  ChatCircleDots,
   CreditCard,
   Plus,
   Pencil,
   Trash,
+  ClockCounterClockwise,
+  Bell,
+  Stack,
+  Sun,
+  Moon,
+  List,
+  X,
+  PaperPlaneTilt,
 } from "@phosphor-icons/react";
 import { api } from "@/trpc/react";
-
 import { cn } from "@/lib/utils";
+import { useRealtimeSync } from "@/hooks/use-realtime-sync";
 
-const NAV = [
-  { href: "/dashboard", label: "Overview", icon: SquaresFour },
-  { href: "/inbox", label: "Inbox", icon: Tray },
-  { href: "/calendar", label: "Calendar", icon: CalendarBlank },
-  { href: "/team", label: "Team", icon: UsersThree },
-  { href: "/integrations", label: "Integrations", icon: PlugsConnected },
-];
+const nav = [
+  ["/activity", "Activity", ClockCounterClockwise],
+  ["/automations", "Automations", Bell],
+  ["/subscriptions", "Subscriptions", Stack],
+  ["/integrations", "Connectors", PlugsConnected],
+  ["/inbox", "Inbox", Tray],
+  ["/calendar", "Calendar", CalendarBlank],
+  ["/team", "Team", UsersThree],
+  ["/scheduled", "Scheduled", PaperPlaneTilt],
+] as const;
 
 export function AppSidebar() {
-  const pathname = usePathname();
-  const isSettingsActive = pathname.startsWith("/settings") && pathname !== "/settings/billing";
-  const isBillingActive = pathname === "/settings/billing";
+  const path = usePathname(),
+    { userId } = useAuth(),
+    utils = api.useUtils();
+  const [open, setOpen] = React.useState(false);
+  const history = api.chat.getConversations.useQuery();
+  const feed = api.assistant.list.useQuery(undefined, {
+    refetchInterval: 60000,
+  });
+  useRealtimeSync(userId, (row) => {
+    if (row.type !== "assistant") {
+      void utils.feed.invalidate();
+      return;
+    }
+    void utils.assistant.list.invalidate();
+    void utils.pending.invalidate();
+    void utils.chat.invalidate();
+  });
 
-  const { data: conversations, isLoading: chatsLoading } = api.chat.getConversations.useQuery();
-
+  const count =
+    feed.data?.prefs?.notify === false ? 0 : feed.data?.events.length;
+  function theme() {
+    const dark = document.documentElement.classList.toggle("dark");
+    localStorage.setItem("appearance", dark ? "dark" : "light");
+  }
   return (
-    <aside id="tour-sidebar" className="hidden w-56 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
-      <div className="flex items-center gap-2 px-5 py-5 mb-2">
-        <ChatCircleDots weight="fill" className="size-5 text-primary" />
-        <span className="text-sm font-bold tracking-tight text-sidebar-foreground">Workspace</span>
+    <>
+      <div className="flex h-12 shrink-0 items-center justify-between px-4 md:hidden">
+        <button
+          aria-label="Menu"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <X size={21} /> : <List size={22} />}
+        </button>
+        <Link href="/dashboard" className="font-semibold tracking-tight">
+          Hedwigs
+        </Link>
+        <UserButton />
       </div>
-
-      <div className="flex-1 px-3 pb-3 flex flex-col">
-        <nav className="flex-1 flex flex-col p-1 bg-black/5 dark:bg-white/5 rounded-xl relative space-y-0.5">
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/dashboard"
-                ? pathname === "/dashboard"
-                : pathname.startsWith(item.href);
-            return (
+      {open && (
+        <button
+          aria-label="Close navigation"
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 top-12 z-40 bg-black/25 md:hidden"
+        />
+      )}
+      <aside
+        id="tour-sidebar"
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("a")) setOpen(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+        }}
+        className={cn(
+          "bg-sidebar absolute inset-y-0 top-12 left-0 z-50 w-64 shrink-0 flex-col overflow-y-auto border-r p-4 text-sm md:static md:flex md:w-60",
+          open ? "flex" : "hidden",
+        )}
+      >
+        <div className="mb-6 hidden items-center gap-2 px-2 py-1 md:flex">
+          <Image
+            unoptimized
+            src="/logo/hedwigs.svg"
+            width="24"
+            height="24"
+            alt=""
+          />
+          <strong className="text-lg tracking-tight">Hedwigs</strong>
+          <button
+            aria-label="Toggle theme"
+            onClick={theme}
+            className="text-muted-foreground ml-auto"
+          >
+            <Sun className="hidden dark:block" size={18} />
+            <Moon className="dark:hidden" size={18} />
+          </button>
+        </div>
+        <a
+          href="/dashboard"
+          className="bg-background mb-4 flex items-center gap-3 rounded-xl border px-3 py-2.5 font-medium shadow-xs"
+        >
+          <Plus size={17} />
+          New chat
+        </a>
+        <nav>
+          {nav.map(([href, label, Icon], index) => (
+            <React.Fragment key={href}>
+              {index === 4 && <div className="my-3 border-t" />}
               <Link
-                key={item.href}
-                href={item.href}
-                prefetch={true}
+                href={href}
+                onClick={() => setOpen(false)}
                 className={cn(
-                  "relative flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg z-10 transition-colors",
-                  active
-                    ? "text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
+                  "hover:bg-foreground/5 flex items-center gap-3 rounded-lg px-3 py-2",
+                  path === href && "bg-foreground/7 font-medium",
                 )}
               >
-                {active && (
-                  <motion.div
-                    layoutId="sidebarTabBg"
-                    className="absolute inset-0 bg-background rounded-lg shadow-sm -z-10"
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
-                  />
+                <Icon size={18} />
+                {label}
+                {href === "/activity" && !!count && (
+                  <span className="bg-primary text-primary-foreground ml-auto rounded-full px-2 text-xs">
+                    {count}
+                  </span>
                 )}
-                <Icon
-                  weight={active ? "fill" : "regular"}
-                  className="size-4 shrink-0"
-                />
-                {item.label}
               </Link>
-            );
-          })}
-
-          {/* Chat History Section */}
-          <div className="flex-1 overflow-y-auto mt-4 pt-4 border-t border-border flex flex-col gap-1">
-            <Link
-              href="/dashboard"
-              prefetch={true}
-              className="flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg text-foreground bg-background border border-border shadow-sm hover:bg-accent transition-colors mb-2 mx-1"
-            >
-              <Plus className="size-4 shrink-0" />
-              New AI Chat
-            </Link>
-
-            <div className="px-3 mb-1 mt-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Recent Chats</span>
-            </div>
-            
-            <div className="flex flex-col gap-0.5 px-1 max-h-[120px] overflow-y-auto pr-0.5">
-              {chatsLoading ? (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground animate-pulse">Loading...</div>
-              ) : conversations?.length === 0 ? (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground">No recent chats</div>
-              ) : (
-                conversations?.map((conv) => {
-                  const isActive = pathname === `/dashboard/c/${conv.id}`;
-                  return (
-                    <ChatItem key={conv.id} conv={conv} isActive={isActive} />
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <Link
-            href="/settings/billing"
-            prefetch={true}
-            className={cn(
-              "relative flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg z-10 transition-colors",
-              isBillingActive
-                ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {isBillingActive && (
-              <motion.div
-                layoutId="sidebarTabBg"
-                className="absolute inset-0 bg-background rounded-lg shadow-sm -z-10"
-                transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
-              />
-            )}
-            <CreditCard
-              weight={isBillingActive ? "fill" : "regular"}
-              className="size-4 shrink-0"
-            />
-            Billing
-          </Link>
-          <Link
-            href="/settings"
-            prefetch={true}
-            className={cn(
-              "relative flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-lg z-10 transition-colors",
-              isSettingsActive
-                ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {isSettingsActive && (
-              <motion.div
-                layoutId="sidebarTabBg"
-                className="absolute inset-0 bg-background rounded-lg shadow-sm -z-10"
-                transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
-              />
-            )}
-            <GearSix
-              weight={isSettingsActive ? "fill" : "regular"}
-              className="size-4 shrink-0"
-            />
-            Settings
-          </Link>
+            </React.Fragment>
+          ))}
         </nav>
-      </div>
-
-      <div className="px-5 py-4 text-[11px] text-muted-foreground border-t border-border">
-        <p className="flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-emerald-500" /> All systems
-          synced
-        </p>
-      </div>
-    </aside>
+        <h2 className="text-muted-foreground mt-7 mb-2 px-3 text-xs">
+          Recent chats
+        </h2>
+        <div className="min-h-20 flex-1 overflow-auto">
+          {history.isLoading
+            ? "Loading…"
+            : history.data?.map((conv) => (
+                <ChatItem
+                  key={conv.id}
+                  conv={conv}
+                  isActive={path.endsWith(conv.id)}
+                />
+              ))}
+          {!history.data?.length && (
+            <p className="text-muted-foreground px-3 text-xs">
+              Start a conversation
+            </p>
+          )}
+        </div>
+        <footer className="mt-4 border-t pt-3">
+          <div className="flex items-center gap-3 px-2">
+            <Link
+              href="/settings"
+              className="flex flex-1 items-center gap-3 py-2"
+            >
+              <GearSix size={18} />
+              Settings
+            </Link>
+            <Link href="/settings/billing" aria-label="Billing">
+              <CreditCard size={18} />
+            </Link>
+            <button
+              className="md:hidden"
+              onClick={theme}
+              aria-label="Toggle theme"
+            >
+              <Sun size={18} />
+            </button>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <div className="hidden md:block">
+              <UserButton />
+            </div>
+            <OrganizationSwitcher
+              afterSelectOrganizationUrl="/dashboard"
+              afterSelectPersonalUrl="/dashboard"
+            />
+          </div>
+        </footer>
+      </aside>
+    </>
   );
 }
-
-function ChatItem({ conv, isActive }: { conv: { id: string; title: string }; isActive: boolean }) {
+function ChatItem({
+  conv,
+  isActive,
+}: {
+  conv: { id: string; title: string };
+  isActive: boolean;
+}) {
   const [isRenaming, setIsRenaming] = React.useState(false);
   const [title, setTitle] = React.useState(conv.title);
   const utils = api.useUtils();
@@ -178,7 +214,7 @@ function ChatItem({ conv, isActive }: { conv: { id: string; title: string }; isA
   const renameMutation = api.chat.renameConversation.useMutation({
     onSuccess: () => void utils.chat.getConversations.invalidate(),
   });
-  
+
   const deleteMutation = api.chat.deleteConversation.useMutation({
     onSuccess: () => {
       void utils.chat.getConversations.invalidate();
@@ -194,12 +230,14 @@ function ChatItem({ conv, isActive }: { conv: { id: string; title: string }; isA
   };
 
   return (
-    <div className={cn(
-      "group relative flex items-center justify-between px-2 py-1.5 text-xs font-medium rounded-md transition-colors",
-      isActive 
-        ? "text-foreground bg-accent"
-        : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
-    )}>
+    <div
+      className={cn(
+        "group relative flex items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
+        isActive
+          ? "text-foreground bg-accent"
+          : "text-muted-foreground hover:text-foreground hover:bg-accent/50",
+      )}
+    >
       {isRenaming ? (
         <input
           autoFocus
@@ -213,25 +251,35 @@ function ChatItem({ conv, isActive }: { conv: { id: string; title: string }; isA
               setIsRenaming(false);
             }
           }}
-          className="flex-1 min-w-0 bg-background border border-border rounded px-1.5 py-0.5 outline-none focus:ring-1 focus:ring-primary text-foreground"
+          className="bg-background border-border focus:ring-primary text-foreground min-w-0 flex-1 rounded border px-1.5 py-0.5 outline-none focus:ring-1"
         />
       ) : (
-        <Link href={`/dashboard/c/${conv.id}`} prefetch={true} className="flex-1 min-w-0 truncate block pr-12">
+        <Link
+          href={`/dashboard/c/${conv.id}`}
+          prefetch={true}
+          className="block min-w-0 flex-1 truncate pr-12"
+        >
           {conv.title}
         </Link>
       )}
 
       {!isRenaming && (
-        <div className="absolute right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button 
-            onClick={(e) => { e.preventDefault(); setIsRenaming(true); }}
+        <div className="absolute right-2 flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              setIsRenaming(true);
+            }}
             className="text-muted-foreground hover:text-primary transition-colors"
             title="Rename"
           >
             <Pencil className="size-3.5" />
           </button>
-          <button 
-            onClick={(e) => { e.preventDefault(); deleteMutation.mutate({ conversationId: conv.id }); }}
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              deleteMutation.mutate({ conversationId: conv.id });
+            }}
             className="text-muted-foreground hover:text-destructive transition-colors"
             title="Delete"
             disabled={deleteMutation.isPending}

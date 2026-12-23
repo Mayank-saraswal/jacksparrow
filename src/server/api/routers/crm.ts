@@ -1,3 +1,4 @@
+import { propose } from "@/server/agent/approval";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -90,7 +91,8 @@ export const crmRouter = createTRPCRouter({
         create: { id: ctx.userId },
         update: {},
       });
-      const row = await ctx.db.pendingAction.create({
+      const row = await propose({
+        workspace: ctx.orgId,
         data: {
           userId: ctx.userId,
           channel: "web",

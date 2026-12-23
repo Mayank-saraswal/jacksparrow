@@ -8,6 +8,8 @@ import {
   corsair,
   isSupportedPlugin,
   PLUGIN_FEATURE,
+  USER_PLUGINS,
+  ORG_PLUGINS,
   tenantId as toTenantId,
   type TenantRef,
 } from "@/server/corsair";
@@ -37,6 +39,9 @@ export async function GET(
   }
 
   const scope = request.nextUrl.searchParams.get("scope");
+  const allowed: readonly string[] = scope === "org" ? ORG_PLUGINS : USER_PLUGINS;
+  if (!allowed.includes(plugin))
+    return NextResponse.json({ error: "Unavailable for this account" }, { status: 403 });
   let ref: TenantRef = { kind: "user", userId };
 
   if (scope === "org") {

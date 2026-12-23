@@ -7,7 +7,7 @@ import { logger } from "@/server/logger";
  * Thin wrapper over the mem0 platform REST API (https://docs.mem0.ai).
  *
  * Used to give the assistant chat long-term, per-user memory: relevant facts
- * are recalled before a turn and the exchange is stored after it. Everything is
+ * are recalled only with opt-in. Chat writes local explicit facts. Remote add is
  * a graceful no-op when `MEM0_API_KEY` is absent, so the chat keeps working
  * without memory configured.
  */
@@ -33,10 +33,15 @@ export async function searchMemories(
   if (!key || !query.trim()) return [];
 
   try {
-    const res = await fetch(`${MEM0_BASE}/memories/search/`, {
+    const res = await fetch(`https://api.mem0.ai/v3/memories/search/`, {
       method: "POST",
+      signal: AbortSignal.timeout(1500),
       headers: authHeaders(key),
-      body: JSON.stringify({ query, user_id: userId, limit }),
+      body: JSON.stringify({
+        query,
+        filters: { user_id: userId },
+        top_k: limit,
+      }),
     });
     if (!res.ok) {
       logger.warn("mem0.search failed", { status: res.status });
@@ -69,6 +74,7 @@ export async function addMemories(
   try {
     const res = await fetch(`${MEM0_BASE}/memories/`, {
       method: "POST",
+      signal: AbortSignal.timeout(1500),
       headers: authHeaders(key),
       body: JSON.stringify({ messages, user_id: userId }),
     });

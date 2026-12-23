@@ -1,0 +1,64 @@
+import { inngest } from "../client";
+import { db } from "@/server/db";
+import { onReply } from "@/server/agent/goals";
+import { parseAddress } from "@/lib/email";
+
+type Candidate = {
+  userId: string;
+  threadId: string;
+  messageId: string;
+  sender: string;
+  at: string;
+};
+
+// A processed Gmail callback can persist an entity before the event dispatch
+// fails. Match only active watches, using metadata. No provider or model call.
+// Recheck state, account, timestamps and scope in the normal notification path.
+async function recover() {
+  const rows = await db.$queryRaw<Candidate[]>`
+ WITH watches AS (
+  SELECT id, user_id, scope->>'threadId' AS thread, lower(scope->>'sender') AS sender,
+     greatest(extract(epoch FROM "createdAt")*1000,
+       CASE WHEN scope->>'activeSince' ~ '^[0-9]{13}$' THEN (scope->>'activeSince')::bigint ELSE 0 END) AS since
+  FROM assistant_tasks WHERE kind='reply' AND state='waiting_for_event' AND NOT paused AND "expiresAt">now()
+ )
+ SELECT DISTINCT ON (w.id) w.user_id AS "userId", w.thread AS "threadId", e.entity_id AS "messageId",
+    header.value->>'value' AS sender, e.data->>'internalDate' AS at
+ FROM watches w
+ JOIN corsair_accounts a ON a.tenant_id=w.user_id
+ JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
+ JOIN corsair_entities e ON e.account_id=a.id AND e.entity_type='messages'
+   AND e.data->>'threadId'=w.thread
+ CROSS JOIN LATERAL jsonb_array_elements(
+   CASE WHEN jsonb_typeof(e.data#>'{payload,headers}')='array' THEN e.data#>'{payload,headers}' ELSE '[]'::jsonb END
+ ) AS header(value)
+ WHERE e.updated_at > NOW()-interval '48 hours'
+ AND e.data->'labelIds' @> '["INBOX"]'::jsonb
+ AND NOT (e.data->'labelIds' ?| array['SENT','SPAM','TRASH','DRAFT'])
+ AND CASE WHEN e.data->>'internalDate' ~ '^[0-9]{13}$' THEN (e.data->>'internalDate')::bigint ELSE 0 END
+    BETWEEN w.since+1 AND EXTRACT(EPOCH FROM now())*1000
+ AND lower(header.value->>'name')='from'
+ AND length(header.value->>'value') BETWEEN 3 AND 512
+ AND (w.sender IS NULL OR lower(btrim(coalesce(substring(header.value->>'value' from '<([^>]+)>$'), header.value->>'value')))=w.sender)
+ ORDER BY w.id,e.data->>'internalDate',e.id
+ LIMIT 100`;
+  let matched = 0;
+  for (const row of rows) {
+    matched += await onReply({
+      ...row,
+      at: new Date(Number(row.at)),
+      labels: ["INBOX"],
+      sender: parseAddress(row.sender).email.toLowerCase(),
+    });
+  }
+  return { checked: rows.length, matched };
+}
+export const recoverReplies = inngest.createFunction(
+  {
+    id: "recover-cached-replies",
+    concurrency: { limit: 1 },
+    retries: 2,
+    triggers: { cron: "*/5 * * * *" },
+  },
+  async ({ step }) => step.run("match-cached-replies", recover),
+);

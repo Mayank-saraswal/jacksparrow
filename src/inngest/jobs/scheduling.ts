@@ -2,6 +2,7 @@ import { inngest } from "../client";
 import { db } from "@/server/db";
 import { env } from "@/env";
 import { getTenant } from "@/server/corsair";
+import { accountKey } from "@/server/agent/binding";
 import { sendEmail } from "@/server/agent/execute";
 import { sendChannelText } from "@/server/channels/dispatch";
 
@@ -16,12 +17,18 @@ import { sendChannelText } from "@/server/channels/dispatch";
  * wake we restore the INBOX label and refresh the SyncItem so it resurfaces.
  */
 export const snoozeWake = inngest.createFunction(
-  { id: "thread-snooze-wake", retries: 3, triggers: { event: "thread/snooze.created" } },
+  {
+    id: "thread-snooze-wake",
+    retries: 3,
+    triggers: { event: "thread/snooze.created" },
+  },
   async ({ event, step }) => {
     const { snoozeId } = event.data as { snoozeId: string; userId: string };
 
     const initial = await step.run("load-snooze", async () => {
-      const row = await db.snoozedThread.findUnique({ where: { id: snoozeId } });
+      const row = await db.snoozedThread.findUnique({
+        where: { id: snoozeId },
+      });
       if (!row) return null;
       return {
         userId: row.userId,
@@ -72,9 +79,16 @@ export const snoozeWake = inngest.createFunction(
  * cancel during the undo window wins the race. Marks sent/failed atomically.
  */
 export const scheduledSend = inngest.createFunction(
-  { id: "email-scheduled-send", retries: 3, triggers: { event: "email/scheduled.send" } },
+  {
+    id: "email-scheduled-send",
+    retries: 3,
+    triggers: { event: "email/scheduled.send" },
+  },
   async ({ event, step }) => {
-    const { scheduledId } = event.data as { scheduledId: string; userId: string };
+    const { scheduledId } = event.data as {
+      scheduledId: string;
+      userId: string;
+    };
 
     const row = await step.run("load-scheduled", async () => {
       const r = await db.scheduledEmail.findUnique({
@@ -97,13 +111,32 @@ export const scheduledSend = inngest.createFunction(
       // Re-read inside the step so a cancel during the window is honoured.
       const fresh = await db.scheduledEmail.findUnique({
         where: { id: scheduledId },
-        select: { status: true, draftPayload: true, userId: true },
+        select: {
+          status: true,
+          draftPayload: true,
+          userId: true,
+          binding: true,
+        },
       });
       if (fresh?.status !== "scheduled") {
         return { sent: false as const, reason: fresh?.status ?? "missing" };
       }
+      const claim = await db.scheduledEmail.updateMany({
+        where: {
+          id: scheduledId,
+          status: "scheduled",
+          sendAt: { lte: new Date() },
+        },
+        data: { status: "sending" },
+      });
+      if (!claim.count) return { sent: false, reason: "unavailable" };
       try {
-        await sendEmail(fresh.userId, fresh.draftPayload);
+        if (
+          !fresh.binding ||
+          fresh.binding !== (await accountKey(fresh.userId, "gmail"))
+        )
+          throw new Error("Review account before sending");
+        await sendEmail(fresh.userId, fresh.draftPayload, scheduledId);
         await db.scheduledEmail.update({
           where: { id: scheduledId },
           // Guard against a concurrent cancel: only the still-scheduled row flips.
@@ -114,8 +147,8 @@ export const scheduledSend = inngest.createFunction(
         await db.scheduledEmail.update({
           where: { id: scheduledId },
           data: {
-            status: "failed",
-            error: err instanceof Error ? err.message : String(err),
+            status: "uncertain",
+            error: "Check Sent and the connected account before rescheduling.",
           },
         });
         return {

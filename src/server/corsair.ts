@@ -2,6 +2,7 @@
 
 import { Pool } from "pg";
 import { createCorsair } from "corsair";
+import { googleReaders } from "./plugins/google-read";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
 import { outlook } from "@corsair-dev/outlook";
@@ -39,6 +40,7 @@ function createCorsairInstance() {
     plugins: [
       gmail(),
       googlecalendar(),
+      ...googleReaders(),
       outlook(),
       slack({
         authType: "oauth_2",
@@ -78,6 +80,11 @@ if (env.NODE_ENV !== "production") {
 export const SUPPORTED_PLUGINS = [
   "gmail",
   "googlecalendar",
+  "googledrive",
+  "googledocs",
+  "googlesheets",
+  "googlecontacts",
+  "googleslides",
   "outlook",
   "slack",
   "hubspot",
@@ -108,6 +115,11 @@ export function isSupportedPlugin(value: string): value is RegisteredPlugin {
 export const USER_PLUGINS = [
   "gmail",
   "googlecalendar",
+  "googledrive",
+  "googledocs",
+  "googlesheets",
+  "googlecontacts",
+  "googleslides",
   "outlook",
   "notion",
   "zoom",

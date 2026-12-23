@@ -1,3 +1,4 @@
+import { onReply } from "@/server/agent/goals";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
@@ -15,17 +16,12 @@ import { pageOnCall } from "@/server/observability/pagerduty";
 import { scoreThread } from "./shared";
 
 /** Plugins whose webhooks feed the in-app sync_items feed (inbox/calendar). */
-const SYNCED_PLUGINS = new Set([
-  "gmail",
-  "outlook",
-  "googlecalendar",
-  "slack",
-]);
+const SYNCED_PLUGINS = new Set(["gmail", "outlook", "googlecalendar", "slack"]);
 
 /**
  * Realtime sync pipeline (Phase 5). Emitted from the Corsair webhook route when
- * an entity changes. We upsert a lightweight sync_items row (which Supabase
- * Realtime streams to the client) and, for emails, embed for semantic search,
+ * an entity changes. We upsert a lightweight sync_items row (which Postgres
+ * uses for SSE invalidation) and, for emails, embed for semantic search,
  * triage priority, resolve follow-ups, and mine sent messages for voice samples.
  */
 
@@ -150,8 +146,11 @@ function deriveMeta(
   }
 
   const m = data as GmailEntityData;
-  const parsedHeaders: { name: string; value: string }[] = (m.payload?.headers ?? []).filter(
-    (h): h is { name: string; value: string } => typeof h.name === "string" && typeof h.value === "string"
+  const parsedHeaders: { name: string; value: string }[] = (
+    m.payload?.headers ?? []
+  ).filter(
+    (h): h is { name: string; value: string } =>
+      typeof h.name === "string" && typeof h.value === "string",
   );
   let snippet = m.snippet ?? "";
 
@@ -179,7 +178,10 @@ function deriveMeta(
       if (!snippet) {
         // Try to get a basic snippet from the plain text body part or the start of the body
         const bodyBlock = decoded.substring(headerBlock.length + 4);
-        snippet = bodyBlock.replace(/<[^>]*>?/gm, "").replace(/\s+/g, " ").slice(0, 150);
+        snippet = bodyBlock
+          .replace(/<[^>]*>?/gm, "")
+          .replace(/\s+/g, " ")
+          .slice(0, 150);
       }
     } catch {
       // Ignore parse errors
@@ -188,7 +190,7 @@ function deriveMeta(
 
   const header = (name: string) =>
     parsedHeaders.find((h) => h.name?.toLowerCase() === name)?.value ?? "";
-  
+
   const fromHeader = header("from");
   const parsed = parseAddress(fromHeader);
   const labelIds = m.labelIds ?? [];
@@ -229,8 +231,11 @@ export const corsairWebhookReceived = inngest.createFunction(
     const orgId = ref.kind === "org" ? ref.orgId : null;
 
     const entity = await step.run("load-entity", async () => {
-      const row = await db.corsairEntity.findUnique({
-        where: { id: corsairEntityId },
+      const row = await db.corsairEntity.findFirst({
+        where: {
+          id: corsairEntityId,
+          account: { tenantId, integration: { name: plugin } },
+        },
       });
       if (!row) return null;
       return {
@@ -314,6 +319,18 @@ export const corsairWebhookReceived = inngest.createFunction(
       });
     });
 
+    if (plugin === "gmail" && !orgId && entity.data.internalDate) {
+      await step.run("match-watches", () =>
+        onReply({
+          userId,
+          threadId: meta.threadId,
+          sender: meta.fromEmail,
+          messageId: entity.entityId,
+          at: meta.timestamp,
+          labels: (entity.data as GmailEntityData).labelIds ?? [],
+        }),
+      );
+    }
     if (meta.type === "email") {
       const embedResult = await step.run("embed-email", async () => {
         const contentHash = embeddingContentHash(meta.title, meta.snippet);

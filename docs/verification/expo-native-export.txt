@@ -1,0 +1,23 @@
+> hedwigs-mobile@1.0.0 export
+> expo export --platform ios --platform android --max-workers 2 --output-dir ../../expo-questions-native
+
+Starting Metro Bundler
+
+| (node:28984) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:28984) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+iOS Bundled 24616ms index.ts (987 modules)
+Android Bundled 48893ms index.ts (986 modules)
+
+› ios bundles (1):
+_expo/static/js/ios/index-2e8a6f091a9e7042061a093a10051930.hbc (3.7MB)
+
+› android bundles (1):
+_expo/static/js/android/index-ea015abba464f0da026d3f3e71800d2a.hbc (3.7MB)
+
+› Files (1):
+metadata.json (244B)
+
+Exported: ../../expo-questions-native
+Exit code 0

@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
-import { corsair, isSupportedPlugin, parseTenantId } from "@/server/corsair";
+import { corsair, isSupportedPlugin, parseTenantId, USER_PLUGINS, ORG_PLUGINS } from "@/server/corsair";
 
 /** Token response shape from Zendesk's /oauth/tokens endpoint. */
 interface ZendeskTokenResponse {
@@ -59,10 +59,13 @@ export async function GET(
     return redirectWith("error", "invalid_state");
   }
 
-  // The tenant was decided (and authorized) at connect time.
-  const ref = storedTenant
-    ? parseTenantId(storedTenant)
-    : { kind: "user" as const, userId };
+  const signed = decodeOAuthState(state, { maxAgeMs: 600000 });
+  if (!storedTenant || signed?.tenantId !== storedTenant || signed.plugin !== plugin)
+    return redirectWith("error", "invalid_state");
+  const ref = parseTenantId(storedTenant);
+  const allowed: readonly string[] = ref.kind === "org" ? ORG_PLUGINS : USER_PLUGINS;
+  if (!allowed.includes(plugin) || (ref.kind === "user" && ref.userId !== userId))
+    return redirectWith("error", "not_authorized");
 
   // Re-verify org admin on the callback so a swapped cookie can't bind to an
   // org the user can't administer.
@@ -120,9 +123,8 @@ export async function GET(
       });
 
       if (!tokenResponse.ok) {
-        const errText = await tokenResponse.text();
         console.error(
-          `[zendesk oauth] Token exchange failed: ${tokenResponse.status} ${errText}`,
+          `[zendesk oauth] Token exchange failed: ${tokenResponse.status}`,
         );
         return redirectWith("error", "token_exchange_failed");
       }
@@ -219,10 +221,8 @@ export async function GET(
     }
 
     return redirectWith("connected", result.plugin);
-  } catch (err: unknown) {
-    console.error(`[corsair oauth] callback failed for ${plugin}:`, err);
-    const errMsg = err instanceof Error ? err.message : String(err);
-    return redirectWith("error", "oauth_failed&details=" + encodeURIComponent(errMsg));
+  } catch {
+    console.error(`[corsair oauth] callback failed for ${plugin}`);
+    return redirectWith("error", "oauth_failed");
   }
 }
-

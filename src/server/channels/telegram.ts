@@ -10,17 +10,22 @@ export function telegramConfigured(): boolean {
 
 /** Verifies Telegram's X-Telegram-Bot-Api-Secret-Token header. */
 export function verifyTelegramSecret(header: string | null): boolean {
-  if (!env.TELEGRAM_WEBHOOK_SECRET) return true; // not enforced in dev if unset
+  if (!env.TELEGRAM_WEBHOOK_SECRET) return false;
   return header === env.TELEGRAM_WEBHOOK_SECRET;
 }
 
-async function call(method: string, body: Record<string, unknown>): Promise<void> {
-  if (!env.TELEGRAM_BOT_TOKEN) return;
-  await fetch(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+async function call(
+  method: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) throw Error("Telegram unavailable");
+  const result = await fetch(`${API}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    signal: AbortSignal.timeout(8000),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!result.ok) throw Error("Delivery unavailable");
 }
 
 export async function sendTelegramText(

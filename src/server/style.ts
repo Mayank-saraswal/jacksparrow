@@ -1,12 +1,10 @@
 import "server-only";
 
 import { generateObject } from "ai";
-import { openai } from "@ai-sdk/openai";
 import { z } from "zod";
 
-import { env } from "@/env";
 import { db } from "@/server/db";
-import { SUMMARY_MODEL } from "@/server/models";
+import { aiAvailable, generationOptions, SUMMARY_MODEL } from "@/server/models";
 import { embedText, embedBatch, toVectorLiteral } from "@/server/embeddings";
 
 /**
@@ -35,7 +33,10 @@ export function shouldRegenerateProfile(
 ): boolean {
   const crossed = (t: number) => prevCount < t && newCount >= t;
   if (crossed(20) || crossed(50) || crossed(100)) return true;
-  if (newCount > 100 && Math.floor(newCount / 100) > Math.floor(prevCount / 100))
+  if (
+    newCount > 100 &&
+    Math.floor(newCount / 100) > Math.floor(prevCount / 100)
+  )
     return true;
   return false;
 }
@@ -63,17 +64,19 @@ export function stratifiedSample<T extends SampleRow>(
 export async function generateStyleProfile(
   samples: SampleRow[],
 ): Promise<StyleProfileSummary | null> {
-  if (!env.OPENAI_API_KEY) return null;
+  if (!aiAvailable) return null;
   if (samples.length === 0) return null;
 
   const chosen = stratifiedSample(samples);
   const corpus = chosen
-    .map((s, i) => `--- Sample ${i + 1} (${s.wordCount} words) ---\n${s.bodyText}`)
+    .map(
+      (s, i) => `--- Sample ${i + 1} (${s.wordCount} words) ---\n${s.bodyText}`,
+    )
     .join("\n\n")
     .slice(0, 12_000);
 
   const { object } = await generateObject({
-    model: openai(SUMMARY_MODEL),
+    ...generationOptions(SUMMARY_MODEL),
     schema: styleProfileSchema,
     prompt: [
       "Analyse the following emails written BY one person and describe their",

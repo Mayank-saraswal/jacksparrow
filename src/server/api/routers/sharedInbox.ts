@@ -1,3 +1,4 @@
+import { propose } from "@/server/agent/approval";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -114,7 +115,10 @@ export const sharedInboxRouter = createTRPCRouter({
         inbox.plugin === "outlook" ? "outlook" : "gmail",
         { kind: "org", orgId: access.orgId },
       );
-      const threads = await provider.listThreads(input.q || "in:inbox", input.limit);
+      const threads = await provider.listThreads(
+        input.q || "in:inbox",
+        input.limit,
+      );
 
       const assignments = await ctx.db.threadAssignment.findMany({
         where: {
@@ -249,7 +253,10 @@ export const sharedInboxRouter = createTRPCRouter({
         input.action === "take"
           ? { type: "assign", assigneeUserId: ctx.userId }
           : input.action === "assign"
-            ? { type: "assign", assigneeUserId: input.assigneeUserId ?? ctx.userId }
+            ? {
+                type: "assign",
+                assigneeUserId: input.assigneeUserId ?? ctx.userId,
+              }
             : input.action === "unassign"
               ? { type: "unassign" }
               : input.action === "close"
@@ -258,7 +265,10 @@ export const sharedInboxRouter = createTRPCRouter({
 
       const result = applyAssignmentAction(current, action);
       if (!result.ok) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "invalid_transition" });
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "invalid_transition",
+        });
       }
 
       const saved = await ctx.db.threadAssignment.upsert({
@@ -297,7 +307,10 @@ export const sharedInboxRouter = createTRPCRouter({
         audit(ctx, "thread.assigned", {
           targetType: "thread",
           targetId: input.threadId,
-          meta: { sharedInboxId: input.sharedInboxId, assignee: result.next.assigneeUserId },
+          meta: {
+            sharedInboxId: input.sharedInboxId,
+            assignee: result.next.assigneeUserId,
+          },
         });
       } else if (action.type === "close") {
         audit(ctx, "thread.closed", {
@@ -360,7 +373,10 @@ export const sharedInboxRouter = createTRPCRouter({
         });
         for (const m of members) {
           if (m.userId !== ctx.userId) {
-            notifyMember(m.userId, "💬 You were mentioned in a shared-inbox note.");
+            notifyMember(
+              m.userId,
+              "💬 You were mentioned in a shared-inbox note.",
+            );
           }
         }
       }
@@ -381,7 +397,8 @@ export const sharedInboxRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       await assertSharedInboxAccess(input.sharedInboxId, ctx.userId);
-      const action = await ctx.db.pendingAction.create({
+      const action = await propose({
+        workspace: ctx.orgId,
         data: {
           userId: ctx.userId,
           channel: "web",

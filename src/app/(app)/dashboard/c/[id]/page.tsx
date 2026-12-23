@@ -10,11 +10,15 @@ export default async function ChatConversationPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { userId } = await auth();
+  const { userId, orgId } = await auth();
   if (!userId) redirect("/sign-in");
 
   const conversation = await db.chatConversation.findUnique({
-    where: { id },
+    where: {
+      id,
+      userId,
+      OR: [{ workspace: null }, { workspace: orgId ?? null }],
+    },
     include: {
       messages: {
         orderBy: { createdAt: "asc" },
@@ -39,7 +43,7 @@ export default async function ChatConversationPage({
   }));
 
   return (
-    <div className="min-h-0 flex-1 flex flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <DashboardChat
         key={conversation.id}
         firstName={firstName}

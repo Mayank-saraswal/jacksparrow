@@ -1,14 +1,12 @@
 import { streamText } from "ai";
-import { openai } from "@ai-sdk/openai";
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 
-import { env } from "@/env";
 import { getTenant } from "@/server/corsair";
 import { threadDetail } from "@/server/gmail";
 import { parseAddress } from "@/lib/email";
 import { extractDomain } from "@/lib/split-rules";
-import { DRAFT_MODEL } from "@/server/models";
+import { aiAvailable, generationOptions, DRAFT_MODEL } from "@/server/models";
 import { db } from "@/server/db";
 import {
   assertWithinLimit,
@@ -37,8 +35,8 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const { userId, orgId } = await auth();
   if (!userId) return new Response("Unauthorized", { status: 401 });
-  if (!env.OPENAI_API_KEY) {
-    return new Response("AI is not configured (missing OPENAI_API_KEY).", {
+  if (!aiAvailable) {
+    return new Response("AI is not configured.", {
       status: 503,
     });
   }
@@ -67,9 +65,7 @@ export async function POST(req: Request) {
 
   const last = detail.messages[detail.messages.length - 1];
   const counterpart =
-    mode === "followup"
-      ? last?.to ?? ""
-      : last?.fromEmail ?? "";
+    mode === "followup" ? (last?.to ?? "") : (last?.fromEmail ?? "");
   const toDomain = extractDomain(parseAddress(counterpart).email);
 
   const threadText = detail.messages
@@ -86,7 +82,7 @@ export async function POST(req: Request) {
     (profileRow?.summary as StyleProfileSummary | undefined) ?? null;
 
   const result = streamText({
-    model: openai(DRAFT_MODEL),
+    ...generationOptions(DRAFT_MODEL),
     system: buildDraftSystemPrompt(profile, samples, mode),
     prompt: buildDraftUserPrompt(threadText, instruction, mode),
   });

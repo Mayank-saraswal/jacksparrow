@@ -1,76 +1,36 @@
-# 🦉 Hedwigs (formerly Jacksparrow)
+# Hedwigs
 
-**The AI chief of staff that runs your inbox and calendar so you can sleep 2 hours more.**
+A personal assistant for the web, Android, iOS and linked Telegram and WhatsApp chats. Start at **Chat**. Ask a question, set a reminder or queue a read-only report. Review the exact proposed changes in **Activity**, manage watches in **Automations**, and track monthly USD renewals in **Subscriptions**. The meeting calendar, inbox, channels, organization tools and scheduled mail remain available.
 
-Hedwigs is a smart, collaborative inbox and productivity workspace. It brings all your daily communication and management tools into a single, unified interface powered by an AI assistant that triages, drafts, and schedules across every app you work in.
+[Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Interaction design](docs/interaction-research.md) · [Vercel, Corsair and production checks](docs/vercel-gateway.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
 
----
+[![Hedwigs home](docs/screens/desktop-landing.png)](docs/assistant-delivery.md#screenshots)
 
-## 🚀 Features
+## Try the phone UI without keys
 
-1. **Smart Triage & Shared Inboxes**: Connect personal or shared team mailboxes (Gmail, Outlook). Every email is scored the moment it lands—urgent, important, or noise.
-2. **AI Assistant**: A built-in AI agent that drafts replies, schedules events, and prepares follow-ups. **You stay in control** — the agent drafts the actions, but nothing leaves your account without your explicit approval.
-3. **Massive Integration Ecosystem**: Jira, Linear, HubSpot, Slack, Notion, Zoom, Teams, Zendesk, Intercom, Calendly, Todoist, Asana, and Fireflies. Turn emails into Jira issues, save them to HubSpot, or auto-generate Teams/Zoom links for calendar events.
-4. **Keyboard-First & Fast**: Command palette, single-key shortcuts, and an undo stack let you fly through your inbox without touching the mouse. Hybrid search surfaces the right thread in under a second.
+With Node 24 and Expo Go compatible with SDK 58, run the following from the project directory.
 
----
+```sh
+cd mobile
+npm ci
+npm start -- --go
+```
 
-## 🛠️ Tech Stack
+Scan Metro’s QR code from your phone on the same network. This opens a labeled sample preview without credentials. [Mobile setup](mobile/README.md) covers sign-in and server configuration.
 
-- **Framework**: [Next.js](https://nextjs.org) (React, TypeScript)
-- **Authentication**: [Clerk](https://clerk.com/)
-- **Database & Realtime**: [Supabase](https://supabase.com) (PostgreSQL) + [Prisma ORM](https://prisma.io)
-- **Integrations & OAuth**: Corsair SDK
-- **Background Jobs**: [Inngest](https://inngest.com)
-- **Styling**: [Tailwind CSS v4](https://tailwindcss.com)
-- **AI Models**: Vercel AI SDK + OpenAI
+## Run the full service
 
----
+Use Node 22.13+ or 24 and Bun. Configure an isolated PostgreSQL database with pgvector or a development Neon branch. See the [local guide](docs/local_development.md) **before running migrations**. The bootstrap is exclusively for a fresh empty database.
 
+```sh
+bun install --frozen-lockfile
+cp .env.example .env
+# Configure development values locally before continuing.
+bun run db:generate
+bun run db:bootstrap
+bun run dev
+```
 
+In a second terminal run `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest`. Open [Chat](http://localhost:3000/dashboard). Both the Node service and worker delivery must remain available for offline tasks. For an existing installation follow the migration procedure in the local guide. Keep real service and billing keys out of tests.
 
----
-
-## 💻 Local Setup
-
-1. **Clone & Install Dependencies**
-   ```bash
-   git clone <repo-url> hedwigs
-   cd hedwigs
-   bun install
-   ```
-
-2. **Environment Variables**
-   Create a `.env` file based on `.env.example` and fill in your Supabase, Clerk, and Corsair credentials.
-
-3. **Set up Database & Integrations**
-   ```bash
-   bunx prisma db push
-   bun run corsair:setup
-   ```
-
-4. **Run the Development Server**
-   ```bash
-   bun run dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-5. **Start the Inngest Background Worker**
-   In a separate terminal window:
-   ```bash
-   npx inngest-cli@latest dev
-   ```
-
----
-
-## 🐞 Recent Fixes & Engineering Highlights
-
-- **Seamless Rebranding:** Successfully migrated callbacks, routes, and brand assets from the legacy `Jacksparrow` name to `Hedwigs` on `https://www.hedwigs.site/`.
-- **Zendesk Subdomain OAuth:** Overcame Zendesk's non-standard OAuth requirements by building a custom API flow to parse subdomains dynamically and manage secure state exchanges.
-- **HubSpot Scope Alignment:** Resolved persistent connection issues by reverse-engineering HubSpot's exact required scope combinations in the developer portal.
-- **EPERM Build Resolutions:** Mitigated strict Windows file-system locking restrictions during the Next.js/Tailwind tracing steps by implementing isolated `USERPROFILE` builds.
-- **Real-Time Sync Enhancements:** Optimized Inngest job queues and Supabase realtime subscriptions to provide instantaneous UI updates for connection statuses and mailbox syncs.
-
----
-
-> Built for the **Corsair x Chaicode Hackathon**.
+This project began as Jack Sparrow for the Corsair × Chaicode Hackathon. The assistant branch builds on Vercel. The separate Neon database has a verified empty application schema. The Vercel branch preview is connected to Neon and returned HTTP 200 for readiness. Production migration, live integrations and signed native releases remain separate steps.

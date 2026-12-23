@@ -1,3 +1,4 @@
+import { Personal } from "./_components/personal";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
@@ -15,6 +16,7 @@ export default async function SettingsPage() {
 
   return (
     <main className="mx-auto w-full max-w-2xl px-6 py-12">
+      <Personal />
       <header className="mb-6">
         <SectionLabel index={1} total={6}>
           Settings
@@ -22,7 +24,7 @@ export default async function SettingsPage() {
         <h1 className="mt-3 text-2xl font-bold tracking-tight">
           Command channels
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="text-muted-foreground mt-1 text-sm">
           Connect Telegram or WhatsApp to command your inbox from chat.
         </p>
       </header>
@@ -32,8 +34,10 @@ export default async function SettingsPage() {
         <SectionLabel index={2} total={6}>
           Settings
         </SectionLabel>
-        <h2 className="mt-3 text-2xl font-bold tracking-tight">Writing style</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <h2 className="mt-3 text-2xl font-bold tracking-tight">
+          Writing style
+        </h2>
+        <p className="text-muted-foreground mt-1 text-sm">
           AI drafts mimic your voice using samples from your sent mail.
         </p>
       </header>
@@ -46,7 +50,7 @@ export default async function SettingsPage() {
         <h2 className="mt-3 text-2xl font-bold tracking-tight">
           Learned triage
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="text-muted-foreground mt-1 text-sm">
           Senders Hedwigs has learned to prioritise or mute for you.
         </p>
       </header>

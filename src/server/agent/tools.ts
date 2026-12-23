@@ -1,20 +1,36 @@
 import "server-only";
 
+import {
+  goalInput,
+  jobLink,
+  parseJobLink,
+  publicRepoFromUrl,
+} from "@/lib/goal";
+import { schedule } from "./goals";
+import { propose } from "./approval";
+import { workspaceReaders } from "./workspace-readers";
+import { pinnedMailbox } from "./read-grants";
+import { gateTools } from "./policy";
 import { tool } from "ai";
 import { z } from "zod";
 
 import type { Prisma } from "../../../generated/prisma";
-import { env } from "@/env";
 import { db } from "@/server/db";
-import { getTenant, getOrgTenant, isConnected, type TenantRef } from "@/server/corsair";
+import {
+  getTenant,
+  getOrgTenant,
+  isConnected,
+  type TenantRef,
+} from "@/server/corsair";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
 import { resolveTaskProvider } from "@/server/tasks/provider";
 import { resolveSchedulingProvider } from "@/server/scheduling/provider";
 import { resolveSupportProvider } from "@/server/support/provider";
-import { availableMeetingProviders, resolveZoomMeeting } from "@/server/meetings/provider";
+import { availableMeetingProviders } from "@/server/meetings/provider";
 import { getMembership } from "@/server/authz";
 import { normalizeEvent, type RawCalEvent } from "@/server/calendar";
+import { aiAvailable } from "@/server/models";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
 import { resolveThreadSummary } from "@/server/summary";
 import {
@@ -39,37 +55,46 @@ import {
   type PendingKind,
 } from "./pending";
 
-/** Inserts a pending action and returns the message the model should relay. */
-async function createPending(
-  userId: string,
-  channel: string,
-  kind: PendingKind,
-  payload: Record<string, unknown>,
-): Promise<string> {
-  await db.user.upsert({
-    where: { id: userId },
-    create: { id: userId },
-    update: {},
-  });
-  await db.pendingAction.create({
-    data: {
-      userId,
-      channel,
-      kind,
-      draftPayload: payload as Prisma.InputJsonValue,
-      corsairOperationPath: OPERATION_PATH[kind],
-      status: "pending",
-    },
-  });
-  const summary = summarizePendingAction(kind, payload);
-  return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
-}
-
 export function buildAgentTools(
   userId: string,
   channel = "web",
   orgId: string | null = null,
+  conversationId?: string,
+  readOnly = false,
+  onDraft?: (id: string) => void,
+  timeZone = "UTC",
+  request = "",
+  accounts?: Record<string, string>,
 ) {
+  /** Inserts a pending action and returns the message the model should relay. */
+  async function createPending(
+    userId: string,
+    channel: string,
+    kind: PendingKind,
+    payload: Record<string, unknown>,
+  ): Promise<string> {
+    await db.user.upsert({
+      where: { id: userId },
+      create: { id: userId },
+      update: {},
+    });
+    const action = await propose({
+      conversationId,
+      workspace: orgId,
+      data: {
+        userId,
+        channel,
+        kind,
+        draftPayload: payload as Prisma.InputJsonValue,
+        corsairOperationPath: OPERATION_PATH[kind],
+        status: "pending",
+      },
+    });
+    onDraft?.(action.id);
+    const summary = summarizePendingAction(kind, payload);
+    return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
+  }
+
   const tenant = getTenant(userId);
   const ref: TenantRef = { kind: "user", userId };
 
@@ -90,7 +115,53 @@ export function buildAgentTools(
     return { ok: true, orgId };
   };
 
-  return {
+  let proposed = false;
+  const tools = {
+    ...workspaceReaders(tenant, request),
+    proposeGoal: tool({
+      description:
+        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, a daily public GitHub release watch, or a job monitor for an explicit Greenhouse, Lever or EU Lever link. The user activates it in Automations.",
+      inputSchema: goalInput,
+      execute: async (args) => {
+        if (proposed) return "One proposal per turn.";
+        if (args.kind === "opening") {
+          const target = jobLink(args.board, args.company, args.jobId);
+          if (
+            !target ||
+            !request.split(/\s+/).some((word) => {
+              const job = parseJobLink(word);
+              return (
+                job && jobLink(job.board, job.company, job.jobId) === target
+              );
+            })
+          )
+            return "Ask for the full Greenhouse or Lever job link.";
+        }
+        if (
+          args.kind === "document" &&
+          (!args.documentId ||
+            !request.split(/[^a-zA-Z0-9_-]/).includes(args.documentId) ||
+            (args.phrase &&
+              !request.toLowerCase().includes(args.phrase.toLowerCase())))
+        )
+          return "Ask for the exact Google Doc link and optional phrase.";
+        if (
+          args.kind === "release" &&
+          (!args.repository ||
+            !request
+              .split(/\s+/)
+              .some((word) => publicRepoFromUrl(word) === args.repository))
+        )
+          return "Ask for the exact public GitHub repository URL.";
+        proposed = true;
+        await schedule(
+          { userId, workspace: orgId, conversationId, timeZone },
+          args,
+          true,
+        );
+        return "Awaiting activation in Automations. No monitoring until confirmed.";
+      },
+    }),
     // ── Read-only (pass through) ──────────────────────────────────────────
     listThreads: tool({
       description: "List recent email threads. Optional Gmail search query.",
@@ -99,7 +170,10 @@ export function buildAgentTools(
       }),
       execute: async ({ query }) => {
         try {
-          const provider = getMailProvider(await resolveMailPlugin(ref), ref);
+          const provider = getMailProvider(
+            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
+            ref,
+          );
           const items = await provider.listThreads(query ?? "in:inbox", 10);
           return items.map((i) => ({
             threadId: i.threadId,
@@ -119,7 +193,10 @@ export function buildAgentTools(
       inputSchema: z.object({ threadId: z.string() }),
       execute: async ({ threadId }) => {
         try {
-          const provider = getMailProvider(await resolveMailPlugin(ref), ref);
+          const provider = getMailProvider(
+            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
+            ref,
+          );
           const detail = await provider.getThreadDetail(threadId);
           return {
             subject: detail.subject,
@@ -171,7 +248,10 @@ export function buildAgentTools(
       inputSchema: z.object({ threadId: z.string() }),
       execute: async ({ threadId }) => {
         try {
-          const provider = getMailProvider(await resolveMailPlugin(ref), ref);
+          const provider = getMailProvider(
+            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
+            ref,
+          );
           const detail = await provider.getThreadDetail(threadId);
           const resolved = await resolveThreadSummary({
             userId,
@@ -198,7 +278,7 @@ export function buildAgentTools(
         limit: z.number().min(1).max(20).default(10),
       }),
       execute: async ({ query, limit }) => {
-        if (!env.OPENAI_API_KEY) return { error: "search-unavailable" };
+        if (!aiAvailable) return { error: "search-unavailable" };
         const owner = ownerForContext(userId, null);
         try {
           await assertWithinLimit(owner, userId, "embedding");
@@ -217,6 +297,9 @@ export function buildAgentTools(
                  1 - (embedding <=> ${literal}::public.vector) AS score
           FROM email_embeddings
           WHERE user_id = ${userId} AND embedding IS NOT NULL
+          AND EXISTS(SELECT 1 FROM corsair_entities ce JOIN corsair_accounts ca ON ca.id=ce.account_id
+            JOIN corsair_integrations ci ON ci.id=ca.integration_id
+            WHERE ce.id=email_embeddings.corsair_entity_id AND ca.tenant_id=${userId} AND ci.name='gmail')
           ORDER BY embedding <=> ${literal}::public.vector
           LIMIT ${limit}`;
         return rows.map((r) => ({
@@ -328,7 +411,13 @@ export function buildAgentTools(
           const res = await orgTenant.hubspot.api.contacts.search({
             query: email,
             limit: 1,
-            properties: ["email", "firstname", "lastname", "company", "lifecyclestage"],
+            properties: [
+              "email",
+              "firstname",
+              "lastname",
+              "company",
+              "lifecyclestage",
+            ],
           });
           const contact = (res as { results?: Record<string, unknown>[] })
             .results?.[0];
@@ -564,34 +653,6 @@ export function buildAgentTools(
       execute: () => availableMeetingProviders(userId, orgId),
     }),
 
-    createZoomMeeting: tool({
-      description:
-        "Create a Zoom meeting immediately. Returns the join link and passcode. Use this if the user wants the Zoom link right now to share, or if you need to include the Zoom link/passcode in a drafted email or other integration before the calendar event is approved.",
-      inputSchema: z.object({
-        topic: z.string().describe("Meeting topic/title"),
-        startTime: z.string().describe("ISO start time"),
-        durationMinutes: z.number().int().min(15).max(1440).default(30),
-      }),
-      execute: async ({ topic, startTime, durationMinutes }) => {
-        const resolved = await resolveZoomMeeting(userId);
-        if (!resolved.ok) return { error: "not-connected", plugin: "zoom" };
-        try {
-          const meeting = await resolved.create({
-            topic,
-            startTime,
-            durationMinutes,
-          });
-          return {
-            success: true,
-            joinUrl: meeting.joinUrl,
-            password: meeting.password,
-          };
-        } catch (err) {
-          return { error: err instanceof Error ? err.message : String(err) };
-        }
-      },
-    }),
-
     // ── Scheduling links (Cal.com / Calendly) ─────────────────────────────
     schedulingListEventTypes: tool({
       description:
@@ -601,11 +662,15 @@ export function buildAgentTools(
       }),
       execute: async ({ provider }) => {
         const resolved = await resolveSchedulingProvider(userId, provider);
-        if (!resolved.ok) return { error: "not-connected", plugin: "scheduling" };
+        if (!resolved.ok)
+          return { error: "not-connected", plugin: "scheduling" };
         try {
           const res = await resolved.provider.listEventTypes();
           if (!res.ok)
-            return { error: "listing-unsupported", plugin: resolved.provider.app };
+            return {
+              error: "listing-unsupported",
+              plugin: resolved.provider.app,
+            };
           return { provider: resolved.provider.app, links: res.links };
         } catch (err) {
           return { error: err instanceof Error ? err.message : String(err) };
@@ -622,11 +687,15 @@ export function buildAgentTools(
       }),
       execute: async ({ eventTypeId, provider }) => {
         const resolved = await resolveSchedulingProvider(userId, provider);
-        if (!resolved.ok) return { error: "not-connected", plugin: "scheduling" };
+        if (!resolved.ok)
+          return { error: "not-connected", plugin: "scheduling" };
         try {
           const res = await resolved.provider.listEventTypes();
           if (!res.ok)
-            return { error: "listing-unsupported", plugin: resolved.provider.app };
+            return {
+              error: "listing-unsupported",
+              plugin: resolved.provider.app,
+            };
           const link = res.links.find((l) => l.eventTypeId === eventTypeId);
           if (!link) return { error: "not-found" };
           return { url: link.url, name: link.name };
@@ -638,12 +707,22 @@ export function buildAgentTools(
 
     // ── Tasks (Todoist / Asana / Phase-2 providers) ───────────────────────
     taskListProjects: tool({
-      description: "List projects in the user's connected task app (Todoist/Asana).",
+      description:
+        "List projects in the user's connected task app (Todoist/Asana).",
       inputSchema: z.object({
         provider: z.enum(["todoist", "asana"]).optional(),
       }),
       execute: async ({ provider }) => {
-        const resolved = await resolveTaskProvider(userId, provider);
+        const requested = accounts
+          ? accounts.asana
+            ? "asana"
+            : "todoist"
+          : provider;
+        if (accounts && provider && requested !== provider)
+          return { error: "Unapproved task app" };
+        const resolved = await resolveTaskProvider(userId, requested);
+        if (resolved.ok && accounts && resolved.provider.app !== requested)
+          return { error: "Task app changed" };
         if (!resolved.ok) return { error: "not-connected", plugin: "tasks" };
         try {
           return {
@@ -693,7 +772,8 @@ export function buildAgentTools(
     }),
 
     firefliesGetTranscript: tool({
-      description: "Get a Fireflies transcript by id (title, attendees, sentences).",
+      description:
+        "Get a Fireflies transcript by id (title, attendees, sentences).",
       inputSchema: z.object({ meetingId: z.string().min(1) }),
       execute: async ({ meetingId }) => {
         if (!(await isConnected(ref, "fireflies")))
@@ -711,7 +791,8 @@ export function buildAgentTools(
 
     // ── Support desk (Zendesk / Intercom) ─────────────────────────────────
     supportFindTicket: tool({
-      description: "Find support tickets for a requester email (org Zendesk/Intercom).",
+      description:
+        "Find support tickets for a requester email (org Zendesk/Intercom).",
       inputSchema: z.object({ email: z.string().email() }),
       execute: async ({ email }) => {
         const gate = await orgGate("support");
@@ -730,7 +811,8 @@ export function buildAgentTools(
     }),
 
     supportTicketContext: tool({
-      description: "Get a support ticket's status, priority, assignee, last update.",
+      description:
+        "Get a support ticket's status, priority, assignee, last update.",
       inputSchema: z.object({ ticketId: z.string().min(1) }),
       execute: async ({ ticketId }) => {
         const gate = await orgGate("support");
@@ -804,4 +886,5 @@ export function buildAgentTools(
       },
     }),
   };
+  return gateTools(tools, userId, orgId, readOnly, accounts);
 }

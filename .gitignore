@@ -269,3 +269,5 @@ upgrade_all.ts
 /.clerk/
 scratch.js
 env-prod.txt
+
+/generated/prisma/libquery_engine-*.so.node

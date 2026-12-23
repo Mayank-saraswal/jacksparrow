@@ -1,0 +1,252 @@
+import { build } from "vite";
+import { chromium } from "playwright";
+import { resolve } from "node:path";
+import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
+import assert from "node:assert/strict";
+const stub = resolve("tests/browser-stubs.jsx");
+const output = await build({
+  configFile: false,
+  oxc: { jsx: { runtime: "automatic" } },
+  publicDir: false,
+  logLevel: "error",
+  resolve: {
+    alias: [
+      ...[
+        "next/link",
+        "next/image",
+        "next/navigation",
+        "@clerk/nextjs",
+        "@/trpc/react",
+        "@/hooks/use-realtime-sync",
+      ].map((find) => ({ find, replacement: stub })),
+      { find: "@", replacement: resolve("src") },
+    ],
+  },
+  build: {
+    write: false,
+    rollupOptions: { input: "tests/browser.jsx" },
+    cssCodeSplit: false,
+  },
+});
+const js = output.output.find((x) => x.type === "chunk").code;
+const styles = output.output.find((x) => x.fileName.endsWith(".css")).source;
+const browser = await chromium.launch({
+  executablePath:
+    process.env.CHROMIUM_PATH ??
+    (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+});
+const dir = "docs/screens";
+mkdirSync(dir, { recursive: true });
+try {
+  for (const [width, height, name] of [
+    [1366, 850, "desktop"],
+    [390, 844, "mobile"],
+  ]) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      timezoneId: "UTC",
+    });
+    page.setDefaultTimeout(5500);
+    await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
+    const failures = [];
+    page.on("pageerror", (error) => failures.push(error.message));
+    await page.route("**/*", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/chat")
+        return route.fulfill({
+          body: "Reminder set for Dec 18, 2026, 9:00 AM (UTC).",
+          headers: { "x-conversation-id": "fixture" },
+        });
+      if (path === "/app.js")
+        return route.fulfill({ contentType: "text/javascript", body: js });
+      if (/^\/(fonts|logo|images)\/[a-zA-Z0-9._-]+$/.test(path)) {
+        const mime = {
+          svg: "image/svg+xml",
+          png: "image/png",
+          webp: "image/webp",
+          woff2: "font/woff2",
+        }[path.split(".").pop()];
+        return route.fulfill({
+          contentType: mime,
+          body: readFileSync("public" + path),
+        });
+      }
+      return route.fulfill({
+        contentType: "text/html",
+        body:
+          "<!doctype html><meta charset=utf-8><style>" +
+          styles +
+          '</style><div id="root"></div><script type="module" src="/app.js"></script>',
+      });
+    });
+    const capture = async (key) => {
+      await page.evaluate(() => document.fonts.ready);
+      assert(
+        await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+      );
+      await page.screenshot({ path: dir + "/" + name + "-" + key + ".png" });
+    };
+    await page.goto("http://fixture.test/");
+    await page.getByRole("heading", { name: /Your day/ }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await capture("landing");
+    if (width < 600) {
+      await page.getByLabel("Open menu").click();
+      await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();
+      await capture("menu");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") === "Open menu",
+      );
+      await page.getByLabel("Open menu").click();
+      await page
+        .getByRole("dialog")
+        .getByRole("link", { name: "Pricing" })
+        .click();
+      await page.waitForURL("**/#pricing");
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    const follow = page.getByRole("tab", { name: "Follow up", exact: true });
+    await follow.click();
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("tabpanel", { name: "Review a draft" }).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await page.getByRole("tabpanel", { name: "Follow up" }).waitFor();
+    await page.getByText("Gmail reply watch", { exact: true }).waitFor();
+    await page
+      .getByRole("tabpanel", { name: "Follow up" })
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await capture("examples");
+    if (width < 600) {
+      await page.setViewportSize({ width: 320, height: 660 });
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.documentElement.classList.add("dark");
+      });
+      await capture("narrow-dark");
+      await page.getByLabel("Open menu").click();
+      await page
+        .getByRole("dialog")
+        .getByRole("link", { name: "Get started" })
+        .waitFor();
+      await page.getByLabel("Close menu").click();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await page.evaluate(() =>
+        document.documentElement.classList.remove("dark"),
+      );
+      await page.setViewportSize({ width, height });
+    }
+    await page.getByText("How do I manage personal information?").click();
+    assert.equal(await page.locator("details[open]").count(), 1);
+    await page.goto("http://fixture.test/?signed");
+    await page.getByRole("button", { name: "Plan my day" }).click();
+    await page.getByLabel("Ask Hedwigs").fill("Check my personal notes");
+    await page.getByLabel("Continue to chat").click();
+    await page.waitForURL("http://fixture.test/dashboard");
+    await page.getByLabel("Message Hedwigs").waitFor();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("textarea")?.value === "Check my personal notes",
+    );
+    await page.reload();
+    await page.getByText("Hello, Mayank.").waitFor();
+    assert.equal(await page.getByLabel("Message Hedwigs").inputValue(), "");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    console.log(
+      name,
+      "landing, main menu, keyboard tabs, FAQ and one-time private chat draft passed",
+    );
+    await page.goto("http://fixture.test/dashboard");
+    await page.getByText("Hello, Mayank.").waitFor();
+    await capture("chat");
+    await page.getByRole("button", { name: "Remind me" }).click();
+    await page.getByLabel("Message Hedwigs").pressSequentially("call Mia");
+    await page.keyboard.press("Enter");
+    await page.getByText(/Reminder set for/).waitFor();
+    if (width < 600) await page.getByLabel("Menu").click();
+    await page.getByText("Subscriptions", { exact: true }).click();
+    await page.getByText("$58.97").waitFor();
+    await capture("calendar");
+    // Optionally sample the native CSS flip at 30 fps for the demo.
+    const frames = width < 600 && process.env.CALENDAR_FRAMES;
+    let index = 0;
+    const record = async (seconds) => {
+      const png = await page.screenshot();
+      for (let n = 0; n < seconds * 30; n++)
+        writeFileSync(
+          frames + "/" + String(index++).padStart(3, "0") + ".png",
+          png,
+        );
+    };
+    if (frames) {
+      mkdirSync(frames, { recursive: true });
+      await page.addStyleTag({
+        content: ".flip {animation-play-state: paused !important}",
+      });
+      await record(1);
+    }
+    async function finishTurn() {
+      if (frames) {
+        const flip = page.locator(".flip");
+        for (let frame = 0; frame < 19; frame++) {
+          await flip.evaluate((el, i) => {
+            el.getAnimations()[0].currentTime = (i * 1000) / 30;
+          }, frame);
+          await record(1 / 30);
+        }
+        await flip.evaluate((el) => el.getAnimations()[0].finish());
+      }
+      await page.locator(".flip").waitFor({ state: "detached" });
+    }
+    await page.getByLabel("Next month").first().click();
+    await page.getByText("$73.96").waitFor();
+    await finishTurn();
+    await page.getByText("January", { exact: false }).first().waitFor();
+    if (frames) await record(1.5);
+    await page.getByLabel("Previous month").first().click();
+    await page.getByText("$58.97").waitFor();
+    await finishTurn();
+    if (frames) await record(1.2);
+    await page.getByLabel("Sort renewals").selectOption("amount");
+    await page.getByText("Add subscription").click();
+    await page.getByLabel("Service name").fill("Test");
+    await page.goto("http://fixture.test/automations");
+    await page.getByText("New automation").click();
+    await page.getByRole("button", { name: "Email reply" }).click();
+    await page.getByLabel("What should I track?").fill("Interview with Maya");
+    await page
+      .getByLabel("Gmail thread link")
+      .fill("https://mail.google.com/mail/u/0/#inbox/thread");
+    await capture("automations");
+    await page.getByRole("button", { name: "Job opening" }).click();
+    await page.getByLabel("Greenhouse or Lever job link").waitFor();
+    await page.getByRole("button", { name: "Google Doc", exact: true }).click();
+    await page.getByLabel("What should I track?").fill("Launch plan sign-off");
+    await page
+      .getByLabel("Google Doc link")
+      .fill("https://docs.google.com/document/d/example_plan/edit");
+    await page
+      .getByLabel("Stop when this phrase appears")
+      .fill("Ready for review");
+    await capture("document-watch");
+    await page.getByRole("button", { name: "GitHub release" }).click();
+    await page
+      .getByLabel("Public GitHub repository link")
+      .fill("https://github.com/sample/project");
+    await page.goto("http://fixture.test/activity");
+    await page.getByRole("button", { name: "Approve" }).waitFor();
+    if (width > 600) await page.getByLabel("Toggle theme").first().click();
+    await page.getByText("Review the launch plan").waitFor();
+    await capture("activity");
+    console.log(
+      name,
+      "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed",
+    );
+    assert.deepEqual(failures, []);
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,51 @@
+import { db } from "@/server/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+let probe: Promise<boolean> | undefined;
+let nextCheck = 0;
+
+// Coalesce load balancer probes. No account data, error text, third-party
+// API calls, or changes to the database. Require both assistant migrations.
+async function ready() {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const rows = await Promise.race([
+      db.$queryRaw<{ ready: boolean }[]>`
+        SELECT
+          EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='assistant_events' AND column_name='delivery')
+          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
+            AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))
+          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='immutable_review'
+            AND tgrelid='public.pending_actions'::regclass AND tgenabled IN ('O','A'))
+          AS ready`,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(Error("timeout")), 5000);
+      }),
+    ]);
+    return rows[0]?.ready === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+    nextCheck = Date.now() + 5000;
+  }
+}
+
+export async function GET() {
+  if (!probe || Date.now() >= nextCheck) {
+    nextCheck = Infinity;
+    probe = ready();
+  }
+  const ok = await probe;
+  return Response.json(
+    { ok },
+    {
+      status: ok ? 200 : 503,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
+}

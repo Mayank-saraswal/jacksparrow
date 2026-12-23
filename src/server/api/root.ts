@@ -1,3 +1,4 @@
+import { assistantRouter } from "./routers/assistant";
 import { billingRouter } from "@/server/api/routers/billing";
 import { calendarRouter } from "@/server/api/routers/calendar";
 import { chatRouter } from "@/server/api/routers/chat";
@@ -19,6 +20,7 @@ import { analyticsRouter } from "@/server/api/routers/analytics";
 import { auditLogRouter } from "@/server/api/routers/auditLog";
 import { retentionRouter } from "@/server/api/routers/retention";
 import { ssoRouter } from "@/server/api/routers/sso";
+import { feedRouter } from "@/server/api/routers/feed";
 import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
 
 /**
@@ -27,6 +29,7 @@ import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
  * All routers added in /api/routers should be manually added here.
  */
 export const appRouter = createTRPCRouter({
+  assistant: assistantRouter,
   integrations: integrationsRouter,
   inbox: inboxRouter,
   calendar: calendarRouter,
@@ -47,6 +50,7 @@ export const appRouter = createTRPCRouter({
   auditLog: auditLogRouter,
   retention: retentionRouter,
   sso: ssoRouter,
+  feed: feedRouter,
   chat: chatRouter,
 });
 

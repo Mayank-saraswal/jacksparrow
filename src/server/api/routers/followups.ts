@@ -1,3 +1,4 @@
+import { propose } from "@/server/agent/approval";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -147,7 +148,8 @@ export const followupsRouter = createTRPCRouter({
         "Thanks!",
       ].join("\n");
 
-      const action = await ctx.db.pendingAction.create({
+      const action = await propose({
+        workspace: ctx.orgId,
         data: {
           userId: ctx.userId,
           channel: "web",

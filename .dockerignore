@@ -12,3 +12,11 @@ dist
 scripts/create-zoom-patch.mjs
 # We will NOT ignore patches/ here, but we can ignore specific unnecessary scripts.
 # Wait, let's keep patches/ enabled.
+
+.env*
+generated
+*.tsbuildinfo
+docs/screens
+
+mobile
+tests

@@ -1,245 +1,317 @@
 "use client";
-
-import * as React from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ArrowUp,
-  Code,
-  PenNib,
-  GraduationCap,
-  Coffee,
+  Paperclip,
+  X,
+  SunHorizon,
+  BellSimple,
+  EnvelopeSimple,
+  ArrowUpRight,
 } from "@phosphor-icons/react";
-
-import { cn } from "@/lib/utils";
+import Link from "next/link";
+import Markdown from "react-markdown";
+import gfm from "remark-gfm";
+import { api } from "@/trpc/react";
+import Image from "next/image";
+import { takeLandingDraft } from "@/lib/landing-draft";
+import { Reviews } from "@/app/_components/review";
 
 interface Msg {
   role: "user" | "assistant";
   content: string;
 }
+const suggestions = [
+  [
+    SunHorizon,
+    "Plan my day",
+    "Plan my day around my calendar and flag time-sensitive email.",
+  ],
+  [
+    EnvelopeSimple,
+    "Catch me up",
+    "Summarize important unread emails and show what needs my attention.",
+  ],
+  [BellSimple, "Remind me", "Remind me tomorrow morning to "],
+] as const;
 
-const SUGGESTIONS = [
-  { icon: Code, label: "Summarize my inbox", prompt: "Summarize the most important unread emails in my inbox." },
-  { icon: PenNib, label: "Draft a reply", prompt: "Draft a polite reply to the latest email that needs a response." },
-  { icon: GraduationCap, label: "Plan my day", prompt: "Look at my calendar and emails and plan my day so I can finish early." },
-  { icon: Coffee, label: "Schedule a meeting", prompt: "Schedule a 30-minute meeting with my last email contact for tomorrow morning." },
-];
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 12) return "Morning";
-  if (h < 18) return "Afternoon";
-  return "Evening";
-}
-
-import { api } from "@/trpc/react";
-import { useAuth } from "@clerk/nextjs";
-
-export function DashboardChat({ 
-  firstName, 
-  initialMessages = [], 
-  conversationId: initialConversationId 
-}: { 
+export function DashboardChat({
+  firstName,
+  initialMessages = [],
+  conversationId: initial,
+}: {
   firstName: string;
   initialMessages?: Msg[];
   conversationId?: string;
 }) {
+  const [messages, setMessages] = useState(initialMessages);
+  const [thread, setThread] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState("");
+  const [file, setFile] = useState<{ name: string; text: string }>();
+  const [error, setError] = useState("");
+  const end = useRef<HTMLDivElement>(null),
+    ta = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (initial) return;
+    const draft = takeLandingDraft();
+    if (draft) {
+      setInput(draft);
+      ta.current?.focus();
+    }
+  }, [initial]);
   const utils = api.useUtils();
-  const { orgId } = useAuth();
-  const [messages, setMessages] = React.useState<Msg[]>(initialMessages);
-  const [conversationId, setConversationId] = React.useState<string | undefined>(initialConversationId);
-  const [input, setInput] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const scrollRef = React.useRef<HTMLDivElement>(null);
-  const taRef = React.useRef<HTMLTextAreaElement>(null);
-
-  React.useEffect(() => {
-    scrollRef.current?.scrollTo({
-      top: scrollRef.current.scrollHeight,
-      behavior: "smooth",
-    });
+  const feed = api.assistant.list.useQuery();
+  const history = api.chat.getConversation.useQuery(
+    { conversationId: thread ?? "" },
+    { enabled: Boolean(thread) && !busy },
+  );
+  useEffect(() => {
+    if (!busy && history.data && history.data.messages.length > messages.length)
+      setMessages(history.data.messages as Msg[]);
+  }, [history.data, busy, messages.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
   }, [messages]);
-
-  const send = async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    setInput("");
-    const next: Msg[] = [...messages, { role: "user", content: trimmed }];
-    setMessages([...next, { role: "assistant", content: "" }]);
+  const empty = !messages.length;
+  const tasks = feed.data?.tasks ?? [];
+  const updates =
+    feed.data?.prefs?.notify === false ? [] : (feed.data?.events ?? []);
+  const working = tasks.filter((t) =>
+    ["running", "queued", "verifying"].includes(t.state),
+  ).length;
+  const waiting = tasks.filter((t) => t.state === "waiting_for_approval");
+  async function send() {
+    const content = input.trim();
+    if (!content || busy) return;
+    const user: Msg = { role: "user", content };
+    const next = [...messages, user];
     setBusy(true);
-
+    setError("");
+    setInput("");
+    setMessages([...next, { role: "assistant", content: "" }]);
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          messages: next, 
-          conversationId,
-          orgId,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        body: JSON.stringify({
+          messages: [user],
+          attachment: file?.text,
+          conversationId: thread,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
-      if (!res.ok || !res.body) throw new Error(await res.text());
-
-      const newConvId = res.headers.get("x-conversation-id");
-      if (newConvId && newConvId !== conversationId) {
-        setConversationId(newConvId);
-        window.history.replaceState({}, "", `/dashboard/c/${newConvId}`);
-        void utils.chat.getConversations.invalidate();
+      if (!res.ok || !res.body) throw Error("Request failed");
+      const id = res.headers.get("x-conversation-id");
+      if (id && !thread) {
+        setThread(id);
+        window.history.replaceState({}, "", "/dashboard/c/" + id);
       }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let acc = "";
+      setFile(undefined);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let answer = "";
       for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        acc += decoder.decode(value, { stream: true });
-        setMessages((m) => {
-          const copy = [...m];
-          copy[copy.length - 1] = { role: "assistant", content: acc };
-          return copy;
-        });
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        answer += chunk.value;
+        setMessages([...next, { role: "assistant", content: answer }]);
       }
-    } catch (err) {
-      setMessages((m) => {
-        const copy = [...m];
-        copy[copy.length - 1] = {
-          role: "assistant",
-          content: `Error: ${err instanceof Error ? err.message : String(err)}`,
-        };
-        return copy;
-      });
+      if (!answer) throw Error("No response");
+    } catch {
+      setError("Couldn’t confirm a result. Check Activity before retrying.");
+      setMessages(next);
+      setInput(content);
     } finally {
       setBusy(false);
+      void utils.chat.invalidate();
+      void utils.assistant.list.invalidate();
+      void utils.pending.invalidate();
     }
-  };
-
-  const empty = messages.length === 0;
-
+  }
   return (
-    <div id="tour-chat" className="flex h-full flex-col">
-      {empty ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-4">
-          <div className="mb-8 flex items-center text-2xl font-medium tracking-tight sm:text-3xl">
-            {greeting()}, {firstName}
-          </div>
-          <Composer
-            input={input}
-            setInput={setInput}
-            busy={busy}
-            onSend={() => void send(input)}
-            taRef={taRef}
-            big
-          />
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            {SUGGESTIONS.map((s) => {
-              const Icon = s.icon;
-              return (
-                <button
-                  key={s.label}
-                  type="button"
-                  onClick={() => void send(s.prompt)}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground transition hover:border-foreground/20 hover:text-foreground disabled:opacity-50"
-                >
-                  <Icon className="size-3.5" />
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        <>
-          <div
-            ref={scrollRef}
-            className="flex-1 space-y-4 overflow-y-auto px-4 py-6"
-          >
-            <div className="mx-auto max-w-2xl space-y-4">
-              {messages.map((m, i) => (
+    <main id="tour-chat" className="flex h-full min-h-0 flex-col">
+      <header className="text-muted-foreground flex items-center justify-between px-5 py-3 text-xs md:px-8 md:py-5">
+        <span>{empty ? "New chat" : "Conversation"}</span>
+        <Link href="/activity" className="flex items-center gap-2">
+          {!!working && (
+            <span className="bg-primary size-2 animate-pulse rounded-full" />
+          )}
+          {working
+            ? working + " working"
+            : waiting.length
+              ? waiting.length + " to review"
+              : "Activity"}
+          <ArrowUpRight size={14} />
+        </Link>
+      </header>
+      {!empty && (
+        <div className="min-h-0 flex-1 overflow-y-auto px-5">
+          <div className="mx-auto max-w-2xl py-4">
+            {messages.map((m, i) =>
+              m.role === "user" ? (
                 <div
                   key={i}
-                  className={cn(
-                    "flex",
-                    m.role === "user" ? "justify-end" : "justify-start",
-                  )}
+                  className="bg-muted my-6 ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md px-5 py-3 [overflow-wrap:anywhere] whitespace-pre-wrap"
                 >
-                  <div
-                    className={cn(
-                      "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap",
-                      m.role === "user"
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border bg-card text-foreground",
-                    )}
-                  >
-                    {m.content || (busy ? "…" : "")}
-                  </div>
+                  {m.content}
                 </div>
+              ) : (
+                <div key={i} className="prose-answer mb-7 text-[15px]">
+                  {m.content ? (
+                    <Markdown
+                      remarkPlugins={[gfm]}
+                      components={{
+                        img: ({ alt }) => <span>{alt}</span>,
+                        a: ({ href, children }) => (
+                          <a href={href} target="_blank" rel="noreferrer">
+                            {children}
+                          </a>
+                        ),
+                      }}
+                    >
+                      {m.content}
+                    </Markdown>
+                  ) : (
+                    <span
+                      role="status"
+                      className="text-muted-foreground animate-pulse"
+                    >
+                      Thinking…
+                    </span>
+                  )}
+                </div>
+              ),
+            )}
+            <Reviews conversationId={thread} />
+            {waiting.some(
+              (t) => t.kind !== "approval" && t.conversationId === thread,
+            ) && (
+              <Link href="/automations" className="text-primary">
+                Review automation →
+              </Link>
+            )}
+            <div ref={end} />
+          </div>
+        </div>
+      )}
+      <div
+        className={
+          empty
+            ? "flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-5 pb-[9vh]"
+            : "px-4 pb-5"
+        }
+      >
+        {empty && (
+          <>
+            <Image
+              src="/logo/hedwigs.svg"
+              className="mb-4 drop-shadow-md"
+              width={94}
+              height={75}
+              alt=""
+              unoptimized
+            />
+            <h1 className="mb-8 text-center font-serif text-4xl tracking-[-.045em] sm:text-5xl">
+              Hello, {firstName}.
+            </h1>
+          </>
+        )}
+        <div className="mx-auto w-full max-w-2xl">
+          {!!error && (
+            <p role="alert" className="text-destructive mb-2 text-sm">
+              {error}
+            </p>
+          )}
+          <div className="border-foreground/15 bg-card focus-within:border-foreground/30 rounded-[26px] border p-3 shadow-[0_8px_36px_-15px_#432e151f,0_2px_6px_#20150308]">
+            {file && (
+              <button
+                className="bg-muted flex items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                onClick={() => setFile(undefined)}
+              >
+                {file.name}
+                <X />
+              </button>
+            )}
+            <textarea
+              ref={ta}
+              aria-label="Message Hedwigs"
+              rows={empty ? 3 : 2}
+              maxLength={16000}
+              value={input}
+              placeholder="Ask anything, or give me something to do…"
+              className="placeholder:text-muted-foreground/80 w-full resize-none bg-transparent px-2 py-1.5 outline-none"
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <div className="flex items-center justify-between">
+              <label className="text-muted-foreground hover:bg-muted relative flex cursor-pointer items-center gap-2 rounded-full p-2 focus-within:ring">
+                <Paperclip size={20} />
+                <input
+                  aria-label="Attach text file"
+                  className="sr-only"
+                  type="file"
+                  accept=".txt,.csv,.md"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!f) return;
+                    if (f.size > 24000 || !/[.](txt|csv|md)$/i.test(f.name)) {
+                      setError("Choose a TXT, Markdown or CSV up to 24 KB.");
+                      return;
+                    }
+                    setError("");
+                    setFile({ name: f.name, text: await f.text() });
+                  }}
+                />
+              </label>
+              <button
+                aria-label="Send"
+                disabled={busy || !input.trim()}
+                onClick={() => void send()}
+                className="bg-foreground text-background grid size-10 place-items-center rounded-full disabled:opacity-30"
+              >
+                <ArrowUp weight="bold" size={20} />
+              </button>
+            </div>
+          </div>
+          {empty && (
+            <div className="mt-5 flex flex-wrap justify-center gap-1.5 sm:gap-2">
+              {suggestions.map(([Icon, label, prompt]) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    setInput(prompt);
+                    ta.current?.focus();
+                  }}
+                  className="hover:bg-muted flex min-h-10 items-center gap-1 rounded-full border px-2 py-2 text-xs sm:gap-2 sm:px-3 sm:text-[13px]"
+                >
+                  <Icon size={16} className="text-primary max-[370px]:hidden" />
+                  {label}
+                </button>
               ))}
             </div>
-          </div>
-          <div className="border-t border-border bg-background/80 px-4 py-3 backdrop-blur">
-            <div className="mx-auto max-w-2xl">
-              <Composer
-                input={input}
-                setInput={setInput}
-                busy={busy}
-                onSend={() => void send(input)}
-                taRef={taRef}
-              />
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Composer({
-  input,
-  setInput,
-  busy,
-  onSend,
-  taRef,
-  big = false,
-}: {
-  input: string;
-  setInput: (v: string) => void;
-  busy: boolean;
-  onSend: () => void;
-  taRef: React.RefObject<HTMLTextAreaElement | null>;
-  big?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "relative w-full rounded-2xl border border-border bg-card shadow-sm focus-within:border-foreground/20",
-        big ? "max-w-2xl" : "",
-      )}
-    >
-      <textarea
-        ref={taRef}
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            onSend();
-          }
-        }}
-        rows={big ? 4 : 2}
-        placeholder="Paste a doc, an email, or a question to get started…"
-        disabled={busy}
-        className="w-full resize-none bg-transparent px-4 py-3 pr-12 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
-      />
-      <button
-        type="button"
-        onClick={onSend}
-        disabled={busy || !input.trim()}
-        aria-label="Send"
-        className="absolute right-2.5 bottom-2.5 inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background transition hover:opacity-90 disabled:opacity-40"
-      >
-        <ArrowUp weight="bold" className="size-4" />
-      </button>
-    </div>
+          )}
+          {empty && !!updates.length && (
+            <Link
+              href="/activity"
+              className="bg-muted/70 mx-auto mt-9 flex max-w-lg items-center gap-3 rounded-xl px-4 py-3 text-sm"
+            >
+              <span className="bg-primary size-2 shrink-0 rounded-full" />
+              <span className="truncate">{updates[0]?.message}</span>
+              <ArrowUpRight className="ml-auto shrink-0" />
+            </Link>
+          )}
+        </div>
+      </div>
+    </main>
   );
 }

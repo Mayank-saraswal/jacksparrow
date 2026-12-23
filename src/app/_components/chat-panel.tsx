@@ -31,6 +31,7 @@ export function ChatPanel({
   onActivity?: () => void;
 }) {
   const { orgId } = useAuth();
+  const thread = React.useRef<string | undefined>(undefined);
   const [messages, setMessages] = React.useState<Msg[]>([]);
   const [input, setInput] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -51,11 +52,17 @@ export function ChatPanel({
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next, orgId }),
+        body: JSON.stringify({
+          messages: next.slice(-1),
+          orgId,
+          conversationId: thread.current,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
       });
       if (!res.ok || !res.body) {
         throw new Error(await res.text());
       }
+      thread.current = res.headers.get("x-conversation-id") ?? undefined;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let acc = "";
@@ -93,7 +100,7 @@ export function ChatPanel({
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {messages.length === 0 && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-muted-foreground text-xs">
               Try: &ldquo;reply to the last email from Sarah saying I&apos;m
               in&rdquo; or &ldquo;schedule a call with bob@x.com Thursday
               9am&rdquo;. I&apos;ll draft it for your approval.
@@ -105,7 +112,7 @@ export function ChatPanel({
               className={cn(
                 "max-w-[85%] rounded-lg px-3 py-2 text-xs whitespace-pre-wrap",
                 m.role === "user"
-                  ? "ml-auto bg-primary text-primary-foreground"
+                  ? "bg-primary text-primary-foreground ml-auto"
                   : "bg-muted text-foreground",
               )}
             >
@@ -114,7 +121,7 @@ export function ChatPanel({
           ))}
         </div>
 
-        <div className="flex items-center gap-2 border-t border-border p-3">
+        <div className="border-border flex items-center gap-2 border-t p-3">
           <Input
             value={input}
             onChange={(e) => setInput(e.target.value)}

@@ -67,7 +67,7 @@ export function createIDBPersister(): Persister {
       } catch (err) {
         // Corrupted or incompatible cache — wipe and start fresh.
         console.warn("[idb-persister] Failed to restore cache, clearing:", err);
-        await del(IDB_KEY).catch(() => {});
+        await del(IDB_KEY).catch(() => undefined);
         return undefined;
       }
     },
@@ -79,7 +79,7 @@ export function createIDBPersister(): Persister {
         writeTimer = null;
       }
       pendingWrite = null;
-      await del(IDB_KEY).catch(() => {});
+      await del(IDB_KEY).catch(() => undefined);
     },
   };
 }

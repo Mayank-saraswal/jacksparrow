@@ -1,11 +1,9 @@
 import "server-only";
 
 import { generateObject } from "ai";
-import { openai } from "@ai-sdk/openai";
 import { z } from "zod";
 
-import { env } from "@/env";
-import { TRIAGE_MODEL } from "@/server/models";
+import { aiAvailable, generationOptions, TRIAGE_MODEL } from "@/server/models";
 import { applyPostRules } from "@/lib/affinity";
 
 export const PRIORITY_LABELS = [
@@ -35,13 +33,13 @@ export interface ClassifyInput {
 /**
  * Classifies an email's priority with a cheap LLM, then applies deterministic
  * affinity post-rules (cap at "low" for strongly-ignored senders, floor at
- * "important" for strongly-engaged ones). Returns null when no OPENAI_API_KEY
+ * "important" for strongly-engaged ones). Returns null when no model key
  * is set so callers can skip scoring.
  */
 export async function classifyEmail(
   input: ClassifyInput,
 ): Promise<{ label: PriorityLabel; reason: string } | null> {
-  if (!env.OPENAI_API_KEY) return null;
+  if (!aiAvailable) return null;
 
   const affinityBlock =
     input.affinity && input.affinity.notes.length > 0
@@ -49,7 +47,7 @@ export async function classifyEmail(
       : [];
 
   const { object } = await generateObject({
-    model: openai(TRIAGE_MODEL),
+    ...generationOptions(TRIAGE_MODEL),
     schema: triageSchema,
     prompt: [
       "Classify the priority of this email for the recipient.",

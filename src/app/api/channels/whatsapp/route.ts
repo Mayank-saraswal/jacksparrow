@@ -5,6 +5,7 @@ import { inngest } from "@/inngest/client";
 import { verifyWhatsappSignature } from "@/server/channels/whatsapp";
 
 interface WhatsappMessage {
+  id?: string;
   from?: string;
   type?: string;
   text?: { body?: string };
@@ -54,12 +55,19 @@ export async function POST(req: NextRequest) {
       const [decision, actionId] = m.interactive.button_reply.id.split(":");
       if (decision && actionId) {
         await inngest.send({
+          id: m.id,
           name: "channel/callback.received",
-          data: { channel: "whatsapp", externalChatId: from, decision, actionId },
+          data: {
+            channel: "whatsapp",
+            externalChatId: from,
+            decision,
+            actionId,
+          },
         });
       }
     } else if (m.type === "text" && m.text?.body) {
       await inngest.send({
+        id: m.id,
         name: "channel/message.received",
         data: { channel: "whatsapp", externalChatId: from, text: m.text.body },
       });

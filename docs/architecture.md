@@ -1,96 +1,98 @@
-# Hedwigs Platform Architecture Documentation
+# Hedwigs architecture
 
-This document outlines the core architecture, data models, and system flows of the Hedwigs platform. It serves as a technical reference for engineers working on the backend, integration engine, and AI systems.
+[Research and decisions](assistant-research.md) · [Connector and hosting review](deployment-research.md) · [Setup and verification](assistant-delivery.md) · [Mobile](../mobile/README.md)
 
-## 1. Core Technology Stack
+Hedwigs has a Next.js Node service, Inngest functions served at `/api/inngest`, Neon-compatible PostgreSQL with pgvector, and browser and Expo clients. Clerk supplies identity. Corsair holds encrypted per-tenant connections. AI SDK uses the [server-side Corsair gateway](vercel-gateway.md) when configured. Direct OpenAI remains an explicit configuration option. Neither client connects directly to PostgreSQL. Supabase Storage is optional for legacy export links. Database and live updates have no Supabase dependency.
 
-- **Framework**: Next.js (App Router)
-- **API Layer**: tRPC for type-safe client/server communication
-- **Database**: PostgreSQL (hosted on Supabase) via Prisma ORM
-- **Authentication**: Clerk (handles user identities, B2B multi-tenancy, and SSO)
-- **Background Jobs**: Inngest (handles reliable cron jobs, webhook ingestion, and AI pipelines)
-- **Realtime**: Supabase Realtime (WebSockets pushing DB changes to the browser)
-- **AI/LLM**: Vercel AI SDK (OpenAI) for embeddings, summaries, and conversational AI.
+```mermaid
+flowchart TD
+ Web[Next.js chat] --> HTTP[Clerk authenticated HTTP and tRPC]
+ Phone[Expo iOS and Android] --> HTTP
+ Linked[Telegram and WhatsApp] --> Channel[Inbound webhook and linked chat]
+ Channel --> Turn
+ HTTP --> Turn[Shared runtime and context]
+ Turn --> Gate[Registered tools and budgets]
+ Gate --> Read[Scoped provider reads]
+ Gate --> Review[Immutable review or monitor proposal]
+ Review --> PG[(Postgres)]
+ Turn --> PG
+ HTTP -->|Decision or change| PG
+ Apps[Corsair webhook] --> Sync[Account check and event matching]
+ Sync --> PG
+ PG -->|Due rows and notification outbox| Jobs[Inngest]
+ Jobs -->|Read only report| Turn
+ Jobs -->|Claim exact approved revision| App[Bound provider]
+ Jobs -->|Results and receipts| PG
+ Jobs -->|Opted in| Linked
+ PG -->|Notification hint| Listener[Direct LISTEN session]
+ Listener -->|Authenticated SSE| Web
+ Listener -->|Authenticated SSE| Phone
+```
 
----
+## Turns and evidence
 
-## 2. System Modules
+* `src/app/api/chat/route.ts` accepts the last user message, optional conversation, time zone and bounded text attachment. It resolves user and workspace on the server. Channel handlers resolve a linked chat, then call the same `turn` in `src/server/agent/runtime.ts`. Clients cannot supply system or assistant history. Personal conversations can be resumed across workspaces. Workspace conversations stay scoped to that workspace.
+* Short English and Hinglish reminder, memory and attention checks take a deterministic path. Tomorrow morning means 09:00 local. Other requests stream, with a stronger model chosen for analytical or long prompts. Extended research language routes to a persistent report with a bounded sequence of source checks. The model can propose other goals, which require activation. Routing uses heuristics and tool choice. There is no general persistent planner for arbitrary dependent subtasks.
+* The runtime uses a six-step limit, ten registered tool calls, 1,800 interactive or 3,600 report output tokens per generation step, and 26 s interactive or 65 s report aborts. Existing plan entitlements also apply. Tool calls have 12 s response limits and no automatic replay. Timeouts stop waiting and may leave an in-flight provider operation running. A report requires a validated complete result, normal finish, no tool errors, and a successful tool result for every explicitly recognized source family. For Workspace files the server builds a source list from validated tool output. The narrative is model text. Read scopes derive from named source families in the originating request. Queued reports bind the selected accounts at creation, recheck them before inference and verify the fingerprint again at the tool gateway. Reports created before this guard may require resubmission. They do not support row-level consent or arbitrary natural-language exclusions.
+* Registry entries in `src/server/agent/policy.ts` wrap the tool definitions and their Zod inputs. Unregistered tools are excluded. The shared output guard accepts bounded JSON records, arrays and strings. Provider-specific adapters perform additional checks. Scope, risk, deadlines, retry and verification metadata describe each operation. Read-only jobs omit draft and automation tools. Specialized issue, support, scheduling and task adapters resolve provider access. External content and memory are untrusted context. Neither can approve a draft.
+* `src/server/agent/context.ts` retrieves bounded recent conversation, a rolling extract of earlier first sentences, personal memory facts and open commitments. Mem0 inference recall requires a key and opt-in. Search uses a user filter. User-owned facts are editable with source, scope and update timestamp. Forgetting removes the local fact only. Original chat records and remote memories have separate lifecycles. Authorized document access uses existing connectors and Gmail pgvector search, with an account join. Text attachments are transient model input. No new cross-connector document index was created.
 
-### 2.1 The Corsair Integration Engine
-Corsair is the internal integration engine responsible for connecting to third-party APIs (Gmail, Slack, Jira, Zendesk, etc.).
+### Recall and connected files
 
-*   **Models**: 
-    *   `CorsairIntegration`: Global definition of a supported app.
-    *   `CorsairAccount`: A user's or organization's connected OAuth credential. Includes an encrypted Data Encryption Key (`dek`).
-    *   `CorsairEntity`: A generic cache of an external object (e.g., an email thread, a Slack message).
-    *   `CorsairEvent`: An audit log of incoming webhooks.
-*   **Webhook Flow**:
-    1. Provider sends a webhook to `/api/webhooks/corsair`.
-    2. Corsair validates the signature and determines the `tenantId`.
-    3. Corsair emits an Inngest event: `corsair/webhook.received`.
-    4. Inngest upserts the `CorsairEntity` and processes AI embeddings/summaries.
+Postgres ranks explicit memories within the signed-in user’s personal scope by matching text or kind, preferences and freshness. Ordinary queries omit unmatched facts. A request for a personal overview can include recent entries and drafting can include style preferences. The maximum is twelve records. Earlier explicit remember commands are filtered from the rolling context. Editing or forgetting the record leaves existing chat content and previous answers intact. A request to skip saved memory suppresses both fact retrieval and optional Mem0 recall for that request.
 
-### 2.2 Real-time Sync Engine
-To avoid constantly querying external APIs (like Gmail) on every page load, the platform uses an asynchronous sync engine.
+Google Drive metadata, Docs plain text and Google Sheets ranges use separate read-only OAuth scopes. A file ID has to appear in the current request or this turn’s Drive results. The SDK can cache retrieved entities. No automatic Drive crawl is scheduled. An explicit document watch reuses AssistantTask. Its scope contains one document, the optional phrase, the account fingerprint, a deduplication key, a daily cadence, an expiry and the last observed text digest. The change detector ignores formatting, whitespace and the initial baseline. Phrase checks stop on the first match. Successful checks use the same version guard and notification transaction as other watches. Provider text is never executed.
 
-*   **Model**: `SyncItem`
-*   **Flow**:
-    1. When an Inngest job finishes processing an external event, it writes a `SyncItem` row.
-    2. `SyncItem` contains list-rendering data (`title`, `snippet`, `fromEmail`, `unread`).
-    3. The browser client subscribes to the `sync_items` table via Supabase Realtime.
-    4. New items are pushed to the UI instantly without manual polling.
+Google Contacts requires an explicit search string in the request and returns up to five name and email matches. The Google Slides reader accepts a selected deck and reads shape text from up to three page positions. Skipped slides and speaker notes are omitted from model output. The provider SDK may retrieve more data to enumerate pages.
 
-### 2.3 The AI Moat (Intelligence Layer)
-The platform derives intelligence from user behavior and incoming data.
+## Data model and ownership
 
-*   **`ThreadSummary`**: Caches LLM-generated summaries, key points, and action items for email threads. Keyed by `entityVersion` to auto-invalidate when new replies arrive.
-*   **`EmailEmbedding`**: `pgvector` embeddings of email content used for semantic search and Retrieval-Augmented Generation (RAG).
-*   **`PriorityScore`**: LLM-assigned triage labels (urgent, important, normal, low) based on thread content and user context.
-*   **`SentMessageSample` & `StyleProfile`**: Extracts samples of emails written by the user to build a persistent "Style Profile". This allows the LLM to draft new emails matching the user's personal voice.
-*   **`SenderAffinity` & `TriageFeedback`**: Tracks which senders the user interacts with (replies, reads, ignores) to dynamically adjust inbox routing.
+| Relation | Semantics |
+|---|---|
+| User, Membership, ChannelLink, LinkCode | Clerk identity, mirrored organization membership, linked destinations and single-use expiring linking codes |
+| CorsairIntegration, CorsairAccount, CorsairEntity, CorsairEvent | App configuration, encrypted tenant account, normalized entity and provider event. User tenants use the Clerk id. Organization tenants have the org prefix. |
+| SyncItem, EmailEmbedding, ThreadSummary, PriorityScore | Fast mailbox rows, 1536-dimensional vectors, versioned summaries and triage. Existing style profiles and sender affinity still power inbox features. |
+| ChatConversation, ChatMessage, AssistantMemory | Workspace, summary and turns, plus editable personal facts, interests, preferences, projects and decisions |
+| AssistantTask | Owner, optional workspace and conversation, goal, kind, validated scope JSON, stop condition, time zone, wake, expiry, pause, optimistic version, attempts, lease, budget and latest result |
+| AssistantRun | One execution per task and attempt with start, end and outcome state |
+| AssistantEvent | Unique task and event key, message, unread state, delivery status and optional linked destination. Serves as the notification outbox. |
+| PendingAction | One immutable payload and account binding per review id, optional parent task, expiration, claim time and outcome |
+| ScheduledEmail, SnoozedThread, FollowUp | Existing deferred mail, snooze and reply reminder workflows. Scheduled mail now includes account binding and an atomic sending claim. |
+| UserPreference, AuditLog | Notification, recall and time zone preferences plus existing append-only audit history |
 
-### 2.4 Multi-tenant Collaboration (Organizations)
-Hedwigs supports B2B SaaS structures natively, mirroring Clerk's organization model.
+The canonical schema is [schema.prisma](../prisma/schema.prisma). The two additive SQL migrations add the assistant, repair missing chat tables, install live triggers, freeze reviewed fields and add notification delivery. Indexes cover state and wake, expiry, owner and update, and delivery and creation. Prisma handles row ownership in application code. Do not issue database credentials to clients.
 
-*   **`Organization` & `Membership`**: Defines a company workspace and its members.
-*   **`SharedInbox`**: A team-accessible inbox connected via a single Corsair account (e.g., `support@company.com`).
-*   **`ThreadAssignment` & `ThreadComment`**: Allows team members to assign threads to specific users and leave internal, non-emailed notes on customer inquiries.
-*   **`AssignmentEvent`**: Provides an audit trail of who assigned/closed a thread in a shared inbox.
+## Entry and clarification
 
-### 2.5 Enterprise Security & Governance
-Designed for strict compliance and enterprise security.
+The web landing composer saves a private draft for one tab for at most 15 minutes. Opening chat consumes it once. A human sends the message. The landing examples use Base UI tabs and the mobile menu uses a modal drawer. See the [interaction review](interaction-research.md).
 
-*   **`AuditLog`**: Append-only ledger of security-relevant actions. Protected by Postgres triggers that prevent `UPDATE` or `DELETE` operations.
-*   **`SsoConnection`**: SAML/OIDC configuration mapped to verified domains.
-*   **`RetentionPolicy`**: Automated data lifecycle management. Purges synced data after $N$ days.
-*   **`LegalHold`**: Prevents data deletion for specific users or inboxes during legal discovery.
+For supported English and Hinglish reminder forms, the runtime resolves explicit times locally and checks for daylight-saving gaps and overlaps. When a clock time needs AM or PM it persists two UTC candidates in a `reminder` task, with a null wake and a 15-minute expiry. The public list drops both candidates. The original user, workspace and conversation can select a candidate through chat. The conditional update compares the version, state and expiry. Competing answers cannot schedule a second reminder. A newer ambiguous time question supersedes the previous one in that chat. The attention summary and both clients distinguish an unanswered question from an active watch.
 
-### 2.6 Automation & Execution
-*   **`PendingAction`**: Actions initiated by the user (or AI) that require execution. Can be pending, approved, or rejected.
-*   **`ScheduledEmail`**: Emails drafted to be sent at a future date. Powered by Inngest's `step.sleepUntil` capabilities.
-*   **`FollowUp`**: Tracks threads waiting on replies. Wakes up after `remindAt` and transitions to a `reminded` state.
+Recent personal Gmail suggestions reuse priority scores from existing ingestion. The view joins the current unread sync row, entity, account and personal tenant. It excludes organization and shared inbox items. Dismissing a suggestion writes an audit receipt, leaving the provider unchanged. No inferred priority authorizes a provider action.
 
----
+## Reports and clarification
 
-## 3. Webhook Handling Architecture (Inngest)
+A request naming both Gmail and Outlook or both Todoist and Asana can enter `waiting_for_event` with no wake time. The question has a 15-minute lifetime. Only an explicit choice in the original owner, workspace and conversation can queue the same version of the task. Cancellation, supersession and expiry leave the worker no runnable row. More complex exclusions need a revised request.
 
-Because API limits and network timeouts are unpredictable, the platform heavily relies on background processing.
+A single source uses a single bounded report. For multiple independent groups the worker collects evidence in up to three stages. Drive discovery and file reads stay together. Each stage checks its named providers, then saves private notes and advances the task version with the run receipt in one transaction. A lost wake is recoverable from the due row. A final tool-free synthesis emits one result. The maximum number of attempts is the planned steps plus two. Expiry is one hour from enqueue. The Activity API omits account fingerprints, private notes and internal watch state. Terminal transitions clear report notes. Completion verifies tool presence and source binding. Individual model assertions still need quality evaluation.
 
-1.  **Ingestion**: `POST /api/webhooks/corsair`
-    *   Fast acknowledgement (returns 200 OK to the provider immediately).
-    *   Emits `corsair/webhook.received` via Inngest client.
-2.  **Processing** (Inngest Function):
-    *   Fetches the full payload.
-    *   Upserts `CorsairEntity`.
-    *   Fires off parallel steps:
-        *   `step.run("generate-summary", ...)`
-        *   `step.run("generate-embedding", ...)`
-        *   `step.run("calculate-priority", ...)`
-3.  **Completion**:
-    *   Writes to `SyncItem`, triggering Supabase Realtime push.
+## Durable work
 
-## 4. Key Developer Considerations
+1. A task is committed before dispatch. Its due row is recoverable even when event delivery fails. A one-minute Inngest clock sends up to 200 due tasks, 100 notification deliveries and 100 overdue scheduled emails per pass. Assistant wakes have two retries and at most two concurrent steps per user. Notifications serialize per user. These limits do not bound unrelated legacy functions.
+2. Normal work moves from queued or waiting_for_event to running, verifying and completed, failed or waiting_for_event. A two-minute lease supports recovery of abandoned read work. A transaction claims the current version, closes any abandoned attempt and inserts the run. The worker commits the result, optional event and chat message together. Cancellation or pause invalidates an earlier version. Expiration is recorded as canceled with an explanation. Reports expire after one hour and get up to three attempts.
+3. Reminder and renewal checks use saved local time zones. Repeats use elapsed hours. Monthly USD renewals clamp end-of-month dates and alert 24 hours in advance or immediately when closer. Greenhouse and regional Lever checks fetch a validated job ID from fixed hosts, reject redirects, hash selected fields, suppress unchanged responses and stop on removal. GitHub watches compare published stable release stamps against a baseline. Eligible temporary failures have a maximum of three consecutive attempts within the overall budget. Watches expire within 366 days and have at most 366 checks. Provider errors can block an opening. A reply watch stops at the first qualifying post-creation Gmail inbox message on the selected thread and optional sender. Sent, draft, spam and trash are excluded. Matching precedes embedding or summary work.
+4. The existing Corsair webhook processor hands off to sync. Sync checks the entity account, plugin and tenant. An Inngest recovery sweep runs every five minutes for active Gmail reply watches. It checks up to 100 candidate rows from the last 48 hours of cached entity updates, excluding mail from before activation or the latest resume. It uses the same scoped match and conditional completion as live delivery. No model or provider call is needed for matching. Events missing from the cache still depend on provider redelivery.
+5. `waiting_for_approval` protects drafts and inactive monitor proposals. Approval validates owner, channel when applicable, revision and expiry. The binding includes current tenant account id and update time. Edits supersede an id. An approved draft becomes queued. The worker rechecks access and commits a claim before calling the provider. Cancellation wins until the claim. Ambiguous writes stay uncertain. Stalled approval claims are flagged after five minutes. Gmail sends use a stable Message-ID and search Sent on a provider exception. A failed lookup or lost worker after claiming never triggers a blind resend. Review unknown outcomes manually, including a scheduled email stuck in sending. Existing provider adapters vary in receipt quality. This is not exactly-once delivery across a network.
+6. Activity is durable. In-app indicators are configurable. Optional Telegram or WhatsApp delivery checks the exact link, preference, read state and task again before a single dispatch attempt. Only reminders include their text. Other notices point to Activity. Provider uncertainty remains visible. An app in the background does not need a running model or phone timer.
 
-- **Tenant Isolation**: When querying `CorsairAccount` or `SyncItem`, ALWAYS ensure the `userId` or `tenantId` is included in the `where` clause. 
-- **Timezones**: All `DateTime` fields must be stored as UTC (`@db.Timestamptz` in Prisma).
-- **Rate Limits**: Third-party API calls must happen inside Inngest functions, utilizing Inngest's built-in concurrency controls to avoid hitting 429 Too Many Requests errors.
+## Realtime and cache
+
+Each active service process uses a direct session to LISTEN on `hedwigs_changes`. Transaction triggers publish only owner and topic. The SSE endpoint checks identity, filters by owner and sends topic names without rows. It sends 15-second heartbeats, rotates at 110 seconds and instructs clients to reconnect. Reconnection triggers a fresh authorized read. Each process can fan out to many browsers, with the listener released when idle. A live session may keep Neon compute awake.
+
+Use the pooled endpoint for Prisma and Corsair application queries. Account for both connection pools plus a direct listener per process. Web React Query uses a separate in-memory client per user and organization, 30-second freshness and 10-minute garbage collection. Invalidation bursts coalesce for 150 ms. Web Activity also refreshes every minute. The former shared IndexedDB cache is no longer restored. This change does not erase old browser storage. Chat and SSE responses use private no-store. Existing content hashes and versioned summaries prevent repeated inference on unchanged content. No shared cache stores private model results, permission checks or approvals.
+
+The Expo client refreshes on foreground, coalesces live hints, reconnects on stream failure, and periodically refreshes while active. It clears in-memory view state when identity changes and stores the Clerk session in SecureStore. Background delivery uses linked chats. There is no device push registration or native offline mutation queue.
+
+## Morning brief
+
+“Give me a morning brief” creates one optional daily commitment check per owner and workspace. A transaction locks the owner row and reuses an existing active or pending brief. The worker checks up to six current reviews and upcoming reminder or renewal alert times before the next local 09:00. It ranks reviews first, fingerprints the selected records and emits nothing for an empty or identical selection. Only a changed summary becomes an Activity event. It does not call a model, open email bodies or contact anyone. Pause, expiry and the usual version guards apply.

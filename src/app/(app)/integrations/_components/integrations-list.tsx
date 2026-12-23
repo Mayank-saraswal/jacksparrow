@@ -23,6 +23,11 @@ import {
 type SupportedPlugin =
   | "gmail"
   | "googlecalendar"
+  | "googledrive"
+  | "googledocs"
+  | "googlesheets"
+  | "googlecontacts"
+  | "googleslides"
   | "outlook"
   | "notion"
   | "zoom"
@@ -53,6 +58,31 @@ const PLUGIN_META: Record<
     description: "Sync events and availability from your calendars.",
     logo: "/logo/google-calendar.svg",
   },
+  googledrive: {
+    name: "Google Drive",
+    description: "Find files by name and open the original. Metadata only.",
+    logo: "/logo/drive-reader.svg",
+  },
+  googledocs: {
+    name: "Google Docs",
+    description: "Read and summarize a document you select.",
+    logo: "/logo/docs-reader.svg",
+  },
+  googlesheets: {
+    name: "Google Sheets",
+    description: "Check a range of cells in a spreadsheet you select.",
+    logo: "/logo/sheets-reader.svg",
+  },
+  googlecontacts: {
+    name: "Google Contacts",
+    description: "Find an email address for a name you provide.",
+    logo: "/logo/contacts-reader.svg",
+  },
+  googleslides: {
+    name: "Google Slides",
+    description: "Read text from a presentation you select.",
+    logo: "/logo/slides-reader.svg",
+  },
   outlook: {
     name: "Outlook",
     description: "Read, send, and organize email from your Microsoft account.",
@@ -80,7 +110,8 @@ const PLUGIN_META: Record<
   },
   fireflies: {
     name: "Fireflies",
-    description: "Turn meeting transcripts into summaries, tasks, and follow-ups.",
+    description:
+      "Turn meeting transcripts into summaries, tasks, and follow-ups.",
     logo: "/logo/fireflies.png",
   },
   todoist: {
@@ -114,11 +145,11 @@ export function IntegrationsList() {
       const statuses = statusQuery.data;
       if (!sync || !statuses) return 2500;
       const anySyncing = statuses.some(
-          (s) =>
-            s.state === "connected" &&
-            isBackfillPlugin(s.plugin) &&
-            sync[s.plugin].backfilledAt == null,
-        );
+        (s) =>
+          s.state === "connected" &&
+          isBackfillPlugin(s.plugin) &&
+          sync[s.plugin].backfilledAt == null,
+      );
       return anySyncing ? 2500 : false;
     },
   });
@@ -134,7 +165,7 @@ export function IntegrationsList() {
 
   if (statusQuery.isLoading || !statusQuery.data) {
     return (
-      <div className="flex items-center gap-2 border border-border bg-card px-4 py-6 text-xs text-muted-foreground">
+      <div className="border-border bg-card text-muted-foreground flex items-center gap-2 border px-4 py-6 text-xs">
         <CircleNotch className="size-4 animate-spin" />
         Loading integrations…
       </div>
@@ -144,8 +175,8 @@ export function IntegrationsList() {
   const sync = syncQuery.data;
 
   return (
-    <div 
-      className="grid gap-1.5 sm:grid-cols-2 p-2 bg-[rgba(0,0,0,0.02)] rounded-[1.25rem] relative"
+    <div
+      className="relative grid gap-1.5 rounded-[1.25rem] bg-[rgba(0,0,0,0.02)] p-2 sm:grid-cols-2"
       onMouseLeave={() => setHoveredCard(null)}
     >
       {statusQuery.data.map(({ plugin, state }) => {
@@ -160,18 +191,24 @@ export function IntegrationsList() {
         const synced = connected && (!backfillCapable || backfilledAt != null);
         const isResyncing =
           resync.isPending && resync.variables?.plugin === plugin;
-        const isComingSoon = ["cal", "calendly", "fireflies", "asana", "todoist"].includes(plugin);
+        const isComingSoon = [
+          "cal",
+          "calendly",
+          "fireflies",
+          "asana",
+          "todoist",
+        ].includes(plugin);
 
         return (
-          <div 
-            key={plugin} 
+          <div
+            key={plugin}
             className="relative z-10"
             onMouseEnter={() => setHoveredCard(plugin)}
           >
             {hoveredCard === plugin && (
               <motion.div
                 layoutId="integrationHoverBg"
-                className="absolute inset-0 bg-neutral-900/60 shadow-sm border border-neutral-800/50 rounded-xl -z-10"
+                className="bg-muted border-border absolute inset-0 -z-10 rounded-xl border shadow-sm"
                 transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
               />
             )}
@@ -179,11 +216,17 @@ export function IntegrationsList() {
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex size-9 items-center justify-center rounded-lg bg-white p-1.5 shadow-sm border border-[#E8E8E8]">
+                    <span className="flex size-9 items-center justify-center rounded-lg border border-[#E8E8E8] bg-white p-1.5 shadow-sm">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={meta.logo} alt="" className="size-full object-contain" />
+                      <img
+                        src={meta.logo}
+                        alt=""
+                        className="size-full object-contain"
+                      />
                     </span>
-                    <CardTitle className="text-[#262626] dark:text-neutral-200">{meta.name}</CardTitle>
+                    <CardTitle className="text-[#262626] dark:text-neutral-200">
+                      {meta.name}
+                    </CardTitle>
                   </div>
                   {synced && (
                     <Badge variant="success">
@@ -191,54 +234,61 @@ export function IntegrationsList() {
                     </Badge>
                   )}
                   {syncing && (
-                    <Badge variant="secondary" className="bg-[rgba(0,0,0,0.04)] dark:bg-neutral-800 text-[#262626] dark:text-neutral-300 hover:bg-[rgba(0,0,0,0.08)] dark:hover:bg-neutral-700">
-                      <CircleNotch className="animate-spin mr-1" /> Syncing
+                    <Badge
+                      variant="secondary"
+                      className="bg-[rgba(0,0,0,0.04)] text-[#262626] hover:bg-[rgba(0,0,0,0.08)] dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                    >
+                      <CircleNotch className="mr-1 animate-spin" /> Syncing
                     </Badge>
                   )}
                   {missingCreds && (
-                    <Badge variant="secondary" className="bg-[rgba(0,0,0,0.04)] dark:bg-neutral-800 text-[#262626] dark:text-neutral-300 hover:bg-[rgba(0,0,0,0.08)] dark:hover:bg-neutral-700">
+                    <Badge
+                      variant="secondary"
+                      className="bg-[rgba(0,0,0,0.04)] text-[#262626] hover:bg-[rgba(0,0,0,0.08)] dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                    >
                       <Warning weight="fill" className="mr-1" /> Setup required
                     </Badge>
                   )}
                   {state === "not_connected" && (
-                    <Badge variant="outline" className="text-muted-foreground border-border">Not connected</Badge>
+                    <Badge
+                      variant="outline"
+                      className="text-muted-foreground border-border"
+                    >
+                      Not connected
+                    </Badge>
                   )}
                 </div>
                 <CardDescription>{meta.description}</CardDescription>
               </CardHeader>
-  
+
               <CardContent>
                 {missingCreds ? (
-                  <p className="text-xs text-muted-foreground">
-                    This integration isn&apos;t configured yet. An admin needs to
-                    register the Google OAuth credentials (run{" "}
-                    <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
-                      bun run corsair:setup
-                    </code>
-                    ).
+                  <p className="text-muted-foreground text-xs">
+                    An administrator needs to enable {meta.name} before you can
+                    connect.
                   </p>
                 ) : syncing ? (
-                  <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <p className="text-muted-foreground flex items-center gap-2 text-xs">
                     <CircleNotch className="size-3.5 animate-spin text-[#262626] dark:text-neutral-300" />
                     Syncing your inbox… this runs in the background.
                   </p>
                 ) : synced ? (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-muted-foreground text-xs">
                     Last synced {formatSyncedAt(backfilledAt)}.
                   </p>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Connect your Google account to enable {meta.name}.
+                  <p className="text-muted-foreground text-xs">
+                    Connect your account to use {meta.name}.
                   </p>
                 )}
               </CardContent>
-  
+
               <CardFooter className="gap-2">
                 {connected ? (
                   <>
                     <a
                       href={`/api/integrations/${plugin}/connect`}
-                      className="inline-flex items-center rounded-md bg-[rgba(0,0,0,0.04)] dark:bg-white/5 hover:bg-[rgba(0,0,0,0.08)] dark:hover:bg-white/10 px-3 py-1.5 text-sm font-medium text-[#262626] dark:text-neutral-200 transition-colors border border-transparent hover:border-[rgba(0,0,0,0.06)] dark:hover:border-neutral-800"
+                      className="inline-flex items-center rounded-md border border-transparent bg-[rgba(0,0,0,0.04)] px-3 py-1.5 text-sm font-medium text-[#262626] transition-colors hover:border-[rgba(0,0,0,0.06)] hover:bg-[rgba(0,0,0,0.08)] dark:bg-white/5 dark:text-neutral-200 dark:hover:border-neutral-800 dark:hover:bg-white/10"
                     >
                       Reconnect
                     </a>
@@ -246,11 +296,14 @@ export function IntegrationsList() {
                       <button
                         disabled={syncing || isResyncing}
                         onClick={() => {
-                          if (isBackfillPlugin(plugin)) resync.mutate({ plugin });
+                          if (isBackfillPlugin(plugin))
+                            resync.mutate({ plugin });
                         }}
                         className={
-                          "inline-flex items-center gap-1.5 rounded-md bg-[rgba(0,0,0,0.04)] dark:bg-white/5 hover:bg-[rgba(0,0,0,0.08)] dark:hover:bg-white/10 px-3 py-1.5 text-sm font-medium text-[#262626] dark:text-neutral-200 transition-colors border border-transparent hover:border-[rgba(0,0,0,0.06)] dark:hover:border-neutral-800 " +
-                          (syncing || isResyncing ? "opacity-50 pointer-events-none" : "")
+                          "inline-flex items-center gap-1.5 rounded-md border border-transparent bg-[rgba(0,0,0,0.04)] px-3 py-1.5 text-sm font-medium text-[#262626] transition-colors hover:border-[rgba(0,0,0,0.06)] hover:bg-[rgba(0,0,0,0.08)] dark:bg-white/5 dark:text-neutral-200 dark:hover:border-neutral-800 dark:hover:bg-white/10 " +
+                          (syncing || isResyncing
+                            ? "pointer-events-none opacity-50"
+                            : "")
                         }
                       >
                         <ArrowsClockwise
@@ -260,26 +313,24 @@ export function IntegrationsList() {
                       </button>
                     )}
                   </>
+                ) : isComingSoon ? (
+                  <button
+                    disabled
+                    className="inline-flex cursor-not-allowed items-center rounded-md border border-transparent bg-[rgba(0,0,0,0.04)] px-3 py-1.5 text-sm font-medium text-[#262626] opacity-50 dark:bg-white/5 dark:text-neutral-200"
+                  >
+                    Coming soon
+                  </button>
                 ) : (
-                  isComingSoon ? (
-                    <button
-                      disabled
-                      className="inline-flex items-center rounded-md bg-[rgba(0,0,0,0.04)] dark:bg-white/5 px-3 py-1.5 text-sm font-medium text-[#262626] dark:text-neutral-200 border border-transparent opacity-50 cursor-not-allowed"
-                    >
-                      Coming soon
-                    </button>
-                  ) : (
-                    <a
-                      href={`/api/integrations/${plugin}/connect`}
-                      aria-disabled={missingCreds}
-                      className={
-                        "inline-flex items-center rounded-md bg-[rgba(0,0,0,0.04)] dark:bg-white/5 hover:bg-[rgba(0,0,0,0.08)] dark:hover:bg-white/10 px-3 py-1.5 text-sm font-medium text-[#262626] dark:text-neutral-200 transition-colors border border-transparent hover:border-[rgba(0,0,0,0.06)] dark:hover:border-neutral-800 " +
-                        (missingCreds ? "opacity-50 pointer-events-none" : "")
-                      }
-                    >
-                      Connect
-                    </a>
-                  )
+                  <a
+                    href={`/api/integrations/${plugin}/connect`}
+                    aria-disabled={missingCreds}
+                    className={
+                      "inline-flex items-center rounded-md border border-transparent bg-[rgba(0,0,0,0.04)] px-3 py-1.5 text-sm font-medium text-[#262626] transition-colors hover:border-[rgba(0,0,0,0.06)] hover:bg-[rgba(0,0,0,0.08)] dark:bg-white/5 dark:text-neutral-200 dark:hover:border-neutral-800 dark:hover:bg-white/10 " +
+                      (missingCreds ? "pointer-events-none opacity-50" : "")
+                    }
+                  >
+                    Connect
+                  </a>
                 )}
               </CardFooter>
             </Card>

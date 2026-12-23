@@ -1,4 +1,5 @@
 "use client";
+import { Preview } from "./review";
 
 import * as React from "react";
 import { Check, X as XIcon, PencilSimple } from "@phosphor-icons/react";
@@ -66,12 +67,12 @@ export function PendingTray({
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           {error && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border px-3 py-2 text-xs">
               {error}
             </div>
           )}
           {items.length === 0 && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-muted-foreground text-xs">
               Nothing awaiting approval. Ask the AI to draft an email or event.
             </p>
           )}
@@ -82,11 +83,11 @@ export function PendingTray({
             return (
               <div
                 key={item.id}
-                className="rounded-xl border border-border p-3"
+                className="border-border rounded-xl border p-3"
               >
                 <div className="mb-1.5 flex items-center justify-between">
                   <Badge variant="outline">{item.kind.replace("_", " ")}</Badge>
-                  <span className="text-[10px] text-muted-foreground">
+                  <span className="text-muted-foreground text-[10px]">
                     {item.channel}
                   </span>
                 </div>
@@ -143,7 +144,7 @@ export function PendingTray({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-foreground/90">{item.summary}</p>
+                  <Preview item={item} />
                 )}
 
                 {!isEditing && (
@@ -151,7 +152,11 @@ export function PendingTray({
                     <Button
                       size="xs"
                       onClick={() => approve.mutate({ id: item.id })}
-                      disabled={approve.isPending}
+                      disabled={
+                        approve.isPending ||
+                        !item.expiresAt ||
+                        item.expiresAt <= new Date()
+                      }
                     >
                       <Check /> Approve
                     </Button>

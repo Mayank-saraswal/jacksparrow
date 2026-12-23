@@ -208,6 +208,49 @@ export type ChatConversation = $Result.DefaultSelection<Prisma.$ChatConversation
  * 
  */
 export type ChatMessage = $Result.DefaultSelection<Prisma.$ChatMessagePayload>
+/**
+ * Model AssistantTask
+ * 
+ */
+export type AssistantTask = $Result.DefaultSelection<Prisma.$AssistantTaskPayload>
+/**
+ * Model AssistantRun
+ * 
+ */
+export type AssistantRun = $Result.DefaultSelection<Prisma.$AssistantRunPayload>
+/**
+ * Model AssistantEvent
+ * 
+ */
+export type AssistantEvent = $Result.DefaultSelection<Prisma.$AssistantEventPayload>
+/**
+ * Model AssistantMemory
+ * 
+ */
+export type AssistantMemory = $Result.DefaultSelection<Prisma.$AssistantMemoryPayload>
+
+/**
+ * Enums
+ */
+export namespace $Enums {
+  export const TaskState: {
+  queued: 'queued',
+  running: 'running',
+  waiting_for_approval: 'waiting_for_approval',
+  waiting_for_event: 'waiting_for_event',
+  verifying: 'verifying',
+  completed: 'completed',
+  failed: 'failed',
+  canceled: 'canceled'
+};
+
+export type TaskState = (typeof TaskState)[keyof typeof TaskState]
+
+}
+
+export type TaskState = $Enums.TaskState
+
+export const TaskState: typeof $Enums.TaskState
 
 /**
  * ##  Prisma Client ʲˢ
@@ -716,6 +759,46 @@ export class PrismaClient<
     * ```
     */
   get chatMessage(): Prisma.ChatMessageDelegate<ExtArgs, ClientOptions>;
+
+  /**
+   * `prisma.assistantTask`: Exposes CRUD operations for the **AssistantTask** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more AssistantTasks
+    * const assistantTasks = await prisma.assistantTask.findMany()
+    * ```
+    */
+  get assistantTask(): Prisma.AssistantTaskDelegate<ExtArgs, ClientOptions>;
+
+  /**
+   * `prisma.assistantRun`: Exposes CRUD operations for the **AssistantRun** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more AssistantRuns
+    * const assistantRuns = await prisma.assistantRun.findMany()
+    * ```
+    */
+  get assistantRun(): Prisma.AssistantRunDelegate<ExtArgs, ClientOptions>;
+
+  /**
+   * `prisma.assistantEvent`: Exposes CRUD operations for the **AssistantEvent** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more AssistantEvents
+    * const assistantEvents = await prisma.assistantEvent.findMany()
+    * ```
+    */
+  get assistantEvent(): Prisma.AssistantEventDelegate<ExtArgs, ClientOptions>;
+
+  /**
+   * `prisma.assistantMemory`: Exposes CRUD operations for the **AssistantMemory** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more AssistantMemories
+    * const assistantMemories = await prisma.assistantMemory.findMany()
+    * ```
+    */
+  get assistantMemory(): Prisma.AssistantMemoryDelegate<ExtArgs, ClientOptions>;
 }
 
 export namespace Prisma {
@@ -1195,7 +1278,11 @@ export namespace Prisma {
     LegalHold: 'LegalHold',
     DailyOrgStat: 'DailyOrgStat',
     ChatConversation: 'ChatConversation',
-    ChatMessage: 'ChatMessage'
+    ChatMessage: 'ChatMessage',
+    AssistantTask: 'AssistantTask',
+    AssistantRun: 'AssistantRun',
+    AssistantEvent: 'AssistantEvent',
+    AssistantMemory: 'AssistantMemory'
   };
 
   export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -1214,7 +1301,7 @@ export namespace Prisma {
       omit: GlobalOmitOptions
     }
     meta: {
-      modelProps: "corsairIntegration" | "corsairAccount" | "corsairEntity" | "corsairEvent" | "user" | "channelLink" | "emailEmbedding" | "priorityScore" | "pendingAction" | "userPreference" | "snoozedThread" | "scheduledEmail" | "followUp" | "syncItem" | "linkCode" | "sentMessageSample" | "styleProfile" | "threadSummary" | "triageFeedback" | "senderAffinity" | "ruleSuggestion" | "organization" | "membership" | "sharedInbox" | "threadAssignment" | "threadComment" | "meetingSummary" | "assignmentEvent" | "billingCustomer" | "subscription" | "usageRecord" | "webhookEvent" | "auditLog" | "ssoConnection" | "retentionPolicy" | "legalHold" | "dailyOrgStat" | "chatConversation" | "chatMessage"
+      modelProps: "corsairIntegration" | "corsairAccount" | "corsairEntity" | "corsairEvent" | "user" | "channelLink" | "emailEmbedding" | "priorityScore" | "pendingAction" | "userPreference" | "snoozedThread" | "scheduledEmail" | "followUp" | "syncItem" | "linkCode" | "sentMessageSample" | "styleProfile" | "threadSummary" | "triageFeedback" | "senderAffinity" | "ruleSuggestion" | "organization" | "membership" | "sharedInbox" | "threadAssignment" | "threadComment" | "meetingSummary" | "assignmentEvent" | "billingCustomer" | "subscription" | "usageRecord" | "webhookEvent" | "auditLog" | "ssoConnection" | "retentionPolicy" | "legalHold" | "dailyOrgStat" | "chatConversation" | "chatMessage" | "assistantTask" | "assistantRun" | "assistantEvent" | "assistantMemory"
       txIsolationLevel: Prisma.TransactionIsolationLevel
     }
     model: {
@@ -4104,6 +4191,302 @@ export namespace Prisma {
           }
         }
       }
+      AssistantTask: {
+        payload: Prisma.$AssistantTaskPayload<ExtArgs>
+        fields: Prisma.AssistantTaskFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.AssistantTaskFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.AssistantTaskFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>
+          }
+          findFirst: {
+            args: Prisma.AssistantTaskFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.AssistantTaskFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>
+          }
+          findMany: {
+            args: Prisma.AssistantTaskFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>[]
+          }
+          create: {
+            args: Prisma.AssistantTaskCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>
+          }
+          createMany: {
+            args: Prisma.AssistantTaskCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.AssistantTaskCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>[]
+          }
+          delete: {
+            args: Prisma.AssistantTaskDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>
+          }
+          update: {
+            args: Prisma.AssistantTaskUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>
+          }
+          deleteMany: {
+            args: Prisma.AssistantTaskDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.AssistantTaskUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.AssistantTaskUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>[]
+          }
+          upsert: {
+            args: Prisma.AssistantTaskUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantTaskPayload>
+          }
+          aggregate: {
+            args: Prisma.AssistantTaskAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateAssistantTask>
+          }
+          groupBy: {
+            args: Prisma.AssistantTaskGroupByArgs<ExtArgs>
+            result: $Utils.Optional<AssistantTaskGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.AssistantTaskCountArgs<ExtArgs>
+            result: $Utils.Optional<AssistantTaskCountAggregateOutputType> | number
+          }
+        }
+      }
+      AssistantRun: {
+        payload: Prisma.$AssistantRunPayload<ExtArgs>
+        fields: Prisma.AssistantRunFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.AssistantRunFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.AssistantRunFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>
+          }
+          findFirst: {
+            args: Prisma.AssistantRunFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.AssistantRunFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>
+          }
+          findMany: {
+            args: Prisma.AssistantRunFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>[]
+          }
+          create: {
+            args: Prisma.AssistantRunCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>
+          }
+          createMany: {
+            args: Prisma.AssistantRunCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.AssistantRunCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>[]
+          }
+          delete: {
+            args: Prisma.AssistantRunDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>
+          }
+          update: {
+            args: Prisma.AssistantRunUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>
+          }
+          deleteMany: {
+            args: Prisma.AssistantRunDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.AssistantRunUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.AssistantRunUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>[]
+          }
+          upsert: {
+            args: Prisma.AssistantRunUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantRunPayload>
+          }
+          aggregate: {
+            args: Prisma.AssistantRunAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateAssistantRun>
+          }
+          groupBy: {
+            args: Prisma.AssistantRunGroupByArgs<ExtArgs>
+            result: $Utils.Optional<AssistantRunGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.AssistantRunCountArgs<ExtArgs>
+            result: $Utils.Optional<AssistantRunCountAggregateOutputType> | number
+          }
+        }
+      }
+      AssistantEvent: {
+        payload: Prisma.$AssistantEventPayload<ExtArgs>
+        fields: Prisma.AssistantEventFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.AssistantEventFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.AssistantEventFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>
+          }
+          findFirst: {
+            args: Prisma.AssistantEventFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.AssistantEventFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>
+          }
+          findMany: {
+            args: Prisma.AssistantEventFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>[]
+          }
+          create: {
+            args: Prisma.AssistantEventCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>
+          }
+          createMany: {
+            args: Prisma.AssistantEventCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.AssistantEventCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>[]
+          }
+          delete: {
+            args: Prisma.AssistantEventDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>
+          }
+          update: {
+            args: Prisma.AssistantEventUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>
+          }
+          deleteMany: {
+            args: Prisma.AssistantEventDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.AssistantEventUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.AssistantEventUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>[]
+          }
+          upsert: {
+            args: Prisma.AssistantEventUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantEventPayload>
+          }
+          aggregate: {
+            args: Prisma.AssistantEventAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateAssistantEvent>
+          }
+          groupBy: {
+            args: Prisma.AssistantEventGroupByArgs<ExtArgs>
+            result: $Utils.Optional<AssistantEventGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.AssistantEventCountArgs<ExtArgs>
+            result: $Utils.Optional<AssistantEventCountAggregateOutputType> | number
+          }
+        }
+      }
+      AssistantMemory: {
+        payload: Prisma.$AssistantMemoryPayload<ExtArgs>
+        fields: Prisma.AssistantMemoryFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.AssistantMemoryFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.AssistantMemoryFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>
+          }
+          findFirst: {
+            args: Prisma.AssistantMemoryFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.AssistantMemoryFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>
+          }
+          findMany: {
+            args: Prisma.AssistantMemoryFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>[]
+          }
+          create: {
+            args: Prisma.AssistantMemoryCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>
+          }
+          createMany: {
+            args: Prisma.AssistantMemoryCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.AssistantMemoryCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>[]
+          }
+          delete: {
+            args: Prisma.AssistantMemoryDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>
+          }
+          update: {
+            args: Prisma.AssistantMemoryUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>
+          }
+          deleteMany: {
+            args: Prisma.AssistantMemoryDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.AssistantMemoryUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.AssistantMemoryUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>[]
+          }
+          upsert: {
+            args: Prisma.AssistantMemoryUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantMemoryPayload>
+          }
+          aggregate: {
+            args: Prisma.AssistantMemoryAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateAssistantMemory>
+          }
+          groupBy: {
+            args: Prisma.AssistantMemoryGroupByArgs<ExtArgs>
+            result: $Utils.Optional<AssistantMemoryGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.AssistantMemoryCountArgs<ExtArgs>
+            result: $Utils.Optional<AssistantMemoryCountAggregateOutputType> | number
+          }
+        }
+      }
     }
   } & {
     other: {
@@ -4239,6 +4622,10 @@ export namespace Prisma {
     dailyOrgStat?: DailyOrgStatOmit
     chatConversation?: ChatConversationOmit
     chatMessage?: ChatMessageOmit
+    assistantTask?: AssistantTaskOmit
+    assistantRun?: AssistantRunOmit
+    assistantEvent?: AssistantEventOmit
+    assistantMemory?: AssistantMemoryOmit
   }
 
   /* Types for Logging */
@@ -4404,6 +4791,8 @@ export namespace Prisma {
     ruleSuggestions: number
     meetingSummaries: number
     chatConversations: number
+    tasks: number
+    memories: number
   }
 
   export type UserCountOutputTypeSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
@@ -4421,6 +4810,8 @@ export namespace Prisma {
     ruleSuggestions?: boolean | UserCountOutputTypeCountRuleSuggestionsArgs
     meetingSummaries?: boolean | UserCountOutputTypeCountMeetingSummariesArgs
     chatConversations?: boolean | UserCountOutputTypeCountChatConversationsArgs
+    tasks?: boolean | UserCountOutputTypeCountTasksArgs
+    memories?: boolean | UserCountOutputTypeCountMemoriesArgs
   }
 
   // Custom InputTypes
@@ -4530,6 +4921,20 @@ export namespace Prisma {
    */
   export type UserCountOutputTypeCountChatConversationsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     where?: ChatConversationWhereInput
+  }
+
+  /**
+   * UserCountOutputType without action
+   */
+  export type UserCountOutputTypeCountTasksArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantTaskWhereInput
+  }
+
+  /**
+   * UserCountOutputType without action
+   */
+  export type UserCountOutputTypeCountMemoriesArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantMemoryWhereInput
   }
 
 
@@ -4708,6 +5113,46 @@ export namespace Prisma {
    */
   export type ChatConversationCountOutputTypeCountMessagesArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     where?: ChatMessageWhereInput
+  }
+
+
+  /**
+   * Count Type AssistantTaskCountOutputType
+   */
+
+  export type AssistantTaskCountOutputType = {
+    events: number
+    runs: number
+  }
+
+  export type AssistantTaskCountOutputTypeSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    events?: boolean | AssistantTaskCountOutputTypeCountEventsArgs
+    runs?: boolean | AssistantTaskCountOutputTypeCountRunsArgs
+  }
+
+  // Custom InputTypes
+  /**
+   * AssistantTaskCountOutputType without action
+   */
+  export type AssistantTaskCountOutputTypeDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTaskCountOutputType
+     */
+    select?: AssistantTaskCountOutputTypeSelect<ExtArgs> | null
+  }
+
+  /**
+   * AssistantTaskCountOutputType without action
+   */
+  export type AssistantTaskCountOutputTypeCountEventsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantEventWhereInput
+  }
+
+  /**
+   * AssistantTaskCountOutputType without action
+   */
+  export type AssistantTaskCountOutputTypeCountRunsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantRunWhereInput
   }
 
 
@@ -9301,6 +9746,8 @@ export namespace Prisma {
     ruleSuggestions?: boolean | User$ruleSuggestionsArgs<ExtArgs>
     meetingSummaries?: boolean | User$meetingSummariesArgs<ExtArgs>
     chatConversations?: boolean | User$chatConversationsArgs<ExtArgs>
+    tasks?: boolean | User$tasksArgs<ExtArgs>
+    memories?: boolean | User$memoriesArgs<ExtArgs>
     _count?: boolean | UserCountOutputTypeDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["user"]>
 
@@ -9352,6 +9799,8 @@ export namespace Prisma {
     ruleSuggestions?: boolean | User$ruleSuggestionsArgs<ExtArgs>
     meetingSummaries?: boolean | User$meetingSummariesArgs<ExtArgs>
     chatConversations?: boolean | User$chatConversationsArgs<ExtArgs>
+    tasks?: boolean | User$tasksArgs<ExtArgs>
+    memories?: boolean | User$memoriesArgs<ExtArgs>
     _count?: boolean | UserCountOutputTypeDefaultArgs<ExtArgs>
   }
   export type UserIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {}
@@ -9376,6 +9825,8 @@ export namespace Prisma {
       ruleSuggestions: Prisma.$RuleSuggestionPayload<ExtArgs>[]
       meetingSummaries: Prisma.$MeetingSummaryPayload<ExtArgs>[]
       chatConversations: Prisma.$ChatConversationPayload<ExtArgs>[]
+      tasks: Prisma.$AssistantTaskPayload<ExtArgs>[]
+      memories: Prisma.$AssistantMemoryPayload<ExtArgs>[]
     }
     scalars: $Extensions.GetPayloadResult<{
       id: string
@@ -9795,6 +10246,8 @@ export namespace Prisma {
     ruleSuggestions<T extends User$ruleSuggestionsArgs<ExtArgs> = {}>(args?: Subset<T, User$ruleSuggestionsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$RuleSuggestionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     meetingSummaries<T extends User$meetingSummariesArgs<ExtArgs> = {}>(args?: Subset<T, User$meetingSummariesArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$MeetingSummaryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     chatConversations<T extends User$chatConversationsArgs<ExtArgs> = {}>(args?: Subset<T, User$chatConversationsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$ChatConversationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    tasks<T extends User$tasksArgs<ExtArgs> = {}>(args?: Subset<T, User$tasksArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    memories<T extends User$memoriesArgs<ExtArgs> = {}>(args?: Subset<T, User$memoriesArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     /**
      * Attaches callbacks for the resolution and/or rejection of the Promise.
      * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -10590,6 +11043,54 @@ export namespace Prisma {
     take?: number
     skip?: number
     distinct?: ChatConversationScalarFieldEnum | ChatConversationScalarFieldEnum[]
+  }
+
+  /**
+   * User.tasks
+   */
+  export type User$tasksArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    where?: AssistantTaskWhereInput
+    orderBy?: AssistantTaskOrderByWithRelationInput | AssistantTaskOrderByWithRelationInput[]
+    cursor?: AssistantTaskWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: AssistantTaskScalarFieldEnum | AssistantTaskScalarFieldEnum[]
+  }
+
+  /**
+   * User.memories
+   */
+  export type User$memoriesArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    where?: AssistantMemoryWhereInput
+    orderBy?: AssistantMemoryOrderByWithRelationInput | AssistantMemoryOrderByWithRelationInput[]
+    cursor?: AssistantMemoryWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: AssistantMemoryScalarFieldEnum | AssistantMemoryScalarFieldEnum[]
   }
 
   /**
@@ -13874,6 +14375,12 @@ export namespace Prisma {
   }
 
   export type PendingActionMinAggregateOutputType = {
+    taskId: string | null
+    binding: string | null
+    expiresAt: Date | null
+    claimedAt: Date | null
+    outcome: string | null
+    conversationId: string | null
     id: string | null
     userId: string | null
     channel: string | null
@@ -13885,6 +14392,12 @@ export namespace Prisma {
   }
 
   export type PendingActionMaxAggregateOutputType = {
+    taskId: string | null
+    binding: string | null
+    expiresAt: Date | null
+    claimedAt: Date | null
+    outcome: string | null
+    conversationId: string | null
     id: string | null
     userId: string | null
     channel: string | null
@@ -13896,6 +14409,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCountAggregateOutputType = {
+    taskId: number
+    binding: number
+    expiresAt: number
+    claimedAt: number
+    outcome: number
+    conversationId: number
     id: number
     userId: number
     channel: number
@@ -13910,6 +14429,12 @@ export namespace Prisma {
 
 
   export type PendingActionMinAggregateInputType = {
+    taskId?: true
+    binding?: true
+    expiresAt?: true
+    claimedAt?: true
+    outcome?: true
+    conversationId?: true
     id?: true
     userId?: true
     channel?: true
@@ -13921,6 +14446,12 @@ export namespace Prisma {
   }
 
   export type PendingActionMaxAggregateInputType = {
+    taskId?: true
+    binding?: true
+    expiresAt?: true
+    claimedAt?: true
+    outcome?: true
+    conversationId?: true
     id?: true
     userId?: true
     channel?: true
@@ -13932,6 +14463,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCountAggregateInputType = {
+    taskId?: true
+    binding?: true
+    expiresAt?: true
+    claimedAt?: true
+    outcome?: true
+    conversationId?: true
     id?: true
     userId?: true
     channel?: true
@@ -14017,6 +14554,12 @@ export namespace Prisma {
   }
 
   export type PendingActionGroupByOutputType = {
+    taskId: string | null
+    binding: string | null
+    expiresAt: Date | null
+    claimedAt: Date | null
+    outcome: string | null
+    conversationId: string | null
     id: string
     userId: string
     channel: string
@@ -14046,6 +14589,12 @@ export namespace Prisma {
 
 
   export type PendingActionSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    taskId?: boolean
+    binding?: boolean
+    expiresAt?: boolean
+    claimedAt?: boolean
+    outcome?: boolean
+    conversationId?: boolean
     id?: boolean
     userId?: boolean
     channel?: boolean
@@ -14059,6 +14608,12 @@ export namespace Prisma {
   }, ExtArgs["result"]["pendingAction"]>
 
   export type PendingActionSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    taskId?: boolean
+    binding?: boolean
+    expiresAt?: boolean
+    claimedAt?: boolean
+    outcome?: boolean
+    conversationId?: boolean
     id?: boolean
     userId?: boolean
     channel?: boolean
@@ -14072,6 +14627,12 @@ export namespace Prisma {
   }, ExtArgs["result"]["pendingAction"]>
 
   export type PendingActionSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    taskId?: boolean
+    binding?: boolean
+    expiresAt?: boolean
+    claimedAt?: boolean
+    outcome?: boolean
+    conversationId?: boolean
     id?: boolean
     userId?: boolean
     channel?: boolean
@@ -14085,6 +14646,12 @@ export namespace Prisma {
   }, ExtArgs["result"]["pendingAction"]>
 
   export type PendingActionSelectScalar = {
+    taskId?: boolean
+    binding?: boolean
+    expiresAt?: boolean
+    claimedAt?: boolean
+    outcome?: boolean
+    conversationId?: boolean
     id?: boolean
     userId?: boolean
     channel?: boolean
@@ -14096,7 +14663,7 @@ export namespace Prisma {
     resolvedAt?: boolean
   }
 
-  export type PendingActionOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "channel" | "kind" | "draftPayload" | "corsairOperationPath" | "status" | "createdAt" | "resolvedAt", ExtArgs["result"]["pendingAction"]>
+  export type PendingActionOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"taskId" | "binding" | "expiresAt" | "claimedAt" | "outcome" | "conversationId" | "id" | "userId" | "channel" | "kind" | "draftPayload" | "corsairOperationPath" | "status" | "createdAt" | "resolvedAt", ExtArgs["result"]["pendingAction"]>
   export type PendingActionInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -14113,6 +14680,12 @@ export namespace Prisma {
       user: Prisma.$UserPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      taskId: string | null
+      binding: string | null
+      expiresAt: Date | null
+      claimedAt: Date | null
+      outcome: string | null
+      conversationId: string | null
       id: string
       userId: string
       channel: string
@@ -14205,8 +14778,8 @@ export namespace Prisma {
      * // Get first 10 PendingActions
      * const pendingActions = await prisma.pendingAction.findMany({ take: 10 })
      * 
-     * // Only select the `id`
-     * const pendingActionWithIdOnly = await prisma.pendingAction.findMany({ select: { id: true } })
+     * // Only select the `taskId`
+     * const pendingActionWithTaskIdOnly = await prisma.pendingAction.findMany({ select: { taskId: true } })
      * 
      */
     findMany<T extends PendingActionFindManyArgs>(args?: SelectSubset<T, PendingActionFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$PendingActionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -14250,9 +14823,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many PendingActions and only return the `id`
-     * const pendingActionWithIdOnly = await prisma.pendingAction.createManyAndReturn({
-     *   select: { id: true },
+     * // Create many PendingActions and only return the `taskId`
+     * const pendingActionWithTaskIdOnly = await prisma.pendingAction.createManyAndReturn({
+     *   select: { taskId: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -14341,9 +14914,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more PendingActions and only return the `id`
-     * const pendingActionWithIdOnly = await prisma.pendingAction.updateManyAndReturn({
-     *   select: { id: true },
+     * // Update zero or more PendingActions and only return the `taskId`
+     * const pendingActionWithTaskIdOnly = await prisma.pendingAction.updateManyAndReturn({
+     *   select: { taskId: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -14546,6 +15119,12 @@ export namespace Prisma {
    * Fields of the PendingAction model
    */
   interface PendingActionFieldRefs {
+    readonly taskId: FieldRef<"PendingAction", 'String'>
+    readonly binding: FieldRef<"PendingAction", 'String'>
+    readonly expiresAt: FieldRef<"PendingAction", 'DateTime'>
+    readonly claimedAt: FieldRef<"PendingAction", 'DateTime'>
+    readonly outcome: FieldRef<"PendingAction", 'String'>
+    readonly conversationId: FieldRef<"PendingAction", 'String'>
     readonly id: FieldRef<"PendingAction", 'String'>
     readonly userId: FieldRef<"PendingAction", 'String'>
     readonly channel: FieldRef<"PendingAction", 'String'>
@@ -14992,6 +15571,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinAggregateOutputType = {
+    deliveryLinkId: string | null
+    recall: boolean | null
+    notify: boolean | null
+    timeZone: string | null
     id: string | null
     userId: string | null
     undoSendSeconds: number | null
@@ -15002,6 +15585,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxAggregateOutputType = {
+    deliveryLinkId: string | null
+    recall: boolean | null
+    notify: boolean | null
+    timeZone: string | null
     id: string | null
     userId: string | null
     undoSendSeconds: number | null
@@ -15012,6 +15599,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountAggregateOutputType = {
+    deliveryLinkId: number
+    recall: number
+    notify: number
+    timeZone: number
     id: number
     userId: number
     splitInboxRules: number
@@ -15036,6 +15627,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinAggregateInputType = {
+    deliveryLinkId?: true
+    recall?: true
+    notify?: true
+    timeZone?: true
     id?: true
     userId?: true
     undoSendSeconds?: true
@@ -15046,6 +15641,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxAggregateInputType = {
+    deliveryLinkId?: true
+    recall?: true
+    notify?: true
+    timeZone?: true
     id?: true
     userId?: true
     undoSendSeconds?: true
@@ -15056,6 +15655,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountAggregateInputType = {
+    deliveryLinkId?: true
+    recall?: true
+    notify?: true
+    timeZone?: true
     id?: true
     userId?: true
     splitInboxRules?: true
@@ -15155,6 +15758,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceGroupByOutputType = {
+    deliveryLinkId: string | null
+    recall: boolean
+    notify: boolean
+    timeZone: string
     id: string
     userId: string
     splitInboxRules: JsonValue
@@ -15186,6 +15793,10 @@ export namespace Prisma {
 
 
   export type UserPreferenceSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    deliveryLinkId?: boolean
+    recall?: boolean
+    notify?: boolean
+    timeZone?: boolean
     id?: boolean
     userId?: boolean
     splitInboxRules?: boolean
@@ -15199,6 +15810,10 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    deliveryLinkId?: boolean
+    recall?: boolean
+    notify?: boolean
+    timeZone?: boolean
     id?: boolean
     userId?: boolean
     splitInboxRules?: boolean
@@ -15212,6 +15827,10 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    deliveryLinkId?: boolean
+    recall?: boolean
+    notify?: boolean
+    timeZone?: boolean
     id?: boolean
     userId?: boolean
     splitInboxRules?: boolean
@@ -15225,6 +15844,10 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectScalar = {
+    deliveryLinkId?: boolean
+    recall?: boolean
+    notify?: boolean
+    timeZone?: boolean
     id?: boolean
     userId?: boolean
     splitInboxRules?: boolean
@@ -15236,7 +15859,7 @@ export namespace Prisma {
     defaultSchedulingProvider?: boolean
   }
 
-  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
+  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
   export type UserPreferenceInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -15253,6 +15876,10 @@ export namespace Prisma {
       user: Prisma.$UserPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      deliveryLinkId: string | null
+      recall: boolean
+      notify: boolean
+      timeZone: string
       id: string
       userId: string
       splitInboxRules: Prisma.JsonValue
@@ -15345,8 +15972,8 @@ export namespace Prisma {
      * // Get first 10 UserPreferences
      * const userPreferences = await prisma.userPreference.findMany({ take: 10 })
      * 
-     * // Only select the `id`
-     * const userPreferenceWithIdOnly = await prisma.userPreference.findMany({ select: { id: true } })
+     * // Only select the `deliveryLinkId`
+     * const userPreferenceWithDeliveryLinkIdOnly = await prisma.userPreference.findMany({ select: { deliveryLinkId: true } })
      * 
      */
     findMany<T extends UserPreferenceFindManyArgs>(args?: SelectSubset<T, UserPreferenceFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$UserPreferencePayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -15390,9 +16017,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many UserPreferences and only return the `id`
-     * const userPreferenceWithIdOnly = await prisma.userPreference.createManyAndReturn({
-     *   select: { id: true },
+     * // Create many UserPreferences and only return the `deliveryLinkId`
+     * const userPreferenceWithDeliveryLinkIdOnly = await prisma.userPreference.createManyAndReturn({
+     *   select: { deliveryLinkId: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -15481,9 +16108,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more UserPreferences and only return the `id`
-     * const userPreferenceWithIdOnly = await prisma.userPreference.updateManyAndReturn({
-     *   select: { id: true },
+     * // Update zero or more UserPreferences and only return the `deliveryLinkId`
+     * const userPreferenceWithDeliveryLinkIdOnly = await prisma.userPreference.updateManyAndReturn({
+     *   select: { deliveryLinkId: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -15686,6 +16313,10 @@ export namespace Prisma {
    * Fields of the UserPreference model
    */
   interface UserPreferenceFieldRefs {
+    readonly deliveryLinkId: FieldRef<"UserPreference", 'String'>
+    readonly recall: FieldRef<"UserPreference", 'Boolean'>
+    readonly notify: FieldRef<"UserPreference", 'Boolean'>
+    readonly timeZone: FieldRef<"UserPreference", 'String'>
     readonly id: FieldRef<"UserPreference", 'String'>
     readonly userId: FieldRef<"UserPreference", 'String'>
     readonly splitInboxRules: FieldRef<"UserPreference", 'Json'>
@@ -17217,6 +17848,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMinAggregateOutputType = {
+    binding: string | null
     id: string | null
     userId: string | null
     sendAt: Date | null
@@ -17228,6 +17860,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMaxAggregateOutputType = {
+    binding: string | null
     id: string | null
     userId: string | null
     sendAt: Date | null
@@ -17239,6 +17872,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCountAggregateOutputType = {
+    binding: number
     id: number
     userId: number
     draftPayload: number
@@ -17253,6 +17887,7 @@ export namespace Prisma {
 
 
   export type ScheduledEmailMinAggregateInputType = {
+    binding?: true
     id?: true
     userId?: true
     sendAt?: true
@@ -17264,6 +17899,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMaxAggregateInputType = {
+    binding?: true
     id?: true
     userId?: true
     sendAt?: true
@@ -17275,6 +17911,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCountAggregateInputType = {
+    binding?: true
     id?: true
     userId?: true
     draftPayload?: true
@@ -17360,6 +17997,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailGroupByOutputType = {
+    binding: string | null
     id: string
     userId: string
     draftPayload: JsonValue
@@ -17389,6 +18027,7 @@ export namespace Prisma {
 
 
   export type ScheduledEmailSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    binding?: boolean
     id?: boolean
     userId?: boolean
     draftPayload?: boolean
@@ -17402,6 +18041,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["scheduledEmail"]>
 
   export type ScheduledEmailSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    binding?: boolean
     id?: boolean
     userId?: boolean
     draftPayload?: boolean
@@ -17415,6 +18055,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["scheduledEmail"]>
 
   export type ScheduledEmailSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    binding?: boolean
     id?: boolean
     userId?: boolean
     draftPayload?: boolean
@@ -17428,6 +18069,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["scheduledEmail"]>
 
   export type ScheduledEmailSelectScalar = {
+    binding?: boolean
     id?: boolean
     userId?: boolean
     draftPayload?: boolean
@@ -17439,7 +18081,7 @@ export namespace Prisma {
     sentAt?: boolean
   }
 
-  export type ScheduledEmailOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "draftPayload" | "sendAt" | "status" | "inngestRunId" | "error" | "createdAt" | "sentAt", ExtArgs["result"]["scheduledEmail"]>
+  export type ScheduledEmailOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"binding" | "id" | "userId" | "draftPayload" | "sendAt" | "status" | "inngestRunId" | "error" | "createdAt" | "sentAt", ExtArgs["result"]["scheduledEmail"]>
   export type ScheduledEmailInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -17456,6 +18098,7 @@ export namespace Prisma {
       user: Prisma.$UserPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      binding: string | null
       id: string
       userId: string
       draftPayload: Prisma.JsonValue
@@ -17548,8 +18191,8 @@ export namespace Prisma {
      * // Get first 10 ScheduledEmails
      * const scheduledEmails = await prisma.scheduledEmail.findMany({ take: 10 })
      * 
-     * // Only select the `id`
-     * const scheduledEmailWithIdOnly = await prisma.scheduledEmail.findMany({ select: { id: true } })
+     * // Only select the `binding`
+     * const scheduledEmailWithBindingOnly = await prisma.scheduledEmail.findMany({ select: { binding: true } })
      * 
      */
     findMany<T extends ScheduledEmailFindManyArgs>(args?: SelectSubset<T, ScheduledEmailFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$ScheduledEmailPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -17593,9 +18236,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many ScheduledEmails and only return the `id`
-     * const scheduledEmailWithIdOnly = await prisma.scheduledEmail.createManyAndReturn({
-     *   select: { id: true },
+     * // Create many ScheduledEmails and only return the `binding`
+     * const scheduledEmailWithBindingOnly = await prisma.scheduledEmail.createManyAndReturn({
+     *   select: { binding: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -17684,9 +18327,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more ScheduledEmails and only return the `id`
-     * const scheduledEmailWithIdOnly = await prisma.scheduledEmail.updateManyAndReturn({
-     *   select: { id: true },
+     * // Update zero or more ScheduledEmails and only return the `binding`
+     * const scheduledEmailWithBindingOnly = await prisma.scheduledEmail.updateManyAndReturn({
+     *   select: { binding: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -17889,6 +18532,7 @@ export namespace Prisma {
    * Fields of the ScheduledEmail model
    */
   interface ScheduledEmailFieldRefs {
+    readonly binding: FieldRef<"ScheduledEmail", 'String'>
     readonly id: FieldRef<"ScheduledEmail", 'String'>
     readonly userId: FieldRef<"ScheduledEmail", 'String'>
     readonly draftPayload: FieldRef<"ScheduledEmail", 'Json'>
@@ -45884,6 +46528,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationMinAggregateOutputType = {
+    summary: string | null
+    workspace: string | null
     id: string | null
     userId: string | null
     title: string | null
@@ -45892,6 +46538,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationMaxAggregateOutputType = {
+    summary: string | null
+    workspace: string | null
     id: string | null
     userId: string | null
     title: string | null
@@ -45900,6 +46548,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCountAggregateOutputType = {
+    summary: number
+    workspace: number
     id: number
     userId: number
     title: number
@@ -45910,6 +46560,8 @@ export namespace Prisma {
 
 
   export type ChatConversationMinAggregateInputType = {
+    summary?: true
+    workspace?: true
     id?: true
     userId?: true
     title?: true
@@ -45918,6 +46570,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationMaxAggregateInputType = {
+    summary?: true
+    workspace?: true
     id?: true
     userId?: true
     title?: true
@@ -45926,6 +46580,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCountAggregateInputType = {
+    summary?: true
+    workspace?: true
     id?: true
     userId?: true
     title?: true
@@ -46007,6 +46663,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationGroupByOutputType = {
+    summary: string | null
+    workspace: string | null
     id: string
     userId: string
     title: string
@@ -46032,6 +46690,8 @@ export namespace Prisma {
 
 
   export type ChatConversationSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    summary?: boolean
+    workspace?: boolean
     id?: boolean
     userId?: boolean
     title?: boolean
@@ -46043,6 +46703,8 @@ export namespace Prisma {
   }, ExtArgs["result"]["chatConversation"]>
 
   export type ChatConversationSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    summary?: boolean
+    workspace?: boolean
     id?: boolean
     userId?: boolean
     title?: boolean
@@ -46052,6 +46714,8 @@ export namespace Prisma {
   }, ExtArgs["result"]["chatConversation"]>
 
   export type ChatConversationSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    summary?: boolean
+    workspace?: boolean
     id?: boolean
     userId?: boolean
     title?: boolean
@@ -46061,6 +46725,8 @@ export namespace Prisma {
   }, ExtArgs["result"]["chatConversation"]>
 
   export type ChatConversationSelectScalar = {
+    summary?: boolean
+    workspace?: boolean
     id?: boolean
     userId?: boolean
     title?: boolean
@@ -46068,7 +46734,7 @@ export namespace Prisma {
     updatedAt?: boolean
   }
 
-  export type ChatConversationOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "title" | "createdAt" | "updatedAt", ExtArgs["result"]["chatConversation"]>
+  export type ChatConversationOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"summary" | "workspace" | "id" | "userId" | "title" | "createdAt" | "updatedAt", ExtArgs["result"]["chatConversation"]>
   export type ChatConversationInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
     messages?: boolean | ChatConversation$messagesArgs<ExtArgs>
@@ -46088,6 +46754,8 @@ export namespace Prisma {
       messages: Prisma.$ChatMessagePayload<ExtArgs>[]
     }
     scalars: $Extensions.GetPayloadResult<{
+      summary: string | null
+      workspace: string | null
       id: string
       userId: string
       title: string
@@ -46176,8 +46844,8 @@ export namespace Prisma {
      * // Get first 10 ChatConversations
      * const chatConversations = await prisma.chatConversation.findMany({ take: 10 })
      * 
-     * // Only select the `id`
-     * const chatConversationWithIdOnly = await prisma.chatConversation.findMany({ select: { id: true } })
+     * // Only select the `summary`
+     * const chatConversationWithSummaryOnly = await prisma.chatConversation.findMany({ select: { summary: true } })
      * 
      */
     findMany<T extends ChatConversationFindManyArgs>(args?: SelectSubset<T, ChatConversationFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$ChatConversationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -46221,9 +46889,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many ChatConversations and only return the `id`
-     * const chatConversationWithIdOnly = await prisma.chatConversation.createManyAndReturn({
-     *   select: { id: true },
+     * // Create many ChatConversations and only return the `summary`
+     * const chatConversationWithSummaryOnly = await prisma.chatConversation.createManyAndReturn({
+     *   select: { summary: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -46312,9 +46980,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more ChatConversations and only return the `id`
-     * const chatConversationWithIdOnly = await prisma.chatConversation.updateManyAndReturn({
-     *   select: { id: true },
+     * // Update zero or more ChatConversations and only return the `summary`
+     * const chatConversationWithSummaryOnly = await prisma.chatConversation.updateManyAndReturn({
+     *   select: { summary: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -46518,6 +47186,8 @@ export namespace Prisma {
    * Fields of the ChatConversation model
    */
   interface ChatConversationFieldRefs {
+    readonly summary: FieldRef<"ChatConversation", 'String'>
+    readonly workspace: FieldRef<"ChatConversation", 'String'>
     readonly id: FieldRef<"ChatConversation", 'String'>
     readonly userId: FieldRef<"ChatConversation", 'String'>
     readonly title: FieldRef<"ChatConversation", 'String'>
@@ -48020,6 +48690,4641 @@ export namespace Prisma {
 
 
   /**
+   * Model AssistantTask
+   */
+
+  export type AggregateAssistantTask = {
+    _count: AssistantTaskCountAggregateOutputType | null
+    _avg: AssistantTaskAvgAggregateOutputType | null
+    _sum: AssistantTaskSumAggregateOutputType | null
+    _min: AssistantTaskMinAggregateOutputType | null
+    _max: AssistantTaskMaxAggregateOutputType | null
+  }
+
+  export type AssistantTaskAvgAggregateOutputType = {
+    attempts: number | null
+    budget: number | null
+    version: number | null
+  }
+
+  export type AssistantTaskSumAggregateOutputType = {
+    attempts: number | null
+    budget: number | null
+    version: number | null
+  }
+
+  export type AssistantTaskMinAggregateOutputType = {
+    id: string | null
+    userId: string | null
+    conversationId: string | null
+    workspace: string | null
+    goal: string | null
+    kind: string | null
+    state: $Enums.TaskState | null
+    timeZone: string | null
+    paused: boolean | null
+    wakeAt: Date | null
+    expiresAt: Date | null
+    leaseUntil: Date | null
+    attempts: number | null
+    budget: number | null
+    version: number | null
+    result: string | null
+    createdAt: Date | null
+    updatedAt: Date | null
+  }
+
+  export type AssistantTaskMaxAggregateOutputType = {
+    id: string | null
+    userId: string | null
+    conversationId: string | null
+    workspace: string | null
+    goal: string | null
+    kind: string | null
+    state: $Enums.TaskState | null
+    timeZone: string | null
+    paused: boolean | null
+    wakeAt: Date | null
+    expiresAt: Date | null
+    leaseUntil: Date | null
+    attempts: number | null
+    budget: number | null
+    version: number | null
+    result: string | null
+    createdAt: Date | null
+    updatedAt: Date | null
+  }
+
+  export type AssistantTaskCountAggregateOutputType = {
+    id: number
+    userId: number
+    conversationId: number
+    workspace: number
+    goal: number
+    kind: number
+    state: number
+    scope: number
+    timeZone: number
+    paused: number
+    wakeAt: number
+    expiresAt: number
+    leaseUntil: number
+    attempts: number
+    budget: number
+    version: number
+    result: number
+    createdAt: number
+    updatedAt: number
+    _all: number
+  }
+
+
+  export type AssistantTaskAvgAggregateInputType = {
+    attempts?: true
+    budget?: true
+    version?: true
+  }
+
+  export type AssistantTaskSumAggregateInputType = {
+    attempts?: true
+    budget?: true
+    version?: true
+  }
+
+  export type AssistantTaskMinAggregateInputType = {
+    id?: true
+    userId?: true
+    conversationId?: true
+    workspace?: true
+    goal?: true
+    kind?: true
+    state?: true
+    timeZone?: true
+    paused?: true
+    wakeAt?: true
+    expiresAt?: true
+    leaseUntil?: true
+    attempts?: true
+    budget?: true
+    version?: true
+    result?: true
+    createdAt?: true
+    updatedAt?: true
+  }
+
+  export type AssistantTaskMaxAggregateInputType = {
+    id?: true
+    userId?: true
+    conversationId?: true
+    workspace?: true
+    goal?: true
+    kind?: true
+    state?: true
+    timeZone?: true
+    paused?: true
+    wakeAt?: true
+    expiresAt?: true
+    leaseUntil?: true
+    attempts?: true
+    budget?: true
+    version?: true
+    result?: true
+    createdAt?: true
+    updatedAt?: true
+  }
+
+  export type AssistantTaskCountAggregateInputType = {
+    id?: true
+    userId?: true
+    conversationId?: true
+    workspace?: true
+    goal?: true
+    kind?: true
+    state?: true
+    scope?: true
+    timeZone?: true
+    paused?: true
+    wakeAt?: true
+    expiresAt?: true
+    leaseUntil?: true
+    attempts?: true
+    budget?: true
+    version?: true
+    result?: true
+    createdAt?: true
+    updatedAt?: true
+    _all?: true
+  }
+
+  export type AssistantTaskAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantTask to aggregate.
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantTasks to fetch.
+     */
+    orderBy?: AssistantTaskOrderByWithRelationInput | AssistantTaskOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the start position
+     */
+    cursor?: AssistantTaskWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantTasks from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantTasks.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Count returned AssistantTasks
+    **/
+    _count?: true | AssistantTaskCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to average
+    **/
+    _avg?: AssistantTaskAvgAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to sum
+    **/
+    _sum?: AssistantTaskSumAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the minimum value
+    **/
+    _min?: AssistantTaskMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the maximum value
+    **/
+    _max?: AssistantTaskMaxAggregateInputType
+  }
+
+  export type GetAssistantTaskAggregateType<T extends AssistantTaskAggregateArgs> = {
+        [P in keyof T & keyof AggregateAssistantTask]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateAssistantTask[P]>
+      : GetScalarType<T[P], AggregateAssistantTask[P]>
+  }
+
+
+
+
+  export type AssistantTaskGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantTaskWhereInput
+    orderBy?: AssistantTaskOrderByWithAggregationInput | AssistantTaskOrderByWithAggregationInput[]
+    by: AssistantTaskScalarFieldEnum[] | AssistantTaskScalarFieldEnum
+    having?: AssistantTaskScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: AssistantTaskCountAggregateInputType | true
+    _avg?: AssistantTaskAvgAggregateInputType
+    _sum?: AssistantTaskSumAggregateInputType
+    _min?: AssistantTaskMinAggregateInputType
+    _max?: AssistantTaskMaxAggregateInputType
+  }
+
+  export type AssistantTaskGroupByOutputType = {
+    id: string
+    userId: string
+    conversationId: string | null
+    workspace: string | null
+    goal: string
+    kind: string
+    state: $Enums.TaskState
+    scope: JsonValue
+    timeZone: string
+    paused: boolean
+    wakeAt: Date | null
+    expiresAt: Date
+    leaseUntil: Date | null
+    attempts: number
+    budget: number
+    version: number
+    result: string | null
+    createdAt: Date
+    updatedAt: Date
+    _count: AssistantTaskCountAggregateOutputType | null
+    _avg: AssistantTaskAvgAggregateOutputType | null
+    _sum: AssistantTaskSumAggregateOutputType | null
+    _min: AssistantTaskMinAggregateOutputType | null
+    _max: AssistantTaskMaxAggregateOutputType | null
+  }
+
+  type GetAssistantTaskGroupByPayload<T extends AssistantTaskGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<AssistantTaskGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof AssistantTaskGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], AssistantTaskGroupByOutputType[P]>
+            : GetScalarType<T[P], AssistantTaskGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type AssistantTaskSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    userId?: boolean
+    conversationId?: boolean
+    workspace?: boolean
+    goal?: boolean
+    kind?: boolean
+    state?: boolean
+    scope?: boolean
+    timeZone?: boolean
+    paused?: boolean
+    wakeAt?: boolean
+    expiresAt?: boolean
+    leaseUntil?: boolean
+    attempts?: boolean
+    budget?: boolean
+    version?: boolean
+    result?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+    events?: boolean | AssistantTask$eventsArgs<ExtArgs>
+    runs?: boolean | AssistantTask$runsArgs<ExtArgs>
+    _count?: boolean | AssistantTaskCountOutputTypeDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantTask"]>
+
+  export type AssistantTaskSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    userId?: boolean
+    conversationId?: boolean
+    workspace?: boolean
+    goal?: boolean
+    kind?: boolean
+    state?: boolean
+    scope?: boolean
+    timeZone?: boolean
+    paused?: boolean
+    wakeAt?: boolean
+    expiresAt?: boolean
+    leaseUntil?: boolean
+    attempts?: boolean
+    budget?: boolean
+    version?: boolean
+    result?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantTask"]>
+
+  export type AssistantTaskSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    userId?: boolean
+    conversationId?: boolean
+    workspace?: boolean
+    goal?: boolean
+    kind?: boolean
+    state?: boolean
+    scope?: boolean
+    timeZone?: boolean
+    paused?: boolean
+    wakeAt?: boolean
+    expiresAt?: boolean
+    leaseUntil?: boolean
+    attempts?: boolean
+    budget?: boolean
+    version?: boolean
+    result?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantTask"]>
+
+  export type AssistantTaskSelectScalar = {
+    id?: boolean
+    userId?: boolean
+    conversationId?: boolean
+    workspace?: boolean
+    goal?: boolean
+    kind?: boolean
+    state?: boolean
+    scope?: boolean
+    timeZone?: boolean
+    paused?: boolean
+    wakeAt?: boolean
+    expiresAt?: boolean
+    leaseUntil?: boolean
+    attempts?: boolean
+    budget?: boolean
+    version?: boolean
+    result?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+  }
+
+  export type AssistantTaskOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "conversationId" | "workspace" | "goal" | "kind" | "state" | "scope" | "timeZone" | "paused" | "wakeAt" | "expiresAt" | "leaseUntil" | "attempts" | "budget" | "version" | "result" | "createdAt" | "updatedAt", ExtArgs["result"]["assistantTask"]>
+  export type AssistantTaskInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+    events?: boolean | AssistantTask$eventsArgs<ExtArgs>
+    runs?: boolean | AssistantTask$runsArgs<ExtArgs>
+    _count?: boolean | AssistantTaskCountOutputTypeDefaultArgs<ExtArgs>
+  }
+  export type AssistantTaskIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+  export type AssistantTaskIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+
+  export type $AssistantTaskPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "AssistantTask"
+    objects: {
+      user: Prisma.$UserPayload<ExtArgs>
+      events: Prisma.$AssistantEventPayload<ExtArgs>[]
+      runs: Prisma.$AssistantRunPayload<ExtArgs>[]
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      id: string
+      userId: string
+      conversationId: string | null
+      workspace: string | null
+      goal: string
+      kind: string
+      state: $Enums.TaskState
+      scope: Prisma.JsonValue
+      timeZone: string
+      paused: boolean
+      wakeAt: Date | null
+      expiresAt: Date
+      leaseUntil: Date | null
+      attempts: number
+      budget: number
+      version: number
+      result: string | null
+      createdAt: Date
+      updatedAt: Date
+    }, ExtArgs["result"]["assistantTask"]>
+    composites: {}
+  }
+
+  type AssistantTaskGetPayload<S extends boolean | null | undefined | AssistantTaskDefaultArgs> = $Result.GetResult<Prisma.$AssistantTaskPayload, S>
+
+  type AssistantTaskCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<AssistantTaskFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: AssistantTaskCountAggregateInputType | true
+    }
+
+  export interface AssistantTaskDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['AssistantTask'], meta: { name: 'AssistantTask' } }
+    /**
+     * Find zero or one AssistantTask that matches the filter.
+     * @param {AssistantTaskFindUniqueArgs} args - Arguments to find a AssistantTask
+     * @example
+     * // Get one AssistantTask
+     * const assistantTask = await prisma.assistantTask.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends AssistantTaskFindUniqueArgs>(args: SelectSubset<T, AssistantTaskFindUniqueArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one AssistantTask that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {AssistantTaskFindUniqueOrThrowArgs} args - Arguments to find a AssistantTask
+     * @example
+     * // Get one AssistantTask
+     * const assistantTask = await prisma.assistantTask.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends AssistantTaskFindUniqueOrThrowArgs>(args: SelectSubset<T, AssistantTaskFindUniqueOrThrowArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantTask that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskFindFirstArgs} args - Arguments to find a AssistantTask
+     * @example
+     * // Get one AssistantTask
+     * const assistantTask = await prisma.assistantTask.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends AssistantTaskFindFirstArgs>(args?: SelectSubset<T, AssistantTaskFindFirstArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantTask that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskFindFirstOrThrowArgs} args - Arguments to find a AssistantTask
+     * @example
+     * // Get one AssistantTask
+     * const assistantTask = await prisma.assistantTask.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends AssistantTaskFindFirstOrThrowArgs>(args?: SelectSubset<T, AssistantTaskFindFirstOrThrowArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more AssistantTasks that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all AssistantTasks
+     * const assistantTasks = await prisma.assistantTask.findMany()
+     * 
+     * // Get first 10 AssistantTasks
+     * const assistantTasks = await prisma.assistantTask.findMany({ take: 10 })
+     * 
+     * // Only select the `id`
+     * const assistantTaskWithIdOnly = await prisma.assistantTask.findMany({ select: { id: true } })
+     * 
+     */
+    findMany<T extends AssistantTaskFindManyArgs>(args?: SelectSubset<T, AssistantTaskFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a AssistantTask.
+     * @param {AssistantTaskCreateArgs} args - Arguments to create a AssistantTask.
+     * @example
+     * // Create one AssistantTask
+     * const AssistantTask = await prisma.assistantTask.create({
+     *   data: {
+     *     // ... data to create a AssistantTask
+     *   }
+     * })
+     * 
+     */
+    create<T extends AssistantTaskCreateArgs>(args: SelectSubset<T, AssistantTaskCreateArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many AssistantTasks.
+     * @param {AssistantTaskCreateManyArgs} args - Arguments to create many AssistantTasks.
+     * @example
+     * // Create many AssistantTasks
+     * const assistantTask = await prisma.assistantTask.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *     
+     */
+    createMany<T extends AssistantTaskCreateManyArgs>(args?: SelectSubset<T, AssistantTaskCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many AssistantTasks and returns the data saved in the database.
+     * @param {AssistantTaskCreateManyAndReturnArgs} args - Arguments to create many AssistantTasks.
+     * @example
+     * // Create many AssistantTasks
+     * const assistantTask = await prisma.assistantTask.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Create many AssistantTasks and only return the `id`
+     * const assistantTaskWithIdOnly = await prisma.assistantTask.createManyAndReturn({
+     *   select: { id: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    createManyAndReturn<T extends AssistantTaskCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantTaskCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a AssistantTask.
+     * @param {AssistantTaskDeleteArgs} args - Arguments to delete one AssistantTask.
+     * @example
+     * // Delete one AssistantTask
+     * const AssistantTask = await prisma.assistantTask.delete({
+     *   where: {
+     *     // ... filter to delete one AssistantTask
+     *   }
+     * })
+     * 
+     */
+    delete<T extends AssistantTaskDeleteArgs>(args: SelectSubset<T, AssistantTaskDeleteArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one AssistantTask.
+     * @param {AssistantTaskUpdateArgs} args - Arguments to update one AssistantTask.
+     * @example
+     * // Update one AssistantTask
+     * const assistantTask = await prisma.assistantTask.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    update<T extends AssistantTaskUpdateArgs>(args: SelectSubset<T, AssistantTaskUpdateArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more AssistantTasks.
+     * @param {AssistantTaskDeleteManyArgs} args - Arguments to filter AssistantTasks to delete.
+     * @example
+     * // Delete a few AssistantTasks
+     * const { count } = await prisma.assistantTask.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     * 
+     */
+    deleteMany<T extends AssistantTaskDeleteManyArgs>(args?: SelectSubset<T, AssistantTaskDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantTasks.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many AssistantTasks
+     * const assistantTask = await prisma.assistantTask.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    updateMany<T extends AssistantTaskUpdateManyArgs>(args: SelectSubset<T, AssistantTaskUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantTasks and returns the data updated in the database.
+     * @param {AssistantTaskUpdateManyAndReturnArgs} args - Arguments to update many AssistantTasks.
+     * @example
+     * // Update many AssistantTasks
+     * const assistantTask = await prisma.assistantTask.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Update zero or more AssistantTasks and only return the `id`
+     * const assistantTaskWithIdOnly = await prisma.assistantTask.updateManyAndReturn({
+     *   select: { id: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    updateManyAndReturn<T extends AssistantTaskUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantTaskUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one AssistantTask.
+     * @param {AssistantTaskUpsertArgs} args - Arguments to update or create a AssistantTask.
+     * @example
+     * // Update or create a AssistantTask
+     * const assistantTask = await prisma.assistantTask.upsert({
+     *   create: {
+     *     // ... data to create a AssistantTask
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the AssistantTask we want to update
+     *   }
+     * })
+     */
+    upsert<T extends AssistantTaskUpsertArgs>(args: SelectSubset<T, AssistantTaskUpsertArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of AssistantTasks.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskCountArgs} args - Arguments to filter AssistantTasks to count.
+     * @example
+     * // Count the number of AssistantTasks
+     * const count = await prisma.assistantTask.count({
+     *   where: {
+     *     // ... the filter for the AssistantTasks we want to count
+     *   }
+     * })
+    **/
+    count<T extends AssistantTaskCountArgs>(
+      args?: Subset<T, AssistantTaskCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], AssistantTaskCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a AssistantTask.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends AssistantTaskAggregateArgs>(args: Subset<T, AssistantTaskAggregateArgs>): Prisma.PrismaPromise<GetAssistantTaskAggregateType<T>>
+
+    /**
+     * Group by AssistantTask.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantTaskGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     * 
+    **/
+    groupBy<
+      T extends AssistantTaskGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: AssistantTaskGroupByArgs['orderBy'] }
+        : { orderBy?: AssistantTaskGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, AssistantTaskGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetAssistantTaskGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the AssistantTask model
+   */
+  readonly fields: AssistantTaskFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for AssistantTask.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__AssistantTaskClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    user<T extends UserDefaultArgs<ExtArgs> = {}>(args?: Subset<T, UserDefaultArgs<ExtArgs>>): Prisma__UserClient<$Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    events<T extends AssistantTask$eventsArgs<ExtArgs> = {}>(args?: Subset<T, AssistantTask$eventsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    runs<T extends AssistantTask$runsArgs<ExtArgs> = {}>(args?: Subset<T, AssistantTask$runsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the AssistantTask model
+   */
+  interface AssistantTaskFieldRefs {
+    readonly id: FieldRef<"AssistantTask", 'String'>
+    readonly userId: FieldRef<"AssistantTask", 'String'>
+    readonly conversationId: FieldRef<"AssistantTask", 'String'>
+    readonly workspace: FieldRef<"AssistantTask", 'String'>
+    readonly goal: FieldRef<"AssistantTask", 'String'>
+    readonly kind: FieldRef<"AssistantTask", 'String'>
+    readonly state: FieldRef<"AssistantTask", 'TaskState'>
+    readonly scope: FieldRef<"AssistantTask", 'Json'>
+    readonly timeZone: FieldRef<"AssistantTask", 'String'>
+    readonly paused: FieldRef<"AssistantTask", 'Boolean'>
+    readonly wakeAt: FieldRef<"AssistantTask", 'DateTime'>
+    readonly expiresAt: FieldRef<"AssistantTask", 'DateTime'>
+    readonly leaseUntil: FieldRef<"AssistantTask", 'DateTime'>
+    readonly attempts: FieldRef<"AssistantTask", 'Int'>
+    readonly budget: FieldRef<"AssistantTask", 'Int'>
+    readonly version: FieldRef<"AssistantTask", 'Int'>
+    readonly result: FieldRef<"AssistantTask", 'String'>
+    readonly createdAt: FieldRef<"AssistantTask", 'DateTime'>
+    readonly updatedAt: FieldRef<"AssistantTask", 'DateTime'>
+  }
+    
+
+  // Custom InputTypes
+  /**
+   * AssistantTask findUnique
+   */
+  export type AssistantTaskFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantTask to fetch.
+     */
+    where: AssistantTaskWhereUniqueInput
+  }
+
+  /**
+   * AssistantTask findUniqueOrThrow
+   */
+  export type AssistantTaskFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantTask to fetch.
+     */
+    where: AssistantTaskWhereUniqueInput
+  }
+
+  /**
+   * AssistantTask findFirst
+   */
+  export type AssistantTaskFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantTask to fetch.
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantTasks to fetch.
+     */
+    orderBy?: AssistantTaskOrderByWithRelationInput | AssistantTaskOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantTasks.
+     */
+    cursor?: AssistantTaskWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantTasks from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantTasks.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantTasks.
+     */
+    distinct?: AssistantTaskScalarFieldEnum | AssistantTaskScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantTask findFirstOrThrow
+   */
+  export type AssistantTaskFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantTask to fetch.
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantTasks to fetch.
+     */
+    orderBy?: AssistantTaskOrderByWithRelationInput | AssistantTaskOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantTasks.
+     */
+    cursor?: AssistantTaskWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantTasks from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantTasks.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantTasks.
+     */
+    distinct?: AssistantTaskScalarFieldEnum | AssistantTaskScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantTask findMany
+   */
+  export type AssistantTaskFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantTasks to fetch.
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantTasks to fetch.
+     */
+    orderBy?: AssistantTaskOrderByWithRelationInput | AssistantTaskOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for listing AssistantTasks.
+     */
+    cursor?: AssistantTaskWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantTasks from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantTasks.
+     */
+    skip?: number
+    distinct?: AssistantTaskScalarFieldEnum | AssistantTaskScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantTask create
+   */
+  export type AssistantTaskCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * The data needed to create a AssistantTask.
+     */
+    data: XOR<AssistantTaskCreateInput, AssistantTaskUncheckedCreateInput>
+  }
+
+  /**
+   * AssistantTask createMany
+   */
+  export type AssistantTaskCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many AssistantTasks.
+     */
+    data: AssistantTaskCreateManyInput | AssistantTaskCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * AssistantTask createManyAndReturn
+   */
+  export type AssistantTaskCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * The data used to create many AssistantTasks.
+     */
+    data: AssistantTaskCreateManyInput | AssistantTaskCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantTask update
+   */
+  export type AssistantTaskUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * The data needed to update a AssistantTask.
+     */
+    data: XOR<AssistantTaskUpdateInput, AssistantTaskUncheckedUpdateInput>
+    /**
+     * Choose, which AssistantTask to update.
+     */
+    where: AssistantTaskWhereUniqueInput
+  }
+
+  /**
+   * AssistantTask updateMany
+   */
+  export type AssistantTaskUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update AssistantTasks.
+     */
+    data: XOR<AssistantTaskUpdateManyMutationInput, AssistantTaskUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantTasks to update
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * Limit how many AssistantTasks to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantTask updateManyAndReturn
+   */
+  export type AssistantTaskUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * The data used to update AssistantTasks.
+     */
+    data: XOR<AssistantTaskUpdateManyMutationInput, AssistantTaskUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantTasks to update
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * Limit how many AssistantTasks to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantTask upsert
+   */
+  export type AssistantTaskUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * The filter to search for the AssistantTask to update in case it exists.
+     */
+    where: AssistantTaskWhereUniqueInput
+    /**
+     * In case the AssistantTask found by the `where` argument doesn't exist, create a new AssistantTask with this data.
+     */
+    create: XOR<AssistantTaskCreateInput, AssistantTaskUncheckedCreateInput>
+    /**
+     * In case the AssistantTask was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<AssistantTaskUpdateInput, AssistantTaskUncheckedUpdateInput>
+  }
+
+  /**
+   * AssistantTask delete
+   */
+  export type AssistantTaskDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+    /**
+     * Filter which AssistantTask to delete.
+     */
+    where: AssistantTaskWhereUniqueInput
+  }
+
+  /**
+   * AssistantTask deleteMany
+   */
+  export type AssistantTaskDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantTasks to delete
+     */
+    where?: AssistantTaskWhereInput
+    /**
+     * Limit how many AssistantTasks to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantTask.events
+   */
+  export type AssistantTask$eventsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    where?: AssistantEventWhereInput
+    orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
+    cursor?: AssistantEventWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: AssistantEventScalarFieldEnum | AssistantEventScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantTask.runs
+   */
+  export type AssistantTask$runsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    where?: AssistantRunWhereInput
+    orderBy?: AssistantRunOrderByWithRelationInput | AssistantRunOrderByWithRelationInput[]
+    cursor?: AssistantRunWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: AssistantRunScalarFieldEnum | AssistantRunScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantTask without action
+   */
+  export type AssistantTaskDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantTask
+     */
+    select?: AssistantTaskSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantTask
+     */
+    omit?: AssistantTaskOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantTaskInclude<ExtArgs> | null
+  }
+
+
+  /**
+   * Model AssistantRun
+   */
+
+  export type AggregateAssistantRun = {
+    _count: AssistantRunCountAggregateOutputType | null
+    _avg: AssistantRunAvgAggregateOutputType | null
+    _sum: AssistantRunSumAggregateOutputType | null
+    _min: AssistantRunMinAggregateOutputType | null
+    _max: AssistantRunMaxAggregateOutputType | null
+  }
+
+  export type AssistantRunAvgAggregateOutputType = {
+    attempt: number | null
+  }
+
+  export type AssistantRunSumAggregateOutputType = {
+    attempt: number | null
+  }
+
+  export type AssistantRunMinAggregateOutputType = {
+    id: string | null
+    taskId: string | null
+    attempt: number | null
+    state: $Enums.TaskState | null
+    startedAt: Date | null
+    endedAt: Date | null
+  }
+
+  export type AssistantRunMaxAggregateOutputType = {
+    id: string | null
+    taskId: string | null
+    attempt: number | null
+    state: $Enums.TaskState | null
+    startedAt: Date | null
+    endedAt: Date | null
+  }
+
+  export type AssistantRunCountAggregateOutputType = {
+    id: number
+    taskId: number
+    attempt: number
+    state: number
+    startedAt: number
+    endedAt: number
+    _all: number
+  }
+
+
+  export type AssistantRunAvgAggregateInputType = {
+    attempt?: true
+  }
+
+  export type AssistantRunSumAggregateInputType = {
+    attempt?: true
+  }
+
+  export type AssistantRunMinAggregateInputType = {
+    id?: true
+    taskId?: true
+    attempt?: true
+    state?: true
+    startedAt?: true
+    endedAt?: true
+  }
+
+  export type AssistantRunMaxAggregateInputType = {
+    id?: true
+    taskId?: true
+    attempt?: true
+    state?: true
+    startedAt?: true
+    endedAt?: true
+  }
+
+  export type AssistantRunCountAggregateInputType = {
+    id?: true
+    taskId?: true
+    attempt?: true
+    state?: true
+    startedAt?: true
+    endedAt?: true
+    _all?: true
+  }
+
+  export type AssistantRunAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantRun to aggregate.
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantRuns to fetch.
+     */
+    orderBy?: AssistantRunOrderByWithRelationInput | AssistantRunOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the start position
+     */
+    cursor?: AssistantRunWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantRuns from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantRuns.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Count returned AssistantRuns
+    **/
+    _count?: true | AssistantRunCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to average
+    **/
+    _avg?: AssistantRunAvgAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to sum
+    **/
+    _sum?: AssistantRunSumAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the minimum value
+    **/
+    _min?: AssistantRunMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the maximum value
+    **/
+    _max?: AssistantRunMaxAggregateInputType
+  }
+
+  export type GetAssistantRunAggregateType<T extends AssistantRunAggregateArgs> = {
+        [P in keyof T & keyof AggregateAssistantRun]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateAssistantRun[P]>
+      : GetScalarType<T[P], AggregateAssistantRun[P]>
+  }
+
+
+
+
+  export type AssistantRunGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantRunWhereInput
+    orderBy?: AssistantRunOrderByWithAggregationInput | AssistantRunOrderByWithAggregationInput[]
+    by: AssistantRunScalarFieldEnum[] | AssistantRunScalarFieldEnum
+    having?: AssistantRunScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: AssistantRunCountAggregateInputType | true
+    _avg?: AssistantRunAvgAggregateInputType
+    _sum?: AssistantRunSumAggregateInputType
+    _min?: AssistantRunMinAggregateInputType
+    _max?: AssistantRunMaxAggregateInputType
+  }
+
+  export type AssistantRunGroupByOutputType = {
+    id: string
+    taskId: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt: Date
+    endedAt: Date | null
+    _count: AssistantRunCountAggregateOutputType | null
+    _avg: AssistantRunAvgAggregateOutputType | null
+    _sum: AssistantRunSumAggregateOutputType | null
+    _min: AssistantRunMinAggregateOutputType | null
+    _max: AssistantRunMaxAggregateOutputType | null
+  }
+
+  type GetAssistantRunGroupByPayload<T extends AssistantRunGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<AssistantRunGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof AssistantRunGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], AssistantRunGroupByOutputType[P]>
+            : GetScalarType<T[P], AssistantRunGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type AssistantRunSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    taskId?: boolean
+    attempt?: boolean
+    state?: boolean
+    startedAt?: boolean
+    endedAt?: boolean
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantRun"]>
+
+  export type AssistantRunSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    taskId?: boolean
+    attempt?: boolean
+    state?: boolean
+    startedAt?: boolean
+    endedAt?: boolean
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantRun"]>
+
+  export type AssistantRunSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    taskId?: boolean
+    attempt?: boolean
+    state?: boolean
+    startedAt?: boolean
+    endedAt?: boolean
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantRun"]>
+
+  export type AssistantRunSelectScalar = {
+    id?: boolean
+    taskId?: boolean
+    attempt?: boolean
+    state?: boolean
+    startedAt?: boolean
+    endedAt?: boolean
+  }
+
+  export type AssistantRunOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "taskId" | "attempt" | "state" | "startedAt" | "endedAt", ExtArgs["result"]["assistantRun"]>
+  export type AssistantRunInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }
+  export type AssistantRunIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }
+  export type AssistantRunIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }
+
+  export type $AssistantRunPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "AssistantRun"
+    objects: {
+      task: Prisma.$AssistantTaskPayload<ExtArgs>
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      id: string
+      taskId: string
+      attempt: number
+      state: $Enums.TaskState
+      startedAt: Date
+      endedAt: Date | null
+    }, ExtArgs["result"]["assistantRun"]>
+    composites: {}
+  }
+
+  type AssistantRunGetPayload<S extends boolean | null | undefined | AssistantRunDefaultArgs> = $Result.GetResult<Prisma.$AssistantRunPayload, S>
+
+  type AssistantRunCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<AssistantRunFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: AssistantRunCountAggregateInputType | true
+    }
+
+  export interface AssistantRunDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['AssistantRun'], meta: { name: 'AssistantRun' } }
+    /**
+     * Find zero or one AssistantRun that matches the filter.
+     * @param {AssistantRunFindUniqueArgs} args - Arguments to find a AssistantRun
+     * @example
+     * // Get one AssistantRun
+     * const assistantRun = await prisma.assistantRun.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends AssistantRunFindUniqueArgs>(args: SelectSubset<T, AssistantRunFindUniqueArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one AssistantRun that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {AssistantRunFindUniqueOrThrowArgs} args - Arguments to find a AssistantRun
+     * @example
+     * // Get one AssistantRun
+     * const assistantRun = await prisma.assistantRun.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends AssistantRunFindUniqueOrThrowArgs>(args: SelectSubset<T, AssistantRunFindUniqueOrThrowArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantRun that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunFindFirstArgs} args - Arguments to find a AssistantRun
+     * @example
+     * // Get one AssistantRun
+     * const assistantRun = await prisma.assistantRun.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends AssistantRunFindFirstArgs>(args?: SelectSubset<T, AssistantRunFindFirstArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantRun that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunFindFirstOrThrowArgs} args - Arguments to find a AssistantRun
+     * @example
+     * // Get one AssistantRun
+     * const assistantRun = await prisma.assistantRun.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends AssistantRunFindFirstOrThrowArgs>(args?: SelectSubset<T, AssistantRunFindFirstOrThrowArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more AssistantRuns that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all AssistantRuns
+     * const assistantRuns = await prisma.assistantRun.findMany()
+     * 
+     * // Get first 10 AssistantRuns
+     * const assistantRuns = await prisma.assistantRun.findMany({ take: 10 })
+     * 
+     * // Only select the `id`
+     * const assistantRunWithIdOnly = await prisma.assistantRun.findMany({ select: { id: true } })
+     * 
+     */
+    findMany<T extends AssistantRunFindManyArgs>(args?: SelectSubset<T, AssistantRunFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a AssistantRun.
+     * @param {AssistantRunCreateArgs} args - Arguments to create a AssistantRun.
+     * @example
+     * // Create one AssistantRun
+     * const AssistantRun = await prisma.assistantRun.create({
+     *   data: {
+     *     // ... data to create a AssistantRun
+     *   }
+     * })
+     * 
+     */
+    create<T extends AssistantRunCreateArgs>(args: SelectSubset<T, AssistantRunCreateArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many AssistantRuns.
+     * @param {AssistantRunCreateManyArgs} args - Arguments to create many AssistantRuns.
+     * @example
+     * // Create many AssistantRuns
+     * const assistantRun = await prisma.assistantRun.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *     
+     */
+    createMany<T extends AssistantRunCreateManyArgs>(args?: SelectSubset<T, AssistantRunCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many AssistantRuns and returns the data saved in the database.
+     * @param {AssistantRunCreateManyAndReturnArgs} args - Arguments to create many AssistantRuns.
+     * @example
+     * // Create many AssistantRuns
+     * const assistantRun = await prisma.assistantRun.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Create many AssistantRuns and only return the `id`
+     * const assistantRunWithIdOnly = await prisma.assistantRun.createManyAndReturn({
+     *   select: { id: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    createManyAndReturn<T extends AssistantRunCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantRunCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a AssistantRun.
+     * @param {AssistantRunDeleteArgs} args - Arguments to delete one AssistantRun.
+     * @example
+     * // Delete one AssistantRun
+     * const AssistantRun = await prisma.assistantRun.delete({
+     *   where: {
+     *     // ... filter to delete one AssistantRun
+     *   }
+     * })
+     * 
+     */
+    delete<T extends AssistantRunDeleteArgs>(args: SelectSubset<T, AssistantRunDeleteArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one AssistantRun.
+     * @param {AssistantRunUpdateArgs} args - Arguments to update one AssistantRun.
+     * @example
+     * // Update one AssistantRun
+     * const assistantRun = await prisma.assistantRun.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    update<T extends AssistantRunUpdateArgs>(args: SelectSubset<T, AssistantRunUpdateArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more AssistantRuns.
+     * @param {AssistantRunDeleteManyArgs} args - Arguments to filter AssistantRuns to delete.
+     * @example
+     * // Delete a few AssistantRuns
+     * const { count } = await prisma.assistantRun.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     * 
+     */
+    deleteMany<T extends AssistantRunDeleteManyArgs>(args?: SelectSubset<T, AssistantRunDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantRuns.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many AssistantRuns
+     * const assistantRun = await prisma.assistantRun.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    updateMany<T extends AssistantRunUpdateManyArgs>(args: SelectSubset<T, AssistantRunUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantRuns and returns the data updated in the database.
+     * @param {AssistantRunUpdateManyAndReturnArgs} args - Arguments to update many AssistantRuns.
+     * @example
+     * // Update many AssistantRuns
+     * const assistantRun = await prisma.assistantRun.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Update zero or more AssistantRuns and only return the `id`
+     * const assistantRunWithIdOnly = await prisma.assistantRun.updateManyAndReturn({
+     *   select: { id: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    updateManyAndReturn<T extends AssistantRunUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantRunUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one AssistantRun.
+     * @param {AssistantRunUpsertArgs} args - Arguments to update or create a AssistantRun.
+     * @example
+     * // Update or create a AssistantRun
+     * const assistantRun = await prisma.assistantRun.upsert({
+     *   create: {
+     *     // ... data to create a AssistantRun
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the AssistantRun we want to update
+     *   }
+     * })
+     */
+    upsert<T extends AssistantRunUpsertArgs>(args: SelectSubset<T, AssistantRunUpsertArgs<ExtArgs>>): Prisma__AssistantRunClient<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of AssistantRuns.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunCountArgs} args - Arguments to filter AssistantRuns to count.
+     * @example
+     * // Count the number of AssistantRuns
+     * const count = await prisma.assistantRun.count({
+     *   where: {
+     *     // ... the filter for the AssistantRuns we want to count
+     *   }
+     * })
+    **/
+    count<T extends AssistantRunCountArgs>(
+      args?: Subset<T, AssistantRunCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], AssistantRunCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a AssistantRun.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends AssistantRunAggregateArgs>(args: Subset<T, AssistantRunAggregateArgs>): Prisma.PrismaPromise<GetAssistantRunAggregateType<T>>
+
+    /**
+     * Group by AssistantRun.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantRunGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     * 
+    **/
+    groupBy<
+      T extends AssistantRunGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: AssistantRunGroupByArgs['orderBy'] }
+        : { orderBy?: AssistantRunGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, AssistantRunGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetAssistantRunGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the AssistantRun model
+   */
+  readonly fields: AssistantRunFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for AssistantRun.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__AssistantRunClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    task<T extends AssistantTaskDefaultArgs<ExtArgs> = {}>(args?: Subset<T, AssistantTaskDefaultArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the AssistantRun model
+   */
+  interface AssistantRunFieldRefs {
+    readonly id: FieldRef<"AssistantRun", 'String'>
+    readonly taskId: FieldRef<"AssistantRun", 'String'>
+    readonly attempt: FieldRef<"AssistantRun", 'Int'>
+    readonly state: FieldRef<"AssistantRun", 'TaskState'>
+    readonly startedAt: FieldRef<"AssistantRun", 'DateTime'>
+    readonly endedAt: FieldRef<"AssistantRun", 'DateTime'>
+  }
+    
+
+  // Custom InputTypes
+  /**
+   * AssistantRun findUnique
+   */
+  export type AssistantRunFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantRun to fetch.
+     */
+    where: AssistantRunWhereUniqueInput
+  }
+
+  /**
+   * AssistantRun findUniqueOrThrow
+   */
+  export type AssistantRunFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantRun to fetch.
+     */
+    where: AssistantRunWhereUniqueInput
+  }
+
+  /**
+   * AssistantRun findFirst
+   */
+  export type AssistantRunFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantRun to fetch.
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantRuns to fetch.
+     */
+    orderBy?: AssistantRunOrderByWithRelationInput | AssistantRunOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantRuns.
+     */
+    cursor?: AssistantRunWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantRuns from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantRuns.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantRuns.
+     */
+    distinct?: AssistantRunScalarFieldEnum | AssistantRunScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantRun findFirstOrThrow
+   */
+  export type AssistantRunFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantRun to fetch.
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantRuns to fetch.
+     */
+    orderBy?: AssistantRunOrderByWithRelationInput | AssistantRunOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantRuns.
+     */
+    cursor?: AssistantRunWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantRuns from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantRuns.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantRuns.
+     */
+    distinct?: AssistantRunScalarFieldEnum | AssistantRunScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantRun findMany
+   */
+  export type AssistantRunFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantRuns to fetch.
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantRuns to fetch.
+     */
+    orderBy?: AssistantRunOrderByWithRelationInput | AssistantRunOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for listing AssistantRuns.
+     */
+    cursor?: AssistantRunWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantRuns from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantRuns.
+     */
+    skip?: number
+    distinct?: AssistantRunScalarFieldEnum | AssistantRunScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantRun create
+   */
+  export type AssistantRunCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * The data needed to create a AssistantRun.
+     */
+    data: XOR<AssistantRunCreateInput, AssistantRunUncheckedCreateInput>
+  }
+
+  /**
+   * AssistantRun createMany
+   */
+  export type AssistantRunCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many AssistantRuns.
+     */
+    data: AssistantRunCreateManyInput | AssistantRunCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * AssistantRun createManyAndReturn
+   */
+  export type AssistantRunCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * The data used to create many AssistantRuns.
+     */
+    data: AssistantRunCreateManyInput | AssistantRunCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantRun update
+   */
+  export type AssistantRunUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * The data needed to update a AssistantRun.
+     */
+    data: XOR<AssistantRunUpdateInput, AssistantRunUncheckedUpdateInput>
+    /**
+     * Choose, which AssistantRun to update.
+     */
+    where: AssistantRunWhereUniqueInput
+  }
+
+  /**
+   * AssistantRun updateMany
+   */
+  export type AssistantRunUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update AssistantRuns.
+     */
+    data: XOR<AssistantRunUpdateManyMutationInput, AssistantRunUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantRuns to update
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * Limit how many AssistantRuns to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantRun updateManyAndReturn
+   */
+  export type AssistantRunUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * The data used to update AssistantRuns.
+     */
+    data: XOR<AssistantRunUpdateManyMutationInput, AssistantRunUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantRuns to update
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * Limit how many AssistantRuns to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantRun upsert
+   */
+  export type AssistantRunUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * The filter to search for the AssistantRun to update in case it exists.
+     */
+    where: AssistantRunWhereUniqueInput
+    /**
+     * In case the AssistantRun found by the `where` argument doesn't exist, create a new AssistantRun with this data.
+     */
+    create: XOR<AssistantRunCreateInput, AssistantRunUncheckedCreateInput>
+    /**
+     * In case the AssistantRun was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<AssistantRunUpdateInput, AssistantRunUncheckedUpdateInput>
+  }
+
+  /**
+   * AssistantRun delete
+   */
+  export type AssistantRunDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+    /**
+     * Filter which AssistantRun to delete.
+     */
+    where: AssistantRunWhereUniqueInput
+  }
+
+  /**
+   * AssistantRun deleteMany
+   */
+  export type AssistantRunDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantRuns to delete
+     */
+    where?: AssistantRunWhereInput
+    /**
+     * Limit how many AssistantRuns to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantRun without action
+   */
+  export type AssistantRunDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantRun
+     */
+    select?: AssistantRunSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantRun
+     */
+    omit?: AssistantRunOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantRunInclude<ExtArgs> | null
+  }
+
+
+  /**
+   * Model AssistantEvent
+   */
+
+  export type AggregateAssistantEvent = {
+    _count: AssistantEventCountAggregateOutputType | null
+    _min: AssistantEventMinAggregateOutputType | null
+    _max: AssistantEventMaxAggregateOutputType | null
+  }
+
+  export type AssistantEventMinAggregateOutputType = {
+    deliveryLinkId: string | null
+    delivery: string | null
+    id: string | null
+    taskId: string | null
+    key: string | null
+    message: string | null
+    seen: boolean | null
+    createdAt: Date | null
+  }
+
+  export type AssistantEventMaxAggregateOutputType = {
+    deliveryLinkId: string | null
+    delivery: string | null
+    id: string | null
+    taskId: string | null
+    key: string | null
+    message: string | null
+    seen: boolean | null
+    createdAt: Date | null
+  }
+
+  export type AssistantEventCountAggregateOutputType = {
+    deliveryLinkId: number
+    delivery: number
+    id: number
+    taskId: number
+    key: number
+    message: number
+    seen: number
+    createdAt: number
+    _all: number
+  }
+
+
+  export type AssistantEventMinAggregateInputType = {
+    deliveryLinkId?: true
+    delivery?: true
+    id?: true
+    taskId?: true
+    key?: true
+    message?: true
+    seen?: true
+    createdAt?: true
+  }
+
+  export type AssistantEventMaxAggregateInputType = {
+    deliveryLinkId?: true
+    delivery?: true
+    id?: true
+    taskId?: true
+    key?: true
+    message?: true
+    seen?: true
+    createdAt?: true
+  }
+
+  export type AssistantEventCountAggregateInputType = {
+    deliveryLinkId?: true
+    delivery?: true
+    id?: true
+    taskId?: true
+    key?: true
+    message?: true
+    seen?: true
+    createdAt?: true
+    _all?: true
+  }
+
+  export type AssistantEventAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantEvent to aggregate.
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantEvents to fetch.
+     */
+    orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the start position
+     */
+    cursor?: AssistantEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantEvents.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Count returned AssistantEvents
+    **/
+    _count?: true | AssistantEventCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the minimum value
+    **/
+    _min?: AssistantEventMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the maximum value
+    **/
+    _max?: AssistantEventMaxAggregateInputType
+  }
+
+  export type GetAssistantEventAggregateType<T extends AssistantEventAggregateArgs> = {
+        [P in keyof T & keyof AggregateAssistantEvent]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateAssistantEvent[P]>
+      : GetScalarType<T[P], AggregateAssistantEvent[P]>
+  }
+
+
+
+
+  export type AssistantEventGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantEventWhereInput
+    orderBy?: AssistantEventOrderByWithAggregationInput | AssistantEventOrderByWithAggregationInput[]
+    by: AssistantEventScalarFieldEnum[] | AssistantEventScalarFieldEnum
+    having?: AssistantEventScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: AssistantEventCountAggregateInputType | true
+    _min?: AssistantEventMinAggregateInputType
+    _max?: AssistantEventMaxAggregateInputType
+  }
+
+  export type AssistantEventGroupByOutputType = {
+    deliveryLinkId: string | null
+    delivery: string
+    id: string
+    taskId: string
+    key: string
+    message: string
+    seen: boolean
+    createdAt: Date
+    _count: AssistantEventCountAggregateOutputType | null
+    _min: AssistantEventMinAggregateOutputType | null
+    _max: AssistantEventMaxAggregateOutputType | null
+  }
+
+  type GetAssistantEventGroupByPayload<T extends AssistantEventGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<AssistantEventGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof AssistantEventGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], AssistantEventGroupByOutputType[P]>
+            : GetScalarType<T[P], AssistantEventGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type AssistantEventSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    deliveryLinkId?: boolean
+    delivery?: boolean
+    id?: boolean
+    taskId?: boolean
+    key?: boolean
+    message?: boolean
+    seen?: boolean
+    createdAt?: boolean
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantEvent"]>
+
+  export type AssistantEventSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    deliveryLinkId?: boolean
+    delivery?: boolean
+    id?: boolean
+    taskId?: boolean
+    key?: boolean
+    message?: boolean
+    seen?: boolean
+    createdAt?: boolean
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantEvent"]>
+
+  export type AssistantEventSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    deliveryLinkId?: boolean
+    delivery?: boolean
+    id?: boolean
+    taskId?: boolean
+    key?: boolean
+    message?: boolean
+    seen?: boolean
+    createdAt?: boolean
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantEvent"]>
+
+  export type AssistantEventSelectScalar = {
+    deliveryLinkId?: boolean
+    delivery?: boolean
+    id?: boolean
+    taskId?: boolean
+    key?: boolean
+    message?: boolean
+    seen?: boolean
+    createdAt?: boolean
+  }
+
+  export type AssistantEventOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"deliveryLinkId" | "delivery" | "id" | "taskId" | "key" | "message" | "seen" | "createdAt", ExtArgs["result"]["assistantEvent"]>
+  export type AssistantEventInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }
+  export type AssistantEventIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }
+  export type AssistantEventIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
+  }
+
+  export type $AssistantEventPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "AssistantEvent"
+    objects: {
+      task: Prisma.$AssistantTaskPayload<ExtArgs>
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      deliveryLinkId: string | null
+      delivery: string
+      id: string
+      taskId: string
+      key: string
+      message: string
+      seen: boolean
+      createdAt: Date
+    }, ExtArgs["result"]["assistantEvent"]>
+    composites: {}
+  }
+
+  type AssistantEventGetPayload<S extends boolean | null | undefined | AssistantEventDefaultArgs> = $Result.GetResult<Prisma.$AssistantEventPayload, S>
+
+  type AssistantEventCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<AssistantEventFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: AssistantEventCountAggregateInputType | true
+    }
+
+  export interface AssistantEventDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['AssistantEvent'], meta: { name: 'AssistantEvent' } }
+    /**
+     * Find zero or one AssistantEvent that matches the filter.
+     * @param {AssistantEventFindUniqueArgs} args - Arguments to find a AssistantEvent
+     * @example
+     * // Get one AssistantEvent
+     * const assistantEvent = await prisma.assistantEvent.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends AssistantEventFindUniqueArgs>(args: SelectSubset<T, AssistantEventFindUniqueArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one AssistantEvent that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {AssistantEventFindUniqueOrThrowArgs} args - Arguments to find a AssistantEvent
+     * @example
+     * // Get one AssistantEvent
+     * const assistantEvent = await prisma.assistantEvent.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends AssistantEventFindUniqueOrThrowArgs>(args: SelectSubset<T, AssistantEventFindUniqueOrThrowArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantEvent that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventFindFirstArgs} args - Arguments to find a AssistantEvent
+     * @example
+     * // Get one AssistantEvent
+     * const assistantEvent = await prisma.assistantEvent.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends AssistantEventFindFirstArgs>(args?: SelectSubset<T, AssistantEventFindFirstArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantEvent that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventFindFirstOrThrowArgs} args - Arguments to find a AssistantEvent
+     * @example
+     * // Get one AssistantEvent
+     * const assistantEvent = await prisma.assistantEvent.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends AssistantEventFindFirstOrThrowArgs>(args?: SelectSubset<T, AssistantEventFindFirstOrThrowArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more AssistantEvents that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all AssistantEvents
+     * const assistantEvents = await prisma.assistantEvent.findMany()
+     * 
+     * // Get first 10 AssistantEvents
+     * const assistantEvents = await prisma.assistantEvent.findMany({ take: 10 })
+     * 
+     * // Only select the `deliveryLinkId`
+     * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.findMany({ select: { deliveryLinkId: true } })
+     * 
+     */
+    findMany<T extends AssistantEventFindManyArgs>(args?: SelectSubset<T, AssistantEventFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a AssistantEvent.
+     * @param {AssistantEventCreateArgs} args - Arguments to create a AssistantEvent.
+     * @example
+     * // Create one AssistantEvent
+     * const AssistantEvent = await prisma.assistantEvent.create({
+     *   data: {
+     *     // ... data to create a AssistantEvent
+     *   }
+     * })
+     * 
+     */
+    create<T extends AssistantEventCreateArgs>(args: SelectSubset<T, AssistantEventCreateArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many AssistantEvents.
+     * @param {AssistantEventCreateManyArgs} args - Arguments to create many AssistantEvents.
+     * @example
+     * // Create many AssistantEvents
+     * const assistantEvent = await prisma.assistantEvent.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *     
+     */
+    createMany<T extends AssistantEventCreateManyArgs>(args?: SelectSubset<T, AssistantEventCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many AssistantEvents and returns the data saved in the database.
+     * @param {AssistantEventCreateManyAndReturnArgs} args - Arguments to create many AssistantEvents.
+     * @example
+     * // Create many AssistantEvents
+     * const assistantEvent = await prisma.assistantEvent.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Create many AssistantEvents and only return the `deliveryLinkId`
+     * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.createManyAndReturn({
+     *   select: { deliveryLinkId: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    createManyAndReturn<T extends AssistantEventCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantEventCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a AssistantEvent.
+     * @param {AssistantEventDeleteArgs} args - Arguments to delete one AssistantEvent.
+     * @example
+     * // Delete one AssistantEvent
+     * const AssistantEvent = await prisma.assistantEvent.delete({
+     *   where: {
+     *     // ... filter to delete one AssistantEvent
+     *   }
+     * })
+     * 
+     */
+    delete<T extends AssistantEventDeleteArgs>(args: SelectSubset<T, AssistantEventDeleteArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one AssistantEvent.
+     * @param {AssistantEventUpdateArgs} args - Arguments to update one AssistantEvent.
+     * @example
+     * // Update one AssistantEvent
+     * const assistantEvent = await prisma.assistantEvent.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    update<T extends AssistantEventUpdateArgs>(args: SelectSubset<T, AssistantEventUpdateArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more AssistantEvents.
+     * @param {AssistantEventDeleteManyArgs} args - Arguments to filter AssistantEvents to delete.
+     * @example
+     * // Delete a few AssistantEvents
+     * const { count } = await prisma.assistantEvent.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     * 
+     */
+    deleteMany<T extends AssistantEventDeleteManyArgs>(args?: SelectSubset<T, AssistantEventDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantEvents.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many AssistantEvents
+     * const assistantEvent = await prisma.assistantEvent.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    updateMany<T extends AssistantEventUpdateManyArgs>(args: SelectSubset<T, AssistantEventUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantEvents and returns the data updated in the database.
+     * @param {AssistantEventUpdateManyAndReturnArgs} args - Arguments to update many AssistantEvents.
+     * @example
+     * // Update many AssistantEvents
+     * const assistantEvent = await prisma.assistantEvent.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Update zero or more AssistantEvents and only return the `deliveryLinkId`
+     * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.updateManyAndReturn({
+     *   select: { deliveryLinkId: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    updateManyAndReturn<T extends AssistantEventUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantEventUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one AssistantEvent.
+     * @param {AssistantEventUpsertArgs} args - Arguments to update or create a AssistantEvent.
+     * @example
+     * // Update or create a AssistantEvent
+     * const assistantEvent = await prisma.assistantEvent.upsert({
+     *   create: {
+     *     // ... data to create a AssistantEvent
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the AssistantEvent we want to update
+     *   }
+     * })
+     */
+    upsert<T extends AssistantEventUpsertArgs>(args: SelectSubset<T, AssistantEventUpsertArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of AssistantEvents.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventCountArgs} args - Arguments to filter AssistantEvents to count.
+     * @example
+     * // Count the number of AssistantEvents
+     * const count = await prisma.assistantEvent.count({
+     *   where: {
+     *     // ... the filter for the AssistantEvents we want to count
+     *   }
+     * })
+    **/
+    count<T extends AssistantEventCountArgs>(
+      args?: Subset<T, AssistantEventCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], AssistantEventCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a AssistantEvent.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends AssistantEventAggregateArgs>(args: Subset<T, AssistantEventAggregateArgs>): Prisma.PrismaPromise<GetAssistantEventAggregateType<T>>
+
+    /**
+     * Group by AssistantEvent.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantEventGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     * 
+    **/
+    groupBy<
+      T extends AssistantEventGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: AssistantEventGroupByArgs['orderBy'] }
+        : { orderBy?: AssistantEventGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, AssistantEventGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetAssistantEventGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the AssistantEvent model
+   */
+  readonly fields: AssistantEventFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for AssistantEvent.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__AssistantEventClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    task<T extends AssistantTaskDefaultArgs<ExtArgs> = {}>(args?: Subset<T, AssistantTaskDefaultArgs<ExtArgs>>): Prisma__AssistantTaskClient<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the AssistantEvent model
+   */
+  interface AssistantEventFieldRefs {
+    readonly deliveryLinkId: FieldRef<"AssistantEvent", 'String'>
+    readonly delivery: FieldRef<"AssistantEvent", 'String'>
+    readonly id: FieldRef<"AssistantEvent", 'String'>
+    readonly taskId: FieldRef<"AssistantEvent", 'String'>
+    readonly key: FieldRef<"AssistantEvent", 'String'>
+    readonly message: FieldRef<"AssistantEvent", 'String'>
+    readonly seen: FieldRef<"AssistantEvent", 'Boolean'>
+    readonly createdAt: FieldRef<"AssistantEvent", 'DateTime'>
+  }
+    
+
+  // Custom InputTypes
+  /**
+   * AssistantEvent findUnique
+   */
+  export type AssistantEventFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantEvent to fetch.
+     */
+    where: AssistantEventWhereUniqueInput
+  }
+
+  /**
+   * AssistantEvent findUniqueOrThrow
+   */
+  export type AssistantEventFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantEvent to fetch.
+     */
+    where: AssistantEventWhereUniqueInput
+  }
+
+  /**
+   * AssistantEvent findFirst
+   */
+  export type AssistantEventFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantEvent to fetch.
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantEvents to fetch.
+     */
+    orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantEvents.
+     */
+    cursor?: AssistantEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantEvents.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantEvents.
+     */
+    distinct?: AssistantEventScalarFieldEnum | AssistantEventScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantEvent findFirstOrThrow
+   */
+  export type AssistantEventFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantEvent to fetch.
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantEvents to fetch.
+     */
+    orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantEvents.
+     */
+    cursor?: AssistantEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantEvents.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantEvents.
+     */
+    distinct?: AssistantEventScalarFieldEnum | AssistantEventScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantEvent findMany
+   */
+  export type AssistantEventFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantEvents to fetch.
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantEvents to fetch.
+     */
+    orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for listing AssistantEvents.
+     */
+    cursor?: AssistantEventWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantEvents from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantEvents.
+     */
+    skip?: number
+    distinct?: AssistantEventScalarFieldEnum | AssistantEventScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantEvent create
+   */
+  export type AssistantEventCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * The data needed to create a AssistantEvent.
+     */
+    data: XOR<AssistantEventCreateInput, AssistantEventUncheckedCreateInput>
+  }
+
+  /**
+   * AssistantEvent createMany
+   */
+  export type AssistantEventCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many AssistantEvents.
+     */
+    data: AssistantEventCreateManyInput | AssistantEventCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * AssistantEvent createManyAndReturn
+   */
+  export type AssistantEventCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * The data used to create many AssistantEvents.
+     */
+    data: AssistantEventCreateManyInput | AssistantEventCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantEvent update
+   */
+  export type AssistantEventUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * The data needed to update a AssistantEvent.
+     */
+    data: XOR<AssistantEventUpdateInput, AssistantEventUncheckedUpdateInput>
+    /**
+     * Choose, which AssistantEvent to update.
+     */
+    where: AssistantEventWhereUniqueInput
+  }
+
+  /**
+   * AssistantEvent updateMany
+   */
+  export type AssistantEventUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update AssistantEvents.
+     */
+    data: XOR<AssistantEventUpdateManyMutationInput, AssistantEventUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantEvents to update
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * Limit how many AssistantEvents to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantEvent updateManyAndReturn
+   */
+  export type AssistantEventUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * The data used to update AssistantEvents.
+     */
+    data: XOR<AssistantEventUpdateManyMutationInput, AssistantEventUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantEvents to update
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * Limit how many AssistantEvents to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantEvent upsert
+   */
+  export type AssistantEventUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * The filter to search for the AssistantEvent to update in case it exists.
+     */
+    where: AssistantEventWhereUniqueInput
+    /**
+     * In case the AssistantEvent found by the `where` argument doesn't exist, create a new AssistantEvent with this data.
+     */
+    create: XOR<AssistantEventCreateInput, AssistantEventUncheckedCreateInput>
+    /**
+     * In case the AssistantEvent was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<AssistantEventUpdateInput, AssistantEventUncheckedUpdateInput>
+  }
+
+  /**
+   * AssistantEvent delete
+   */
+  export type AssistantEventDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+    /**
+     * Filter which AssistantEvent to delete.
+     */
+    where: AssistantEventWhereUniqueInput
+  }
+
+  /**
+   * AssistantEvent deleteMany
+   */
+  export type AssistantEventDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantEvents to delete
+     */
+    where?: AssistantEventWhereInput
+    /**
+     * Limit how many AssistantEvents to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantEvent without action
+   */
+  export type AssistantEventDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantEvent
+     */
+    select?: AssistantEventSelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantEvent
+     */
+    omit?: AssistantEventOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantEventInclude<ExtArgs> | null
+  }
+
+
+  /**
+   * Model AssistantMemory
+   */
+
+  export type AggregateAssistantMemory = {
+    _count: AssistantMemoryCountAggregateOutputType | null
+    _min: AssistantMemoryMinAggregateOutputType | null
+    _max: AssistantMemoryMaxAggregateOutputType | null
+  }
+
+  export type AssistantMemoryMinAggregateOutputType = {
+    id: string | null
+    userId: string | null
+    kind: string | null
+    text: string | null
+    source: string | null
+    scope: string | null
+    createdAt: Date | null
+    updatedAt: Date | null
+  }
+
+  export type AssistantMemoryMaxAggregateOutputType = {
+    id: string | null
+    userId: string | null
+    kind: string | null
+    text: string | null
+    source: string | null
+    scope: string | null
+    createdAt: Date | null
+    updatedAt: Date | null
+  }
+
+  export type AssistantMemoryCountAggregateOutputType = {
+    id: number
+    userId: number
+    kind: number
+    text: number
+    source: number
+    scope: number
+    createdAt: number
+    updatedAt: number
+    _all: number
+  }
+
+
+  export type AssistantMemoryMinAggregateInputType = {
+    id?: true
+    userId?: true
+    kind?: true
+    text?: true
+    source?: true
+    scope?: true
+    createdAt?: true
+    updatedAt?: true
+  }
+
+  export type AssistantMemoryMaxAggregateInputType = {
+    id?: true
+    userId?: true
+    kind?: true
+    text?: true
+    source?: true
+    scope?: true
+    createdAt?: true
+    updatedAt?: true
+  }
+
+  export type AssistantMemoryCountAggregateInputType = {
+    id?: true
+    userId?: true
+    kind?: true
+    text?: true
+    source?: true
+    scope?: true
+    createdAt?: true
+    updatedAt?: true
+    _all?: true
+  }
+
+  export type AssistantMemoryAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantMemory to aggregate.
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantMemories to fetch.
+     */
+    orderBy?: AssistantMemoryOrderByWithRelationInput | AssistantMemoryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the start position
+     */
+    cursor?: AssistantMemoryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantMemories from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantMemories.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Count returned AssistantMemories
+    **/
+    _count?: true | AssistantMemoryCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the minimum value
+    **/
+    _min?: AssistantMemoryMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the maximum value
+    **/
+    _max?: AssistantMemoryMaxAggregateInputType
+  }
+
+  export type GetAssistantMemoryAggregateType<T extends AssistantMemoryAggregateArgs> = {
+        [P in keyof T & keyof AggregateAssistantMemory]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateAssistantMemory[P]>
+      : GetScalarType<T[P], AggregateAssistantMemory[P]>
+  }
+
+
+
+
+  export type AssistantMemoryGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantMemoryWhereInput
+    orderBy?: AssistantMemoryOrderByWithAggregationInput | AssistantMemoryOrderByWithAggregationInput[]
+    by: AssistantMemoryScalarFieldEnum[] | AssistantMemoryScalarFieldEnum
+    having?: AssistantMemoryScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: AssistantMemoryCountAggregateInputType | true
+    _min?: AssistantMemoryMinAggregateInputType
+    _max?: AssistantMemoryMaxAggregateInputType
+  }
+
+  export type AssistantMemoryGroupByOutputType = {
+    id: string
+    userId: string
+    kind: string
+    text: string
+    source: string
+    scope: string
+    createdAt: Date
+    updatedAt: Date
+    _count: AssistantMemoryCountAggregateOutputType | null
+    _min: AssistantMemoryMinAggregateOutputType | null
+    _max: AssistantMemoryMaxAggregateOutputType | null
+  }
+
+  type GetAssistantMemoryGroupByPayload<T extends AssistantMemoryGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<AssistantMemoryGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof AssistantMemoryGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], AssistantMemoryGroupByOutputType[P]>
+            : GetScalarType<T[P], AssistantMemoryGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type AssistantMemorySelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    userId?: boolean
+    kind?: boolean
+    text?: boolean
+    source?: boolean
+    scope?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantMemory"]>
+
+  export type AssistantMemorySelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    userId?: boolean
+    kind?: boolean
+    text?: boolean
+    source?: boolean
+    scope?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantMemory"]>
+
+  export type AssistantMemorySelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    userId?: boolean
+    kind?: boolean
+    text?: boolean
+    source?: boolean
+    scope?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantMemory"]>
+
+  export type AssistantMemorySelectScalar = {
+    id?: boolean
+    userId?: boolean
+    kind?: boolean
+    text?: boolean
+    source?: boolean
+    scope?: boolean
+    createdAt?: boolean
+    updatedAt?: boolean
+  }
+
+  export type AssistantMemoryOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "kind" | "text" | "source" | "scope" | "createdAt" | "updatedAt", ExtArgs["result"]["assistantMemory"]>
+  export type AssistantMemoryInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+  export type AssistantMemoryIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+  export type AssistantMemoryIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+
+  export type $AssistantMemoryPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "AssistantMemory"
+    objects: {
+      user: Prisma.$UserPayload<ExtArgs>
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      id: string
+      userId: string
+      kind: string
+      text: string
+      source: string
+      scope: string
+      createdAt: Date
+      updatedAt: Date
+    }, ExtArgs["result"]["assistantMemory"]>
+    composites: {}
+  }
+
+  type AssistantMemoryGetPayload<S extends boolean | null | undefined | AssistantMemoryDefaultArgs> = $Result.GetResult<Prisma.$AssistantMemoryPayload, S>
+
+  type AssistantMemoryCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<AssistantMemoryFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: AssistantMemoryCountAggregateInputType | true
+    }
+
+  export interface AssistantMemoryDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['AssistantMemory'], meta: { name: 'AssistantMemory' } }
+    /**
+     * Find zero or one AssistantMemory that matches the filter.
+     * @param {AssistantMemoryFindUniqueArgs} args - Arguments to find a AssistantMemory
+     * @example
+     * // Get one AssistantMemory
+     * const assistantMemory = await prisma.assistantMemory.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends AssistantMemoryFindUniqueArgs>(args: SelectSubset<T, AssistantMemoryFindUniqueArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one AssistantMemory that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {AssistantMemoryFindUniqueOrThrowArgs} args - Arguments to find a AssistantMemory
+     * @example
+     * // Get one AssistantMemory
+     * const assistantMemory = await prisma.assistantMemory.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends AssistantMemoryFindUniqueOrThrowArgs>(args: SelectSubset<T, AssistantMemoryFindUniqueOrThrowArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantMemory that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryFindFirstArgs} args - Arguments to find a AssistantMemory
+     * @example
+     * // Get one AssistantMemory
+     * const assistantMemory = await prisma.assistantMemory.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends AssistantMemoryFindFirstArgs>(args?: SelectSubset<T, AssistantMemoryFindFirstArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantMemory that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryFindFirstOrThrowArgs} args - Arguments to find a AssistantMemory
+     * @example
+     * // Get one AssistantMemory
+     * const assistantMemory = await prisma.assistantMemory.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends AssistantMemoryFindFirstOrThrowArgs>(args?: SelectSubset<T, AssistantMemoryFindFirstOrThrowArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more AssistantMemories that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all AssistantMemories
+     * const assistantMemories = await prisma.assistantMemory.findMany()
+     * 
+     * // Get first 10 AssistantMemories
+     * const assistantMemories = await prisma.assistantMemory.findMany({ take: 10 })
+     * 
+     * // Only select the `id`
+     * const assistantMemoryWithIdOnly = await prisma.assistantMemory.findMany({ select: { id: true } })
+     * 
+     */
+    findMany<T extends AssistantMemoryFindManyArgs>(args?: SelectSubset<T, AssistantMemoryFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a AssistantMemory.
+     * @param {AssistantMemoryCreateArgs} args - Arguments to create a AssistantMemory.
+     * @example
+     * // Create one AssistantMemory
+     * const AssistantMemory = await prisma.assistantMemory.create({
+     *   data: {
+     *     // ... data to create a AssistantMemory
+     *   }
+     * })
+     * 
+     */
+    create<T extends AssistantMemoryCreateArgs>(args: SelectSubset<T, AssistantMemoryCreateArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many AssistantMemories.
+     * @param {AssistantMemoryCreateManyArgs} args - Arguments to create many AssistantMemories.
+     * @example
+     * // Create many AssistantMemories
+     * const assistantMemory = await prisma.assistantMemory.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *     
+     */
+    createMany<T extends AssistantMemoryCreateManyArgs>(args?: SelectSubset<T, AssistantMemoryCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many AssistantMemories and returns the data saved in the database.
+     * @param {AssistantMemoryCreateManyAndReturnArgs} args - Arguments to create many AssistantMemories.
+     * @example
+     * // Create many AssistantMemories
+     * const assistantMemory = await prisma.assistantMemory.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Create many AssistantMemories and only return the `id`
+     * const assistantMemoryWithIdOnly = await prisma.assistantMemory.createManyAndReturn({
+     *   select: { id: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    createManyAndReturn<T extends AssistantMemoryCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantMemoryCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a AssistantMemory.
+     * @param {AssistantMemoryDeleteArgs} args - Arguments to delete one AssistantMemory.
+     * @example
+     * // Delete one AssistantMemory
+     * const AssistantMemory = await prisma.assistantMemory.delete({
+     *   where: {
+     *     // ... filter to delete one AssistantMemory
+     *   }
+     * })
+     * 
+     */
+    delete<T extends AssistantMemoryDeleteArgs>(args: SelectSubset<T, AssistantMemoryDeleteArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one AssistantMemory.
+     * @param {AssistantMemoryUpdateArgs} args - Arguments to update one AssistantMemory.
+     * @example
+     * // Update one AssistantMemory
+     * const assistantMemory = await prisma.assistantMemory.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    update<T extends AssistantMemoryUpdateArgs>(args: SelectSubset<T, AssistantMemoryUpdateArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more AssistantMemories.
+     * @param {AssistantMemoryDeleteManyArgs} args - Arguments to filter AssistantMemories to delete.
+     * @example
+     * // Delete a few AssistantMemories
+     * const { count } = await prisma.assistantMemory.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     * 
+     */
+    deleteMany<T extends AssistantMemoryDeleteManyArgs>(args?: SelectSubset<T, AssistantMemoryDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantMemories.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many AssistantMemories
+     * const assistantMemory = await prisma.assistantMemory.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    updateMany<T extends AssistantMemoryUpdateManyArgs>(args: SelectSubset<T, AssistantMemoryUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantMemories and returns the data updated in the database.
+     * @param {AssistantMemoryUpdateManyAndReturnArgs} args - Arguments to update many AssistantMemories.
+     * @example
+     * // Update many AssistantMemories
+     * const assistantMemory = await prisma.assistantMemory.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Update zero or more AssistantMemories and only return the `id`
+     * const assistantMemoryWithIdOnly = await prisma.assistantMemory.updateManyAndReturn({
+     *   select: { id: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    updateManyAndReturn<T extends AssistantMemoryUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantMemoryUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one AssistantMemory.
+     * @param {AssistantMemoryUpsertArgs} args - Arguments to update or create a AssistantMemory.
+     * @example
+     * // Update or create a AssistantMemory
+     * const assistantMemory = await prisma.assistantMemory.upsert({
+     *   create: {
+     *     // ... data to create a AssistantMemory
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the AssistantMemory we want to update
+     *   }
+     * })
+     */
+    upsert<T extends AssistantMemoryUpsertArgs>(args: SelectSubset<T, AssistantMemoryUpsertArgs<ExtArgs>>): Prisma__AssistantMemoryClient<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of AssistantMemories.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryCountArgs} args - Arguments to filter AssistantMemories to count.
+     * @example
+     * // Count the number of AssistantMemories
+     * const count = await prisma.assistantMemory.count({
+     *   where: {
+     *     // ... the filter for the AssistantMemories we want to count
+     *   }
+     * })
+    **/
+    count<T extends AssistantMemoryCountArgs>(
+      args?: Subset<T, AssistantMemoryCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], AssistantMemoryCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a AssistantMemory.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends AssistantMemoryAggregateArgs>(args: Subset<T, AssistantMemoryAggregateArgs>): Prisma.PrismaPromise<GetAssistantMemoryAggregateType<T>>
+
+    /**
+     * Group by AssistantMemory.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantMemoryGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     * 
+    **/
+    groupBy<
+      T extends AssistantMemoryGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: AssistantMemoryGroupByArgs['orderBy'] }
+        : { orderBy?: AssistantMemoryGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, AssistantMemoryGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetAssistantMemoryGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the AssistantMemory model
+   */
+  readonly fields: AssistantMemoryFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for AssistantMemory.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__AssistantMemoryClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    user<T extends UserDefaultArgs<ExtArgs> = {}>(args?: Subset<T, UserDefaultArgs<ExtArgs>>): Prisma__UserClient<$Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the AssistantMemory model
+   */
+  interface AssistantMemoryFieldRefs {
+    readonly id: FieldRef<"AssistantMemory", 'String'>
+    readonly userId: FieldRef<"AssistantMemory", 'String'>
+    readonly kind: FieldRef<"AssistantMemory", 'String'>
+    readonly text: FieldRef<"AssistantMemory", 'String'>
+    readonly source: FieldRef<"AssistantMemory", 'String'>
+    readonly scope: FieldRef<"AssistantMemory", 'String'>
+    readonly createdAt: FieldRef<"AssistantMemory", 'DateTime'>
+    readonly updatedAt: FieldRef<"AssistantMemory", 'DateTime'>
+  }
+    
+
+  // Custom InputTypes
+  /**
+   * AssistantMemory findUnique
+   */
+  export type AssistantMemoryFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantMemory to fetch.
+     */
+    where: AssistantMemoryWhereUniqueInput
+  }
+
+  /**
+   * AssistantMemory findUniqueOrThrow
+   */
+  export type AssistantMemoryFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantMemory to fetch.
+     */
+    where: AssistantMemoryWhereUniqueInput
+  }
+
+  /**
+   * AssistantMemory findFirst
+   */
+  export type AssistantMemoryFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantMemory to fetch.
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantMemories to fetch.
+     */
+    orderBy?: AssistantMemoryOrderByWithRelationInput | AssistantMemoryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantMemories.
+     */
+    cursor?: AssistantMemoryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantMemories from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantMemories.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantMemories.
+     */
+    distinct?: AssistantMemoryScalarFieldEnum | AssistantMemoryScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantMemory findFirstOrThrow
+   */
+  export type AssistantMemoryFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantMemory to fetch.
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantMemories to fetch.
+     */
+    orderBy?: AssistantMemoryOrderByWithRelationInput | AssistantMemoryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for searching for AssistantMemories.
+     */
+    cursor?: AssistantMemoryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantMemories from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantMemories.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     * 
+     * Filter by unique combinations of AssistantMemories.
+     */
+    distinct?: AssistantMemoryScalarFieldEnum | AssistantMemoryScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantMemory findMany
+   */
+  export type AssistantMemoryFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantMemories to fetch.
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantMemories to fetch.
+     */
+    orderBy?: AssistantMemoryOrderByWithRelationInput | AssistantMemoryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the position for listing AssistantMemories.
+     */
+    cursor?: AssistantMemoryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantMemories from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantMemories.
+     */
+    skip?: number
+    distinct?: AssistantMemoryScalarFieldEnum | AssistantMemoryScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantMemory create
+   */
+  export type AssistantMemoryCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * The data needed to create a AssistantMemory.
+     */
+    data: XOR<AssistantMemoryCreateInput, AssistantMemoryUncheckedCreateInput>
+  }
+
+  /**
+   * AssistantMemory createMany
+   */
+  export type AssistantMemoryCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many AssistantMemories.
+     */
+    data: AssistantMemoryCreateManyInput | AssistantMemoryCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * AssistantMemory createManyAndReturn
+   */
+  export type AssistantMemoryCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * The data used to create many AssistantMemories.
+     */
+    data: AssistantMemoryCreateManyInput | AssistantMemoryCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantMemory update
+   */
+  export type AssistantMemoryUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * The data needed to update a AssistantMemory.
+     */
+    data: XOR<AssistantMemoryUpdateInput, AssistantMemoryUncheckedUpdateInput>
+    /**
+     * Choose, which AssistantMemory to update.
+     */
+    where: AssistantMemoryWhereUniqueInput
+  }
+
+  /**
+   * AssistantMemory updateMany
+   */
+  export type AssistantMemoryUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update AssistantMemories.
+     */
+    data: XOR<AssistantMemoryUpdateManyMutationInput, AssistantMemoryUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantMemories to update
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * Limit how many AssistantMemories to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantMemory updateManyAndReturn
+   */
+  export type AssistantMemoryUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * The data used to update AssistantMemories.
+     */
+    data: XOR<AssistantMemoryUpdateManyMutationInput, AssistantMemoryUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantMemories to update
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * Limit how many AssistantMemories to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantMemory upsert
+   */
+  export type AssistantMemoryUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * The filter to search for the AssistantMemory to update in case it exists.
+     */
+    where: AssistantMemoryWhereUniqueInput
+    /**
+     * In case the AssistantMemory found by the `where` argument doesn't exist, create a new AssistantMemory with this data.
+     */
+    create: XOR<AssistantMemoryCreateInput, AssistantMemoryUncheckedCreateInput>
+    /**
+     * In case the AssistantMemory was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<AssistantMemoryUpdateInput, AssistantMemoryUncheckedUpdateInput>
+  }
+
+  /**
+   * AssistantMemory delete
+   */
+  export type AssistantMemoryDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+    /**
+     * Filter which AssistantMemory to delete.
+     */
+    where: AssistantMemoryWhereUniqueInput
+  }
+
+  /**
+   * AssistantMemory deleteMany
+   */
+  export type AssistantMemoryDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantMemories to delete
+     */
+    where?: AssistantMemoryWhereInput
+    /**
+     * Limit how many AssistantMemories to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantMemory without action
+   */
+  export type AssistantMemoryDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantMemory
+     */
+    select?: AssistantMemorySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantMemory
+     */
+    omit?: AssistantMemoryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantMemoryInclude<ExtArgs> | null
+  }
+
+
+  /**
    * Enums
    */
 
@@ -48138,6 +53443,12 @@ export namespace Prisma {
 
 
   export const PendingActionScalarFieldEnum: {
+    taskId: 'taskId',
+    binding: 'binding',
+    expiresAt: 'expiresAt',
+    claimedAt: 'claimedAt',
+    outcome: 'outcome',
+    conversationId: 'conversationId',
     id: 'id',
     userId: 'userId',
     channel: 'channel',
@@ -48153,6 +53464,10 @@ export namespace Prisma {
 
 
   export const UserPreferenceScalarFieldEnum: {
+    deliveryLinkId: 'deliveryLinkId',
+    recall: 'recall',
+    notify: 'notify',
+    timeZone: 'timeZone',
     id: 'id',
     userId: 'userId',
     splitInboxRules: 'splitInboxRules',
@@ -48182,6 +53497,7 @@ export namespace Prisma {
 
 
   export const ScheduledEmailScalarFieldEnum: {
+    binding: 'binding',
     id: 'id',
     userId: 'userId',
     draftPayload: 'draftPayload',
@@ -48545,6 +53861,8 @@ export namespace Prisma {
 
 
   export const ChatConversationScalarFieldEnum: {
+    summary: 'summary',
+    workspace: 'workspace',
     id: 'id',
     userId: 'userId',
     title: 'title',
@@ -48564,6 +53882,71 @@ export namespace Prisma {
   };
 
   export type ChatMessageScalarFieldEnum = (typeof ChatMessageScalarFieldEnum)[keyof typeof ChatMessageScalarFieldEnum]
+
+
+  export const AssistantTaskScalarFieldEnum: {
+    id: 'id',
+    userId: 'userId',
+    conversationId: 'conversationId',
+    workspace: 'workspace',
+    goal: 'goal',
+    kind: 'kind',
+    state: 'state',
+    scope: 'scope',
+    timeZone: 'timeZone',
+    paused: 'paused',
+    wakeAt: 'wakeAt',
+    expiresAt: 'expiresAt',
+    leaseUntil: 'leaseUntil',
+    attempts: 'attempts',
+    budget: 'budget',
+    version: 'version',
+    result: 'result',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt'
+  };
+
+  export type AssistantTaskScalarFieldEnum = (typeof AssistantTaskScalarFieldEnum)[keyof typeof AssistantTaskScalarFieldEnum]
+
+
+  export const AssistantRunScalarFieldEnum: {
+    id: 'id',
+    taskId: 'taskId',
+    attempt: 'attempt',
+    state: 'state',
+    startedAt: 'startedAt',
+    endedAt: 'endedAt'
+  };
+
+  export type AssistantRunScalarFieldEnum = (typeof AssistantRunScalarFieldEnum)[keyof typeof AssistantRunScalarFieldEnum]
+
+
+  export const AssistantEventScalarFieldEnum: {
+    deliveryLinkId: 'deliveryLinkId',
+    delivery: 'delivery',
+    id: 'id',
+    taskId: 'taskId',
+    key: 'key',
+    message: 'message',
+    seen: 'seen',
+    createdAt: 'createdAt'
+  };
+
+  export type AssistantEventScalarFieldEnum = (typeof AssistantEventScalarFieldEnum)[keyof typeof AssistantEventScalarFieldEnum]
+
+
+  export const AssistantMemoryScalarFieldEnum: {
+    id: 'id',
+    userId: 'userId',
+    kind: 'kind',
+    text: 'text',
+    source: 'source',
+    scope: 'scope',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt'
+  };
+
+  export type AssistantMemoryScalarFieldEnum = (typeof AssistantMemoryScalarFieldEnum)[keyof typeof AssistantMemoryScalarFieldEnum]
 
 
   export const SortOrder: {
@@ -48654,6 +54037,13 @@ export namespace Prisma {
 
 
   /**
+   * Reference to a field of type 'Boolean'
+   */
+  export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
+    
+
+
+  /**
    * Reference to a field of type 'Int'
    */
   export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
@@ -48668,13 +54058,6 @@ export namespace Prisma {
 
 
   /**
-   * Reference to a field of type 'Boolean'
-   */
-  export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
-    
-
-
-  /**
    * Reference to a field of type 'Float'
    */
   export type FloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float'>
@@ -48685,6 +54068,20 @@ export namespace Prisma {
    * Reference to a field of type 'Float[]'
    */
   export type ListFloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float[]'>
+    
+
+
+  /**
+   * Reference to a field of type 'TaskState'
+   */
+  export type EnumTaskStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TaskState'>
+    
+
+
+  /**
+   * Reference to a field of type 'TaskState[]'
+   */
+  export type ListEnumTaskStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'TaskState[]'>
     
   /**
    * Deep Input Types
@@ -48984,6 +54381,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionListRelationFilter
     meetingSummaries?: MeetingSummaryListRelationFilter
     chatConversations?: ChatConversationListRelationFilter
+    tasks?: AssistantTaskListRelationFilter
+    memories?: AssistantMemoryListRelationFilter
   }
 
   export type UserOrderByWithRelationInput = {
@@ -49010,6 +54409,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionOrderByRelationAggregateInput
     meetingSummaries?: MeetingSummaryOrderByRelationAggregateInput
     chatConversations?: ChatConversationOrderByRelationAggregateInput
+    tasks?: AssistantTaskOrderByRelationAggregateInput
+    memories?: AssistantMemoryOrderByRelationAggregateInput
   }
 
   export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -49039,6 +54440,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionListRelationFilter
     meetingSummaries?: MeetingSummaryListRelationFilter
     chatConversations?: ChatConversationListRelationFilter
+    tasks?: AssistantTaskListRelationFilter
+    memories?: AssistantMemoryListRelationFilter
   }, "id">
 
   export type UserOrderByWithAggregationInput = {
@@ -49269,6 +54672,12 @@ export namespace Prisma {
     AND?: PendingActionWhereInput | PendingActionWhereInput[]
     OR?: PendingActionWhereInput[]
     NOT?: PendingActionWhereInput | PendingActionWhereInput[]
+    taskId?: StringNullableFilter<"PendingAction"> | string | null
+    binding?: StringNullableFilter<"PendingAction"> | string | null
+    expiresAt?: DateTimeNullableFilter<"PendingAction"> | Date | string | null
+    claimedAt?: DateTimeNullableFilter<"PendingAction"> | Date | string | null
+    outcome?: StringNullableFilter<"PendingAction"> | string | null
+    conversationId?: StringNullableFilter<"PendingAction"> | string | null
     id?: StringFilter<"PendingAction"> | string
     userId?: StringFilter<"PendingAction"> | string
     channel?: StringFilter<"PendingAction"> | string
@@ -49282,6 +54691,12 @@ export namespace Prisma {
   }
 
   export type PendingActionOrderByWithRelationInput = {
+    taskId?: SortOrderInput | SortOrder
+    binding?: SortOrderInput | SortOrder
+    expiresAt?: SortOrderInput | SortOrder
+    claimedAt?: SortOrderInput | SortOrder
+    outcome?: SortOrderInput | SortOrder
+    conversationId?: SortOrderInput | SortOrder
     id?: SortOrder
     userId?: SortOrder
     channel?: SortOrder
@@ -49299,6 +54714,12 @@ export namespace Prisma {
     AND?: PendingActionWhereInput | PendingActionWhereInput[]
     OR?: PendingActionWhereInput[]
     NOT?: PendingActionWhereInput | PendingActionWhereInput[]
+    taskId?: StringNullableFilter<"PendingAction"> | string | null
+    binding?: StringNullableFilter<"PendingAction"> | string | null
+    expiresAt?: DateTimeNullableFilter<"PendingAction"> | Date | string | null
+    claimedAt?: DateTimeNullableFilter<"PendingAction"> | Date | string | null
+    outcome?: StringNullableFilter<"PendingAction"> | string | null
+    conversationId?: StringNullableFilter<"PendingAction"> | string | null
     userId?: StringFilter<"PendingAction"> | string
     channel?: StringFilter<"PendingAction"> | string
     kind?: StringFilter<"PendingAction"> | string
@@ -49311,6 +54732,12 @@ export namespace Prisma {
   }, "id">
 
   export type PendingActionOrderByWithAggregationInput = {
+    taskId?: SortOrderInput | SortOrder
+    binding?: SortOrderInput | SortOrder
+    expiresAt?: SortOrderInput | SortOrder
+    claimedAt?: SortOrderInput | SortOrder
+    outcome?: SortOrderInput | SortOrder
+    conversationId?: SortOrderInput | SortOrder
     id?: SortOrder
     userId?: SortOrder
     channel?: SortOrder
@@ -49329,6 +54756,12 @@ export namespace Prisma {
     AND?: PendingActionScalarWhereWithAggregatesInput | PendingActionScalarWhereWithAggregatesInput[]
     OR?: PendingActionScalarWhereWithAggregatesInput[]
     NOT?: PendingActionScalarWhereWithAggregatesInput | PendingActionScalarWhereWithAggregatesInput[]
+    taskId?: StringNullableWithAggregatesFilter<"PendingAction"> | string | null
+    binding?: StringNullableWithAggregatesFilter<"PendingAction"> | string | null
+    expiresAt?: DateTimeNullableWithAggregatesFilter<"PendingAction"> | Date | string | null
+    claimedAt?: DateTimeNullableWithAggregatesFilter<"PendingAction"> | Date | string | null
+    outcome?: StringNullableWithAggregatesFilter<"PendingAction"> | string | null
+    conversationId?: StringNullableWithAggregatesFilter<"PendingAction"> | string | null
     id?: StringWithAggregatesFilter<"PendingAction"> | string
     userId?: StringWithAggregatesFilter<"PendingAction"> | string
     channel?: StringWithAggregatesFilter<"PendingAction"> | string
@@ -49344,6 +54777,10 @@ export namespace Prisma {
     AND?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
     OR?: UserPreferenceWhereInput[]
     NOT?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
+    deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
+    recall?: BoolFilter<"UserPreference"> | boolean
+    notify?: BoolFilter<"UserPreference"> | boolean
+    timeZone?: StringFilter<"UserPreference"> | string
     id?: StringFilter<"UserPreference"> | string
     userId?: StringFilter<"UserPreference"> | string
     splitInboxRules?: JsonFilter<"UserPreference">
@@ -49357,6 +54794,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceOrderByWithRelationInput = {
+    deliveryLinkId?: SortOrderInput | SortOrder
+    recall?: SortOrder
+    notify?: SortOrder
+    timeZone?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     splitInboxRules?: SortOrder
@@ -49375,6 +54816,10 @@ export namespace Prisma {
     AND?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
     OR?: UserPreferenceWhereInput[]
     NOT?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
+    deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
+    recall?: BoolFilter<"UserPreference"> | boolean
+    notify?: BoolFilter<"UserPreference"> | boolean
+    timeZone?: StringFilter<"UserPreference"> | string
     splitInboxRules?: JsonFilter<"UserPreference">
     shortcutOverrides?: JsonFilter<"UserPreference">
     undoSendSeconds?: IntFilter<"UserPreference"> | number
@@ -49386,6 +54831,10 @@ export namespace Prisma {
   }, "id" | "userId">
 
   export type UserPreferenceOrderByWithAggregationInput = {
+    deliveryLinkId?: SortOrderInput | SortOrder
+    recall?: SortOrder
+    notify?: SortOrder
+    timeZone?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     splitInboxRules?: SortOrder
@@ -49406,6 +54855,10 @@ export namespace Prisma {
     AND?: UserPreferenceScalarWhereWithAggregatesInput | UserPreferenceScalarWhereWithAggregatesInput[]
     OR?: UserPreferenceScalarWhereWithAggregatesInput[]
     NOT?: UserPreferenceScalarWhereWithAggregatesInput | UserPreferenceScalarWhereWithAggregatesInput[]
+    deliveryLinkId?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
+    recall?: BoolWithAggregatesFilter<"UserPreference"> | boolean
+    notify?: BoolWithAggregatesFilter<"UserPreference"> | boolean
+    timeZone?: StringWithAggregatesFilter<"UserPreference"> | string
     id?: StringWithAggregatesFilter<"UserPreference"> | string
     userId?: StringWithAggregatesFilter<"UserPreference"> | string
     splitInboxRules?: JsonWithAggregatesFilter<"UserPreference">
@@ -49492,6 +54945,7 @@ export namespace Prisma {
     AND?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
     OR?: ScheduledEmailWhereInput[]
     NOT?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
+    binding?: StringNullableFilter<"ScheduledEmail"> | string | null
     id?: StringFilter<"ScheduledEmail"> | string
     userId?: StringFilter<"ScheduledEmail"> | string
     draftPayload?: JsonFilter<"ScheduledEmail">
@@ -49505,6 +54959,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailOrderByWithRelationInput = {
+    binding?: SortOrderInput | SortOrder
     id?: SortOrder
     userId?: SortOrder
     draftPayload?: SortOrder
@@ -49522,6 +54977,7 @@ export namespace Prisma {
     AND?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
     OR?: ScheduledEmailWhereInput[]
     NOT?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
+    binding?: StringNullableFilter<"ScheduledEmail"> | string | null
     userId?: StringFilter<"ScheduledEmail"> | string
     draftPayload?: JsonFilter<"ScheduledEmail">
     sendAt?: DateTimeFilter<"ScheduledEmail"> | Date | string
@@ -49534,6 +54990,7 @@ export namespace Prisma {
   }, "id">
 
   export type ScheduledEmailOrderByWithAggregationInput = {
+    binding?: SortOrderInput | SortOrder
     id?: SortOrder
     userId?: SortOrder
     draftPayload?: SortOrder
@@ -49552,6 +55009,7 @@ export namespace Prisma {
     AND?: ScheduledEmailScalarWhereWithAggregatesInput | ScheduledEmailScalarWhereWithAggregatesInput[]
     OR?: ScheduledEmailScalarWhereWithAggregatesInput[]
     NOT?: ScheduledEmailScalarWhereWithAggregatesInput | ScheduledEmailScalarWhereWithAggregatesInput[]
+    binding?: StringNullableWithAggregatesFilter<"ScheduledEmail"> | string | null
     id?: StringWithAggregatesFilter<"ScheduledEmail"> | string
     userId?: StringWithAggregatesFilter<"ScheduledEmail"> | string
     draftPayload?: JsonWithAggregatesFilter<"ScheduledEmail">
@@ -51343,6 +56801,8 @@ export namespace Prisma {
     AND?: ChatConversationWhereInput | ChatConversationWhereInput[]
     OR?: ChatConversationWhereInput[]
     NOT?: ChatConversationWhereInput | ChatConversationWhereInput[]
+    summary?: StringNullableFilter<"ChatConversation"> | string | null
+    workspace?: StringNullableFilter<"ChatConversation"> | string | null
     id?: StringFilter<"ChatConversation"> | string
     userId?: StringFilter<"ChatConversation"> | string
     title?: StringFilter<"ChatConversation"> | string
@@ -51353,6 +56813,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationOrderByWithRelationInput = {
+    summary?: SortOrderInput | SortOrder
+    workspace?: SortOrderInput | SortOrder
     id?: SortOrder
     userId?: SortOrder
     title?: SortOrder
@@ -51367,6 +56829,8 @@ export namespace Prisma {
     AND?: ChatConversationWhereInput | ChatConversationWhereInput[]
     OR?: ChatConversationWhereInput[]
     NOT?: ChatConversationWhereInput | ChatConversationWhereInput[]
+    summary?: StringNullableFilter<"ChatConversation"> | string | null
+    workspace?: StringNullableFilter<"ChatConversation"> | string | null
     userId?: StringFilter<"ChatConversation"> | string
     title?: StringFilter<"ChatConversation"> | string
     createdAt?: DateTimeFilter<"ChatConversation"> | Date | string
@@ -51376,6 +56840,8 @@ export namespace Prisma {
   }, "id">
 
   export type ChatConversationOrderByWithAggregationInput = {
+    summary?: SortOrderInput | SortOrder
+    workspace?: SortOrderInput | SortOrder
     id?: SortOrder
     userId?: SortOrder
     title?: SortOrder
@@ -51390,6 +56856,8 @@ export namespace Prisma {
     AND?: ChatConversationScalarWhereWithAggregatesInput | ChatConversationScalarWhereWithAggregatesInput[]
     OR?: ChatConversationScalarWhereWithAggregatesInput[]
     NOT?: ChatConversationScalarWhereWithAggregatesInput | ChatConversationScalarWhereWithAggregatesInput[]
+    summary?: StringNullableWithAggregatesFilter<"ChatConversation"> | string | null
+    workspace?: StringNullableWithAggregatesFilter<"ChatConversation"> | string | null
     id?: StringWithAggregatesFilter<"ChatConversation"> | string
     userId?: StringWithAggregatesFilter<"ChatConversation"> | string
     title?: StringWithAggregatesFilter<"ChatConversation"> | string
@@ -51450,6 +56918,343 @@ export namespace Prisma {
     role?: StringWithAggregatesFilter<"ChatMessage"> | string
     content?: StringWithAggregatesFilter<"ChatMessage"> | string
     createdAt?: DateTimeWithAggregatesFilter<"ChatMessage"> | Date | string
+  }
+
+  export type AssistantTaskWhereInput = {
+    AND?: AssistantTaskWhereInput | AssistantTaskWhereInput[]
+    OR?: AssistantTaskWhereInput[]
+    NOT?: AssistantTaskWhereInput | AssistantTaskWhereInput[]
+    id?: StringFilter<"AssistantTask"> | string
+    userId?: StringFilter<"AssistantTask"> | string
+    conversationId?: StringNullableFilter<"AssistantTask"> | string | null
+    workspace?: StringNullableFilter<"AssistantTask"> | string | null
+    goal?: StringFilter<"AssistantTask"> | string
+    kind?: StringFilter<"AssistantTask"> | string
+    state?: EnumTaskStateFilter<"AssistantTask"> | $Enums.TaskState
+    scope?: JsonFilter<"AssistantTask">
+    timeZone?: StringFilter<"AssistantTask"> | string
+    paused?: BoolFilter<"AssistantTask"> | boolean
+    wakeAt?: DateTimeNullableFilter<"AssistantTask"> | Date | string | null
+    expiresAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    leaseUntil?: DateTimeNullableFilter<"AssistantTask"> | Date | string | null
+    attempts?: IntFilter<"AssistantTask"> | number
+    budget?: IntFilter<"AssistantTask"> | number
+    version?: IntFilter<"AssistantTask"> | number
+    result?: StringNullableFilter<"AssistantTask"> | string | null
+    createdAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    updatedAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    user?: XOR<UserScalarRelationFilter, UserWhereInput>
+    events?: AssistantEventListRelationFilter
+    runs?: AssistantRunListRelationFilter
+  }
+
+  export type AssistantTaskOrderByWithRelationInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    conversationId?: SortOrderInput | SortOrder
+    workspace?: SortOrderInput | SortOrder
+    goal?: SortOrder
+    kind?: SortOrder
+    state?: SortOrder
+    scope?: SortOrder
+    timeZone?: SortOrder
+    paused?: SortOrder
+    wakeAt?: SortOrderInput | SortOrder
+    expiresAt?: SortOrder
+    leaseUntil?: SortOrderInput | SortOrder
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+    result?: SortOrderInput | SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+    user?: UserOrderByWithRelationInput
+    events?: AssistantEventOrderByRelationAggregateInput
+    runs?: AssistantRunOrderByRelationAggregateInput
+  }
+
+  export type AssistantTaskWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    AND?: AssistantTaskWhereInput | AssistantTaskWhereInput[]
+    OR?: AssistantTaskWhereInput[]
+    NOT?: AssistantTaskWhereInput | AssistantTaskWhereInput[]
+    userId?: StringFilter<"AssistantTask"> | string
+    conversationId?: StringNullableFilter<"AssistantTask"> | string | null
+    workspace?: StringNullableFilter<"AssistantTask"> | string | null
+    goal?: StringFilter<"AssistantTask"> | string
+    kind?: StringFilter<"AssistantTask"> | string
+    state?: EnumTaskStateFilter<"AssistantTask"> | $Enums.TaskState
+    scope?: JsonFilter<"AssistantTask">
+    timeZone?: StringFilter<"AssistantTask"> | string
+    paused?: BoolFilter<"AssistantTask"> | boolean
+    wakeAt?: DateTimeNullableFilter<"AssistantTask"> | Date | string | null
+    expiresAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    leaseUntil?: DateTimeNullableFilter<"AssistantTask"> | Date | string | null
+    attempts?: IntFilter<"AssistantTask"> | number
+    budget?: IntFilter<"AssistantTask"> | number
+    version?: IntFilter<"AssistantTask"> | number
+    result?: StringNullableFilter<"AssistantTask"> | string | null
+    createdAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    updatedAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    user?: XOR<UserScalarRelationFilter, UserWhereInput>
+    events?: AssistantEventListRelationFilter
+    runs?: AssistantRunListRelationFilter
+  }, "id">
+
+  export type AssistantTaskOrderByWithAggregationInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    conversationId?: SortOrderInput | SortOrder
+    workspace?: SortOrderInput | SortOrder
+    goal?: SortOrder
+    kind?: SortOrder
+    state?: SortOrder
+    scope?: SortOrder
+    timeZone?: SortOrder
+    paused?: SortOrder
+    wakeAt?: SortOrderInput | SortOrder
+    expiresAt?: SortOrder
+    leaseUntil?: SortOrderInput | SortOrder
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+    result?: SortOrderInput | SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+    _count?: AssistantTaskCountOrderByAggregateInput
+    _avg?: AssistantTaskAvgOrderByAggregateInput
+    _max?: AssistantTaskMaxOrderByAggregateInput
+    _min?: AssistantTaskMinOrderByAggregateInput
+    _sum?: AssistantTaskSumOrderByAggregateInput
+  }
+
+  export type AssistantTaskScalarWhereWithAggregatesInput = {
+    AND?: AssistantTaskScalarWhereWithAggregatesInput | AssistantTaskScalarWhereWithAggregatesInput[]
+    OR?: AssistantTaskScalarWhereWithAggregatesInput[]
+    NOT?: AssistantTaskScalarWhereWithAggregatesInput | AssistantTaskScalarWhereWithAggregatesInput[]
+    id?: StringWithAggregatesFilter<"AssistantTask"> | string
+    userId?: StringWithAggregatesFilter<"AssistantTask"> | string
+    conversationId?: StringNullableWithAggregatesFilter<"AssistantTask"> | string | null
+    workspace?: StringNullableWithAggregatesFilter<"AssistantTask"> | string | null
+    goal?: StringWithAggregatesFilter<"AssistantTask"> | string
+    kind?: StringWithAggregatesFilter<"AssistantTask"> | string
+    state?: EnumTaskStateWithAggregatesFilter<"AssistantTask"> | $Enums.TaskState
+    scope?: JsonWithAggregatesFilter<"AssistantTask">
+    timeZone?: StringWithAggregatesFilter<"AssistantTask"> | string
+    paused?: BoolWithAggregatesFilter<"AssistantTask"> | boolean
+    wakeAt?: DateTimeNullableWithAggregatesFilter<"AssistantTask"> | Date | string | null
+    expiresAt?: DateTimeWithAggregatesFilter<"AssistantTask"> | Date | string
+    leaseUntil?: DateTimeNullableWithAggregatesFilter<"AssistantTask"> | Date | string | null
+    attempts?: IntWithAggregatesFilter<"AssistantTask"> | number
+    budget?: IntWithAggregatesFilter<"AssistantTask"> | number
+    version?: IntWithAggregatesFilter<"AssistantTask"> | number
+    result?: StringNullableWithAggregatesFilter<"AssistantTask"> | string | null
+    createdAt?: DateTimeWithAggregatesFilter<"AssistantTask"> | Date | string
+    updatedAt?: DateTimeWithAggregatesFilter<"AssistantTask"> | Date | string
+  }
+
+  export type AssistantRunWhereInput = {
+    AND?: AssistantRunWhereInput | AssistantRunWhereInput[]
+    OR?: AssistantRunWhereInput[]
+    NOT?: AssistantRunWhereInput | AssistantRunWhereInput[]
+    id?: StringFilter<"AssistantRun"> | string
+    taskId?: StringFilter<"AssistantRun"> | string
+    attempt?: IntFilter<"AssistantRun"> | number
+    state?: EnumTaskStateFilter<"AssistantRun"> | $Enums.TaskState
+    startedAt?: DateTimeFilter<"AssistantRun"> | Date | string
+    endedAt?: DateTimeNullableFilter<"AssistantRun"> | Date | string | null
+    task?: XOR<AssistantTaskScalarRelationFilter, AssistantTaskWhereInput>
+  }
+
+  export type AssistantRunOrderByWithRelationInput = {
+    id?: SortOrder
+    taskId?: SortOrder
+    attempt?: SortOrder
+    state?: SortOrder
+    startedAt?: SortOrder
+    endedAt?: SortOrderInput | SortOrder
+    task?: AssistantTaskOrderByWithRelationInput
+  }
+
+  export type AssistantRunWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    taskId_attempt?: AssistantRunTaskIdAttemptCompoundUniqueInput
+    AND?: AssistantRunWhereInput | AssistantRunWhereInput[]
+    OR?: AssistantRunWhereInput[]
+    NOT?: AssistantRunWhereInput | AssistantRunWhereInput[]
+    taskId?: StringFilter<"AssistantRun"> | string
+    attempt?: IntFilter<"AssistantRun"> | number
+    state?: EnumTaskStateFilter<"AssistantRun"> | $Enums.TaskState
+    startedAt?: DateTimeFilter<"AssistantRun"> | Date | string
+    endedAt?: DateTimeNullableFilter<"AssistantRun"> | Date | string | null
+    task?: XOR<AssistantTaskScalarRelationFilter, AssistantTaskWhereInput>
+  }, "id" | "taskId_attempt">
+
+  export type AssistantRunOrderByWithAggregationInput = {
+    id?: SortOrder
+    taskId?: SortOrder
+    attempt?: SortOrder
+    state?: SortOrder
+    startedAt?: SortOrder
+    endedAt?: SortOrderInput | SortOrder
+    _count?: AssistantRunCountOrderByAggregateInput
+    _avg?: AssistantRunAvgOrderByAggregateInput
+    _max?: AssistantRunMaxOrderByAggregateInput
+    _min?: AssistantRunMinOrderByAggregateInput
+    _sum?: AssistantRunSumOrderByAggregateInput
+  }
+
+  export type AssistantRunScalarWhereWithAggregatesInput = {
+    AND?: AssistantRunScalarWhereWithAggregatesInput | AssistantRunScalarWhereWithAggregatesInput[]
+    OR?: AssistantRunScalarWhereWithAggregatesInput[]
+    NOT?: AssistantRunScalarWhereWithAggregatesInput | AssistantRunScalarWhereWithAggregatesInput[]
+    id?: StringWithAggregatesFilter<"AssistantRun"> | string
+    taskId?: StringWithAggregatesFilter<"AssistantRun"> | string
+    attempt?: IntWithAggregatesFilter<"AssistantRun"> | number
+    state?: EnumTaskStateWithAggregatesFilter<"AssistantRun"> | $Enums.TaskState
+    startedAt?: DateTimeWithAggregatesFilter<"AssistantRun"> | Date | string
+    endedAt?: DateTimeNullableWithAggregatesFilter<"AssistantRun"> | Date | string | null
+  }
+
+  export type AssistantEventWhereInput = {
+    AND?: AssistantEventWhereInput | AssistantEventWhereInput[]
+    OR?: AssistantEventWhereInput[]
+    NOT?: AssistantEventWhereInput | AssistantEventWhereInput[]
+    deliveryLinkId?: StringNullableFilter<"AssistantEvent"> | string | null
+    delivery?: StringFilter<"AssistantEvent"> | string
+    id?: StringFilter<"AssistantEvent"> | string
+    taskId?: StringFilter<"AssistantEvent"> | string
+    key?: StringFilter<"AssistantEvent"> | string
+    message?: StringFilter<"AssistantEvent"> | string
+    seen?: BoolFilter<"AssistantEvent"> | boolean
+    createdAt?: DateTimeFilter<"AssistantEvent"> | Date | string
+    task?: XOR<AssistantTaskScalarRelationFilter, AssistantTaskWhereInput>
+  }
+
+  export type AssistantEventOrderByWithRelationInput = {
+    deliveryLinkId?: SortOrderInput | SortOrder
+    delivery?: SortOrder
+    id?: SortOrder
+    taskId?: SortOrder
+    key?: SortOrder
+    message?: SortOrder
+    seen?: SortOrder
+    createdAt?: SortOrder
+    task?: AssistantTaskOrderByWithRelationInput
+  }
+
+  export type AssistantEventWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    taskId_key?: AssistantEventTaskIdKeyCompoundUniqueInput
+    AND?: AssistantEventWhereInput | AssistantEventWhereInput[]
+    OR?: AssistantEventWhereInput[]
+    NOT?: AssistantEventWhereInput | AssistantEventWhereInput[]
+    deliveryLinkId?: StringNullableFilter<"AssistantEvent"> | string | null
+    delivery?: StringFilter<"AssistantEvent"> | string
+    taskId?: StringFilter<"AssistantEvent"> | string
+    key?: StringFilter<"AssistantEvent"> | string
+    message?: StringFilter<"AssistantEvent"> | string
+    seen?: BoolFilter<"AssistantEvent"> | boolean
+    createdAt?: DateTimeFilter<"AssistantEvent"> | Date | string
+    task?: XOR<AssistantTaskScalarRelationFilter, AssistantTaskWhereInput>
+  }, "id" | "taskId_key">
+
+  export type AssistantEventOrderByWithAggregationInput = {
+    deliveryLinkId?: SortOrderInput | SortOrder
+    delivery?: SortOrder
+    id?: SortOrder
+    taskId?: SortOrder
+    key?: SortOrder
+    message?: SortOrder
+    seen?: SortOrder
+    createdAt?: SortOrder
+    _count?: AssistantEventCountOrderByAggregateInput
+    _max?: AssistantEventMaxOrderByAggregateInput
+    _min?: AssistantEventMinOrderByAggregateInput
+  }
+
+  export type AssistantEventScalarWhereWithAggregatesInput = {
+    AND?: AssistantEventScalarWhereWithAggregatesInput | AssistantEventScalarWhereWithAggregatesInput[]
+    OR?: AssistantEventScalarWhereWithAggregatesInput[]
+    NOT?: AssistantEventScalarWhereWithAggregatesInput | AssistantEventScalarWhereWithAggregatesInput[]
+    deliveryLinkId?: StringNullableWithAggregatesFilter<"AssistantEvent"> | string | null
+    delivery?: StringWithAggregatesFilter<"AssistantEvent"> | string
+    id?: StringWithAggregatesFilter<"AssistantEvent"> | string
+    taskId?: StringWithAggregatesFilter<"AssistantEvent"> | string
+    key?: StringWithAggregatesFilter<"AssistantEvent"> | string
+    message?: StringWithAggregatesFilter<"AssistantEvent"> | string
+    seen?: BoolWithAggregatesFilter<"AssistantEvent"> | boolean
+    createdAt?: DateTimeWithAggregatesFilter<"AssistantEvent"> | Date | string
+  }
+
+  export type AssistantMemoryWhereInput = {
+    AND?: AssistantMemoryWhereInput | AssistantMemoryWhereInput[]
+    OR?: AssistantMemoryWhereInput[]
+    NOT?: AssistantMemoryWhereInput | AssistantMemoryWhereInput[]
+    id?: StringFilter<"AssistantMemory"> | string
+    userId?: StringFilter<"AssistantMemory"> | string
+    kind?: StringFilter<"AssistantMemory"> | string
+    text?: StringFilter<"AssistantMemory"> | string
+    source?: StringFilter<"AssistantMemory"> | string
+    scope?: StringFilter<"AssistantMemory"> | string
+    createdAt?: DateTimeFilter<"AssistantMemory"> | Date | string
+    updatedAt?: DateTimeFilter<"AssistantMemory"> | Date | string
+    user?: XOR<UserScalarRelationFilter, UserWhereInput>
+  }
+
+  export type AssistantMemoryOrderByWithRelationInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    kind?: SortOrder
+    text?: SortOrder
+    source?: SortOrder
+    scope?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+    user?: UserOrderByWithRelationInput
+  }
+
+  export type AssistantMemoryWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    AND?: AssistantMemoryWhereInput | AssistantMemoryWhereInput[]
+    OR?: AssistantMemoryWhereInput[]
+    NOT?: AssistantMemoryWhereInput | AssistantMemoryWhereInput[]
+    userId?: StringFilter<"AssistantMemory"> | string
+    kind?: StringFilter<"AssistantMemory"> | string
+    text?: StringFilter<"AssistantMemory"> | string
+    source?: StringFilter<"AssistantMemory"> | string
+    scope?: StringFilter<"AssistantMemory"> | string
+    createdAt?: DateTimeFilter<"AssistantMemory"> | Date | string
+    updatedAt?: DateTimeFilter<"AssistantMemory"> | Date | string
+    user?: XOR<UserScalarRelationFilter, UserWhereInput>
+  }, "id">
+
+  export type AssistantMemoryOrderByWithAggregationInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    kind?: SortOrder
+    text?: SortOrder
+    source?: SortOrder
+    scope?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+    _count?: AssistantMemoryCountOrderByAggregateInput
+    _max?: AssistantMemoryMaxOrderByAggregateInput
+    _min?: AssistantMemoryMinOrderByAggregateInput
+  }
+
+  export type AssistantMemoryScalarWhereWithAggregatesInput = {
+    AND?: AssistantMemoryScalarWhereWithAggregatesInput | AssistantMemoryScalarWhereWithAggregatesInput[]
+    OR?: AssistantMemoryScalarWhereWithAggregatesInput[]
+    NOT?: AssistantMemoryScalarWhereWithAggregatesInput | AssistantMemoryScalarWhereWithAggregatesInput[]
+    id?: StringWithAggregatesFilter<"AssistantMemory"> | string
+    userId?: StringWithAggregatesFilter<"AssistantMemory"> | string
+    kind?: StringWithAggregatesFilter<"AssistantMemory"> | string
+    text?: StringWithAggregatesFilter<"AssistantMemory"> | string
+    source?: StringWithAggregatesFilter<"AssistantMemory"> | string
+    scope?: StringWithAggregatesFilter<"AssistantMemory"> | string
+    createdAt?: DateTimeWithAggregatesFilter<"AssistantMemory"> | Date | string
+    updatedAt?: DateTimeWithAggregatesFilter<"AssistantMemory"> | Date | string
   }
 
   export type CorsairIntegrationCreateInput = {
@@ -51765,6 +57570,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateInput = {
@@ -51791,6 +57598,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserUpdateInput = {
@@ -51817,6 +57626,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateInput = {
@@ -51843,6 +57654,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateManyInput = {
@@ -52083,6 +57896,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCreateInput = {
+    taskId?: string | null
+    binding?: string | null
+    expiresAt?: Date | string | null
+    claimedAt?: Date | string | null
+    outcome?: string | null
+    conversationId?: string | null
     id?: string
     channel: string
     kind: string
@@ -52095,6 +57914,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUncheckedCreateInput = {
+    taskId?: string | null
+    binding?: string | null
+    expiresAt?: Date | string | null
+    claimedAt?: Date | string | null
+    outcome?: string | null
+    conversationId?: string | null
     id?: string
     userId: string
     channel: string
@@ -52107,6 +57932,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUpdateInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
     kind?: StringFieldUpdateOperationsInput | string
@@ -52119,6 +57950,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUncheckedUpdateInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
@@ -52131,6 +57968,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCreateManyInput = {
+    taskId?: string | null
+    binding?: string | null
+    expiresAt?: Date | string | null
+    claimedAt?: Date | string | null
+    outcome?: string | null
+    conversationId?: string | null
     id?: string
     userId: string
     channel: string
@@ -52143,6 +57986,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUpdateManyMutationInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
     kind?: StringFieldUpdateOperationsInput | string
@@ -52154,6 +58003,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUncheckedUpdateManyInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
@@ -52166,6 +58021,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateInput = {
+    deliveryLinkId?: string | null
+    recall?: boolean
+    notify?: boolean
+    timeZone?: string
     id?: string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -52178,6 +58037,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedCreateInput = {
+    deliveryLinkId?: string | null
+    recall?: boolean
+    notify?: boolean
+    timeZone?: string
     id?: string
     userId: string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
@@ -52190,6 +58053,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    recall?: BoolFieldUpdateOperationsInput | boolean
+    notify?: BoolFieldUpdateOperationsInput | boolean
+    timeZone?: StringFieldUpdateOperationsInput | string
     id?: StringFieldUpdateOperationsInput | string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -52202,6 +58069,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    recall?: BoolFieldUpdateOperationsInput | boolean
+    notify?: BoolFieldUpdateOperationsInput | boolean
+    timeZone?: StringFieldUpdateOperationsInput | string
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
@@ -52214,6 +58085,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateManyInput = {
+    deliveryLinkId?: string | null
+    recall?: boolean
+    notify?: boolean
+    timeZone?: string
     id?: string
     userId: string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
@@ -52226,6 +58101,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateManyMutationInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    recall?: BoolFieldUpdateOperationsInput | boolean
+    notify?: BoolFieldUpdateOperationsInput | boolean
+    timeZone?: StringFieldUpdateOperationsInput | string
     id?: StringFieldUpdateOperationsInput | string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -52237,6 +58116,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateManyInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    recall?: BoolFieldUpdateOperationsInput | boolean
+    notify?: BoolFieldUpdateOperationsInput | boolean
+    timeZone?: StringFieldUpdateOperationsInput | string
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
@@ -52325,6 +58208,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateInput = {
+    binding?: string | null
     id?: string
     draftPayload: JsonNullValueInput | InputJsonValue
     sendAt: Date | string
@@ -52337,6 +58221,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedCreateInput = {
+    binding?: string | null
     id?: string
     userId: string
     draftPayload: JsonNullValueInput | InputJsonValue
@@ -52349,6 +58234,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUpdateInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
     sendAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -52361,6 +58247,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
@@ -52373,6 +58260,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateManyInput = {
+    binding?: string | null
     id?: string
     userId: string
     draftPayload: JsonNullValueInput | InputJsonValue
@@ -52385,6 +58273,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUpdateManyMutationInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
     sendAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -52396,6 +58285,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateManyInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
@@ -54341,6 +60231,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCreateInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     title?: string
     createdAt?: Date | string
@@ -54350,6 +60242,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedCreateInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     userId: string
     title?: string
@@ -54359,6 +60253,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUpdateInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -54368,6 +60264,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedUpdateInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
@@ -54377,6 +60275,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCreateManyInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     userId: string
     title?: string
@@ -54385,6 +60285,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUpdateManyMutationInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -54392,6 +60294,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedUpdateManyInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
@@ -54452,6 +60356,381 @@ export namespace Prisma {
     role?: StringFieldUpdateOperationsInput | string
     content?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantTaskCreateInput = {
+    id?: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    user: UserCreateNestedOneWithoutTasksInput
+    events?: AssistantEventCreateNestedManyWithoutTaskInput
+    runs?: AssistantRunCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskUncheckedCreateInput = {
+    id?: string
+    userId: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    events?: AssistantEventUncheckedCreateNestedManyWithoutTaskInput
+    runs?: AssistantRunUncheckedCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    user?: UserUpdateOneRequiredWithoutTasksNestedInput
+    events?: AssistantEventUpdateManyWithoutTaskNestedInput
+    runs?: AssistantRunUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskUncheckedUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    userId?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    events?: AssistantEventUncheckedUpdateManyWithoutTaskNestedInput
+    runs?: AssistantRunUncheckedUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskCreateManyInput = {
+    id?: string
+    userId: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantTaskUpdateManyMutationInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantTaskUncheckedUpdateManyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    userId?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantRunCreateInput = {
+    id?: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt?: Date | string
+    endedAt?: Date | string | null
+    task: AssistantTaskCreateNestedOneWithoutRunsInput
+  }
+
+  export type AssistantRunUncheckedCreateInput = {
+    id?: string
+    taskId: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt?: Date | string
+    endedAt?: Date | string | null
+  }
+
+  export type AssistantRunUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    task?: AssistantTaskUpdateOneRequiredWithoutRunsNestedInput
+  }
+
+  export type AssistantRunUncheckedUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    taskId?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  }
+
+  export type AssistantRunCreateManyInput = {
+    id?: string
+    taskId: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt?: Date | string
+    endedAt?: Date | string | null
+  }
+
+  export type AssistantRunUpdateManyMutationInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  }
+
+  export type AssistantRunUncheckedUpdateManyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    taskId?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  }
+
+  export type AssistantEventCreateInput = {
+    deliveryLinkId?: string | null
+    delivery?: string
+    id?: string
+    key: string
+    message: string
+    seen?: boolean
+    createdAt?: Date | string
+    task: AssistantTaskCreateNestedOneWithoutEventsInput
+  }
+
+  export type AssistantEventUncheckedCreateInput = {
+    deliveryLinkId?: string | null
+    delivery?: string
+    id?: string
+    taskId: string
+    key: string
+    message: string
+    seen?: boolean
+    createdAt?: Date | string
+  }
+
+  export type AssistantEventUpdateInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    task?: AssistantTaskUpdateOneRequiredWithoutEventsNestedInput
+  }
+
+  export type AssistantEventUncheckedUpdateInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    taskId?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantEventCreateManyInput = {
+    deliveryLinkId?: string | null
+    delivery?: string
+    id?: string
+    taskId: string
+    key: string
+    message: string
+    seen?: boolean
+    createdAt?: Date | string
+  }
+
+  export type AssistantEventUpdateManyMutationInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantEventUncheckedUpdateManyInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    taskId?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantMemoryCreateInput = {
+    id?: string
+    kind: string
+    text: string
+    source: string
+    scope?: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    user: UserCreateNestedOneWithoutMemoriesInput
+  }
+
+  export type AssistantMemoryUncheckedCreateInput = {
+    id?: string
+    userId: string
+    kind: string
+    text: string
+    source: string
+    scope?: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantMemoryUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    user?: UserUpdateOneRequiredWithoutMemoriesNestedInput
+  }
+
+  export type AssistantMemoryUncheckedUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    userId?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantMemoryCreateManyInput = {
+    id?: string
+    userId: string
+    kind: string
+    text: string
+    source: string
+    scope?: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantMemoryUpdateManyMutationInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantMemoryUncheckedUpdateManyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    userId?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
 
   export type StringFilter<$PrismaModel = never> = {
@@ -54856,6 +61135,18 @@ export namespace Prisma {
     none?: ChatConversationWhereInput
   }
 
+  export type AssistantTaskListRelationFilter = {
+    every?: AssistantTaskWhereInput
+    some?: AssistantTaskWhereInput
+    none?: AssistantTaskWhereInput
+  }
+
+  export type AssistantMemoryListRelationFilter = {
+    every?: AssistantMemoryWhereInput
+    some?: AssistantMemoryWhereInput
+    none?: AssistantMemoryWhereInput
+  }
+
   export type ChannelLinkOrderByRelationAggregateInput = {
     _count?: SortOrder
   }
@@ -54909,6 +61200,14 @@ export namespace Prisma {
   }
 
   export type ChatConversationOrderByRelationAggregateInput = {
+    _count?: SortOrder
+  }
+
+  export type AssistantTaskOrderByRelationAggregateInput = {
+    _count?: SortOrder
+  }
+
+  export type AssistantMemoryOrderByRelationAggregateInput = {
     _count?: SortOrder
   }
 
@@ -55067,6 +61366,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCountOrderByAggregateInput = {
+    taskId?: SortOrder
+    binding?: SortOrder
+    expiresAt?: SortOrder
+    claimedAt?: SortOrder
+    outcome?: SortOrder
+    conversationId?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     channel?: SortOrder
@@ -55079,6 +61384,12 @@ export namespace Prisma {
   }
 
   export type PendingActionMaxOrderByAggregateInput = {
+    taskId?: SortOrder
+    binding?: SortOrder
+    expiresAt?: SortOrder
+    claimedAt?: SortOrder
+    outcome?: SortOrder
+    conversationId?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     channel?: SortOrder
@@ -55090,6 +61401,12 @@ export namespace Prisma {
   }
 
   export type PendingActionMinOrderByAggregateInput = {
+    taskId?: SortOrder
+    binding?: SortOrder
+    expiresAt?: SortOrder
+    claimedAt?: SortOrder
+    outcome?: SortOrder
+    conversationId?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     channel?: SortOrder
@@ -55098,6 +61415,11 @@ export namespace Prisma {
     status?: SortOrder
     createdAt?: SortOrder
     resolvedAt?: SortOrder
+  }
+
+  export type BoolFilter<$PrismaModel = never> = {
+    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
+    not?: NestedBoolFilter<$PrismaModel> | boolean
   }
 
   export type IntFilter<$PrismaModel = never> = {
@@ -55112,6 +61434,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountOrderByAggregateInput = {
+    deliveryLinkId?: SortOrder
+    recall?: SortOrder
+    notify?: SortOrder
+    timeZone?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     splitInboxRules?: SortOrder
@@ -55129,6 +61455,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxOrderByAggregateInput = {
+    deliveryLinkId?: SortOrder
+    recall?: SortOrder
+    notify?: SortOrder
+    timeZone?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     undoSendSeconds?: SortOrder
@@ -55139,6 +61469,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinOrderByAggregateInput = {
+    deliveryLinkId?: SortOrder
+    recall?: SortOrder
+    notify?: SortOrder
+    timeZone?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     undoSendSeconds?: SortOrder
@@ -55151,6 +61485,14 @@ export namespace Prisma {
   export type UserPreferenceSumOrderByAggregateInput = {
     undoSendSeconds?: SortOrder
     followUpDays?: SortOrder
+  }
+
+  export type BoolWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
+    not?: NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
+    _count?: NestedIntFilter<$PrismaModel>
+    _min?: NestedBoolFilter<$PrismaModel>
+    _max?: NestedBoolFilter<$PrismaModel>
   }
 
   export type IntWithAggregatesFilter<$PrismaModel = never> = {
@@ -55208,6 +61550,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCountOrderByAggregateInput = {
+    binding?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     draftPayload?: SortOrder
@@ -55220,6 +61563,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMaxOrderByAggregateInput = {
+    binding?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     sendAt?: SortOrder
@@ -55231,6 +61575,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMinOrderByAggregateInput = {
+    binding?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     sendAt?: SortOrder
@@ -55277,11 +61622,6 @@ export namespace Prisma {
     status?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
-  }
-
-  export type BoolFilter<$PrismaModel = never> = {
-    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
-    not?: NestedBoolFilter<$PrismaModel> | boolean
   }
 
   export type SyncItemUserIdCorsairEntityIdCompoundUniqueInput = {
@@ -55344,14 +61684,6 @@ export namespace Prisma {
     timestamp?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
-  }
-
-  export type BoolWithAggregatesFilter<$PrismaModel = never> = {
-    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
-    not?: NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
-    _count?: NestedIntFilter<$PrismaModel>
-    _min?: NestedBoolFilter<$PrismaModel>
-    _max?: NestedBoolFilter<$PrismaModel>
   }
 
   export type LinkCodeCountOrderByAggregateInput = {
@@ -56361,6 +62693,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCountOrderByAggregateInput = {
+    summary?: SortOrder
+    workspace?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     title?: SortOrder
@@ -56369,6 +62703,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationMaxOrderByAggregateInput = {
+    summary?: SortOrder
+    workspace?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     title?: SortOrder
@@ -56377,6 +62713,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationMinOrderByAggregateInput = {
+    summary?: SortOrder
+    workspace?: SortOrder
     id?: SortOrder
     userId?: SortOrder
     title?: SortOrder
@@ -56411,6 +62749,235 @@ export namespace Prisma {
     role?: SortOrder
     content?: SortOrder
     createdAt?: SortOrder
+  }
+
+  export type EnumTaskStateFilter<$PrismaModel = never> = {
+    equals?: $Enums.TaskState | EnumTaskStateFieldRefInput<$PrismaModel>
+    in?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    notIn?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    not?: NestedEnumTaskStateFilter<$PrismaModel> | $Enums.TaskState
+  }
+
+  export type AssistantEventListRelationFilter = {
+    every?: AssistantEventWhereInput
+    some?: AssistantEventWhereInput
+    none?: AssistantEventWhereInput
+  }
+
+  export type AssistantRunListRelationFilter = {
+    every?: AssistantRunWhereInput
+    some?: AssistantRunWhereInput
+    none?: AssistantRunWhereInput
+  }
+
+  export type AssistantEventOrderByRelationAggregateInput = {
+    _count?: SortOrder
+  }
+
+  export type AssistantRunOrderByRelationAggregateInput = {
+    _count?: SortOrder
+  }
+
+  export type AssistantTaskCountOrderByAggregateInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    conversationId?: SortOrder
+    workspace?: SortOrder
+    goal?: SortOrder
+    kind?: SortOrder
+    state?: SortOrder
+    scope?: SortOrder
+    timeZone?: SortOrder
+    paused?: SortOrder
+    wakeAt?: SortOrder
+    expiresAt?: SortOrder
+    leaseUntil?: SortOrder
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+    result?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+  }
+
+  export type AssistantTaskAvgOrderByAggregateInput = {
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+  }
+
+  export type AssistantTaskMaxOrderByAggregateInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    conversationId?: SortOrder
+    workspace?: SortOrder
+    goal?: SortOrder
+    kind?: SortOrder
+    state?: SortOrder
+    timeZone?: SortOrder
+    paused?: SortOrder
+    wakeAt?: SortOrder
+    expiresAt?: SortOrder
+    leaseUntil?: SortOrder
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+    result?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+  }
+
+  export type AssistantTaskMinOrderByAggregateInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    conversationId?: SortOrder
+    workspace?: SortOrder
+    goal?: SortOrder
+    kind?: SortOrder
+    state?: SortOrder
+    timeZone?: SortOrder
+    paused?: SortOrder
+    wakeAt?: SortOrder
+    expiresAt?: SortOrder
+    leaseUntil?: SortOrder
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+    result?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+  }
+
+  export type AssistantTaskSumOrderByAggregateInput = {
+    attempts?: SortOrder
+    budget?: SortOrder
+    version?: SortOrder
+  }
+
+  export type EnumTaskStateWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: $Enums.TaskState | EnumTaskStateFieldRefInput<$PrismaModel>
+    in?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    notIn?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    not?: NestedEnumTaskStateWithAggregatesFilter<$PrismaModel> | $Enums.TaskState
+    _count?: NestedIntFilter<$PrismaModel>
+    _min?: NestedEnumTaskStateFilter<$PrismaModel>
+    _max?: NestedEnumTaskStateFilter<$PrismaModel>
+  }
+
+  export type AssistantTaskScalarRelationFilter = {
+    is?: AssistantTaskWhereInput
+    isNot?: AssistantTaskWhereInput
+  }
+
+  export type AssistantRunTaskIdAttemptCompoundUniqueInput = {
+    taskId: string
+    attempt: number
+  }
+
+  export type AssistantRunCountOrderByAggregateInput = {
+    id?: SortOrder
+    taskId?: SortOrder
+    attempt?: SortOrder
+    state?: SortOrder
+    startedAt?: SortOrder
+    endedAt?: SortOrder
+  }
+
+  export type AssistantRunAvgOrderByAggregateInput = {
+    attempt?: SortOrder
+  }
+
+  export type AssistantRunMaxOrderByAggregateInput = {
+    id?: SortOrder
+    taskId?: SortOrder
+    attempt?: SortOrder
+    state?: SortOrder
+    startedAt?: SortOrder
+    endedAt?: SortOrder
+  }
+
+  export type AssistantRunMinOrderByAggregateInput = {
+    id?: SortOrder
+    taskId?: SortOrder
+    attempt?: SortOrder
+    state?: SortOrder
+    startedAt?: SortOrder
+    endedAt?: SortOrder
+  }
+
+  export type AssistantRunSumOrderByAggregateInput = {
+    attempt?: SortOrder
+  }
+
+  export type AssistantEventTaskIdKeyCompoundUniqueInput = {
+    taskId: string
+    key: string
+  }
+
+  export type AssistantEventCountOrderByAggregateInput = {
+    deliveryLinkId?: SortOrder
+    delivery?: SortOrder
+    id?: SortOrder
+    taskId?: SortOrder
+    key?: SortOrder
+    message?: SortOrder
+    seen?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type AssistantEventMaxOrderByAggregateInput = {
+    deliveryLinkId?: SortOrder
+    delivery?: SortOrder
+    id?: SortOrder
+    taskId?: SortOrder
+    key?: SortOrder
+    message?: SortOrder
+    seen?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type AssistantEventMinOrderByAggregateInput = {
+    deliveryLinkId?: SortOrder
+    delivery?: SortOrder
+    id?: SortOrder
+    taskId?: SortOrder
+    key?: SortOrder
+    message?: SortOrder
+    seen?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type AssistantMemoryCountOrderByAggregateInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    kind?: SortOrder
+    text?: SortOrder
+    source?: SortOrder
+    scope?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+  }
+
+  export type AssistantMemoryMaxOrderByAggregateInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    kind?: SortOrder
+    text?: SortOrder
+    source?: SortOrder
+    scope?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
+  }
+
+  export type AssistantMemoryMinOrderByAggregateInput = {
+    id?: SortOrder
+    userId?: SortOrder
+    kind?: SortOrder
+    text?: SortOrder
+    source?: SortOrder
+    scope?: SortOrder
+    createdAt?: SortOrder
+    updatedAt?: SortOrder
   }
 
   export type CorsairAccountCreateNestedManyWithoutIntegrationInput = {
@@ -56703,6 +63270,20 @@ export namespace Prisma {
     connect?: ChatConversationWhereUniqueInput | ChatConversationWhereUniqueInput[]
   }
 
+  export type AssistantTaskCreateNestedManyWithoutUserInput = {
+    create?: XOR<AssistantTaskCreateWithoutUserInput, AssistantTaskUncheckedCreateWithoutUserInput> | AssistantTaskCreateWithoutUserInput[] | AssistantTaskUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutUserInput | AssistantTaskCreateOrConnectWithoutUserInput[]
+    createMany?: AssistantTaskCreateManyUserInputEnvelope
+    connect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+  }
+
+  export type AssistantMemoryCreateNestedManyWithoutUserInput = {
+    create?: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput> | AssistantMemoryCreateWithoutUserInput[] | AssistantMemoryUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantMemoryCreateOrConnectWithoutUserInput | AssistantMemoryCreateOrConnectWithoutUserInput[]
+    createMany?: AssistantMemoryCreateManyUserInputEnvelope
+    connect?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+  }
+
   export type ChannelLinkUncheckedCreateNestedManyWithoutUserInput = {
     create?: XOR<ChannelLinkCreateWithoutUserInput, ChannelLinkUncheckedCreateWithoutUserInput> | ChannelLinkCreateWithoutUserInput[] | ChannelLinkUncheckedCreateWithoutUserInput[]
     connectOrCreate?: ChannelLinkCreateOrConnectWithoutUserInput | ChannelLinkCreateOrConnectWithoutUserInput[]
@@ -56811,6 +63392,20 @@ export namespace Prisma {
     connectOrCreate?: ChatConversationCreateOrConnectWithoutUserInput | ChatConversationCreateOrConnectWithoutUserInput[]
     createMany?: ChatConversationCreateManyUserInputEnvelope
     connect?: ChatConversationWhereUniqueInput | ChatConversationWhereUniqueInput[]
+  }
+
+  export type AssistantTaskUncheckedCreateNestedManyWithoutUserInput = {
+    create?: XOR<AssistantTaskCreateWithoutUserInput, AssistantTaskUncheckedCreateWithoutUserInput> | AssistantTaskCreateWithoutUserInput[] | AssistantTaskUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutUserInput | AssistantTaskCreateOrConnectWithoutUserInput[]
+    createMany?: AssistantTaskCreateManyUserInputEnvelope
+    connect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+  }
+
+  export type AssistantMemoryUncheckedCreateNestedManyWithoutUserInput = {
+    create?: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput> | AssistantMemoryCreateWithoutUserInput[] | AssistantMemoryUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantMemoryCreateOrConnectWithoutUserInput | AssistantMemoryCreateOrConnectWithoutUserInput[]
+    createMany?: AssistantMemoryCreateManyUserInputEnvelope
+    connect?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
   }
 
   export type NullableDateTimeFieldUpdateOperationsInput = {
@@ -57033,6 +63628,34 @@ export namespace Prisma {
     deleteMany?: ChatConversationScalarWhereInput | ChatConversationScalarWhereInput[]
   }
 
+  export type AssistantTaskUpdateManyWithoutUserNestedInput = {
+    create?: XOR<AssistantTaskCreateWithoutUserInput, AssistantTaskUncheckedCreateWithoutUserInput> | AssistantTaskCreateWithoutUserInput[] | AssistantTaskUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutUserInput | AssistantTaskCreateOrConnectWithoutUserInput[]
+    upsert?: AssistantTaskUpsertWithWhereUniqueWithoutUserInput | AssistantTaskUpsertWithWhereUniqueWithoutUserInput[]
+    createMany?: AssistantTaskCreateManyUserInputEnvelope
+    set?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    disconnect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    delete?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    connect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    update?: AssistantTaskUpdateWithWhereUniqueWithoutUserInput | AssistantTaskUpdateWithWhereUniqueWithoutUserInput[]
+    updateMany?: AssistantTaskUpdateManyWithWhereWithoutUserInput | AssistantTaskUpdateManyWithWhereWithoutUserInput[]
+    deleteMany?: AssistantTaskScalarWhereInput | AssistantTaskScalarWhereInput[]
+  }
+
+  export type AssistantMemoryUpdateManyWithoutUserNestedInput = {
+    create?: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput> | AssistantMemoryCreateWithoutUserInput[] | AssistantMemoryUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantMemoryCreateOrConnectWithoutUserInput | AssistantMemoryCreateOrConnectWithoutUserInput[]
+    upsert?: AssistantMemoryUpsertWithWhereUniqueWithoutUserInput | AssistantMemoryUpsertWithWhereUniqueWithoutUserInput[]
+    createMany?: AssistantMemoryCreateManyUserInputEnvelope
+    set?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    disconnect?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    delete?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    connect?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    update?: AssistantMemoryUpdateWithWhereUniqueWithoutUserInput | AssistantMemoryUpdateWithWhereUniqueWithoutUserInput[]
+    updateMany?: AssistantMemoryUpdateManyWithWhereWithoutUserInput | AssistantMemoryUpdateManyWithWhereWithoutUserInput[]
+    deleteMany?: AssistantMemoryScalarWhereInput | AssistantMemoryScalarWhereInput[]
+  }
+
   export type ChannelLinkUncheckedUpdateManyWithoutUserNestedInput = {
     create?: XOR<ChannelLinkCreateWithoutUserInput, ChannelLinkUncheckedCreateWithoutUserInput> | ChannelLinkCreateWithoutUserInput[] | ChannelLinkUncheckedCreateWithoutUserInput[]
     connectOrCreate?: ChannelLinkCreateOrConnectWithoutUserInput | ChannelLinkCreateOrConnectWithoutUserInput[]
@@ -57249,6 +63872,34 @@ export namespace Prisma {
     deleteMany?: ChatConversationScalarWhereInput | ChatConversationScalarWhereInput[]
   }
 
+  export type AssistantTaskUncheckedUpdateManyWithoutUserNestedInput = {
+    create?: XOR<AssistantTaskCreateWithoutUserInput, AssistantTaskUncheckedCreateWithoutUserInput> | AssistantTaskCreateWithoutUserInput[] | AssistantTaskUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutUserInput | AssistantTaskCreateOrConnectWithoutUserInput[]
+    upsert?: AssistantTaskUpsertWithWhereUniqueWithoutUserInput | AssistantTaskUpsertWithWhereUniqueWithoutUserInput[]
+    createMany?: AssistantTaskCreateManyUserInputEnvelope
+    set?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    disconnect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    delete?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    connect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+    update?: AssistantTaskUpdateWithWhereUniqueWithoutUserInput | AssistantTaskUpdateWithWhereUniqueWithoutUserInput[]
+    updateMany?: AssistantTaskUpdateManyWithWhereWithoutUserInput | AssistantTaskUpdateManyWithWhereWithoutUserInput[]
+    deleteMany?: AssistantTaskScalarWhereInput | AssistantTaskScalarWhereInput[]
+  }
+
+  export type AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput = {
+    create?: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput> | AssistantMemoryCreateWithoutUserInput[] | AssistantMemoryUncheckedCreateWithoutUserInput[]
+    connectOrCreate?: AssistantMemoryCreateOrConnectWithoutUserInput | AssistantMemoryCreateOrConnectWithoutUserInput[]
+    upsert?: AssistantMemoryUpsertWithWhereUniqueWithoutUserInput | AssistantMemoryUpsertWithWhereUniqueWithoutUserInput[]
+    createMany?: AssistantMemoryCreateManyUserInputEnvelope
+    set?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    disconnect?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    delete?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    connect?: AssistantMemoryWhereUniqueInput | AssistantMemoryWhereUniqueInput[]
+    update?: AssistantMemoryUpdateWithWhereUniqueWithoutUserInput | AssistantMemoryUpdateWithWhereUniqueWithoutUserInput[]
+    updateMany?: AssistantMemoryUpdateManyWithWhereWithoutUserInput | AssistantMemoryUpdateManyWithWhereWithoutUserInput[]
+    deleteMany?: AssistantMemoryScalarWhereInput | AssistantMemoryScalarWhereInput[]
+  }
+
   export type UserCreateNestedOneWithoutChannelLinksInput = {
     create?: XOR<UserCreateWithoutChannelLinksInput, UserUncheckedCreateWithoutChannelLinksInput>
     connectOrCreate?: UserCreateOrConnectWithoutChannelLinksInput
@@ -57311,6 +63962,10 @@ export namespace Prisma {
     connect?: UserWhereUniqueInput
   }
 
+  export type BoolFieldUpdateOperationsInput = {
+    set?: boolean
+  }
+
   export type IntFieldUpdateOperationsInput = {
     set?: number
     increment?: number
@@ -57367,10 +64022,6 @@ export namespace Prisma {
     upsert?: UserUpsertWithoutFollowUpsInput
     connect?: UserWhereUniqueInput
     update?: XOR<XOR<UserUpdateToOneWithWhereWithoutFollowUpsInput, UserUpdateWithoutFollowUpsInput>, UserUncheckedUpdateWithoutFollowUpsInput>
-  }
-
-  export type BoolFieldUpdateOperationsInput = {
-    set?: boolean
   }
 
   export type UserCreateNestedOneWithoutSentSamplesInput = {
@@ -58116,6 +64767,150 @@ export namespace Prisma {
     update?: XOR<XOR<ChatConversationUpdateToOneWithWhereWithoutMessagesInput, ChatConversationUpdateWithoutMessagesInput>, ChatConversationUncheckedUpdateWithoutMessagesInput>
   }
 
+  export type UserCreateNestedOneWithoutTasksInput = {
+    create?: XOR<UserCreateWithoutTasksInput, UserUncheckedCreateWithoutTasksInput>
+    connectOrCreate?: UserCreateOrConnectWithoutTasksInput
+    connect?: UserWhereUniqueInput
+  }
+
+  export type AssistantEventCreateNestedManyWithoutTaskInput = {
+    create?: XOR<AssistantEventCreateWithoutTaskInput, AssistantEventUncheckedCreateWithoutTaskInput> | AssistantEventCreateWithoutTaskInput[] | AssistantEventUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantEventCreateOrConnectWithoutTaskInput | AssistantEventCreateOrConnectWithoutTaskInput[]
+    createMany?: AssistantEventCreateManyTaskInputEnvelope
+    connect?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+  }
+
+  export type AssistantRunCreateNestedManyWithoutTaskInput = {
+    create?: XOR<AssistantRunCreateWithoutTaskInput, AssistantRunUncheckedCreateWithoutTaskInput> | AssistantRunCreateWithoutTaskInput[] | AssistantRunUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantRunCreateOrConnectWithoutTaskInput | AssistantRunCreateOrConnectWithoutTaskInput[]
+    createMany?: AssistantRunCreateManyTaskInputEnvelope
+    connect?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+  }
+
+  export type AssistantEventUncheckedCreateNestedManyWithoutTaskInput = {
+    create?: XOR<AssistantEventCreateWithoutTaskInput, AssistantEventUncheckedCreateWithoutTaskInput> | AssistantEventCreateWithoutTaskInput[] | AssistantEventUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantEventCreateOrConnectWithoutTaskInput | AssistantEventCreateOrConnectWithoutTaskInput[]
+    createMany?: AssistantEventCreateManyTaskInputEnvelope
+    connect?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+  }
+
+  export type AssistantRunUncheckedCreateNestedManyWithoutTaskInput = {
+    create?: XOR<AssistantRunCreateWithoutTaskInput, AssistantRunUncheckedCreateWithoutTaskInput> | AssistantRunCreateWithoutTaskInput[] | AssistantRunUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantRunCreateOrConnectWithoutTaskInput | AssistantRunCreateOrConnectWithoutTaskInput[]
+    createMany?: AssistantRunCreateManyTaskInputEnvelope
+    connect?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+  }
+
+  export type EnumTaskStateFieldUpdateOperationsInput = {
+    set?: $Enums.TaskState
+  }
+
+  export type UserUpdateOneRequiredWithoutTasksNestedInput = {
+    create?: XOR<UserCreateWithoutTasksInput, UserUncheckedCreateWithoutTasksInput>
+    connectOrCreate?: UserCreateOrConnectWithoutTasksInput
+    upsert?: UserUpsertWithoutTasksInput
+    connect?: UserWhereUniqueInput
+    update?: XOR<XOR<UserUpdateToOneWithWhereWithoutTasksInput, UserUpdateWithoutTasksInput>, UserUncheckedUpdateWithoutTasksInput>
+  }
+
+  export type AssistantEventUpdateManyWithoutTaskNestedInput = {
+    create?: XOR<AssistantEventCreateWithoutTaskInput, AssistantEventUncheckedCreateWithoutTaskInput> | AssistantEventCreateWithoutTaskInput[] | AssistantEventUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantEventCreateOrConnectWithoutTaskInput | AssistantEventCreateOrConnectWithoutTaskInput[]
+    upsert?: AssistantEventUpsertWithWhereUniqueWithoutTaskInput | AssistantEventUpsertWithWhereUniqueWithoutTaskInput[]
+    createMany?: AssistantEventCreateManyTaskInputEnvelope
+    set?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    disconnect?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    delete?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    connect?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    update?: AssistantEventUpdateWithWhereUniqueWithoutTaskInput | AssistantEventUpdateWithWhereUniqueWithoutTaskInput[]
+    updateMany?: AssistantEventUpdateManyWithWhereWithoutTaskInput | AssistantEventUpdateManyWithWhereWithoutTaskInput[]
+    deleteMany?: AssistantEventScalarWhereInput | AssistantEventScalarWhereInput[]
+  }
+
+  export type AssistantRunUpdateManyWithoutTaskNestedInput = {
+    create?: XOR<AssistantRunCreateWithoutTaskInput, AssistantRunUncheckedCreateWithoutTaskInput> | AssistantRunCreateWithoutTaskInput[] | AssistantRunUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantRunCreateOrConnectWithoutTaskInput | AssistantRunCreateOrConnectWithoutTaskInput[]
+    upsert?: AssistantRunUpsertWithWhereUniqueWithoutTaskInput | AssistantRunUpsertWithWhereUniqueWithoutTaskInput[]
+    createMany?: AssistantRunCreateManyTaskInputEnvelope
+    set?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    disconnect?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    delete?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    connect?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    update?: AssistantRunUpdateWithWhereUniqueWithoutTaskInput | AssistantRunUpdateWithWhereUniqueWithoutTaskInput[]
+    updateMany?: AssistantRunUpdateManyWithWhereWithoutTaskInput | AssistantRunUpdateManyWithWhereWithoutTaskInput[]
+    deleteMany?: AssistantRunScalarWhereInput | AssistantRunScalarWhereInput[]
+  }
+
+  export type AssistantEventUncheckedUpdateManyWithoutTaskNestedInput = {
+    create?: XOR<AssistantEventCreateWithoutTaskInput, AssistantEventUncheckedCreateWithoutTaskInput> | AssistantEventCreateWithoutTaskInput[] | AssistantEventUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantEventCreateOrConnectWithoutTaskInput | AssistantEventCreateOrConnectWithoutTaskInput[]
+    upsert?: AssistantEventUpsertWithWhereUniqueWithoutTaskInput | AssistantEventUpsertWithWhereUniqueWithoutTaskInput[]
+    createMany?: AssistantEventCreateManyTaskInputEnvelope
+    set?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    disconnect?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    delete?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    connect?: AssistantEventWhereUniqueInput | AssistantEventWhereUniqueInput[]
+    update?: AssistantEventUpdateWithWhereUniqueWithoutTaskInput | AssistantEventUpdateWithWhereUniqueWithoutTaskInput[]
+    updateMany?: AssistantEventUpdateManyWithWhereWithoutTaskInput | AssistantEventUpdateManyWithWhereWithoutTaskInput[]
+    deleteMany?: AssistantEventScalarWhereInput | AssistantEventScalarWhereInput[]
+  }
+
+  export type AssistantRunUncheckedUpdateManyWithoutTaskNestedInput = {
+    create?: XOR<AssistantRunCreateWithoutTaskInput, AssistantRunUncheckedCreateWithoutTaskInput> | AssistantRunCreateWithoutTaskInput[] | AssistantRunUncheckedCreateWithoutTaskInput[]
+    connectOrCreate?: AssistantRunCreateOrConnectWithoutTaskInput | AssistantRunCreateOrConnectWithoutTaskInput[]
+    upsert?: AssistantRunUpsertWithWhereUniqueWithoutTaskInput | AssistantRunUpsertWithWhereUniqueWithoutTaskInput[]
+    createMany?: AssistantRunCreateManyTaskInputEnvelope
+    set?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    disconnect?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    delete?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    connect?: AssistantRunWhereUniqueInput | AssistantRunWhereUniqueInput[]
+    update?: AssistantRunUpdateWithWhereUniqueWithoutTaskInput | AssistantRunUpdateWithWhereUniqueWithoutTaskInput[]
+    updateMany?: AssistantRunUpdateManyWithWhereWithoutTaskInput | AssistantRunUpdateManyWithWhereWithoutTaskInput[]
+    deleteMany?: AssistantRunScalarWhereInput | AssistantRunScalarWhereInput[]
+  }
+
+  export type AssistantTaskCreateNestedOneWithoutRunsInput = {
+    create?: XOR<AssistantTaskCreateWithoutRunsInput, AssistantTaskUncheckedCreateWithoutRunsInput>
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutRunsInput
+    connect?: AssistantTaskWhereUniqueInput
+  }
+
+  export type AssistantTaskUpdateOneRequiredWithoutRunsNestedInput = {
+    create?: XOR<AssistantTaskCreateWithoutRunsInput, AssistantTaskUncheckedCreateWithoutRunsInput>
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutRunsInput
+    upsert?: AssistantTaskUpsertWithoutRunsInput
+    connect?: AssistantTaskWhereUniqueInput
+    update?: XOR<XOR<AssistantTaskUpdateToOneWithWhereWithoutRunsInput, AssistantTaskUpdateWithoutRunsInput>, AssistantTaskUncheckedUpdateWithoutRunsInput>
+  }
+
+  export type AssistantTaskCreateNestedOneWithoutEventsInput = {
+    create?: XOR<AssistantTaskCreateWithoutEventsInput, AssistantTaskUncheckedCreateWithoutEventsInput>
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutEventsInput
+    connect?: AssistantTaskWhereUniqueInput
+  }
+
+  export type AssistantTaskUpdateOneRequiredWithoutEventsNestedInput = {
+    create?: XOR<AssistantTaskCreateWithoutEventsInput, AssistantTaskUncheckedCreateWithoutEventsInput>
+    connectOrCreate?: AssistantTaskCreateOrConnectWithoutEventsInput
+    upsert?: AssistantTaskUpsertWithoutEventsInput
+    connect?: AssistantTaskWhereUniqueInput
+    update?: XOR<XOR<AssistantTaskUpdateToOneWithWhereWithoutEventsInput, AssistantTaskUpdateWithoutEventsInput>, AssistantTaskUncheckedUpdateWithoutEventsInput>
+  }
+
+  export type UserCreateNestedOneWithoutMemoriesInput = {
+    create?: XOR<UserCreateWithoutMemoriesInput, UserUncheckedCreateWithoutMemoriesInput>
+    connectOrCreate?: UserCreateOrConnectWithoutMemoriesInput
+    connect?: UserWhereUniqueInput
+  }
+
+  export type UserUpdateOneRequiredWithoutMemoriesNestedInput = {
+    create?: XOR<UserCreateWithoutMemoriesInput, UserUncheckedCreateWithoutMemoriesInput>
+    connectOrCreate?: UserCreateOrConnectWithoutMemoriesInput
+    upsert?: UserUpsertWithoutMemoriesInput
+    connect?: UserWhereUniqueInput
+    update?: XOR<XOR<UserUpdateToOneWithWhereWithoutMemoriesInput, UserUpdateWithoutMemoriesInput>, UserUncheckedUpdateWithoutMemoriesInput>
+  }
+
   export type NestedStringFilter<$PrismaModel = never> = {
     equals?: string | StringFieldRefInput<$PrismaModel>
     in?: string[] | ListStringFieldRefInput<$PrismaModel>
@@ -58273,6 +65068,19 @@ export namespace Prisma {
     _max?: NestedDateTimeNullableFilter<$PrismaModel>
   }
 
+  export type NestedBoolFilter<$PrismaModel = never> = {
+    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
+    not?: NestedBoolFilter<$PrismaModel> | boolean
+  }
+
+  export type NestedBoolWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
+    not?: NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
+    _count?: NestedIntFilter<$PrismaModel>
+    _min?: NestedBoolFilter<$PrismaModel>
+    _max?: NestedBoolFilter<$PrismaModel>
+  }
+
   export type NestedIntWithAggregatesFilter<$PrismaModel = never> = {
     equals?: number | IntFieldRefInput<$PrismaModel>
     in?: number[] | ListIntFieldRefInput<$PrismaModel>
@@ -58298,19 +65106,6 @@ export namespace Prisma {
     gt?: number | FloatFieldRefInput<$PrismaModel>
     gte?: number | FloatFieldRefInput<$PrismaModel>
     not?: NestedFloatFilter<$PrismaModel> | number
-  }
-
-  export type NestedBoolFilter<$PrismaModel = never> = {
-    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
-    not?: NestedBoolFilter<$PrismaModel> | boolean
-  }
-
-  export type NestedBoolWithAggregatesFilter<$PrismaModel = never> = {
-    equals?: boolean | BooleanFieldRefInput<$PrismaModel>
-    not?: NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
-    _count?: NestedIntFilter<$PrismaModel>
-    _min?: NestedBoolFilter<$PrismaModel>
-    _max?: NestedBoolFilter<$PrismaModel>
   }
 
   export type NestedFloatWithAggregatesFilter<$PrismaModel = never> = {
@@ -58354,6 +65149,23 @@ export namespace Prisma {
     gt?: number | FloatFieldRefInput<$PrismaModel>
     gte?: number | FloatFieldRefInput<$PrismaModel>
     not?: NestedFloatNullableFilter<$PrismaModel> | number | null
+  }
+
+  export type NestedEnumTaskStateFilter<$PrismaModel = never> = {
+    equals?: $Enums.TaskState | EnumTaskStateFieldRefInput<$PrismaModel>
+    in?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    notIn?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    not?: NestedEnumTaskStateFilter<$PrismaModel> | $Enums.TaskState
+  }
+
+  export type NestedEnumTaskStateWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: $Enums.TaskState | EnumTaskStateFieldRefInput<$PrismaModel>
+    in?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    notIn?: $Enums.TaskState[] | ListEnumTaskStateFieldRefInput<$PrismaModel>
+    not?: NestedEnumTaskStateWithAggregatesFilter<$PrismaModel> | $Enums.TaskState
+    _count?: NestedIntFilter<$PrismaModel>
+    _min?: NestedEnumTaskStateFilter<$PrismaModel>
+    _max?: NestedEnumTaskStateFilter<$PrismaModel>
   }
 
   export type CorsairAccountCreateWithoutIntegrationInput = {
@@ -58791,6 +65603,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCreateWithoutUserInput = {
+    taskId?: string | null
+    binding?: string | null
+    expiresAt?: Date | string | null
+    claimedAt?: Date | string | null
+    outcome?: string | null
+    conversationId?: string | null
     id?: string
     channel: string
     kind: string
@@ -58802,6 +65620,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUncheckedCreateWithoutUserInput = {
+    taskId?: string | null
+    binding?: string | null
+    expiresAt?: Date | string | null
+    claimedAt?: Date | string | null
+    outcome?: string | null
+    conversationId?: string | null
     id?: string
     channel: string
     kind: string
@@ -58823,6 +65647,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateWithoutUserInput = {
+    deliveryLinkId?: string | null
+    recall?: boolean
+    notify?: boolean
+    timeZone?: string
     id?: string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -58834,6 +65662,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedCreateWithoutUserInput = {
+    deliveryLinkId?: string | null
+    recall?: boolean
+    notify?: boolean
+    timeZone?: string
     id?: string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -58880,6 +65712,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateWithoutUserInput = {
+    binding?: string | null
     id?: string
     draftPayload: JsonNullValueInput | InputJsonValue
     sendAt: Date | string
@@ -58891,6 +65724,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedCreateWithoutUserInput = {
+    binding?: string | null
     id?: string
     draftPayload: JsonNullValueInput | InputJsonValue
     sendAt: Date | string
@@ -59145,6 +65979,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCreateWithoutUserInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     title?: string
     createdAt?: Date | string
@@ -59153,6 +65989,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedCreateWithoutUserInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     title?: string
     createdAt?: Date | string
@@ -59167,6 +66005,92 @@ export namespace Prisma {
 
   export type ChatConversationCreateManyUserInputEnvelope = {
     data: ChatConversationCreateManyUserInput | ChatConversationCreateManyUserInput[]
+    skipDuplicates?: boolean
+  }
+
+  export type AssistantTaskCreateWithoutUserInput = {
+    id?: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    events?: AssistantEventCreateNestedManyWithoutTaskInput
+    runs?: AssistantRunCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskUncheckedCreateWithoutUserInput = {
+    id?: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    events?: AssistantEventUncheckedCreateNestedManyWithoutTaskInput
+    runs?: AssistantRunUncheckedCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskCreateOrConnectWithoutUserInput = {
+    where: AssistantTaskWhereUniqueInput
+    create: XOR<AssistantTaskCreateWithoutUserInput, AssistantTaskUncheckedCreateWithoutUserInput>
+  }
+
+  export type AssistantTaskCreateManyUserInputEnvelope = {
+    data: AssistantTaskCreateManyUserInput | AssistantTaskCreateManyUserInput[]
+    skipDuplicates?: boolean
+  }
+
+  export type AssistantMemoryCreateWithoutUserInput = {
+    id?: string
+    kind: string
+    text: string
+    source: string
+    scope?: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantMemoryUncheckedCreateWithoutUserInput = {
+    id?: string
+    kind: string
+    text: string
+    source: string
+    scope?: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantMemoryCreateOrConnectWithoutUserInput = {
+    where: AssistantMemoryWhereUniqueInput
+    create: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput>
+  }
+
+  export type AssistantMemoryCreateManyUserInputEnvelope = {
+    data: AssistantMemoryCreateManyUserInput | AssistantMemoryCreateManyUserInput[]
     skipDuplicates?: boolean
   }
 
@@ -59277,6 +66201,12 @@ export namespace Prisma {
     AND?: PendingActionScalarWhereInput | PendingActionScalarWhereInput[]
     OR?: PendingActionScalarWhereInput[]
     NOT?: PendingActionScalarWhereInput | PendingActionScalarWhereInput[]
+    taskId?: StringNullableFilter<"PendingAction"> | string | null
+    binding?: StringNullableFilter<"PendingAction"> | string | null
+    expiresAt?: DateTimeNullableFilter<"PendingAction"> | Date | string | null
+    claimedAt?: DateTimeNullableFilter<"PendingAction"> | Date | string | null
+    outcome?: StringNullableFilter<"PendingAction"> | string | null
+    conversationId?: StringNullableFilter<"PendingAction"> | string | null
     id?: StringFilter<"PendingAction"> | string
     userId?: StringFilter<"PendingAction"> | string
     channel?: StringFilter<"PendingAction"> | string
@@ -59300,6 +66230,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateWithoutUserInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    recall?: BoolFieldUpdateOperationsInput | boolean
+    notify?: BoolFieldUpdateOperationsInput | boolean
+    timeZone?: StringFieldUpdateOperationsInput | string
     id?: StringFieldUpdateOperationsInput | string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -59311,6 +66245,10 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateWithoutUserInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    recall?: BoolFieldUpdateOperationsInput | boolean
+    notify?: BoolFieldUpdateOperationsInput | boolean
+    timeZone?: StringFieldUpdateOperationsInput | string
     id?: StringFieldUpdateOperationsInput | string
     splitInboxRules?: JsonNullValueInput | InputJsonValue
     shortcutOverrides?: JsonNullValueInput | InputJsonValue
@@ -59371,6 +66309,7 @@ export namespace Prisma {
     AND?: ScheduledEmailScalarWhereInput | ScheduledEmailScalarWhereInput[]
     OR?: ScheduledEmailScalarWhereInput[]
     NOT?: ScheduledEmailScalarWhereInput | ScheduledEmailScalarWhereInput[]
+    binding?: StringNullableFilter<"ScheduledEmail"> | string | null
     id?: StringFilter<"ScheduledEmail"> | string
     userId?: StringFilter<"ScheduledEmail"> | string
     draftPayload?: JsonFilter<"ScheduledEmail">
@@ -59639,11 +66578,84 @@ export namespace Prisma {
     AND?: ChatConversationScalarWhereInput | ChatConversationScalarWhereInput[]
     OR?: ChatConversationScalarWhereInput[]
     NOT?: ChatConversationScalarWhereInput | ChatConversationScalarWhereInput[]
+    summary?: StringNullableFilter<"ChatConversation"> | string | null
+    workspace?: StringNullableFilter<"ChatConversation"> | string | null
     id?: StringFilter<"ChatConversation"> | string
     userId?: StringFilter<"ChatConversation"> | string
     title?: StringFilter<"ChatConversation"> | string
     createdAt?: DateTimeFilter<"ChatConversation"> | Date | string
     updatedAt?: DateTimeFilter<"ChatConversation"> | Date | string
+  }
+
+  export type AssistantTaskUpsertWithWhereUniqueWithoutUserInput = {
+    where: AssistantTaskWhereUniqueInput
+    update: XOR<AssistantTaskUpdateWithoutUserInput, AssistantTaskUncheckedUpdateWithoutUserInput>
+    create: XOR<AssistantTaskCreateWithoutUserInput, AssistantTaskUncheckedCreateWithoutUserInput>
+  }
+
+  export type AssistantTaskUpdateWithWhereUniqueWithoutUserInput = {
+    where: AssistantTaskWhereUniqueInput
+    data: XOR<AssistantTaskUpdateWithoutUserInput, AssistantTaskUncheckedUpdateWithoutUserInput>
+  }
+
+  export type AssistantTaskUpdateManyWithWhereWithoutUserInput = {
+    where: AssistantTaskScalarWhereInput
+    data: XOR<AssistantTaskUpdateManyMutationInput, AssistantTaskUncheckedUpdateManyWithoutUserInput>
+  }
+
+  export type AssistantTaskScalarWhereInput = {
+    AND?: AssistantTaskScalarWhereInput | AssistantTaskScalarWhereInput[]
+    OR?: AssistantTaskScalarWhereInput[]
+    NOT?: AssistantTaskScalarWhereInput | AssistantTaskScalarWhereInput[]
+    id?: StringFilter<"AssistantTask"> | string
+    userId?: StringFilter<"AssistantTask"> | string
+    conversationId?: StringNullableFilter<"AssistantTask"> | string | null
+    workspace?: StringNullableFilter<"AssistantTask"> | string | null
+    goal?: StringFilter<"AssistantTask"> | string
+    kind?: StringFilter<"AssistantTask"> | string
+    state?: EnumTaskStateFilter<"AssistantTask"> | $Enums.TaskState
+    scope?: JsonFilter<"AssistantTask">
+    timeZone?: StringFilter<"AssistantTask"> | string
+    paused?: BoolFilter<"AssistantTask"> | boolean
+    wakeAt?: DateTimeNullableFilter<"AssistantTask"> | Date | string | null
+    expiresAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    leaseUntil?: DateTimeNullableFilter<"AssistantTask"> | Date | string | null
+    attempts?: IntFilter<"AssistantTask"> | number
+    budget?: IntFilter<"AssistantTask"> | number
+    version?: IntFilter<"AssistantTask"> | number
+    result?: StringNullableFilter<"AssistantTask"> | string | null
+    createdAt?: DateTimeFilter<"AssistantTask"> | Date | string
+    updatedAt?: DateTimeFilter<"AssistantTask"> | Date | string
+  }
+
+  export type AssistantMemoryUpsertWithWhereUniqueWithoutUserInput = {
+    where: AssistantMemoryWhereUniqueInput
+    update: XOR<AssistantMemoryUpdateWithoutUserInput, AssistantMemoryUncheckedUpdateWithoutUserInput>
+    create: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput>
+  }
+
+  export type AssistantMemoryUpdateWithWhereUniqueWithoutUserInput = {
+    where: AssistantMemoryWhereUniqueInput
+    data: XOR<AssistantMemoryUpdateWithoutUserInput, AssistantMemoryUncheckedUpdateWithoutUserInput>
+  }
+
+  export type AssistantMemoryUpdateManyWithWhereWithoutUserInput = {
+    where: AssistantMemoryScalarWhereInput
+    data: XOR<AssistantMemoryUpdateManyMutationInput, AssistantMemoryUncheckedUpdateManyWithoutUserInput>
+  }
+
+  export type AssistantMemoryScalarWhereInput = {
+    AND?: AssistantMemoryScalarWhereInput | AssistantMemoryScalarWhereInput[]
+    OR?: AssistantMemoryScalarWhereInput[]
+    NOT?: AssistantMemoryScalarWhereInput | AssistantMemoryScalarWhereInput[]
+    id?: StringFilter<"AssistantMemory"> | string
+    userId?: StringFilter<"AssistantMemory"> | string
+    kind?: StringFilter<"AssistantMemory"> | string
+    text?: StringFilter<"AssistantMemory"> | string
+    source?: StringFilter<"AssistantMemory"> | string
+    scope?: StringFilter<"AssistantMemory"> | string
+    createdAt?: DateTimeFilter<"AssistantMemory"> | Date | string
+    updatedAt?: DateTimeFilter<"AssistantMemory"> | Date | string
   }
 
   export type UserCreateWithoutChannelLinksInput = {
@@ -59669,6 +66681,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutChannelLinksInput = {
@@ -59694,6 +66708,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutChannelLinksInput = {
@@ -59735,6 +66751,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutChannelLinksInput = {
@@ -59760,6 +66778,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutEmailEmbeddingsInput = {
@@ -59785,6 +66805,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutEmailEmbeddingsInput = {
@@ -59810,6 +66832,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutEmailEmbeddingsInput = {
@@ -59851,6 +66875,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutEmailEmbeddingsInput = {
@@ -59876,6 +66902,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutPriorityScoresInput = {
@@ -59901,6 +66929,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutPriorityScoresInput = {
@@ -59926,6 +66956,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutPriorityScoresInput = {
@@ -59967,6 +66999,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutPriorityScoresInput = {
@@ -59992,6 +67026,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutPendingActionsInput = {
@@ -60017,6 +67053,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutPendingActionsInput = {
@@ -60042,6 +67080,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutPendingActionsInput = {
@@ -60083,6 +67123,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutPendingActionsInput = {
@@ -60108,6 +67150,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutPreferenceInput = {
@@ -60133,6 +67177,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutPreferenceInput = {
@@ -60158,6 +67204,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutPreferenceInput = {
@@ -60199,6 +67247,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutPreferenceInput = {
@@ -60224,6 +67274,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutSnoozedThreadsInput = {
@@ -60249,6 +67301,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutSnoozedThreadsInput = {
@@ -60274,6 +67328,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutSnoozedThreadsInput = {
@@ -60315,6 +67371,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutSnoozedThreadsInput = {
@@ -60340,6 +67398,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutScheduledEmailsInput = {
@@ -60365,6 +67425,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutScheduledEmailsInput = {
@@ -60390,6 +67452,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutScheduledEmailsInput = {
@@ -60431,6 +67495,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutScheduledEmailsInput = {
@@ -60456,6 +67522,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutFollowUpsInput = {
@@ -60481,6 +67549,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutFollowUpsInput = {
@@ -60506,6 +67576,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutFollowUpsInput = {
@@ -60547,6 +67619,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutFollowUpsInput = {
@@ -60572,6 +67646,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutSentSamplesInput = {
@@ -60597,6 +67673,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutSentSamplesInput = {
@@ -60622,6 +67700,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutSentSamplesInput = {
@@ -60663,6 +67743,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutSentSamplesInput = {
@@ -60688,6 +67770,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutStyleProfileInput = {
@@ -60713,6 +67797,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutStyleProfileInput = {
@@ -60738,6 +67824,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutStyleProfileInput = {
@@ -60779,6 +67867,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutStyleProfileInput = {
@@ -60804,6 +67894,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutThreadSummariesInput = {
@@ -60829,6 +67921,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutThreadSummariesInput = {
@@ -60854,6 +67948,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutThreadSummariesInput = {
@@ -60895,6 +67991,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutThreadSummariesInput = {
@@ -60920,6 +68018,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutTriageFeedbackInput = {
@@ -60945,6 +68045,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutTriageFeedbackInput = {
@@ -60970,6 +68072,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutTriageFeedbackInput = {
@@ -61011,6 +68115,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutTriageFeedbackInput = {
@@ -61036,6 +68142,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutSenderAffinitiesInput = {
@@ -61061,6 +68169,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutSenderAffinitiesInput = {
@@ -61086,6 +68196,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutSenderAffinitiesInput = {
@@ -61127,6 +68239,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutSenderAffinitiesInput = {
@@ -61152,6 +68266,8 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type UserCreateWithoutRuleSuggestionsInput = {
@@ -61177,6 +68293,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutRuleSuggestionsInput = {
@@ -61202,6 +68320,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutRuleSuggestionsInput = {
@@ -61243,6 +68363,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutRuleSuggestionsInput = {
@@ -61268,6 +68390,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type MembershipCreateWithoutOrganizationInput = {
@@ -62128,6 +69252,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityCreateNestedManyWithoutUserInput
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutMeetingSummariesInput = {
@@ -62153,6 +69279,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUncheckedCreateNestedManyWithoutUserInput
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutMeetingSummariesInput = {
@@ -62194,6 +69322,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUpdateManyWithoutUserNestedInput
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutMeetingSummariesInput = {
@@ -62219,6 +69349,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUncheckedUpdateManyWithoutUserNestedInput
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type SharedInboxCreateWithoutEventsInput = {
@@ -62771,6 +69903,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityCreateNestedManyWithoutUserInput
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutChatConversationsInput = {
@@ -62796,6 +69930,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUncheckedCreateNestedManyWithoutUserInput
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutChatConversationsInput = {
@@ -62861,6 +69997,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUpdateManyWithoutUserNestedInput
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutChatConversationsInput = {
@@ -62886,6 +70024,8 @@ export namespace Prisma {
     senderAffinities?: SenderAffinityUncheckedUpdateManyWithoutUserNestedInput
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type ChatMessageUpsertWithWhereUniqueWithoutConversationInput = {
@@ -62916,6 +70056,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationCreateWithoutMessagesInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     title?: string
     createdAt?: Date | string
@@ -62924,6 +70066,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedCreateWithoutMessagesInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     userId: string
     title?: string
@@ -62948,6 +70092,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUpdateWithoutMessagesInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -62956,11 +70102,591 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedUpdateWithoutMessagesInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     userId?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type UserCreateWithoutTasksInput = {
+    id: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    gmailBackfilledAt?: Date | string | null
+    calendarBackfilledAt?: Date | string | null
+    outlookBackfilledAt?: Date | string | null
+    deletionScheduledAt?: Date | string | null
+    channelLinks?: ChannelLinkCreateNestedManyWithoutUserInput
+    emailEmbeddings?: EmailEmbeddingCreateNestedManyWithoutUserInput
+    priorityScores?: PriorityScoreCreateNestedManyWithoutUserInput
+    pendingActions?: PendingActionCreateNestedManyWithoutUserInput
+    preference?: UserPreferenceCreateNestedOneWithoutUserInput
+    snoozedThreads?: SnoozedThreadCreateNestedManyWithoutUserInput
+    scheduledEmails?: ScheduledEmailCreateNestedManyWithoutUserInput
+    followUps?: FollowUpCreateNestedManyWithoutUserInput
+    sentSamples?: SentMessageSampleCreateNestedManyWithoutUserInput
+    styleProfile?: StyleProfileCreateNestedOneWithoutUserInput
+    threadSummaries?: ThreadSummaryCreateNestedManyWithoutUserInput
+    triageFeedback?: TriageFeedbackCreateNestedManyWithoutUserInput
+    senderAffinities?: SenderAffinityCreateNestedManyWithoutUserInput
+    ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
+    meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
+    chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
+  }
+
+  export type UserUncheckedCreateWithoutTasksInput = {
+    id: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    gmailBackfilledAt?: Date | string | null
+    calendarBackfilledAt?: Date | string | null
+    outlookBackfilledAt?: Date | string | null
+    deletionScheduledAt?: Date | string | null
+    channelLinks?: ChannelLinkUncheckedCreateNestedManyWithoutUserInput
+    emailEmbeddings?: EmailEmbeddingUncheckedCreateNestedManyWithoutUserInput
+    priorityScores?: PriorityScoreUncheckedCreateNestedManyWithoutUserInput
+    pendingActions?: PendingActionUncheckedCreateNestedManyWithoutUserInput
+    preference?: UserPreferenceUncheckedCreateNestedOneWithoutUserInput
+    snoozedThreads?: SnoozedThreadUncheckedCreateNestedManyWithoutUserInput
+    scheduledEmails?: ScheduledEmailUncheckedCreateNestedManyWithoutUserInput
+    followUps?: FollowUpUncheckedCreateNestedManyWithoutUserInput
+    sentSamples?: SentMessageSampleUncheckedCreateNestedManyWithoutUserInput
+    styleProfile?: StyleProfileUncheckedCreateNestedOneWithoutUserInput
+    threadSummaries?: ThreadSummaryUncheckedCreateNestedManyWithoutUserInput
+    triageFeedback?: TriageFeedbackUncheckedCreateNestedManyWithoutUserInput
+    senderAffinities?: SenderAffinityUncheckedCreateNestedManyWithoutUserInput
+    ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
+    meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
+    chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
+  }
+
+  export type UserCreateOrConnectWithoutTasksInput = {
+    where: UserWhereUniqueInput
+    create: XOR<UserCreateWithoutTasksInput, UserUncheckedCreateWithoutTasksInput>
+  }
+
+  export type AssistantEventCreateWithoutTaskInput = {
+    deliveryLinkId?: string | null
+    delivery?: string
+    id?: string
+    key: string
+    message: string
+    seen?: boolean
+    createdAt?: Date | string
+  }
+
+  export type AssistantEventUncheckedCreateWithoutTaskInput = {
+    deliveryLinkId?: string | null
+    delivery?: string
+    id?: string
+    key: string
+    message: string
+    seen?: boolean
+    createdAt?: Date | string
+  }
+
+  export type AssistantEventCreateOrConnectWithoutTaskInput = {
+    where: AssistantEventWhereUniqueInput
+    create: XOR<AssistantEventCreateWithoutTaskInput, AssistantEventUncheckedCreateWithoutTaskInput>
+  }
+
+  export type AssistantEventCreateManyTaskInputEnvelope = {
+    data: AssistantEventCreateManyTaskInput | AssistantEventCreateManyTaskInput[]
+    skipDuplicates?: boolean
+  }
+
+  export type AssistantRunCreateWithoutTaskInput = {
+    id?: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt?: Date | string
+    endedAt?: Date | string | null
+  }
+
+  export type AssistantRunUncheckedCreateWithoutTaskInput = {
+    id?: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt?: Date | string
+    endedAt?: Date | string | null
+  }
+
+  export type AssistantRunCreateOrConnectWithoutTaskInput = {
+    where: AssistantRunWhereUniqueInput
+    create: XOR<AssistantRunCreateWithoutTaskInput, AssistantRunUncheckedCreateWithoutTaskInput>
+  }
+
+  export type AssistantRunCreateManyTaskInputEnvelope = {
+    data: AssistantRunCreateManyTaskInput | AssistantRunCreateManyTaskInput[]
+    skipDuplicates?: boolean
+  }
+
+  export type UserUpsertWithoutTasksInput = {
+    update: XOR<UserUpdateWithoutTasksInput, UserUncheckedUpdateWithoutTasksInput>
+    create: XOR<UserCreateWithoutTasksInput, UserUncheckedCreateWithoutTasksInput>
+    where?: UserWhereInput
+  }
+
+  export type UserUpdateToOneWithWhereWithoutTasksInput = {
+    where?: UserWhereInput
+    data: XOR<UserUpdateWithoutTasksInput, UserUncheckedUpdateWithoutTasksInput>
+  }
+
+  export type UserUpdateWithoutTasksInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    gmailBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    calendarBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outlookBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    deletionScheduledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    channelLinks?: ChannelLinkUpdateManyWithoutUserNestedInput
+    emailEmbeddings?: EmailEmbeddingUpdateManyWithoutUserNestedInput
+    priorityScores?: PriorityScoreUpdateManyWithoutUserNestedInput
+    pendingActions?: PendingActionUpdateManyWithoutUserNestedInput
+    preference?: UserPreferenceUpdateOneWithoutUserNestedInput
+    snoozedThreads?: SnoozedThreadUpdateManyWithoutUserNestedInput
+    scheduledEmails?: ScheduledEmailUpdateManyWithoutUserNestedInput
+    followUps?: FollowUpUpdateManyWithoutUserNestedInput
+    sentSamples?: SentMessageSampleUpdateManyWithoutUserNestedInput
+    styleProfile?: StyleProfileUpdateOneWithoutUserNestedInput
+    threadSummaries?: ThreadSummaryUpdateManyWithoutUserNestedInput
+    triageFeedback?: TriageFeedbackUpdateManyWithoutUserNestedInput
+    senderAffinities?: SenderAffinityUpdateManyWithoutUserNestedInput
+    ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
+    meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
+    chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
+  }
+
+  export type UserUncheckedUpdateWithoutTasksInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    gmailBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    calendarBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outlookBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    deletionScheduledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    channelLinks?: ChannelLinkUncheckedUpdateManyWithoutUserNestedInput
+    emailEmbeddings?: EmailEmbeddingUncheckedUpdateManyWithoutUserNestedInput
+    priorityScores?: PriorityScoreUncheckedUpdateManyWithoutUserNestedInput
+    pendingActions?: PendingActionUncheckedUpdateManyWithoutUserNestedInput
+    preference?: UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
+    snoozedThreads?: SnoozedThreadUncheckedUpdateManyWithoutUserNestedInput
+    scheduledEmails?: ScheduledEmailUncheckedUpdateManyWithoutUserNestedInput
+    followUps?: FollowUpUncheckedUpdateManyWithoutUserNestedInput
+    sentSamples?: SentMessageSampleUncheckedUpdateManyWithoutUserNestedInput
+    styleProfile?: StyleProfileUncheckedUpdateOneWithoutUserNestedInput
+    threadSummaries?: ThreadSummaryUncheckedUpdateManyWithoutUserNestedInput
+    triageFeedback?: TriageFeedbackUncheckedUpdateManyWithoutUserNestedInput
+    senderAffinities?: SenderAffinityUncheckedUpdateManyWithoutUserNestedInput
+    ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
+    meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
+    chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
+  }
+
+  export type AssistantEventUpsertWithWhereUniqueWithoutTaskInput = {
+    where: AssistantEventWhereUniqueInput
+    update: XOR<AssistantEventUpdateWithoutTaskInput, AssistantEventUncheckedUpdateWithoutTaskInput>
+    create: XOR<AssistantEventCreateWithoutTaskInput, AssistantEventUncheckedCreateWithoutTaskInput>
+  }
+
+  export type AssistantEventUpdateWithWhereUniqueWithoutTaskInput = {
+    where: AssistantEventWhereUniqueInput
+    data: XOR<AssistantEventUpdateWithoutTaskInput, AssistantEventUncheckedUpdateWithoutTaskInput>
+  }
+
+  export type AssistantEventUpdateManyWithWhereWithoutTaskInput = {
+    where: AssistantEventScalarWhereInput
+    data: XOR<AssistantEventUpdateManyMutationInput, AssistantEventUncheckedUpdateManyWithoutTaskInput>
+  }
+
+  export type AssistantEventScalarWhereInput = {
+    AND?: AssistantEventScalarWhereInput | AssistantEventScalarWhereInput[]
+    OR?: AssistantEventScalarWhereInput[]
+    NOT?: AssistantEventScalarWhereInput | AssistantEventScalarWhereInput[]
+    deliveryLinkId?: StringNullableFilter<"AssistantEvent"> | string | null
+    delivery?: StringFilter<"AssistantEvent"> | string
+    id?: StringFilter<"AssistantEvent"> | string
+    taskId?: StringFilter<"AssistantEvent"> | string
+    key?: StringFilter<"AssistantEvent"> | string
+    message?: StringFilter<"AssistantEvent"> | string
+    seen?: BoolFilter<"AssistantEvent"> | boolean
+    createdAt?: DateTimeFilter<"AssistantEvent"> | Date | string
+  }
+
+  export type AssistantRunUpsertWithWhereUniqueWithoutTaskInput = {
+    where: AssistantRunWhereUniqueInput
+    update: XOR<AssistantRunUpdateWithoutTaskInput, AssistantRunUncheckedUpdateWithoutTaskInput>
+    create: XOR<AssistantRunCreateWithoutTaskInput, AssistantRunUncheckedCreateWithoutTaskInput>
+  }
+
+  export type AssistantRunUpdateWithWhereUniqueWithoutTaskInput = {
+    where: AssistantRunWhereUniqueInput
+    data: XOR<AssistantRunUpdateWithoutTaskInput, AssistantRunUncheckedUpdateWithoutTaskInput>
+  }
+
+  export type AssistantRunUpdateManyWithWhereWithoutTaskInput = {
+    where: AssistantRunScalarWhereInput
+    data: XOR<AssistantRunUpdateManyMutationInput, AssistantRunUncheckedUpdateManyWithoutTaskInput>
+  }
+
+  export type AssistantRunScalarWhereInput = {
+    AND?: AssistantRunScalarWhereInput | AssistantRunScalarWhereInput[]
+    OR?: AssistantRunScalarWhereInput[]
+    NOT?: AssistantRunScalarWhereInput | AssistantRunScalarWhereInput[]
+    id?: StringFilter<"AssistantRun"> | string
+    taskId?: StringFilter<"AssistantRun"> | string
+    attempt?: IntFilter<"AssistantRun"> | number
+    state?: EnumTaskStateFilter<"AssistantRun"> | $Enums.TaskState
+    startedAt?: DateTimeFilter<"AssistantRun"> | Date | string
+    endedAt?: DateTimeNullableFilter<"AssistantRun"> | Date | string | null
+  }
+
+  export type AssistantTaskCreateWithoutRunsInput = {
+    id?: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    user: UserCreateNestedOneWithoutTasksInput
+    events?: AssistantEventCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskUncheckedCreateWithoutRunsInput = {
+    id?: string
+    userId: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    events?: AssistantEventUncheckedCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskCreateOrConnectWithoutRunsInput = {
+    where: AssistantTaskWhereUniqueInput
+    create: XOR<AssistantTaskCreateWithoutRunsInput, AssistantTaskUncheckedCreateWithoutRunsInput>
+  }
+
+  export type AssistantTaskUpsertWithoutRunsInput = {
+    update: XOR<AssistantTaskUpdateWithoutRunsInput, AssistantTaskUncheckedUpdateWithoutRunsInput>
+    create: XOR<AssistantTaskCreateWithoutRunsInput, AssistantTaskUncheckedCreateWithoutRunsInput>
+    where?: AssistantTaskWhereInput
+  }
+
+  export type AssistantTaskUpdateToOneWithWhereWithoutRunsInput = {
+    where?: AssistantTaskWhereInput
+    data: XOR<AssistantTaskUpdateWithoutRunsInput, AssistantTaskUncheckedUpdateWithoutRunsInput>
+  }
+
+  export type AssistantTaskUpdateWithoutRunsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    user?: UserUpdateOneRequiredWithoutTasksNestedInput
+    events?: AssistantEventUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskUncheckedUpdateWithoutRunsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    userId?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    events?: AssistantEventUncheckedUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskCreateWithoutEventsInput = {
+    id?: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    user: UserCreateNestedOneWithoutTasksInput
+    runs?: AssistantRunCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskUncheckedCreateWithoutEventsInput = {
+    id?: string
+    userId: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    runs?: AssistantRunUncheckedCreateNestedManyWithoutTaskInput
+  }
+
+  export type AssistantTaskCreateOrConnectWithoutEventsInput = {
+    where: AssistantTaskWhereUniqueInput
+    create: XOR<AssistantTaskCreateWithoutEventsInput, AssistantTaskUncheckedCreateWithoutEventsInput>
+  }
+
+  export type AssistantTaskUpsertWithoutEventsInput = {
+    update: XOR<AssistantTaskUpdateWithoutEventsInput, AssistantTaskUncheckedUpdateWithoutEventsInput>
+    create: XOR<AssistantTaskCreateWithoutEventsInput, AssistantTaskUncheckedCreateWithoutEventsInput>
+    where?: AssistantTaskWhereInput
+  }
+
+  export type AssistantTaskUpdateToOneWithWhereWithoutEventsInput = {
+    where?: AssistantTaskWhereInput
+    data: XOR<AssistantTaskUpdateWithoutEventsInput, AssistantTaskUncheckedUpdateWithoutEventsInput>
+  }
+
+  export type AssistantTaskUpdateWithoutEventsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    user?: UserUpdateOneRequiredWithoutTasksNestedInput
+    runs?: AssistantRunUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskUncheckedUpdateWithoutEventsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    userId?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    runs?: AssistantRunUncheckedUpdateManyWithoutTaskNestedInput
+  }
+
+  export type UserCreateWithoutMemoriesInput = {
+    id: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    gmailBackfilledAt?: Date | string | null
+    calendarBackfilledAt?: Date | string | null
+    outlookBackfilledAt?: Date | string | null
+    deletionScheduledAt?: Date | string | null
+    channelLinks?: ChannelLinkCreateNestedManyWithoutUserInput
+    emailEmbeddings?: EmailEmbeddingCreateNestedManyWithoutUserInput
+    priorityScores?: PriorityScoreCreateNestedManyWithoutUserInput
+    pendingActions?: PendingActionCreateNestedManyWithoutUserInput
+    preference?: UserPreferenceCreateNestedOneWithoutUserInput
+    snoozedThreads?: SnoozedThreadCreateNestedManyWithoutUserInput
+    scheduledEmails?: ScheduledEmailCreateNestedManyWithoutUserInput
+    followUps?: FollowUpCreateNestedManyWithoutUserInput
+    sentSamples?: SentMessageSampleCreateNestedManyWithoutUserInput
+    styleProfile?: StyleProfileCreateNestedOneWithoutUserInput
+    threadSummaries?: ThreadSummaryCreateNestedManyWithoutUserInput
+    triageFeedback?: TriageFeedbackCreateNestedManyWithoutUserInput
+    senderAffinities?: SenderAffinityCreateNestedManyWithoutUserInput
+    ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
+    meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
+    chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+  }
+
+  export type UserUncheckedCreateWithoutMemoriesInput = {
+    id: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    gmailBackfilledAt?: Date | string | null
+    calendarBackfilledAt?: Date | string | null
+    outlookBackfilledAt?: Date | string | null
+    deletionScheduledAt?: Date | string | null
+    channelLinks?: ChannelLinkUncheckedCreateNestedManyWithoutUserInput
+    emailEmbeddings?: EmailEmbeddingUncheckedCreateNestedManyWithoutUserInput
+    priorityScores?: PriorityScoreUncheckedCreateNestedManyWithoutUserInput
+    pendingActions?: PendingActionUncheckedCreateNestedManyWithoutUserInput
+    preference?: UserPreferenceUncheckedCreateNestedOneWithoutUserInput
+    snoozedThreads?: SnoozedThreadUncheckedCreateNestedManyWithoutUserInput
+    scheduledEmails?: ScheduledEmailUncheckedCreateNestedManyWithoutUserInput
+    followUps?: FollowUpUncheckedCreateNestedManyWithoutUserInput
+    sentSamples?: SentMessageSampleUncheckedCreateNestedManyWithoutUserInput
+    styleProfile?: StyleProfileUncheckedCreateNestedOneWithoutUserInput
+    threadSummaries?: ThreadSummaryUncheckedCreateNestedManyWithoutUserInput
+    triageFeedback?: TriageFeedbackUncheckedCreateNestedManyWithoutUserInput
+    senderAffinities?: SenderAffinityUncheckedCreateNestedManyWithoutUserInput
+    ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
+    meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
+    chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+  }
+
+  export type UserCreateOrConnectWithoutMemoriesInput = {
+    where: UserWhereUniqueInput
+    create: XOR<UserCreateWithoutMemoriesInput, UserUncheckedCreateWithoutMemoriesInput>
+  }
+
+  export type UserUpsertWithoutMemoriesInput = {
+    update: XOR<UserUpdateWithoutMemoriesInput, UserUncheckedUpdateWithoutMemoriesInput>
+    create: XOR<UserCreateWithoutMemoriesInput, UserUncheckedCreateWithoutMemoriesInput>
+    where?: UserWhereInput
+  }
+
+  export type UserUpdateToOneWithWhereWithoutMemoriesInput = {
+    where?: UserWhereInput
+    data: XOR<UserUpdateWithoutMemoriesInput, UserUncheckedUpdateWithoutMemoriesInput>
+  }
+
+  export type UserUpdateWithoutMemoriesInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    gmailBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    calendarBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outlookBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    deletionScheduledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    channelLinks?: ChannelLinkUpdateManyWithoutUserNestedInput
+    emailEmbeddings?: EmailEmbeddingUpdateManyWithoutUserNestedInput
+    priorityScores?: PriorityScoreUpdateManyWithoutUserNestedInput
+    pendingActions?: PendingActionUpdateManyWithoutUserNestedInput
+    preference?: UserPreferenceUpdateOneWithoutUserNestedInput
+    snoozedThreads?: SnoozedThreadUpdateManyWithoutUserNestedInput
+    scheduledEmails?: ScheduledEmailUpdateManyWithoutUserNestedInput
+    followUps?: FollowUpUpdateManyWithoutUserNestedInput
+    sentSamples?: SentMessageSampleUpdateManyWithoutUserNestedInput
+    styleProfile?: StyleProfileUpdateOneWithoutUserNestedInput
+    threadSummaries?: ThreadSummaryUpdateManyWithoutUserNestedInput
+    triageFeedback?: TriageFeedbackUpdateManyWithoutUserNestedInput
+    senderAffinities?: SenderAffinityUpdateManyWithoutUserNestedInput
+    ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
+    meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
+    chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+  }
+
+  export type UserUncheckedUpdateWithoutMemoriesInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    gmailBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    calendarBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outlookBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    deletionScheduledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    channelLinks?: ChannelLinkUncheckedUpdateManyWithoutUserNestedInput
+    emailEmbeddings?: EmailEmbeddingUncheckedUpdateManyWithoutUserNestedInput
+    priorityScores?: PriorityScoreUncheckedUpdateManyWithoutUserNestedInput
+    pendingActions?: PendingActionUncheckedUpdateManyWithoutUserNestedInput
+    preference?: UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
+    snoozedThreads?: SnoozedThreadUncheckedUpdateManyWithoutUserNestedInput
+    scheduledEmails?: ScheduledEmailUncheckedUpdateManyWithoutUserNestedInput
+    followUps?: FollowUpUncheckedUpdateManyWithoutUserNestedInput
+    sentSamples?: SentMessageSampleUncheckedUpdateManyWithoutUserNestedInput
+    styleProfile?: StyleProfileUncheckedUpdateOneWithoutUserNestedInput
+    threadSummaries?: ThreadSummaryUncheckedUpdateManyWithoutUserNestedInput
+    triageFeedback?: TriageFeedbackUncheckedUpdateManyWithoutUserNestedInput
+    senderAffinities?: SenderAffinityUncheckedUpdateManyWithoutUserNestedInput
+    ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
+    meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
+    chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
   }
 
   export type CorsairAccountCreateManyIntegrationInput = {
@@ -63107,6 +70833,12 @@ export namespace Prisma {
   }
 
   export type PendingActionCreateManyUserInput = {
+    taskId?: string | null
+    binding?: string | null
+    expiresAt?: Date | string | null
+    claimedAt?: Date | string | null
+    outcome?: string | null
+    conversationId?: string | null
     id?: string
     channel: string
     kind: string
@@ -63128,6 +70860,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateManyUserInput = {
+    binding?: string | null
     id?: string
     draftPayload: JsonNullValueInput | InputJsonValue
     sendAt: Date | string
@@ -63211,8 +70944,41 @@ export namespace Prisma {
   }
 
   export type ChatConversationCreateManyUserInput = {
+    summary?: string | null
+    workspace?: string | null
     id?: string
     title?: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantTaskCreateManyUserInput = {
+    id?: string
+    conversationId?: string | null
+    workspace?: string | null
+    goal: string
+    kind: string
+    state?: $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: string
+    paused?: boolean
+    wakeAt?: Date | string | null
+    expiresAt: Date | string
+    leaseUntil?: Date | string | null
+    attempts?: number
+    budget?: number
+    version?: number
+    result?: string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+  }
+
+  export type AssistantMemoryCreateManyUserInput = {
+    id?: string
+    kind: string
+    text: string
+    source: string
+    scope?: string
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -63299,6 +71065,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUpdateWithoutUserInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
     kind?: StringFieldUpdateOperationsInput | string
@@ -63310,6 +71082,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUncheckedUpdateWithoutUserInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
     kind?: StringFieldUpdateOperationsInput | string
@@ -63321,6 +71099,12 @@ export namespace Prisma {
   }
 
   export type PendingActionUncheckedUpdateManyWithoutUserInput = {
+    taskId?: NullableStringFieldUpdateOperationsInput | string | null
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
+    expiresAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    claimedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outcome?: NullableStringFieldUpdateOperationsInput | string | null
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     channel?: StringFieldUpdateOperationsInput | string
     kind?: StringFieldUpdateOperationsInput | string
@@ -63362,6 +71146,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUpdateWithoutUserInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
     sendAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63373,6 +71158,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateWithoutUserInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
     sendAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63384,6 +71170,7 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateManyWithoutUserInput = {
+    binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     draftPayload?: JsonNullValueInput | InputJsonValue
     sendAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63611,6 +71398,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUpdateWithoutUserInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63619,6 +71408,8 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedUpdateWithoutUserInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63627,8 +71418,107 @@ export namespace Prisma {
   }
 
   export type ChatConversationUncheckedUpdateManyWithoutUserInput = {
+    summary?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
     title?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantTaskUpdateWithoutUserInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    events?: AssistantEventUpdateManyWithoutTaskNestedInput
+    runs?: AssistantRunUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskUncheckedUpdateWithoutUserInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    events?: AssistantEventUncheckedUpdateManyWithoutTaskNestedInput
+    runs?: AssistantRunUncheckedUpdateManyWithoutTaskNestedInput
+  }
+
+  export type AssistantTaskUncheckedUpdateManyWithoutUserInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    conversationId?: NullableStringFieldUpdateOperationsInput | string | null
+    workspace?: NullableStringFieldUpdateOperationsInput | string | null
+    goal?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    scope?: JsonNullValueInput | InputJsonValue
+    timeZone?: StringFieldUpdateOperationsInput | string
+    paused?: BoolFieldUpdateOperationsInput | boolean
+    wakeAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    attempts?: IntFieldUpdateOperationsInput | number
+    budget?: IntFieldUpdateOperationsInput | number
+    version?: IntFieldUpdateOperationsInput | number
+    result?: NullableStringFieldUpdateOperationsInput | string | null
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantMemoryUpdateWithoutUserInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantMemoryUncheckedUpdateWithoutUserInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantMemoryUncheckedUpdateManyWithoutUserInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    kind?: StringFieldUpdateOperationsInput | string
+    text?: StringFieldUpdateOperationsInput | string
+    source?: StringFieldUpdateOperationsInput | string
+    scope?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -64009,6 +71899,78 @@ export namespace Prisma {
     role?: StringFieldUpdateOperationsInput | string
     content?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantEventCreateManyTaskInput = {
+    deliveryLinkId?: string | null
+    delivery?: string
+    id?: string
+    key: string
+    message: string
+    seen?: boolean
+    createdAt?: Date | string
+  }
+
+  export type AssistantRunCreateManyTaskInput = {
+    id?: string
+    attempt: number
+    state: $Enums.TaskState
+    startedAt?: Date | string
+    endedAt?: Date | string | null
+  }
+
+  export type AssistantEventUpdateWithoutTaskInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantEventUncheckedUpdateWithoutTaskInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantEventUncheckedUpdateManyWithoutTaskInput = {
+    deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
+    delivery?: StringFieldUpdateOperationsInput | string
+    id?: StringFieldUpdateOperationsInput | string
+    key?: StringFieldUpdateOperationsInput | string
+    message?: StringFieldUpdateOperationsInput | string
+    seen?: BoolFieldUpdateOperationsInput | boolean
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type AssistantRunUpdateWithoutTaskInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  }
+
+  export type AssistantRunUncheckedUpdateWithoutTaskInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  }
+
+  export type AssistantRunUncheckedUpdateManyWithoutTaskInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    attempt?: IntFieldUpdateOperationsInput | number
+    state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
+    startedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   }
 
 

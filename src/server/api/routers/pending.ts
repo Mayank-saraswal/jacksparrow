@@ -1,14 +1,9 @@
 import { z } from "zod";
-import { TRPCError } from "@trpc/server";
-
-import type { Prisma } from "../../../../generated/prisma";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
-import { audit } from "@/server/audit";
-import {
-  executePendingAction,
-  summarizePendingAction,
-} from "@/server/agent/pending";
-
+import { decide, replaceEmail } from "@/server/agent/approval";
+import { accountLabel } from "@/server/agent/binding";
+import { summarizePendingAction } from "@/server/agent/pending";
+const target = protectedProcedure.input(z.object({ id: z.string() }));
 export const pendingRouter = createTRPCRouter({
   list: protectedProcedure.query(async ({ ctx }) => {
     const rows = await ctx.db.pendingAction.findMany({
@@ -22,6 +17,9 @@ export const pendingRouter = createTRPCRouter({
       draftPayload: r.draftPayload,
       summary: summarizePendingAction(r.kind, r.draftPayload),
       createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      conversationId: r.conversationId,
+      account: accountLabel(r.binding),
     }));
   }),
 
@@ -31,80 +29,15 @@ export const pendingRouter = createTRPCRouter({
     });
   }),
 
-  approve: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      const action = await ctx.db.pendingAction.findUnique({
-        where: { id: input.id },
-      });
-      if (!action) throw new TRPCError({ code: "NOT_FOUND" });
-      if (action.userId !== ctx.userId) throw new TRPCError({ code: "NOT_FOUND" });
-      if (action.status !== "pending") {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Already resolved" });
-      }
-
-      const result = await executePendingAction(
-        ctx.userId,
-        action.kind,
-        action.draftPayload,
-      );
-
-      await ctx.db.pendingAction.update({
-        where: { id: action.id },
-        data: { status: "executed", resolvedAt: new Date() },
-      });
-      audit(ctx, "agent.action_approved", {
-        targetType: "pending_action",
-        targetId: action.id,
-        meta: { kind: action.kind },
-      });
-      audit(ctx, "agent.action_executed", {
-        targetType: "pending_action",
-        targetId: action.id,
-        meta: { kind: action.kind },
-      });
-      if (action.kind === "send_email" || action.kind === "shared_reply") {
-        audit(ctx, "email.sent", {
-          targetType: "email",
-          targetId: action.id,
-          meta: { kind: action.kind },
-        });
-      }
-      return { ok: true, summary: result.summary };
-    }),
-
-  reject: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      const action = await ctx.db.pendingAction.findUnique({
-        where: { id: input.id },
-      });
-      if (!action) throw new TRPCError({ code: "NOT_FOUND" });
-      if (action.userId !== ctx.userId) throw new TRPCError({ code: "NOT_FOUND" });
-      await ctx.db.pendingAction.update({
-        where: { id: action.id },
-        data: { status: "rejected", resolvedAt: new Date() },
-      });
-      audit(ctx, "agent.action_rejected", {
-        targetType: "pending_action",
-        targetId: action.id,
-        meta: { kind: action.kind },
-      });
-      return { ok: true };
-    }),
-
-  updateDraft: protectedProcedure
-    .input(z.object({ id: z.string(), draftPayload: z.record(z.string(), z.unknown()) }))
-    .mutation(async ({ ctx, input }) => {
-      const action = await ctx.db.pendingAction.findUnique({
-        where: { id: input.id },
-      });
-      if (!action) throw new TRPCError({ code: "NOT_FOUND" });
-      if (action.userId !== ctx.userId) throw new TRPCError({ code: "NOT_FOUND" });
-      await ctx.db.pendingAction.update({
-        where: { id: action.id },
-        data: { draftPayload: input.draftPayload as Prisma.InputJsonValue },
-      });
-      return { ok: true };
-    }),
+  approve: target.mutation(({ ctx, input }) =>
+    decide(ctx.userId, input.id, "approve"),
+  ),
+  reject: target.mutation(({ ctx, input }) =>
+    decide(ctx.userId, input.id, "reject"),
+  ),
+  updateDraft: target
+    .input(z.object({ draftPayload: z.record(z.string(), z.unknown()) }))
+    .mutation(({ ctx, input }) =>
+      replaceEmail(ctx.userId, input.id, input.draftPayload),
+    ),
 });

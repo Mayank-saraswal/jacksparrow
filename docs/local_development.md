@@ -1,111 +1,45 @@
-# Local Development Setup
+# Development and database setup
 
-This guide details the steps to set up and run the Hedwigs platform in a local development environment.
+## Environment
 
-## Prerequisites
+Use Node 24 (tested) or Node 22.13+ and Bun for the web lockfile. Install the web app from the repository root with `bun install --frozen-lockfile`. Copy `.env.example` to a local ignored `.env` and fill the server variables. Run `bun run db:generate`. Prisma 6 generates the platform-specific client during installation.
 
-Ensure you have the following installed on your machine:
-- **Node.js** (v18+)
-- **Bun** (the primary package manager and runtime used in this repository)
-- **Docker** or **Podman** (for running the local PostgreSQL database)
-- **ngrok** (for local webhook testing)
-- **WSL** (if you are on Windows, required to execute the database start script)
+* Set `DATABASE_URL` to a Neon pooled Postgres URL and `DIRECT_URL` to the direct endpoint for **the same branch and database**. Use the generated TLS settings. For local Postgres use both URLs pointing to a dedicated development database. Install pgvector and make sure the role can create the extension. A transaction pool cannot hold a LISTEN session.
+* Set `APP_URL`, both Clerk keys and a development `CORSAIR_KEK` (32 random bytes, e.g. `openssl rand -base64 32`). Back up the KEK securely. Existing ciphertext requires the original KEK. The app boots without Google OAuth keys. The separate Corsair setup script currently requires a Google client id and secret. Use development credentials for actual connector tests. Keep organization membership webhooks configured with `CLERK_WEBHOOK_SIGNING_SECRET`.
+* Set server-only `LITELLM_API_KEY` for the [Corsair LLM Gateway](vercel-gateway.md). Direct OpenAI is used only if the gateway key is absent and `OPENAI_API_KEY` is present. Leave both keys blank for isolated testing. Run `npm run ai:budget` with the gateway key in an exported variable or ignored `.env.local` to read spend without inference. `HEDWIGS_FAST_MODEL` and `HEDWIGS_REASONING_MODEL` select models that support tools and structured output. Remote recall requires both `MEM0_API_KEY` and explicit user consent. No Supabase browser key is needed. The legacy export storage URL and service-role key are optional.
+* Leave unused optional providers empty. Use a local Inngest development server with `INNGEST_DEV=1`. Never carry the dev flag or build-only validation bypass into production.
 
----
+## New and existing databases
 
-## 1. Environment Configuration
+**Empty database only** — run `bun run db:bootstrap`. The Node script refuses a nonempty public schema, loads [the baseline](../prisma/neon/baseline.sql) transactionally via the direct URL, records historical migrations as applied through `20260618000000_add_org_backfilled_at_timestamps`, then runs Prisma migrate deploy. Two historical migrations depend on a Supabase publication. The baseline represents their application tables without that dependency. If recording migration history is interrupted after the baseline commit, inspect `bunx prisma migrate status` and resolve only verified equivalent migrations. Never run this bootstrap against a live source database. Schema push alone omits triggers and immutability guarantees.
 
-1. Copy the `.env.example` template to a new `.env` file:
-   ```bash
-   cp .env.example .env
-   ```
+**Existing database or Supabase transfer** — make a private backup first. Rehearse on a separate, access-controlled Neon branch. Compare schema and migration history, install pgvector, transfer the application tables, sequences, application functions, triggers and Prisma history, and exclude Supabase-managed roles, publications, storage metadata and system schemas. Preserve primary keys, Clerk ids, encrypted credential records, vectors and append-only audit history. Supabase Storage files require a separate retention or migration decision. A project using only schema push needs a verified baseline reconciliation before any deploy.
 
-2. Generate a 32-byte Key Encryption Key (KEK) for Corsair:
-   ```bash
-   openssl rand -base64 32
-   ```
-   Copy the generated key and set it as `CORSAIR_KEK` in `.env`. 
-   > [!WARNING]
-   > Do not lose this key; it encrypts/decrypts the stored OAuth credentials in your database.
+1. Validate row counts, foreign keys, vector dimensions and audit protections on the copy. Check for legacy pending and scheduled rows without account bindings. They cannot safely execute automatically. Present them for fresh review before enabling new workers.
+2. If migration history matches the previous release, run `bunx prisma migrate status` and `bun run db:migrate` on the copy. Check triggers, SSE tenant isolation, OAuth reads, test approvals, webhook redelivery, clock activity and email reconciliation. Never let two databases send the same outstanding work.
+3. For a separately approved cutover, quiesce web writes, providers and workers, transfer the final changes, verify parity, then switch both URLs together. Keep the old database protected and inactive. Coordinate any rollback with outstanding provider receipts and reconcile new writes before switching back.
+4. [Rollback SQL](../prisma/rollback-assistant.sql) disables live and immutable-review triggers with workers stopped and preserves rows and columns. It is a compatibility rollback. It does not undo provider actions, delete history or reset the migration ledger. Reinstall the trigger definitions from the assistant migration and verify them before resuming the new workers. Prefer reverting to a verified branch snapshot when possible.
 
-3. Fill in other required and optional secrets in `.env`, including Clerk API keys (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`) and optional OpenAI credentials (`OPENAI_API_KEY`) for AI features.
+A fresh Neon schema has been provisioned. See [deployment notes](deployment-research.md) before connecting a service or considering a transfer.
 
----
+## Running locally
 
-## 2. Database Setup
-
-We use PostgreSQL hosted inside a Docker container for local development.
-
-1. Start the PostgreSQL container:
-   - **Linux / macOS**: Run the setup script directly:
-     ```bash
-     chmod +x start-database.sh
-     ./start-database.sh
-     ```
-   - **Windows**: Run the script inside **WSL**:
-     ```bash
-     wsl ./start-database.sh
-     ```
-
-2. Generate the Prisma client and apply database migrations:
-   ```bash
-   bun run db:generate
-   bun run db:push
-   ```
-   - `db:generate` builds the local Prisma client from `prisma/schema.prisma`.
-   - `db:push` syncs the schema mapping directly into the PostgreSQL database.
-   - For managing migrations, use `bun run db:migrate` to deploy compiled migration files.
-
-3. Open Prisma Studio (optional database GUI):
-   ```bash
-   bun run db:studio
-   ```
-
----
-
-## 3. Webhook Tunneling (ngrok)
-
-To receive webhooks locally from Google, Slack, and other third-party integrations, you need a public HTTPS tunnel.
-
-1. Launch ngrok using the pre-configured project command:
-   ```bash
-   bun run ngrok:dev
-   ```
-   This exposes `http://localhost:3000` via the public tunnel `https://vast-lemur-notable.ngrok-free.app`.
-
-2. Update your `.env` variables to route callbacks through ngrok:
-   ```env
-   APP_URL="https://vast-lemur-notable.ngrok-free.app"
-   ```
-
----
-
-## 4. Corsair Integrations Setup
-
-OAuth integrations must register their Client IDs and secrets with Corsair once at the integration level.
-
-1. Insert client credentials for Gmail, Google Calendar, Slack, HubSpot, Jira, Zendesk, etc., in your `.env` file.
-2. Run the Corsair setup script:
-   ```bash
-   bun run corsair:setup
-   ```
-   This reads the client credentials from `.env`, encrypts them using `CORSAIR_KEK`, and writes them to the integration-level configuration tables in the database.
-
----
-
-## 5. Booting Development Servers
-
-Run the application stack using two parallel terminal tabs:
-
-### Tab 1: Web & API Server
-Start Next.js (boosted by `--turbo` and configured with IPv4 resolution priority):
-```bash
+```sh
 bun run dev
+# In another terminal
+npx inngest-cli@latest dev -u http://localhost:3000/api/inngest
 ```
 
-### Tab 2: Background Jobs Server (Inngest)
-Start the Inngest local development server to monitor and trigger background workflows:
-```bash
-npx inngest-cli@latest dev
-```
-Open `http://localhost:8288` in your browser to view the Inngest Dev Server dashboard.
+Open [Chat](http://localhost:3000/dashboard) and [Inngest](http://localhost:8288). Try “Remind me in 2 minutes to check my notes”, “Give me a morning brief” and “Remember that my project is Iris”. A report request like “Research my inbox and calendar in the background” requires model and scoped provider access. See [Expo setup](../mobile/README.md) and [verification](assistant-delivery.md).
+
+**Connector setup** — only in an authorized development environment, register your own OAuth redirects at `{APP_URL}/api/integrations/{plugin}/callback`, then run `bun run corsair:setup` to store credentials in that database. Webhooks require your own reachable HTTPS origin. Register the correct provider callback and signature configuration. Gmail reply watches require a working Gmail Pub/Sub topic, connector event ingestion and an active mailbox watch. Link Telegram and WhatsApp under Settings and opt into one notification destination. Messages with real providers may cost money. Use the mocked test suite for offline evaluation.
+
+Enable the Google People and Slides APIs before requesting those grants. Register `{APP_URL}/api/integrations/googlecontacts/callback` and `{APP_URL}/api/integrations/googleslides/callback`. Confirm the app requests only `contacts.readonly` and `presentations.readonly` for these connectors. Each user must grant access. Run the setup script only for the intended environment. An empty Neon database has no connector records.
+
+## Hosting
+
+Vercel is the selected host. Review the [branch-specific setup and readiness checks](vercel-gateway.md). Keep Inngest environments separate for preview and production. A reachable web build alone cannot run offline reminders.
+
+The Dockerfile builds standalone Next.js and runs Node as a non-root user. Pass the public Clerk publishable key at build time and runtime. Use the standard Clerk environment variables. For local standalone checks use HOSTNAME=localhost and a matching localhost URL. The Docker service binds 0.0.0.0. Supply secrets at runtime. Run reviewed migrations separately from a checkout with the Prisma CLI before switching traffic. The container entrypoint checks database URLs and starts the app without performing migrations.
+
+For Railway, choose an always-on service near the Neon region and keep a direct connection budget per replica. Use managed Inngest event and signing keys and register the public `/api/inngest` route. Verify streaming through the real proxy, heartbeat, forced reconnect, cold starts, pool saturation and job lag in staging. The existing GitHub workflow targets DigitalOcean on pushes to main. Review that workflow before merging. No Railway project or service was created.
