@@ -12,6 +12,8 @@ import {
   incrementUsage,
   ownerForContext,
 } from "@/server/billing/entitlements";
+import { attention } from "./attention";
+import { rememberCommand } from "./recall";
 import { contextFor, saveAnswer } from "./context";
 import {
   restrictsAccess,
@@ -214,6 +216,13 @@ export async function turn(args: {
   }
   if (
     !attachment &&
+    /^(?:what(?:'s| is|’s) pending|what needs my attention|show (?:my )?pending tasks|kya pending hai|mere pending kaam(?: batao)?)[.!?]?$/i.test(
+      text,
+    )
+  )
+    return reply(await attention(identity));
+  if (
+    !attachment &&
     /^(?:send me|give me|enable|start) (?:a |my )?(?:daily )?morning brief(?:ing)?[.!]?$/i.test(
       text,
     )
@@ -232,11 +241,19 @@ export async function turn(args: {
         "). I’ll only send a brief when the list changes. Manage it in Automations.",
     );
   }
-  const reminder =
-    /^remind me (?:tomorrow morning|in (\d{1,4}) (minutes?|hours?|days?))\b(?:\s+(?:to )?(.+))?[.!]?$/i.exec(
+  const hindiReminder =
+    /^(?:mujhe )?kal subah (?:yaad dila(?:na| dena|o)|remind kar(?:na| dena|o))(?: (?:ki )?(.+))?$/i.exec(
       text,
     );
-  if (reminder?.[0] === text && !attachment) {
+  const reminderText = hindiReminder
+    ? "remind me tomorrow morning" +
+      (hindiReminder[1] ? " to " + hindiReminder[1] : "")
+    : text;
+  const reminder =
+    /^remind me (?:tomorrow morning|in (\d{1,4}) (minutes?|hours?|days?))\b(?:\s+(?:to )?(.+))?[.!]?$/i.exec(
+      reminderText,
+    );
+  if (reminder?.[0] === reminderText && !attachment) {
     const amount = Number(reminder[1]);
     const at = reminder[1]
       ? new Date(
@@ -273,13 +290,15 @@ export async function turn(args: {
         ").",
     );
   }
-  const remember = /^remember (?:that )?(.{1,500})$/i.exec(text);
+  const remember = rememberCommand.exec(text);
   if (remember && !attachment) {
     await db.assistantMemory.create({
       data: {
         userId,
         source: channel + "/" + incoming.id,
-        kind: "fact",
+        kind: /^(?:i (?:prefer|like)|mujhe .+ pasand)/i.test(remember[1]!)
+          ? "preference"
+          : "fact",
         text: remember[1]!,
       },
     });

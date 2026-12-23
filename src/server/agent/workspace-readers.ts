@@ -1,7 +1,7 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { getTenant } from "@/server/corsair";
+import type { getTenant } from "@/server/corsair";
 
 const fileId = z.string().regex(/^[a-zA-Z0-9_-]{8,180}$/);
 const title = z.string().trim().min(1).max(160);
