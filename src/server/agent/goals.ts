@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
 import { goalInput, zone, tomorrow, type Goal } from "@/lib/goal";
+import { reportGroups, clearReportNotes } from "./report-plan";
 import { reportBindings } from "./read-grants";
 import { accountKey } from "./binding";
 import type { AssistantTask } from "../../../generated/prisma";
@@ -154,21 +155,30 @@ export async function enqueue(identity: Identity, goal: string) {
   const sources = requestedSources(goal);
   if (restrictsAccess(goal)) throw Error("Clarify scope first");
   const accounts = await reportBindings(identity, goal, sources);
+  const stages = reportGroups(sources).length;
+  const steps = stages > 1 ? stages + 1 : 1;
   const task = await db.assistantTask.create({
     data: {
       ...identity,
       kind: "work",
+      budget: steps + 2,
       goal,
       scope: {
         source: sources.join(", ") || "conversation only",
         sources,
         accounts,
         stop: "one report",
+        steps,
+        progress: 0,
       },
       wakeAt: new Date(),
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await wakeReport(task);
+  return task;
+}
+export async function wakeReport(task: Pick<AssistantTask, "id" | "userId">) {
   // The indexed due row is the outbox. The minute sweep retries a lost dispatch.
   await inngest
     .send({
@@ -176,7 +186,6 @@ export async function enqueue(identity: Identity, goal: string) {
       data: { id: task.id, userId: task.userId },
     })
     .catch(() => undefined);
-  return task;
 }
 
 export async function onReply(input: {
@@ -263,6 +272,15 @@ export function settle(
         version: { increment: 1 },
         leaseUntil: null,
         wakeAt,
+        ...(task.kind === "work" &&
+          state !== "waiting_for_event" && {
+            scope: {
+              ...clearReportNotes(task.scope),
+              ...(state === "completed" && {
+                progress: (task.scope as Record<string, number>).steps ?? 1,
+              }),
+            },
+          }),
         ...(baseline && {
           scope: { ...(task.scope as Record<string, string>), baseline },
         }),

@@ -993,3 +993,81 @@ it("reads only visible Google Slides shape text from a selected deck, with no no
   expect(fake.slide).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(data)).not.toContain("Private");
 });
+
+it("resumes multi-app research at the failed stage, then synthesizes without tools and publishes once", async () => {
+  const goal =
+    "Compare the project deadlines in my inbox and calendar in the background";
+  await (await chat(goal)).text();
+  const { id } = await db.assistantTask.findFirstOrThrow({
+    where: { userId, goal },
+  });
+  const stage = (answer: string, toolName?: string) => ({
+    output: { status: "complete", answer },
+    finishReason: "stop",
+    steps: toolName
+      ? [
+          {
+            content: [{ type: "tool-result", toolName, output: { items: [] } }],
+          },
+        ]
+      : [],
+  });
+  const start = fake.answer.mock.calls.length;
+  fake.answer
+    .mockResolvedValueOnce(stage("Mail evidence for Thursday", "listThreads"))
+    .mockRejectedValueOnce(Error("temporary provider outage"))
+    .mockResolvedValueOnce(stage("Calendar evidence for Friday", "listEvents"))
+    .mockResolvedValueOnce(stage("The two deadlines disagree."));
+  expect(await runDue(id, userId)).toBe("checkpoint");
+  const phase = (await api.list()).tasks.find((t) => t.id === id)!;
+  expect(phase.scope.progress).toBe(1);
+  expect(phase.scope).not.toHaveProperty("notes");
+  expect((await get(id)).events).toHaveLength(0);
+  await db.$disconnect();
+  await runDue(id, userId);
+  expect((await get(id)).scope).toHaveProperty("progress", 1);
+  await due(id);
+  expect(await runDue(id, userId)).toBe("checkpoint");
+  await Promise.all([runDue(id, userId), runDue(id, userId)]);
+  const calls = fake.answer.mock.calls
+    .slice(start)
+    .map((call) => call[0] as { tools: ToolSet; prompt: string });
+  expect(calls).toHaveLength(4);
+  expect(calls[0]!.tools.listThreads).toBeDefined();
+  expect(calls[0]!.tools.listEvents).toBeUndefined();
+  expect(Object.keys(calls[1]!.tools)).toEqual(["listEvents"]);
+  expect(Object.keys(calls[2]!.tools)).toEqual(["listEvents"]);
+  expect(calls[3]!.tools).toEqual({});
+  expect(calls[3]!.prompt).toContain("Mail evidence for Thursday");
+  expect(calls[3]!.prompt).toContain("Calendar evidence for Friday");
+  const final = await get(id);
+  expect(final.state).toBe("completed");
+  expect(final.result).toContain("The two deadlines disagree.");
+  expect(final.scope).not.toHaveProperty("notes");
+  expect(final.events).toHaveLength(1);
+});
+
+it("clears private report notes after cancellation or expiry and does not run remaining steps", async () => {
+  for (const action of ["cancel", "expire"]) {
+    const goal = "Check my inbox and calendar in the background for " + action;
+    await (await chat(goal)).text();
+    const { id } = await db.assistantTask.findFirstOrThrow({
+      where: { userId, goal },
+    });
+    expect(await runDue(id, userId)).toBe("checkpoint");
+    const saved = await get(id);
+    expect(saved.scope).toHaveProperty("notes");
+    if (action === "cancel")
+      await api.change({ id, version: saved.version, action: "cancel" });
+    else {
+      await db.assistantTask.update({
+        where: { id },
+        data: { expiresAt: past() },
+      });
+      await sweep();
+    }
+    expect(await runDue(id, userId)).toBe("skipped");
+    expect((await get(id)).scope).not.toHaveProperty("notes");
+    expect((await get(id)).events).toHaveLength(0);
+  }
+});

@@ -4,6 +4,7 @@ import {
   protectedProcedure as user,
 } from "@/server/api/trpc";
 import { goalInput, zone } from "@/lib/goal";
+import { clearReportNotes } from "@/server/agent/report-plan";
 import { day, schedule } from "@/server/agent/goals";
 
 const text = z.string().trim().min(1).max(500);
@@ -41,6 +42,7 @@ export const assistantRouter = createTRPCRouter({
         const safe = { ...(scope as Record<string, string | number>) };
         delete safe.account;
         delete safe.accounts;
+        delete safe.notes;
         delete safe.watchKey;
         delete safe.baseline;
         delete safe.sources;
@@ -97,6 +99,8 @@ export const assistantRouter = createTRPCRouter({
         (action !== "cancel" || current.state !== "queued")
       )
         throw Error("Review the exact draft instead.");
+      if (current.kind === "work" && action !== "cancel")
+        throw Error("Only cancellation is available for reports.");
       if (action === "cancel") {
         return ctx.db.$transaction(async (tx) => {
           await tx.assistantTask.update({
@@ -114,6 +118,9 @@ export const assistantRouter = createTRPCRouter({
             },
             data: {
               state: "canceled",
+              ...(current.kind === "work" && {
+                scope: clearReportNotes(current.scope),
+              }),
               version: { increment: 1 },
               paused: false,
             },

@@ -7,7 +7,7 @@ import { readDocument } from "@/server/agent/workspace-readers";
 import { getTenant } from "@/server/corsair";
 import { accountKey } from "@/server/agent/binding";
 import { report } from "@/server/agent/runtime";
-import { day, settle } from "@/server/agent/goals";
+import { day, settle, wakeReport } from "@/server/agent/goals";
 import { goalInput, localParts, renewal, tomorrow } from "@/lib/goal";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
@@ -203,7 +203,7 @@ export async function runDue(id: string, userId: string) {
   let baseline: string | undefined;
   try {
     if (task.kind === "work") {
-      result = await report(
+      const outcome = await report(
         {
           userId,
           conversationId: task.conversationId ?? undefined,
@@ -213,6 +213,42 @@ export async function runDue(id: string, userId: string) {
         task.goal,
         task.scope,
       );
+      if (typeof outcome !== "string") {
+        if (task.attempts >= task.budget)
+          return settle(task, "failed", "Research limit reached.", "budget");
+        const saved = await db.$transaction(async (tx) => {
+          const updated = await tx.assistantTask.updateMany({
+            where: {
+              id,
+              userId,
+              version: task.version,
+              state: "running",
+              paused: false,
+              expiresAt: { gt: new Date() },
+            },
+            data: {
+              state: "waiting_for_event",
+              version: { increment: 1 },
+              wakeAt: new Date(),
+              leaseUntil: null,
+              scope: {
+                ...(task.scope as Record<string, string>),
+                notes: outcome.notes,
+                progress: outcome.notes.length,
+              },
+            },
+          });
+          if (!updated.count) return false;
+          await tx.assistantRun.updateMany({
+            where: { taskId: id, attempt: task.attempts, endedAt: null },
+            data: { state: "completed", endedAt: new Date() },
+          });
+          return true;
+        });
+        if (saved) await wakeReport(task);
+        return saved ? "checkpoint" : "superseded";
+      }
+      result = outcome;
     } else {
       const scope = goalInput.parse(task.scope);
       if (task.kind === "briefing") {
@@ -258,7 +294,8 @@ export async function runDue(id: string, userId: string) {
     }
   } catch {
     if (
-      task.attempts >= Math.min(3, task.budget) ||
+      task.attempts >=
+        (task.kind === "work" ? task.budget : Math.min(3, task.budget)) ||
       task.kind === "opening" ||
       task.kind === "document"
     ) {
@@ -318,6 +355,7 @@ export const wakeAssistant = inngest.createFunction(
 export async function sweep() {
   const now = new Date();
   await db.$transaction([
+    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' WHERE kind='work' AND scope ? 'notes' AND "expiresAt" <= ${now}`,
     db.assistantRun.updateMany({
       where: {
         endedAt: null,

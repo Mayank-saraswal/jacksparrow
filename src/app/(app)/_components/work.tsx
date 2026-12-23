@@ -116,13 +116,29 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   ? "Paused"
                   : t.result === "Expired"
                     ? "Expired"
-                    : labels[t.state]}{" "}
+                    : t.kind === "work" && t.state === "waiting_for_event"
+                      ? "Continuing research"
+                      : labels[t.state]}{" "}
                 · {t.updatedAt.toLocaleDateString()}
               </div>
               <h2 className="line-clamp-3 font-medium">{t.goal}</h2>
               {t.kind === "work" && (
                 <p className="text-muted-foreground text-xs">
                   Read access · {t.scope.source}
+                  {active && Number(t.scope.steps) > 1 && (
+                    <>
+                      <span className="ml-2">
+                        {Number(t.scope.progress)} of {Number(t.scope.steps)}{" "}
+                        steps done
+                      </span>
+                      <progress
+                        className="mt-2 block h-1 w-full max-w-xs"
+                        aria-label="Research progress"
+                        value={Number(t.scope.progress)}
+                        max={Number(t.scope.steps)}
+                      />
+                    </>
+                  )}
                 </p>
               )}
               {events.some(
