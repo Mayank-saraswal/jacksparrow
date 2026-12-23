@@ -47,6 +47,7 @@ export const assistantRouter = createTRPCRouter({
         delete safe.baseline;
         delete safe.failures;
         delete safe.activeSince;
+        delete safe.options;
         delete safe.sources;
         return { ...task, scope: safe };
       }),
@@ -101,6 +102,8 @@ export const assistantRouter = createTRPCRouter({
         (action !== "cancel" || current.state !== "queued")
       )
         throw Error("Review the exact draft instead.");
+      if (current.kind === "reminder" && !current.wakeAt && action !== "cancel")
+        throw Error("Answer the time question in chat.");
       if (current.kind === "work" && action !== "cancel")
         throw Error("Only cancellation is available for reports.");
       if (action === "cancel") {

@@ -1448,3 +1448,40 @@ it("replays a missed Gmail dispatch once after reconnect, ignoring messages befo
   expect(final.result).toContain("review@example.test");
   expect(final.result).not.toContain("stranger");
 });
+
+it("resolves an ambiguous clock time after restart and schedules only one reminder in the original conversation", async () => {
+  const count = fake.stream.mock.calls.length;
+  const res = await chat(
+    "Mujhe kal 5:20 baje yaad dilana ki Mira ko call karna",
+  );
+  expect(await res.text()).toContain("AM or 5:20 PM");
+  const cid = res.headers.get("x-conversation-id")!;
+  const read = () =>
+    db.assistantTask.findMany({ where: { userId, conversationId: cid } });
+  const [pendingTime] = await read();
+  expect(pendingTime!.wakeAt).toBeNull();
+  expect(await runDue(pendingTime!.id, userId)).toBe("skipped");
+  await db.$disconnect();
+  const answers = await Promise.all(
+    ["PM", "shaam"].map(async (answer) => (await chat(answer, cid)).text()),
+  );
+  expect(
+    answers.filter((answer) => answer.includes("Reminder set for")),
+  ).toHaveLength(1);
+  const rows = await read();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]!.goal).toBe("Mira ko call karna");
+  expect(rows[0]!.wakeAt!.toISOString().slice(11, 16)).toBe("11:50");
+  expect(
+    await (
+      await chat("Remind me tomorrow morning at 8:30 to prepare slides")
+    ).text(),
+  ).toContain("8:30 AM");
+  expect(
+    await (await chat("Kal shaam 7 baje remind karna ki dinner")).text(),
+  ).toContain("7:00 PM");
+  expect(
+    await (await chat("Mujhe 15 minute baad yaad dilana ki paani")).text(),
+  ).toContain("Reminder set");
+  expect(fake.stream).toHaveBeenCalledTimes(count);
+});

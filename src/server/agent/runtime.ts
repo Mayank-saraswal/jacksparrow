@@ -5,6 +5,8 @@ import { reportBindings, reportChoice, choiceFor } from "./read-grants";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { db } from "@/server/db";
+import { reminderTime } from "@/lib/reminder-time";
+import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, publicRepoFromUrl } from "@/lib/goal";
 import {
   assertWithinLimit,
@@ -354,7 +356,9 @@ export async function turn(args: {
     return { conversationId, drafts, response: new Response(answer) };
   }
   if (existing && !attachment) {
-    const resolution = await chooseSource(identity, text);
+    const resolution =
+      (await chooseMeridian(identity, text)) ??
+      (await chooseSource(identity, text));
     if (resolution) return reply(resolution);
   }
   if (
@@ -409,6 +413,29 @@ export async function turn(args: {
           : "You already have a watch for this repository.",
     );
   }
+  const timed = attachment ? undefined : reminderTime(text, timeZone);
+  if (timed) {
+    if ("question" in timed) return reply(timed.question);
+    if (timed.goal.length > 300)
+      return reply("What short label should I use for this reminder?");
+    if ("options" in timed)
+      return reply(await askMeridian(identity, timed.goal, timed.options));
+    if (
+      timed.at.getTime() <= Date.now() ||
+      timed.at.getTime() >= Date.now() + 366 * 86400000
+    )
+      return reply("What future time within the next year should I use?");
+    await schedule(identity, {
+      kind: "reminder",
+      goal: timed.goal,
+      at: timed.at.toISOString(),
+    });
+    return reply(confirmation(timed.at, timeZone));
+  }
+  if (!attachment && /^remind me tomorrow morning at\b/i.test(text))
+    return reply(
+      "What exact time should I use? Try “Remind me tomorrow at 8:30 AM to call Maya”.",
+    );
   const hindiReminder =
     /^(?:mujhe )?kal subah (?:yaad dila(?:na| dena|o)|remind kar(?:na| dena|o))(?: (?:ki )?(.+))?$/i.exec(
       text,
@@ -446,17 +473,7 @@ export async function turn(args: {
       goal: (reminder[3] ?? "Your reminder").slice(0, 300),
       at: at.toISOString(),
     });
-    return reply(
-      "Reminder set for " +
-        at.toLocaleString("en-US", {
-          timeZone,
-          dateStyle: "medium",
-          timeStyle: "short",
-        }) +
-        " (" +
-        timeZone +
-        ").",
-    );
+    return reply(confirmation(at, timeZone));
   }
   const remember = rememberCommand.exec(text);
   if (remember && !attachment) {
