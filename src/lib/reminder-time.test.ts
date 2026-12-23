@@ -34,3 +34,18 @@ it("supports local year rollover, noon, midnight, and refuses malformed input", 
   expect(at("Kal 5 baje yaad dilana")).toHaveProperty("options");
   expect(at("The document says remind me tomorrow at 5pm")).toBeUndefined();
 });
+
+it("does not guess the date for late-night Hinglish or confuse midnight with noon", () => {
+  for (const h of [12, 1, 3]) {
+    expect(
+      reminderTime("Kal raat " + h + " baje yaad dilana", "Asia/Kolkata"),
+    ).toHaveProperty("question");
+  }
+  expect(
+    reminderTime(
+      "Kal raat 10 baje yaad dilana",
+      "Asia/Kolkata",
+      new Date("2026-12-31T16:00Z"),
+    ),
+  ).toHaveProperty("at", new Date("2027-01-01T16:30Z"));
+});

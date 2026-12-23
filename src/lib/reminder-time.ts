@@ -39,6 +39,13 @@ export function reminderTime(
       question:
         "Please repeat the reminder with a valid time, such as 5:30 PM.",
     };
+  // "Kal raat 12" can mean the beginning or the end of tomorrow.
+  // Ask for a day boundary instead of silently choosing noon or midnight.
+  if (period && /^raat$/i.test(period) && (h === 12 || h < 5))
+    return {
+      question:
+        "Which date did you mean after midnight? Please repeat the reminder with today or tomorrow and the exact AM time.",
+    };
   const inferred = period
     ? /subah|morning/i.test(period)
       ? "am"
