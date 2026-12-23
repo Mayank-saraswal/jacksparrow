@@ -48,7 +48,10 @@ export function AppSidebar() {
     refetchInterval: 60000,
   });
   useRealtimeSync(userId, (row) => {
-    if (row.type !== "assistant") return;
+    if (row.type !== "assistant") {
+      void utils.feed.invalidate();
+      return;
+    }
     void utils.assistant.list.invalidate();
     void utils.pending.invalidate();
     void utils.chat.invalidate();

@@ -11,6 +11,7 @@ import {
   ArrowsClockwise,
 } from "@phosphor-icons/react";
 import { api } from "@/trpc/react";
+import { AiFeed } from "../dashboard/_components/ai-feed";
 import { NewWatch } from "./new-watch";
 import { Reviews } from "@/app/_components/review";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,14 @@ export function Work({ automations = false }: { automations?: boolean }) {
           ? "Manage reminders, renewals and the places I check for updates."
           : "Review drafts and see what happened while you were away."}
       </p>
-      {automations ? <NewWatch /> : <Reviews />}
+      {automations ? (
+        <NewWatch />
+      ) : (
+        <>
+          <Reviews />
+          <AiFeed />
+        </>
+      )}
       {!automations && !!events.length && (
         <button
           className="text-primary mb-4 text-sm"
