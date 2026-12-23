@@ -19,6 +19,7 @@ export type Task = {
     source?: string;
     sender?: string;
     threadId?: string;
+    repository?: string;
     documentId?: string;
     phrase?: string;
     company?: string;

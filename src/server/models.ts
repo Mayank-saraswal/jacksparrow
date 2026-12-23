@@ -17,7 +17,8 @@ export const llm = usingGateway
 
 function modelOverride(value?: string) {
   const name = value?.trim();
-  return name ? name : undefined;
+  if (name === "") return undefined;
+  return name;
 }
 const fast =
   modelOverride(process.env.HEDWIGS_FAST_MODEL) ??

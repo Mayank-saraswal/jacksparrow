@@ -683,6 +683,10 @@ export function Home({
                         {[
                           t.scope.sender,
                           t.scope.threadId,
+                          t.scope.repository &&
+                            "https://github.com/" +
+                              t.scope.repository +
+                              "/releases",
                           t.scope.documentId &&
                             "https://docs.google.com/document/d/" +
                               t.scope.documentId,

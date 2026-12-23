@@ -11,6 +11,19 @@ export const zone = z
       return false;
     }
   });
+export const githubRepository = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_-][a-z0-9._-]{0,99}$/);
+export function publicRepoFromUrl(input: string) {
+  const match =
+    /^https:\/\/github\.com\/([^/?#]+\/[^/?#]+)(?:\/releases)?\/?$/i.exec(
+      input,
+    );
+  const repo = githubRepository.safeParse(match?.[1]);
+  return repo.success ? repo.data : undefined;
+}
 export const goalInput = z.object({
   goal: z.string().trim().min(1).max(300),
   kind: z.enum([
@@ -20,6 +33,7 @@ export const goalInput = z.object({
     "opening",
     "briefing",
     "document",
+    "release",
   ]),
   at: z
     .string()
@@ -30,6 +44,9 @@ export const goalInput = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,160}$/)
     .optional(),
+  repository: githubRepository
+    .optional()
+    .describe("Public GitHub repository, owner/name"),
   documentId: z
     .string()
     .regex(/^[a-zA-Z0-9_-]{8,180}$/)

@@ -5,7 +5,7 @@ import { reportBindings } from "./read-grants";
 import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { db } from "@/server/db";
-import { tomorrow, zone } from "@/lib/goal";
+import { tomorrow, zone, publicRepoFromUrl } from "@/lib/goal";
 import {
   assertWithinLimit,
   incrementUsage,
@@ -353,6 +353,31 @@ export async function turn(args: {
       "I’ll check your open reviews and upcoming reminders every morning at 9 (" +
         brief.timeZone +
         "). I’ll only send a brief when the list changes. Manage it in Automations.",
+    );
+  }
+  const releaseWatch =
+    /^(?:watch|monitor|track) (?:github )?releases (?:for|of|on) (https:\/\/github\.com\/\S+)$/i.exec(
+      text,
+    );
+  if (releaseWatch && !attachment) {
+    const repository = publicRepoFromUrl(releaseWatch[1]!);
+    if (!repository)
+      return reply(
+        "Which public repository should I track? Use https://github.com/owner/repository.",
+      );
+    const watch = await schedule(
+      identity,
+      { kind: "release", goal: "Releases for " + repository, repository },
+      true,
+    );
+    return reply(
+      watch.state === "waiting_for_approval"
+        ? "Activate the watch in Automations. I’ll check " +
+            repository +
+            " daily and only notify you about new stable releases."
+        : watch.paused
+          ? "This release watch is paused in Automations."
+          : "You already have a watch for this repository.",
     );
   }
   const hindiReminder =

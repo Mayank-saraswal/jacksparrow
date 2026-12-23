@@ -1,6 +1,6 @@
 import "server-only";
 
-import { goalInput } from "@/lib/goal";
+import { goalInput, publicRepoFromUrl } from "@/lib/goal";
 import { schedule } from "./goals";
 import { propose } from "./approval";
 import { workspaceReaders } from "./workspace-readers";
@@ -115,7 +115,7 @@ export function buildAgentTools(
     ...workspaceReaders(tenant, request),
     proposeGoal: tool({
       description:
-        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, or Greenhouse job monitor. The user activates it in Automations.",
+        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, a daily public GitHub release watch, or Greenhouse job monitor. The user activates it in Automations.",
       inputSchema: goalInput,
       execute: async (args) => {
         if (proposed) return "One proposal per turn.";
@@ -127,6 +127,14 @@ export function buildAgentTools(
               !request.toLowerCase().includes(args.phrase.toLowerCase())))
         )
           return "Ask for the exact Google Doc link and optional phrase.";
+        if (
+          args.kind === "release" &&
+          (!args.repository ||
+            !request
+              .split(/\s+/)
+              .some((word) => publicRepoFromUrl(word) === args.repository))
+        )
+          return "Ask for the exact public GitHub repository URL.";
         proposed = true;
         await schedule(
           { userId, workspace: orgId, conversationId, timeZone },

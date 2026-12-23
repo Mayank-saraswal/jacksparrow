@@ -5,7 +5,7 @@ import Link from "next/link";
 import { api } from "@/trpc/react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import type { Goal } from "@/lib/goal";
+import { publicRepoFromUrl, type Goal } from "@/lib/goal";
 
 type Kind = Exclude<Goal["kind"], "subscription">;
 const options = {
@@ -13,6 +13,7 @@ const options = {
   reply: "Email reply",
   opening: "Job opening",
   document: "Google Doc",
+  release: "GitHub release",
   briefing: "Morning brief",
 } as const;
 export function NewWatch() {
@@ -77,6 +78,13 @@ export function NewWatch() {
                 );
               spec.threadId = id;
               spec.sender = field("sender") || undefined;
+            } else if (kind === "release") {
+              const repository = publicRepoFromUrl(field("url"));
+              if (!repository)
+                return setError(
+                  "Paste a public https://github.com/owner/repository link.",
+                );
+              spec.repository = repository;
             } else if (kind === "document") {
               const match =
                 /^https:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{8,180})(?:[/?#]|$)/.exec(
@@ -136,9 +144,11 @@ export function NewWatch() {
               placeholder={
                 kind === "reminder"
                   ? "Review the proposal"
-                  : kind === "document"
-                    ? "Check the launch plan"
-                    : "Design role at Acme"
+                  : kind === "release"
+                    ? "Track new versions"
+                    : kind === "document"
+                      ? "Check the launch plan"
+                      : "Design role at Acme"
               }
             />
           </label>
@@ -167,11 +177,13 @@ export function NewWatch() {
             </div>
           ) : (
             <label className="block space-y-1">
-              {kind === "document"
-                ? "Google Doc link"
-                : kind === "reply"
-                  ? "Gmail thread link"
-                  : "Greenhouse job link"}
+              {kind === "release"
+                ? "Public GitHub repository link"
+                : kind === "document"
+                  ? "Google Doc link"
+                  : kind === "reply"
+                    ? "Gmail thread link"
+                    : "Greenhouse job link"}
               <Input
                 key={kind}
                 name="url"
@@ -211,11 +223,13 @@ export function NewWatch() {
             <Input type="datetime-local" name="end" />
           </label>
           <p className="text-muted-foreground text-xs">
-            {kind === "opening"
-              ? "I’ll check daily and report changes until the listing closes. "
-              : kind === "reply"
-                ? "I’ll stop after the first matching incoming Gmail reply. "
-                : ""}
+            {kind === "release"
+              ? "I’ll check this public repository daily and notify you when a new stable release appears. "
+              : kind === "opening"
+                ? "I’ll check daily and report changes until the listing closes. "
+                : kind === "reply"
+                  ? "I’ll stop after the first matching incoming Gmail reply. "
+                  : ""}
             Checks stop after one year at the latest.
           </p>
           {error && (

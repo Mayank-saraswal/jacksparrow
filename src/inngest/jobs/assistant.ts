@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { runApproved } from "@/server/agent/approval";
+import { checkRelease } from "@/server/agent/releases";
 import { readDocument } from "@/server/agent/workspace-readers";
 import { getTenant } from "@/server/corsair";
 import { accountKey } from "@/server/agent/binding";
@@ -261,6 +262,14 @@ export async function runDue(id: string, userId: string) {
         result = update.message;
         baseline = update.baseline;
         if (!update.matched) wakeAt = new Date(Date.now() + day);
+      } else if (task.kind === "release") {
+        const update = await checkRelease(
+          scope.repository!,
+          (task.scope as Record<string, string>).baseline,
+        );
+        result = update.message;
+        baseline = update.baseline;
+        wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "opening") {
         const update = await checkOpening(task);
         result = update.message;

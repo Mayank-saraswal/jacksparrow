@@ -182,6 +182,18 @@ export function Work({ automations = false }: { automations?: boolean }) {
                       Open thread
                     </a>
                   )}{" "}
+                  {t.kind === "release" && t.scope.repository && (
+                    <a
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                      href={
+                        "https://github.com/" + t.scope.repository + "/releases"
+                      }
+                    >
+                      {t.scope.repository}
+                    </a>
+                  )}
                   {t.scope.company && (
                     <a
                       className="underline"

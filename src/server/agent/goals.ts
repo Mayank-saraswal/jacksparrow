@@ -37,6 +37,11 @@ export async function schedule(
     wakeAt = tomorrow(identity.timeZone);
     if (wakeAt >= expiresAt)
       throw Error("Choose an end date after tomorrow morning.");
+  } else if (kind === "release") {
+    if (!spec.repository) throw Error("Select a public GitHub repository");
+    source = "GitHub releases";
+    spec.everyHours = 24;
+    wakeAt = new Date(now);
   } else if (kind === "document") {
     if (!spec.documentId) throw Error("Choose a Google Doc.");
     source = "googledocs";
@@ -70,17 +75,19 @@ export async function schedule(
     kind === "opening" ||
     Boolean(spec.everyHours);
   const watchKey =
-    kind === "document"
-      ? createHash("sha256")
-          .update(
-            JSON.stringify([
-              account,
-              spec.documentId,
-              spec.phrase?.toLowerCase(),
-            ]),
-          )
-          .digest("hex")
-      : undefined;
+    kind === "release"
+      ? "release:" + spec.repository
+      : kind === "document"
+        ? createHash("sha256")
+            .update(
+              JSON.stringify([
+                account,
+                spec.documentId,
+                spec.phrase?.toLowerCase(),
+              ]),
+            )
+            .digest("hex")
+        : undefined;
   const scope = {
     watchKey,
     ...spec,
@@ -109,7 +116,7 @@ export async function schedule(
       ? ("waiting_for_approval" as const)
       : ("waiting_for_event" as const),
   };
-  if (kind !== "briefing" && kind !== "document")
+  if (kind !== "briefing" && !watchKey)
     return db.assistantTask.create({ data });
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;

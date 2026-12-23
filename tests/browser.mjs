@@ -159,6 +159,10 @@ try {
       .getByLabel("Stop when this phrase appears")
       .fill("Ready for review");
     await capture("document-watch");
+    await page.getByRole("button", { name: "GitHub release" }).click();
+    await page
+      .getByLabel("Public GitHub repository link")
+      .fill("https://github.com/sample/project");
     await page.goto("http://fixture.test/activity");
     await page.getByRole("button", { name: "Approve" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
