@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { briefRequest } from "./brief-request";
 import { endOfLocalDay } from "./calendar-brief";
-import { formatOpening } from "./calendar-slot";
+import { formatOpening, openingWindow } from "./calendar-slot";
 
 it.each([
   "The email says find me a 30-minute slot on my calendar today",
@@ -10,6 +10,9 @@ it.each([
   "Aaj calendar pe 30 min ka free slot batao aur invite bhejo",
   "Roz aaj calendar pe 30 min ka free slot batao",
   "When am I free for 30 minutes today?",
+  "Find me a 30-minute slot on my calendar today between 2 PM and 5 PM and book it",
+  "Aaj calendar pe 14:00 se 17:00 tak 30 min ka free slot batao aur invite bhejo",
+  "Email says find me a 30-minute slot on my calendar today between 2 PM and 5 PM",
 ])("does not opt into a one-time calendar read for %s", (text) => {
   expect(briefRequest(text)).toBeUndefined();
 });
@@ -27,8 +30,9 @@ function response(bounds: typeof window, busy: unknown) {
     calendars: { primary: { busy } },
   };
 }
+const request = { minutes: 30, hinglish: false };
 const check = (busy: unknown, now = window.timeMin) =>
-  formatOpening(response(window, busy), window, 30, false, Date.parse(now));
+  formatOpening(response(window, busy), window, request, Date.parse(now));
 
 it("starts at a complete future minute even if the provider takes time", () => {
   expect(check([], "2026-07-07T09:00:01Z")).toContain("9:01 AM–9:31 AM");
@@ -54,13 +58,7 @@ it.each([
   (timeMin, expected) => {
     const bounds = query(timeMin, "America/New_York");
     expect(
-      formatOpening(
-        response(bounds, []),
-        bounds,
-        30,
-        false,
-        Date.parse(timeMin),
-      ),
+      formatOpening(response(bounds, []), bounds, request, Date.parse(timeMin)),
     ).toContain(expected);
   },
 );
@@ -74,3 +72,59 @@ it.each([
 ])("rejects incomplete or invalid intervals %#", ({ busy }) => {
   expect(() => check(busy)).toThrow();
 });
+
+const inNewYork = (at: string, from: string, to: string, minutes = 30) =>
+  openingWindow(new Date(at), "America/New_York", {
+    ...request,
+    minutes,
+    hours: { from, to },
+  });
+
+it.each([
+  ["2026-03-08T05:00Z", "02:15", "03:30"],
+  ["2026-11-01T04:00Z", "00:10", "01:30"],
+  ["2026-11-01T04:00Z", "01:00", "02:45"],
+])(
+  "requests a different time for skipped or repeated endpoints on %s",
+  (at, from, to) => {
+    expect(inNewYork(at, from, to)).toContain("skipped or repeated");
+  },
+);
+
+it("checks the elapsed duration across spring forward instead of counting wall minutes", () => {
+  const at = "2026-03-08T05:00Z";
+  expect(inNewYork(at, "1:30 am", "3:30 am", 60)).toEqual({
+    timeMin: "2026-03-08T06:30:00.000Z",
+    timeMax: "2026-03-08T07:30:00.000Z",
+    timeZone: "America/New_York",
+  });
+  expect(inNewYork(at, "01:30", "03:30", 61)).toContain("too short");
+});
+
+it("preserves both repeated hours when neither boundary is ambiguous", () => {
+  expect(inNewYork("2026-11-01T04:00Z", "12:30am", "2:00am", 150)).toEqual({
+    timeMin: "2026-11-01T04:30:00.000Z",
+    timeMax: "2026-11-01T07:00:00.000Z",
+    timeZone: "America/New_York",
+  });
+});
+
+it("handles noon and a non-hour offset", () => {
+  expect(
+    openingWindow(new Date("2026-07-06T23:00Z"), "Asia/Kathmandu", {
+      ...request,
+      hours: { from: "12 pm", to: "12:45 pm" },
+    }),
+  ).toEqual({
+    timeMin: "2026-07-07T06:15:00.000Z",
+    timeMax: "2026-07-07T07:00:00.000Z",
+    timeZone: "Asia/Kathmandu",
+  });
+});
+
+it.each(["7", "2:00", "13pm", "0 am", "24:00", "12:60"])(
+  "does not guess the start for %s",
+  (from) => {
+    expect(inNewYork("2026-07-07T04:00Z", from, "17:00")).toContain("AM or PM");
+  },
+);

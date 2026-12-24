@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { calendarClock } from "./calendar-brief";
+import { calendarClock, endOfLocalDay } from "./calendar-brief";
+import { localParts } from "./goal";
 
 const minute = 60_000;
 // Date.parse loses sub-millisecond precision. Never round a busy end down.
@@ -27,27 +28,117 @@ const availability = z.object({
 
 type CalendarWindow = { timeMin: string; timeMax: string; timeZone: string };
 
+const ceilMinute = (ms: number) => Math.ceil(ms / minute) * minute;
+
+function clockMinutes(text: string) {
+  const parts = /^(\d{1,2})(?::([0-5]\d))? ?(am|pm)?$/.exec(text);
+  if (!parts) return;
+  const hour = Number(parts[1]),
+    minutes = Number(parts[2] ?? 0);
+  if (parts[3]) {
+    if (hour < 1 || hour > 12) return;
+    return ((hour % 12) + (parts[3] === "pm" ? 12 : 0)) * 60 + minutes;
+  }
+  if (hour <= 23 && /^\d\d:\d\d$/.test(text)) return hour * 60 + minutes;
+}
+
+// Reconstruct each wall time with the offsets on both sides of today.
+// Round-tripping rules out missing times. Two matches mean the hour repeats.
+function localClock(now: Date, timeZone: string) {
+  const wall = (ms: number) => {
+    const p = localParts(new Date(ms), timeZone);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  };
+  const today = localParts(now, timeZone);
+  const date = Date.UTC(today.year, today.month - 1, today.day);
+  const anchor = Math.floor(+now / minute) * minute;
+  const offsets = new Set(
+    [-1, 0, 1].map((day) => {
+      const ms = anchor + day * 1440 * minute;
+      return wall(ms) - ms;
+    }),
+  );
+  return (minutes: number) => {
+    const local = date + minutes * minute;
+    const matches = [...offsets]
+      .map((offset) => local - offset)
+      .filter((ms) => wall(ms) === local);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+}
+
+type OpeningRequest = {
+  minutes: number;
+  hinglish: boolean;
+  hours?: { from: string; to: string };
+};
+
+export function openingWindow(
+  now: Date,
+  timeZone: string,
+  { minutes, hinglish, hours }: OpeningRequest,
+): CalendarWindow | string {
+  if (minutes < 5 || minutes > 240)
+    return hinglish
+      ? "Kitne minute chahiye? 5 se 240 minute tak batao."
+      : "How much time do you need? Choose 5 to 240 minutes.";
+  let start = Math.floor(+now / 1000) * 1000;
+  let end: number;
+  if (hours) {
+    const from = clockMinutes(hours.from),
+      to = clockMinutes(hours.to);
+    if (from === undefined || to === undefined)
+      return hinglish
+        ? "Dono time AM/PM ke saath ya 14:00 se 17:00 jaise likho."
+        : "Please specify AM or PM for both times, or use 24-hour times like 14:00 and 17:00.";
+    if (to <= from)
+      return hinglish
+        ? "Aaj ka end time start ke baad hona chahiye."
+        : "Please choose an end after the start, both today.";
+    const resolve = localClock(now, timeZone);
+    const lower = resolve(from),
+      upper = resolve(to);
+    if (lower === undefined || upper === undefined)
+      return hinglish
+        ? "Clock change ki wajah se time skip ya repeat hota hai. Doosra time batao."
+        : "One of those times is skipped or repeated by a clock change. Please choose another time.";
+    if (upper <= +now)
+      return hinglish
+        ? "Ye time nikal gaya hai. Aaj ka koi aur time batao."
+        : "That window has passed. Please choose a later time today.";
+    start = Math.max(start, lower);
+    end = upper;
+    if (Math.max(lower, ceilMinute(+now)) + minutes * minute > end)
+      return hinglish
+        ? "Is beech itna waqt nahi bacha. Thoda lamba time range batao."
+        : "The remaining window is too short. Please choose a longer one.";
+  } else end = +endOfLocalDay(now, timeZone);
+  return {
+    timeMin: new Date(start).toISOString(),
+    timeMax: new Date(end).toISOString(),
+    timeZone,
+  };
+}
+
 export function formatOpening(
   raw: unknown,
   window: CalendarWindow,
-  minutes: number,
-  hinglish: boolean,
+  { minutes, hinglish, hours }: OpeningRequest,
   now: number,
 ) {
   const { calendars, timeMin, timeMax } = availability.parse(raw);
   if (
     timeMin !== Date.parse(window.timeMin) ||
     timeMax !== Date.parse(window.timeMax) ||
-    now < timeMin ||
+    (!hours && now < timeMin) ||
     now >= timeMax
   )
     throw Error("Calendar window changed");
 
   // Use elapsed minutes and [start, end) intervals, even across clock changes.
   // Moving only forward handles nested, overlapping and duplicated blocks.
-  const ceilMinute = (ms: number) => Math.ceil(ms / minute) * minute;
   const length = minutes * minute;
-  let start = ceilMinute(now);
+  let start = ceilMinute(Math.max(now, timeMin));
   for (const busy of calendars.primary.busy.sort((a, b) => a.start - b.start)) {
     if (start + length <= busy.start) break;
     start = Math.max(start, ceilMinute(busy.end));
@@ -64,8 +155,15 @@ export function formatOpening(
       heading +
       "\n\n" +
       (hinglish
-        ? minutes + " min ka free slot aaj nahi bacha."
-        : "No " + minutes + "-minute opening left today.")
+        ? minutes +
+          (hours
+            ? " min ka free slot is beech nahi mila."
+            : " min ka free slot aaj nahi bacha.")
+        : "No " +
+          minutes +
+          (hours
+            ? "-minute opening in that window."
+            : "-minute opening left today."))
     );
 
   // Include the previous offset if the request falls inside a repeated hour.
@@ -74,7 +172,7 @@ export function formatOpening(
     clock.format(start) +
     "–" +
     clock.format(end) +
-    (end === timeMax ? (hinglish ? " (kal)" : " (tomorrow)") : "");
+    (!hours && end === timeMax ? (hinglish ? " (kal)" : " (tomorrow)") : "");
   return (
     heading +
     "\n\n" +

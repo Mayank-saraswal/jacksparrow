@@ -1,7 +1,7 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { formatOpening } from "@/lib/calendar-slot";
+import { formatOpening, openingWindow } from "@/lib/calendar-slot";
 import type { briefRequest } from "@/lib/brief-request";
 import {
   endOfLocalDay,
@@ -100,19 +100,9 @@ export async function briefSources(
         };
   }
   if (request.calendar === "availability") {
-    const { minutes, hinglish } = request;
-    if (minutes < 5 || minutes > 240)
-      return [
-        hinglish
-          ? "Kitne minute chahiye? 5 se 240 minute tak batao."
-          : "How much time do you need? Choose 5 to 240 minutes.",
-      ];
     // Ask only for busy intervals. A partial agenda cannot prove an opening.
-    const window = {
-      timeMin: new Date(Math.floor(+now / 1000) * 1000).toISOString(),
-      timeMax: endOfLocalDay(now, timeZone).toISOString(),
-      timeZone,
-    };
+    const window = openingWindow(now, timeZone, request);
+    if (typeof window === "string") return [window];
     const result = await read("calendarBrief", async () => {
       const raw = await getTenant(
         userId,
@@ -121,7 +111,7 @@ export async function briefSources(
         items: [{ id: "primary" }],
       });
       return {
-        text: formatOpening(raw, window, minutes, hinglish, Date.now()),
+        text: formatOpening(raw, window, request, Date.now()),
       };
     });
     return [result.text];

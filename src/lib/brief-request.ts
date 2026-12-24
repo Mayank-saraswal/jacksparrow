@@ -1,3 +1,21 @@
+// Keep both endpoints inside the full, anchored intent. Validate clock values
+// separately so ambiguous hours can be clarified before any connector call.
+const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
+const between = `(?: between (?<from>${clock}) and (?<to>${clock}))?$`;
+const findSlot = new RegExp(
+  String.raw`^find (?:me )?a (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar today` +
+    between,
+);
+const whenFree = new RegExp(
+  String.raw`^when am i free for (?<minutes>\d{1,4}) (?:minutes?|mins?) today on my (?:google )?calendar` +
+    between,
+);
+const aajSlot = new RegExp(
+  `^aaj (?:mere )?(?:google )?calendar (?:mein|me|pe|par) ` +
+    `(?:(?<from>${clock}) se (?<to>${clock}) (?:ke beech|tak) )?` +
+    String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu)|ka free slot (?:batao|dikhao))$`,
+);
+
 // Only a user-authored, complete one-time request can opt in. Re-read the
 // source choices on each turn, never from conversation state or an attachment.
 export function briefRequest(text: string) {
@@ -6,22 +24,18 @@ export function briefRequest(text: string) {
     .replace(/[.!?]$/, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
-  const slot =
-    /^find (?:me )?a (\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar today$/.exec(
-      request,
-    ) ??
-    /^when am i free for (\d{1,4}) (?:minutes?|mins?) today on my (?:google )?calendar$/.exec(
-      request,
-    );
-  const hinglishSlot =
-    /^aaj (?:mere )?(?:google )?calendar (?:mein|me|pe|par) (\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu)|ka free slot (?:batao|dikhao))$/.exec(
-      request,
-    );
-  if (slot || hinglishSlot)
+  const slot = (
+    findSlot.exec(request) ??
+    whenFree.exec(request) ??
+    aajSlot.exec(request)
+  )?.groups;
+  if (slot)
     return {
       calendar: "availability",
-      minutes: Number(slot?.[1] ?? hinglishSlot?.[1]),
-      hinglish: Boolean(hinglishSlot),
+      minutes: Number(slot.minutes),
+      hinglish: request.startsWith("aaj "),
+      hours:
+        slot.from && slot.to ? { from: slot.from, to: slot.to } : undefined,
       gmail: false,
     } as const;
   const meeting =

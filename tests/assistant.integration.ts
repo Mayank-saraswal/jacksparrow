@@ -2735,8 +2735,114 @@ it("uses the Expo device time zone for FreeBusy and starts on the next whole min
     expect(result).toContain(device);
     expect(result).toContain("9:31 AM–9:46 AM");
     expect(result).toContain("Kuch book nahi kiya");
+
+    // The requested start has passed. Query only the remaining local minutes.
+    const until = new Date(2026, 6, 7, 10).toISOString();
+    fake.freeBusy.mockResolvedValueOnce({
+      ...freeDay,
+      timeMin,
+      timeMax: until,
+    });
+    await client.chat(
+      { text: "Aaj calendar pe 09:00 se 10:00 tak 15 min ka free slot batao" },
+      (text) => {
+        result = text;
+      },
+    );
+    expect(fake.freeBusy).toHaveBeenLastCalledWith({
+      timeMin,
+      timeMax: until,
+      timeZone: device,
+      items: [{ id: "primary" }],
+    });
+    expect(result).toContain("9:31 AM–9:46 AM");
   } finally {
     fake.freeBusy.mockReset();
     vi.useRealTimers();
+  }
+});
+
+it("limits FreeBusy to requested hours in English and Hinglish and accepts an exact fit", async () => {
+  const timeMin = "2026-07-07T08:30:00.000Z"; // 14:00 in Kolkata
+  const timeMax = "2026-07-07T11:30:00.000Z";
+  const prompt = slotPrompt + " between 2 PM and 5 PM";
+  const calls = () =>
+    [fake.stream, fake.answer, fake.calendar, fake.send, fake.notify].map(
+      (fn) => fn.mock.calls.length,
+    );
+  const before = calls();
+  await db.userPreference.upsert({
+    where: { userId },
+    create: { userId, timeZone },
+    update: { timeZone },
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(slotWindow.timeMin));
+    fake.freeBusy.mockResolvedValue({
+      ...freeDay,
+      timeMin,
+      timeMax,
+      calendars: {
+        primary: { busy: [{ start: timeMin, end: "2026-07-07T11:00:00Z" }] },
+      },
+    });
+    const answer = await (await chat(prompt)).text();
+    expect(answer).toContain("4:30 PM–5:00 PM");
+    expect(answer).not.toContain("tomorrow");
+    for (const channel of ["telegram", "whatsapp"]) {
+      const reply = await runChannelAgent(
+        userId,
+        channel,
+        "Aaj mere calendar mein 14:00 se 17:00 ke beech 30 min ka free slot batao",
+      );
+      expect(reply.text).toContain("4:30 PM–5:00 PM");
+      expect(reply.text).not.toContain("(kal)");
+    }
+    fake.freeBusy.mockResolvedValueOnce({
+      ...freeDay,
+      timeMin,
+      timeMax,
+      calendars: { primary: { busy: [{ start: timeMin, end: timeMax }] } },
+    });
+    expect(await (await chat(prompt)).text()).toContain(
+      "No 30-minute opening in that window",
+    );
+    // A valid all-day result still cannot verify a narrower request.
+    fake.freeBusy.mockResolvedValueOnce(freeDay);
+    expect(await (await chat(prompt)).text()).toContain(
+      "couldn’t verify Google Calendar",
+    );
+    expect(fake.freeBusy).toHaveBeenCalledTimes(5);
+    for (const [query] of fake.freeBusy.mock.calls)
+      expect(query).toEqual({
+        timeMin,
+        timeMax,
+        timeZone,
+        items: [{ id: "primary" }],
+      });
+    expect(calls()).toEqual(before);
+  } finally {
+    vi.useRealTimers();
+    fake.freeBusy.mockReset();
+  }
+});
+
+it("clarifies unclear hours and skips FreeBusy for impossible or elapsed windows", async () => {
+  const before = fake.stream.mock.calls.length;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-07-07T09:30:01Z")); // 15:00:01 in Kolkata
+    const read = async (range: string) =>
+      (await chat(slotPrompt + " between " + range)).text();
+    expect(await read("2 and 5")).toContain("AM or PM");
+    expect(await read("16:00 and 15:00")).toContain("end after");
+    expect(await read("8 AM and 9 AM")).toContain("passed");
+    expect(await read("14:00 and 15:30")).toContain("too short");
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    expect(fake.stream).toHaveBeenCalledTimes(before);
+  } finally {
+    vi.useRealTimers();
+    fake.freeBusy.mockReset();
   }
 });
