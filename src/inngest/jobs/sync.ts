@@ -8,6 +8,7 @@ import { db } from "@/server/db";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
 import { parseTenantId } from "@/server/corsair";
 import { parseAddress } from "@/lib/email";
+import type { GmailPayload } from "@/server/gmail";
 import { embeddingContentHash } from "@/lib/content-hash";
 import { logger } from "@/server/logger";
 import {
@@ -41,7 +42,7 @@ interface GmailEntityData {
   threadId?: string;
   internalDate?: string | number;
   labelIds?: string[];
-  payload?: { headers?: { name?: string; value?: string }[] };
+  payload?: GmailPayload;
   raw?: string;
 }
 
@@ -216,7 +217,7 @@ function deriveMeta(
     timestamp,
     possibleReply:
       /^\d{13}$/.test(String(m.internalDate)) &&
-      possibleReplyHeaders(parsedHeaders) &&
+      possibleReplyHeaders(parsedHeaders, m.payload) &&
       isIncomingGmail(parsed.email, timestamp, labelIds),
   };
 }

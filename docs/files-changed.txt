@@ -221,6 +221,7 @@ M	src/server/corsair.ts
 M	src/server/embeddings.ts
 M	src/server/gmail.ts
 A	src/server/live.ts
+A	src/server/mail/gmail-reply.test.ts
 A	src/server/mail/gmail-reply.ts
 M	src/server/memory/mem0.ts
 A	src/server/models.test.ts

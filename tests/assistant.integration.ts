@@ -306,8 +306,33 @@ it("filters webhook ownership, irrelevant threads and sent mail, deduplicates co
   expect((await get(watch.id)).events).toHaveLength(1);
   expect(fake.send).not.toHaveBeenCalled();
 });
+// Same sender and conversation throughout. Only the message structure differs.
+const attendance =
+  'Text/Calendar; charset="utf-8";\r\n\tMETHOD = "RePlY"; component=VEVENT';
+function calendarMail(mimeType: string, method: "REPLY" | "REQUEST") {
+  return {
+    mimeType,
+    parts: [
+      { mimeType: "text/plain" },
+      {
+        mimeType: "text/calendar",
+        filename: "invite.ics",
+        headers: [
+          { name: "cOnTent-TyPe", value: "text/calendar; method=" + method },
+          {
+            name: "Content-Disposition",
+            value: 'attachment; filename="invite.ics"',
+          },
+        ],
+      },
+    ],
+  };
+}
+const alternativeRsvp = calendarMail("multipart/alternative", "REPLY");
+const withInvite = calendarMail("multipart/mixed", "REQUEST");
+
 it.each(["webhook", "replay"])(
-  "keeps watching past automatic mail during Gmail %s",
+  "keeps watching past automatic mail and calendar responses during Gmail %s",
   async (path) => {
     const threadId = randomUUID(),
       sender = "ravi@example.test";
@@ -348,6 +373,8 @@ it.each(["webhook", "replay"])(
         raw?: boolean;
         labels?: string[];
         duplicateFrom?: boolean;
+        contentType?: string;
+        multipart?: ReturnType<typeof calendarMail>;
       } = {},
     ) {
       const headers = [
@@ -357,6 +384,8 @@ it.each(["webhook", "replay"])(
           : []),
         ...values.map((value) => ({ name: "aUTo-SuBmitted", value })),
       ];
+      if (options.contentType)
+        headers.push({ name: "Content-Type", value: options.contentType });
       const entity = await db.corsairEntity.create({
         data: {
           id: randomUUID(),
@@ -376,7 +405,7 @@ it.each(["webhook", "replay"])(
                       "\r\n\r\nhello",
                   ).toString("base64url"),
                 }
-              : { payload: { headers } }),
+              : { payload: { headers, ...options.multipart } }),
           },
         },
       });
@@ -400,6 +429,13 @@ it.each(["webhook", "replay"])(
     await receive(["auto-replied"], { raw: true });
     await receive([], { duplicateFrom: true });
     await receive([], { labels: ["SENT", "INBOX"] });
+    await receive([], { contentType: attendance });
+    await receive([], { contentType: attendance, raw: true });
+    await receive([], { multipart: alternativeRsvp });
+    await receive([], {
+      contentType: 'multipart/alternative; boundary="sample"',
+      multipart: { ...alternativeRsvp, mimeType: "" },
+    });
     if (path === "webhook") {
       expect(
         await db.syncItem.count({
@@ -417,7 +453,9 @@ it.each(["webhook", "replay"])(
       fake.checkLimit.mockRejectedValueOnce(
         new Error("Embedding budget exhausted"),
       );
-    const reply = await receive([" NO ; source=manual"]);
+    const reply = await receive([" NO ; source=manual"], {
+      multipart: withInvite,
+    });
     await db.$disconnect();
     await Promise.all([replay(), replay()]);
     const final = await get(watch.id);
@@ -2351,6 +2389,8 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
       from?: string;
       headers?: string[];
       auto?: string[];
+      contentType?: string;
+      multipart?: ReturnType<typeof calendarMail>;
       labels?: string[];
       foreign?: boolean;
       shared?: boolean;
@@ -2364,6 +2404,8 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
     ).map((value) => ({ name: "From", value }));
     for (const value of options.auto ?? [])
       headers.push({ name: "Auto-Submitted", value });
+    if (options.contentType)
+      headers.push({ name: "Content-Type", value: options.contentType });
     const entity = await db.corsairEntity.create({
       data: {
         id: randomUUID(),
@@ -2375,7 +2417,7 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
           threadId,
           internalDate: String(+timestamp + (options.mismatch ? 1000 : 0)),
           labelIds: options.labels ?? ["INBOX", "UNREAD"],
-          payload: { headers },
+          payload: { headers, ...options.multipart },
         },
       },
     });
@@ -2408,6 +2450,8 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
   await add("vacation", { auto: ["auto-replied"] });
   await add("robot", { auto: ["auto-generated; reason=receipt"] });
   await add("duplicate", { auto: ["no", "no"] });
+  await add("calendar-response", { contentType: attendance });
+  await add("alternative-response", { multipart: alternativeRsvp });
   const previous = fake.user;
   const calls = () =>
     [fake.stream, fake.search, fake.send, fake.answer].map(
@@ -2424,11 +2468,16 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
     vi.setSystemTime(now);
     fake.calendar.mockResolvedValue({ items: [meeting] });
     expect(await read()).toContain("No matching inbox message");
-    await add("older", { minutes: 120, headers: [address], labels: ["INBOX"] });
+    await add("older", {
+      minutes: 120,
+      headers: [address],
+      labels: ["INBOX"],
+      multipart: calendarMail("multipart/mixed", "REPLY"),
+    });
     expect(await read()).toContain(
       "[Jul 7, 7:30 AM](https://mail.google.com/mail/#inbox/older) · Read",
     );
-    await add("latest", { minutes: 60, auto: ["No"] });
+    await add("latest", { minutes: 60, auto: ["No"], multipart: withInvite });
     const answer = await read();
     expect(answer).toContain("10:30 AM–11:15 AM");
     expect(answer).toContain(
