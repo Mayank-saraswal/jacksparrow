@@ -1,6 +1,8 @@
 "use client";
 import Image from "next/image";
 import * as React from "react";
+import { Drawer } from "@base-ui/react/drawer";
+import "./navigation.css";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { UserButton, OrganizationSwitcher, useAuth } from "@clerk/nextjs";
@@ -43,6 +45,17 @@ export function AppSidebar() {
     { userId } = useAuth(),
     utils = api.useUtils();
   const [open, setOpen] = React.useState(false);
+  const [compact, setCompact] = React.useState(false);
+  React.useEffect(() => {
+    const query = window.matchMedia("(width < 48rem)");
+    function sync() {
+      setCompact(query.matches);
+      if (!query.matches) setOpen(false);
+    }
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
   const history = api.chat.getConversations.useQuery();
   const feed = api.assistant.list.useQuery(undefined, {
     refetchInterval: 60000,
@@ -63,139 +76,189 @@ export function AppSidebar() {
     const dark = document.documentElement.classList.toggle("dark");
     localStorage.setItem("appearance", dark ? "dark" : "light");
   }
-  return (
+  const links = (
     <>
-      <div className="flex h-12 shrink-0 items-center justify-between px-4 md:hidden">
-        <button
-          aria-label="Menu"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? <X size={21} /> : <List size={22} />}
-        </button>
-        <Link href="/dashboard" className="font-semibold tracking-tight">
-          Hedwigs
-        </Link>
-        <UserButton />
-      </div>
-      {open && (
-        <button
-          aria-label="Close navigation"
-          onClick={() => setOpen(false)}
-          className="fixed inset-0 top-12 z-40 bg-black/25 md:hidden"
+      <div className="mb-5 hidden items-center gap-2 px-2 md:flex">
+        <Image
+          unoptimized
+          src="/logo/hedwigs.svg"
+          width="30"
+          height="26"
+          alt=""
         />
-      )}
-      <aside
-        id="tour-sidebar"
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest("a")) setOpen(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false);
-        }}
-        className={cn(
-          "bg-sidebar absolute inset-y-0 top-12 left-0 z-50 w-64 shrink-0 flex-col overflow-y-auto border-r p-4 text-sm md:static md:flex md:w-60",
-          open ? "flex" : "hidden",
-        )}
+        <strong className="text-xl tracking-tight">Hedwigs</strong>
+        <button
+          aria-label="Toggle theme"
+          onClick={theme}
+          className="text-muted-foreground hover:bg-foreground/5 ml-auto grid size-10 place-items-center rounded-lg"
+        >
+          <Sun className="hidden dark:block" size={18} />
+          <Moon className="dark:hidden" size={18} />
+        </button>
+      </div>
+      <a
+        href="/dashboard"
+        className="bg-background hover:border-foreground/30 mb-4 flex min-h-11 items-center gap-3 rounded-xl border px-3 font-medium shadow-xs"
       >
-        <div className="mb-6 hidden items-center gap-2 px-2 py-1 md:flex">
-          <Image
-            unoptimized
-            src="/logo/hedwigs.svg"
-            width="24"
-            height="24"
-            alt=""
-          />
-          <strong className="text-lg tracking-tight">Hedwigs</strong>
+        <Plus size={17} />
+        New chat
+      </a>
+      <nav>
+        {nav.map(([href, label, Icon], index) => (
+          <React.Fragment key={href}>
+            {index === 4 && <div className="my-3 border-t" />}
+            <Link
+              href={href}
+              aria-current={path === href ? "page" : undefined}
+              onClick={() => setOpen(false)}
+              className={cn(
+                "hover:bg-foreground/5 flex min-h-11 items-center gap-3 rounded-lg px-3 md:min-h-10",
+                path === href && "bg-foreground/7 font-medium",
+              )}
+            >
+              <Icon size={18} />
+              {label}
+              {href === "/activity" && !!count && (
+                <span className="bg-primary text-primary-foreground ml-auto rounded-full px-2 text-xs">
+                  {count}
+                </span>
+              )}
+            </Link>
+          </React.Fragment>
+        ))}
+      </nav>
+      <h2 className="text-muted-foreground mt-4 mb-2 px-3 text-[13px] font-medium md:mt-6">
+        Recent chats
+      </h2>
+      <div className="min-h-12 flex-1 overflow-auto">
+        {history.isLoading
+          ? "Loading…"
+          : history.data?.map((conv) => (
+              <ChatItem
+                key={conv.id}
+                conv={conv}
+                isActive={path.endsWith(conv.id)}
+              />
+            ))}
+        {history.isError && (
           <button
-            aria-label="Toggle theme"
+            type="button"
+            className="px-3 py-2 text-left text-sm"
+            onClick={() => void history.refetch()}
+          >
+            Couldn’t load chats. Retry
+          </button>
+        )}
+        {!history.isLoading && !history.isError && !history.data?.length && (
+          <p className="text-muted-foreground px-3 text-xs">
+            Start a conversation
+          </p>
+        )}
+      </div>
+      <footer className="mt-2 border-t pt-1 md:mt-4 md:pt-3">
+        <div className="flex items-center gap-3 px-2">
+          <Link
+            href="/settings"
+            className="flex min-h-11 flex-1 items-center gap-3"
+          >
+            <GearSix size={18} />
+            Settings
+          </Link>
+          <Link
+            href="/settings/billing"
+            className="grid size-11 place-items-center"
+            aria-label="Billing"
+          >
+            <CreditCard size={18} />
+          </Link>
+          <button
+            className="grid size-11 place-items-center md:hidden"
             onClick={theme}
-            className="text-muted-foreground ml-auto"
+            aria-label="Toggle theme"
           >
             <Sun className="hidden dark:block" size={18} />
             <Moon className="dark:hidden" size={18} />
           </button>
         </div>
-        <a
-          href="/dashboard"
-          className="bg-background mb-4 flex items-center gap-3 rounded-xl border px-3 py-2.5 font-medium shadow-xs"
-        >
-          <Plus size={17} />
-          New chat
-        </a>
-        <nav>
-          {nav.map(([href, label, Icon], index) => (
-            <React.Fragment key={href}>
-              {index === 4 && <div className="my-3 border-t" />}
-              <Link
-                href={href}
-                onClick={() => setOpen(false)}
-                className={cn(
-                  "hover:bg-foreground/5 flex items-center gap-3 rounded-lg px-3 py-2",
-                  path === href && "bg-foreground/7 font-medium",
-                )}
-              >
-                <Icon size={18} />
-                {label}
-                {href === "/activity" && !!count && (
-                  <span className="bg-primary text-primary-foreground ml-auto rounded-full px-2 text-xs">
-                    {count}
-                  </span>
-                )}
-              </Link>
-            </React.Fragment>
-          ))}
-        </nav>
-        <h2 className="text-muted-foreground mt-7 mb-2 px-3 text-xs">
-          Recent chats
-        </h2>
-        <div className="min-h-20 flex-1 overflow-auto">
-          {history.isLoading
-            ? "Loading…"
-            : history.data?.map((conv) => (
-                <ChatItem
-                  key={conv.id}
-                  conv={conv}
-                  isActive={path.endsWith(conv.id)}
-                />
-              ))}
-          {!history.data?.length && (
-            <p className="text-muted-foreground px-3 text-xs">
-              Start a conversation
-            </p>
-          )}
+        <div className="mt-2 flex items-center gap-2">
+          <div className="hidden md:block">
+            <UserButton />
+          </div>
+          <OrganizationSwitcher
+            afterSelectOrganizationUrl="/dashboard"
+            afterSelectPersonalUrl="/dashboard"
+          />
         </div>
-        <footer className="mt-4 border-t pt-3">
-          <div className="flex items-center gap-3 px-2">
-            <Link
-              href="/settings"
-              className="flex flex-1 items-center gap-3 py-2"
-            >
-              <GearSix size={18} />
-              Settings
-            </Link>
-            <Link href="/settings/billing" aria-label="Billing">
-              <CreditCard size={18} />
-            </Link>
-            <button
-              className="md:hidden"
-              onClick={theme}
-              aria-label="Toggle theme"
-            >
-              <Sun size={18} />
-            </button>
-          </div>
-          <div className="mt-2 flex items-center gap-2">
-            <div className="hidden md:block">
-              <UserButton />
-            </div>
-            <OrganizationSwitcher
-              afterSelectOrganizationUrl="/dashboard"
-              afterSelectPersonalUrl="/dashboard"
+      </footer>
+    </>
+  );
+  return (
+    <>
+      {!compact && (
+        <aside
+          id="tour-sidebar"
+          className="app-navigation bg-sidebar hidden w-60 shrink-0 flex-col overflow-y-auto border-r p-4 text-sm md:flex"
+        >
+          {links}
+        </aside>
+      )}
+      <Drawer.Root open={open} onOpenChange={setOpen} swipeDirection="left">
+        <div className="flex h-14 shrink-0 items-center justify-between px-3 md:hidden">
+          <Drawer.Trigger
+            aria-label="Menu"
+            className="grid size-11 place-items-center"
+          >
+            <List size={22} />
+          </Drawer.Trigger>
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-1.5 font-bold tracking-tight"
+          >
+            <Image
+              unoptimized
+              src="/logo/hedwigs.svg"
+              width={25}
+              height={22}
+              alt=""
             />
+            Hedwigs
+          </Link>
+          <div className="grid size-11 place-items-center">
+            <UserButton />
           </div>
-        </footer>
-      </aside>
+        </div>
+        <Drawer.Portal>
+          <Drawer.Backdrop className="app-nav-shade" />
+          <Drawer.Viewport className="fixed inset-0 z-50 flex">
+            <Drawer.Popup
+              className="app-navigation app-nav-panel bg-sidebar flex flex-col overflow-y-auto p-4 text-sm"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest("a")) setOpen(false);
+              }}
+            >
+              <div className="mb-4 flex items-center justify-between pl-2">
+                <Drawer.Title className="flex items-center gap-2 text-xl font-bold tracking-tight">
+                  <Image
+                    unoptimized
+                    src="/logo/hedwigs.svg"
+                    width={28}
+                    height={24}
+                    alt=""
+                  />
+                  Hedwigs
+                </Drawer.Title>
+                <Drawer.Close
+                  aria-label="Close navigation"
+                  className="grid size-11 place-items-center"
+                >
+                  <X size={21} />
+                </Drawer.Close>
+              </div>
+              {links}
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
     </>
   );
 }
@@ -232,7 +295,7 @@ function ChatItem({
   return (
     <div
       className={cn(
-        "group relative flex items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
+        "group relative flex min-h-11 items-center justify-between rounded-lg px-3 text-[13px] md:min-h-9",
         isActive
           ? "text-foreground bg-accent"
           : "text-muted-foreground hover:text-foreground hover:bg-accent/50",
@@ -257,20 +320,20 @@ function ChatItem({
         <Link
           href={`/dashboard/c/${conv.id}`}
           prefetch={true}
-          className="block min-w-0 flex-1 truncate pr-12"
+          className="block min-w-0 flex-1 truncate py-2 group-focus-within:pr-15 group-hover:pr-15 pointer-coarse:pr-20"
         >
           {conv.title}
         </Link>
       )}
 
       {!isRenaming && (
-        <div className="absolute right-2 flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <div className="pointer-events-none absolute right-1 flex items-center opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
           <button
             onClick={(e) => {
               e.preventDefault();
               setIsRenaming(true);
             }}
-            className="text-muted-foreground hover:text-primary transition-colors"
+            className="text-muted-foreground hover:text-primary grid size-8 place-items-center pointer-coarse:size-10"
             title="Rename"
           >
             <Pencil className="size-3.5" />
@@ -280,7 +343,7 @@ function ChatItem({
               e.preventDefault();
               deleteMutation.mutate({ conversationId: conv.id });
             }}
-            className="text-muted-foreground hover:text-destructive transition-colors"
+            className="text-muted-foreground hover:text-destructive grid size-8 place-items-center pointer-coarse:size-10"
             title="Delete"
             disabled={deleteMutation.isPending}
           >
