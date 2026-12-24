@@ -11,9 +11,12 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
-export function usePalette() {
-  return useColorScheme() === "dark"
+// Keep newly mounted rows, the status bar and the root surface on one
+// appearance snapshot during navigation and system theme changes.
+function palette(dark: boolean) {
+  return dark
     ? {
+        dark,
         ink: "#f6f4ef",
         sub: "#bcb7b2",
         forest: "#f5f2e9",
@@ -26,6 +29,7 @@ export function usePalette() {
         err: "#ff947e",
       }
     : {
+        dark,
         ink: "#201c18",
         sub: "#69635c",
         forest: "#153535",
@@ -38,6 +42,22 @@ export function usePalette() {
         err: "#ae301b",
       };
 }
+const lightPalette = palette(false);
+const darkPalette = palette(true);
+const PaletteContext = React.createContext(lightPalette);
+
+export function PaletteProvider({ children }: React.PropsWithChildren) {
+  const dark = useColorScheme() === "dark";
+  return (
+    <PaletteContext.Provider value={dark ? darkPalette : lightPalette}>
+      {children}
+    </PaletteContext.Provider>
+  );
+}
+export function usePalette() {
+  return React.useContext(PaletteContext);
+}
+
 export function Label({
   children,
   muted,

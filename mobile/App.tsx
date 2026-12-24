@@ -5,7 +5,6 @@ import {
   Platform,
   View,
   StatusBar,
-  useColorScheme,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ClerkProvider, useAuth, useSignIn, useUser } from "@clerk/expo";
@@ -13,7 +12,16 @@ import { tokenCache } from "@clerk/expo/token-cache";
 import { fetch as nativeFetch } from "expo/fetch";
 import { service, origin } from "./src/client";
 import { preview } from "./src/preview";
-import { Action, Bird, Card, Field, Label, usePalette, s } from "./src/theme";
+import {
+  Action,
+  Bird,
+  Card,
+  Field,
+  Label,
+  PaletteProvider,
+  usePalette,
+  s,
+} from "./src/theme";
 import { Home } from "./src/Home";
 
 const key = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -128,8 +136,14 @@ function Session({ url }: { url: string }) {
   );
 }
 export default function App() {
+  return (
+    <PaletteProvider>
+      <Root />
+    </PaletteProvider>
+  );
+}
+function Root() {
   const p = usePalette();
-  const dark = useColorScheme() === "dark";
   let url = "";
   try {
     url = origin(base ?? "", __DEV__);
@@ -139,7 +153,7 @@ export default function App() {
   const configured = !!key && !!url;
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
+      <StatusBar barStyle={p.dark ? "light-content" : "dark-content"} />
       <SafeAreaView style={{ flex: 1, backgroundColor: p.paper }}>
         <KeyboardAvoidingView
           style={s.fill}

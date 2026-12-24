@@ -85,6 +85,49 @@ try {
   await capture("activity");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const latest = page.getByText("Proposed times for Friday");
+  async function checkReviewContrast(dark) {
+    for (const label of [
+      latest,
+      page.getByText("To studio@example.test +2 more"),
+    ]) {
+      const { contrast, darkPaper } = await label.evaluate((element) => {
+        const luminance = (color) => {
+          const [r, g, b] = color
+            .match(/[0-9]+/g)
+            .slice(0, 3)
+            .map((n) => {
+              const channel = Number(n) / 255;
+              return channel <= 0.04045
+                ? channel / 12.92
+                : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        let parent = element;
+        while (
+          parent &&
+          getComputedStyle(parent).backgroundColor === "rgba(0, 0, 0, 0)"
+        )
+          parent = parent.parentElement;
+        const ink = luminance(getComputedStyle(element).color);
+        const paper = luminance(getComputedStyle(parent).backgroundColor);
+        return {
+          contrast:
+            (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05),
+          darkPaper: paper < 0.5,
+        };
+      });
+      assert(
+        contrast >= 4.5,
+        "Review text contrast was " + contrast.toFixed(2),
+      );
+      assert.equal(
+        darkPaper,
+        dark,
+        "The review surface should follow the active theme",
+      );
+    }
+  }
   assert.equal(await latest.count(), 0);
   await button("Review scheduled mail").tap();
   await latest.waitFor();
@@ -98,6 +141,7 @@ try {
   );
   await page.getByText(/^Reviewed /).waitFor();
   await capture("mail-review");
+  await checkReviewContrast(false);
   const marks = button("Mark reviewed");
   assert.equal(await marks.count(), 2);
   await marks.first().tap();
@@ -123,6 +167,7 @@ try {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 670 });
   await capture("mail-review-dark");
+  await checkReviewContrast(true);
   await button("Older").tap();
   await page.getByText("No subject").waitFor();
   await button("Refresh scheduled mail").tap();
@@ -134,6 +179,7 @@ try {
   await page.emulateMedia({ colorScheme: "light" });
   await button("Review scheduled mail").tap();
   await latest.waitFor();
+  await checkReviewContrast(false);
   // React Native Web drives AppState from the page visibility event.
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", {
@@ -184,7 +230,7 @@ try {
     .waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and scheduled mail paging, offline review and undo guards, dismissal, background privacy and opt-in preference passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and scheduled mail paging, offline review and undo guards, theme contrast, dismissal, background privacy and opt-in preference passed",
   );
 } finally {
   await browser.close();
