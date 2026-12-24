@@ -5,6 +5,7 @@ import { audit } from "@/server/audit";
 import { actionBinding } from "./binding";
 import { bookingBlocker } from "./calendar-conflict";
 import { primaryBooking, readBooking } from "./calendar-receipt";
+import { bookingAccess, receiptMarker } from "./booking-check";
 import {
   executePendingAction,
   summarizePendingAction,
@@ -195,6 +196,8 @@ export async function runApproved(taskId: string, userId: string) {
     action.expiresAt > now,
   );
   const valid = authorized && !blocked;
+  const booking =
+    valid && kind === "create_event" && primaryBooking(action.draftPayload);
   const reason =
     authorized && blocked
       ? blocked
@@ -212,12 +215,10 @@ export async function runApproved(taskId: string, userId: string) {
       },
       data: {
         state: valid ? "verifying" : "failed",
-        leaseUntil:
-          valid &&
-          kind === "create_event" &&
-          primaryBooking(action.draftPayload)
-            ? new Date(now.getTime() + approvalTimeoutMs)
-            : null,
+        leaseUntil: booking
+          ? new Date(now.getTime() + approvalTimeoutMs)
+          : null,
+        ...(booking && { scope: { receipt: { id, requested: false } } }),
         result: valid ? null : reason,
         attempts: { increment: 1 },
         version: { increment: 1 },
@@ -277,41 +278,65 @@ export async function runApproved(taskId: string, userId: string) {
 
 export async function recoverBooking(taskId: string, userId: string) {
   const now = new Date();
-  const claimed = await db.$transaction(async (tx) => {
-    // Consume the lease before the network read. Concurrent wakes and
-    // retries after another crash cannot consume it twice.
-    const { count } = await tx.assistantTask.updateMany({
-      where: {
-        id: taskId,
-        userId,
-        kind: "approval",
-        state: "verifying",
-        attempts: 1,
-        budget: { gte: 2 },
-        paused: false,
-        expiresAt: { gt: now },
-        leaseUntil: { lte: now },
+  const claim = await db.$transaction(async (tx) => {
+    const where = {
+      id: taskId,
+      userId,
+      kind: "approval",
+      state: "verifying" as const,
+      paused: false,
+      expiresAt: { gt: now },
+      leaseUntil: { lte: now },
+    };
+    const task = await tx.assistantTask.findFirst({
+      where,
+      select: {
+        scope: true,
+        attempts: true,
+        budget: true,
+        version: true,
+        workspace: true,
       },
+    });
+    if (!task || task.attempts >= task.budget) return;
+    const marker = receiptMarker(task.scope);
+    const requested = marker?.requested === true;
+    if (task.attempts !== 1 && !(requested && task.attempts === 2)) return;
+    const attempt = task.attempts + 1;
+    // Consume the lease before reading. This branch never claims a write.
+    const { count } = await tx.assistantTask.updateMany({
+      where: { ...where, version: task.version, attempts: task.attempts },
       data: {
         leaseUntil: null,
-        attempts: 2,
+        attempts: attempt,
         updatedAt: now,
         version: { increment: 1 },
       },
     });
-    if (!count) return false;
+    if (!count) return;
     await tx.assistantRun.updateMany({
-      where: { taskId, attempt: 1, endedAt: null },
+      where: { taskId, attempt: task.attempts, endedAt: null },
       data: { state: "failed", endedAt: now },
     });
     await tx.assistantRun.create({
-      data: { taskId, attempt: 2, state: "verifying", startedAt: now },
+      data: { taskId, attempt, state: "verifying", startedAt: now },
     });
-    return true;
+    return {
+      attempt,
+      requested,
+      actionId: marker?.id,
+      workspace: task.workspace,
+    };
   });
-  if (!claimed) return "skipped";
+  if (!claim) return "skipped";
   const action = await db.pendingAction.findFirstOrThrow({
-    where: { taskId, userId, status: "executing", kind: "create_event" },
+    where: {
+      id: claim.actionId,
+      taskId,
+      userId,
+      status: claim.requested ? "uncertain" : "executing",
+      kind: "create_event",
+    },
   });
   const draft = primaryBooking(action.draftPayload);
   let summary: string | undefined;
@@ -319,6 +344,7 @@ export async function recoverBooking(taskId: string, userId: string) {
     draft &&
     action.binding &&
     action.claimedAt &&
+    (await bookingAccess(userId, claim.workspace)) &&
     action.expiresAt &&
     action.expiresAt > new Date()
   ) {
@@ -328,12 +354,18 @@ export async function recoverBooking(taskId: string, userId: string) {
       action.binding,
       draft,
     ).catch(() => null);
-    if (action.expiresAt > new Date()) summary = verified?.summary;
+    if (
+      verified &&
+      (await bookingAccess(userId, claim.workspace)) &&
+      action.expiresAt > new Date()
+    )
+      summary = verified.summary;
   }
   return finishApproval(
     { id: action.id, kind: action.kind, userId, taskId },
-    2,
+    claim.attempt,
     summary,
+    claim.requested,
   );
 }
 
@@ -344,11 +376,16 @@ async function finishApproval(
     userId,
     taskId,
   }: { id: string; kind: string; userId: string; taskId: string },
-  attempt: 1 | 2,
+  attempt: number,
   confirmed?: string,
+  requested = false,
 ) {
   const ok = confirmed !== undefined;
-  const summary = confirmed ?? uncertain;
+  const summary =
+    confirmed ??
+    (requested
+      ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
+      : uncertain);
   const state = ok ? "completed" : "failed";
   const saved = await db.$transaction(async (tx) => {
     // A delayed response from the original worker cannot settle a newer run.
@@ -364,7 +401,12 @@ async function finishApproval(
     });
     if (!count) return false;
     await tx.pendingAction.update({
-      where: { id, userId, taskId, status: "executing" },
+      where: {
+        id,
+        userId,
+        taskId,
+        status: requested ? "uncertain" : "executing",
+      },
       data: {
         status: ok ? "executed" : "uncertain",
         resolvedAt: new Date(),
@@ -375,8 +417,10 @@ async function finishApproval(
       where: { taskId_attempt: { taskId, attempt } },
       data: { state, endedAt: new Date() },
     });
-    await tx.assistantEvent.create({
-      data: { taskId, key: "outcome", message: summary },
+    await tx.assistantEvent.upsert({
+      where: { taskId_key: { taskId, key: "outcome" } },
+      create: { taskId, key: "outcome", message: summary },
+      update: { message: summary, seen: false, createdAt: new Date() },
     });
     return true;
   });

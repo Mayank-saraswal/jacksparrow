@@ -78,7 +78,9 @@ export function Work({ automations = false }: { automations?: boolean }) {
       )}
       {change.error && (
         <p role="alert" className="text-destructive">
-          {change.error.message}
+          {change.variables?.action === "recheck"
+            ? "Couldn’t confirm this check. Refresh Activity to see the latest status."
+            : change.error.message}
         </p>
       )}
       {!tasks.length && query.data && (
@@ -102,7 +104,13 @@ export function Work({ automations = false }: { automations?: boolean }) {
         const needsTime =
           t.kind === "reminder" && t.state === "waiting_for_event" && !t.wakeAt;
         const watch = !["approval", "work"].includes(t.kind);
-        function act(action: "pause" | "resume" | "activate" | "cancel") {
+        const checking =
+          change.isPending &&
+          change.variables?.id === id &&
+          change.variables.action === "recheck";
+        function act(
+          action: "pause" | "resume" | "activate" | "cancel" | "recheck",
+        ) {
           change.mutate({ id, version, action });
         }
         return (
@@ -263,6 +271,30 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   >
                     {t.result}
                   </Markdown>
+                </div>
+              )}
+              {t.canCheckBooking && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={change.isPending}
+                    onClick={() => act("recheck")}
+                  >
+                    <ArrowsClockwise
+                      aria-hidden
+                      className={
+                        checking ? "motion-safe:animate-spin" : undefined
+                      }
+                    />
+                    Check Calendar again
+                  </Button>
+                  <span role="status" className="text-muted-foreground text-xs">
+                    {checking
+                      ? "Requesting check…"
+                      : "One check only. No new invite."}
+                  </span>
                 </div>
               )}
               {active && (t.kind !== "approval" || t.state === "queued") && (

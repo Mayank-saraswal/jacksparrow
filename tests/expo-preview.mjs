@@ -83,6 +83,10 @@ try {
   await page.getByText("Activity", { exact: true }).last().click();
   await page.getByText("Approve", { exact: true }).waitFor();
   await capture("activity");
+  await page.getByText("Check Calendar again", { exact: true }).click();
+  await page
+    .getByText(/Preview only. Connect your account to save changes/)
+    .waitFor();
   await page.getByText("Watches", { exact: true }).click();
   await page.getByText("Answer in chat").click();
   await page.getByText(/Did you mean 5:00 AM/).waitFor();
@@ -93,7 +97,7 @@ try {
   await page.getByText("Personalization").waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, original reminder conversation, reminder form and preferences passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Calendar check guard, original reminder conversation, reminder form and preferences passed",
   );
 } finally {
   await browser.close();

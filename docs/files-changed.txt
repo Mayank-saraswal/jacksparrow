@@ -16,6 +16,7 @@ M	docs/local_development.md
 A	docs/neon-cutover.md
 A	docs/screens/desktop-activity.png
 A	docs/screens/desktop-automations.png
+A	docs/screens/desktop-calendar-check.png
 A	docs/screens/desktop-calendar.png
 A	docs/screens/desktop-chat.png
 A	docs/screens/desktop-document-watch.png
@@ -29,6 +30,7 @@ A	docs/screens/expo-chat-dark.png
 A	docs/screens/expo-chat.png
 A	docs/screens/mobile-activity.png
 A	docs/screens/mobile-automations.png
+A	docs/screens/mobile-calendar-check.png
 A	docs/screens/mobile-calendar.png
 A	docs/screens/mobile-chat-dark.png
 A	docs/screens/mobile-chat.png
@@ -192,6 +194,7 @@ M	src/middleware.ts
 A	src/server/agent/approval.ts
 A	src/server/agent/attention.ts
 A	src/server/agent/binding.ts
+A	src/server/agent/booking-check.ts
 A	src/server/agent/brief-sources.ts
 A	src/server/agent/briefing.ts
 A	src/server/agent/calendar-conflict.ts

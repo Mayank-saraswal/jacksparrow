@@ -32,8 +32,14 @@ function due(now: Date): Prisma.AssistantTaskWhereInput {
       {
         kind: "approval",
         state: "verifying",
-        attempts: 1,
-        budget: { gte: 2 },
+        OR: [
+          { attempts: 1, budget: { gte: 2 } },
+          {
+            attempts: 2,
+            budget: { gte: 3 },
+            scope: { path: ["receipt", "requested"], equals: true },
+          },
+        ],
         leaseUntil: { lte: now },
       },
       {

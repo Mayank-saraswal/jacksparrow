@@ -3,6 +3,7 @@ import superjson from "superjson";
 
 export type Message = { role: string; content: string };
 export type Task = {
+  canCheckBooking?: boolean;
   conversationId?: string | null;
   id: string;
   goal: string;

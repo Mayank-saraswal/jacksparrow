@@ -60,6 +60,21 @@ const tasks = items.map(([goal, day, cents], i) => ({
     cents,
   },
 }));
+if (location.pathname === "/activity")
+  tasks.unshift({
+    id: "late-calendar",
+    kind: "approval",
+    goal: "Design sync",
+    version: 4,
+    state: "failed",
+    timeZone: "UTC",
+    updatedAt: new Date(),
+    wakeAt: null,
+    expiresAt: new Date(Date.now() + 86400000),
+    scope: {},
+    result: "Booking outcome uncertain.",
+    canCheckBooking: true,
+  });
 const data = {
   "feed.getInsights": [
     {
@@ -106,6 +121,8 @@ const nested = (path = []) =>
         : name === "useMutation"
           ? () => ({
               mutate(input) {
+                if (path.join(".") === "assistant.change")
+                  window.lastChange = input;
                 if (path.join(".") === "assistant.add")
                   window.lastWatch = input.spec;
               },

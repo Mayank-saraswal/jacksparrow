@@ -38,6 +38,20 @@ tasks.unshift({
   expiresAt: new Date(+now + 900000),
   scope: { source: "Choose AM or PM in chat", stop: "reply or 15 minutes" },
 });
+tasks.unshift({
+  id: "late-calendar",
+  kind: "approval",
+  goal: "Design sync",
+  version: 4,
+  state: "failed",
+  timeZone: "UTC",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(Date.now() + 86400000),
+  scope: {},
+  result: "Booking outcome uncertain.",
+  canCheckBooking: true,
+});
 export const preview: Service = {
   async load() {
     return {

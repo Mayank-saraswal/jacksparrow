@@ -700,7 +700,19 @@ export function Home({
                       </Label>
                     )}
                     {t.result && <Content text={t.result} />}
+                    {t.canCheckBooking && (
+                      <Label muted style={s.small}>
+                        One check only. No new invite.
+                      </Label>
+                    )}
                     <View style={s.wrap}>
+                      {t.canCheckBooking && (
+                        <Action
+                          name="Check Calendar again"
+                          disabled={pending}
+                          onPress={() => change("recheck")}
+                        />
+                      )}
                       {watch && t.state === "waiting_for_approval" && (
                         <Action
                           name="Activate"

@@ -3141,6 +3141,7 @@ function receipt(id: string) {
 
 async function queuedBooking(
   payload: typeof meetingDraft & { meetingProvider?: "meet" } = meetingDraft,
+  conversationId?: string,
 ) {
   // Exercise the real adapter without permitting any network traffic.
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -3166,6 +3167,7 @@ async function queuedBooking(
     fake.getEvent.mockReset();
   });
   const action = await propose({
+    conversationId,
     data: {
       userId,
       channel: "web",
@@ -3723,3 +3725,204 @@ it("prevents a late booking response from overwriting the recovery result", asyn
     fake.insertEvent.mockReset();
   }
 });
+
+async function uncertainMeeting(conversationId?: string) {
+  fake.freeBusy.mockResolvedValue(bookingSlot);
+  let accepted = "";
+  fake.insertEvent.mockImplementationOnce(
+    ({ event }: { event: { id: string } }) => {
+      accepted = event.id;
+      throw Error("lost response");
+    },
+  );
+  fake.getEvent.mockRejectedValueOnce(Error("not visible yet"));
+  onTestFinished(() => {
+    fake.calendarConnected = true;
+    fake.insertEvent.mockReset();
+    fake.freeBusy.mockReset();
+  });
+  const { taskId, id } = await queuedBooking(meetingDraft, conversationId);
+  expect(await runDue(taskId, userId)).toBe("uncertain");
+  const task = await get(taskId);
+  expect(task.state).toBe("failed");
+  expect(await runDue(taskId, userId)).toBe("skipped");
+  return {
+    id,
+    task,
+    accepted,
+    command: { action: "recheck" as const, id: taskId, version: task.version },
+  };
+}
+
+it("queues one explicit Calendar recheck after delayed visibility without resending", async () => {
+  const { id, task, accepted, command } = await uncertainMeeting();
+  const listed = (await api.list()).tasks.find((x) => x.id === task.id);
+  expect(listed?.canCheckBooking).toBe(true);
+  expect(JSON.stringify(listed)).not.toContain(id);
+  await expect(
+    assistantRouter.createCaller(ctx(other)).change(command),
+  ).rejects.toThrow();
+  await expect(
+    api.change({ ...command, version: task.version + 1 }),
+  ).rejects.toThrow();
+  const results = await Promise.allSettled([
+    api.change(command),
+    api.change(command),
+  ]);
+  expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+  expect(
+    (await db.pendingAction.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe("uncertain");
+  await db.$disconnect();
+  expect(await sweep()).toContainEqual({ id: task.id, userId });
+  fake.getEvent.mockResolvedValueOnce(receipt(accepted));
+  await Promise.all([runDue(task.id, userId), runDue(task.id, userId)]);
+  const done = await get(task.id);
+  expect(done.state).toBe("completed");
+  expect(done.result).toMatch(/Verified.*Google Calendar/);
+  expect(done.events).toHaveLength(1);
+  expect(done.events[0]?.message).toBe(done.result);
+  expect(done.runs).toHaveLength(2);
+  expect(
+    (await db.pendingAction.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe("executed");
+  expect(fake.getEvent).toHaveBeenCalledTimes(2);
+  expect(fake.getEvent).toHaveBeenLastCalledWith({
+    id: accepted,
+    calendarId: "primary",
+    timeZone: "UTC",
+  });
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  expect(
+    (await api.list()).tasks.find((x) => x.id === task.id)?.canCheckBooking,
+  ).toBe(false);
+  await expect(
+    api.change({ ...command, version: done.version }),
+  ).rejects.toThrow();
+});
+
+it.each(["revoked", "mismatched", "missing"])(
+  "keeps a %s Calendar recheck uncertain and consumes consent",
+  async (reason) => {
+    const { task, accepted, command } = await uncertainMeeting();
+    await api.change(command);
+    if (reason === "revoked") fake.calendarConnected = false;
+    if (reason === "mismatched")
+      fake.getEvent.mockResolvedValueOnce(receipt("another-" + accepted));
+    if (reason === "missing")
+      fake.getEvent.mockRejectedValueOnce(Error("404 internal diagnostics"));
+    await runDue(task.id, userId);
+    const failed = await get(task.id);
+    expect(failed.state).toBe("failed");
+    expect(failed.result).toMatch(/uncertain/i);
+    expect(failed.result).not.toContain("diagnostics");
+    expect(failed.events).toHaveLength(1);
+    expect(
+      (await api.list()).tasks.find((x) => x.id === task.id)?.canCheckBooking,
+    ).toBe(false);
+    await expect(
+      api.change({ ...command, version: failed.version }),
+    ).rejects.toThrow();
+    expect(await runDue(task.id, userId)).toBe("skipped");
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+    expect(fake.getEvent).toHaveBeenCalledTimes(reason === "revoked" ? 1 : 2);
+  },
+);
+
+it("requires a selection for a Calendar recheck with two uncertain bookings", async () => {
+  const cid = (await chat("Kya pending hai?")).headers.get(
+    "x-conversation-id",
+  )!;
+  const first = await uncertainMeeting(cid);
+  const second = await uncertainMeeting(cid);
+  const reply = await (await chat("Recheck my booking", cid)).text();
+  expect(reply).toContain("Choose the booking in Activity");
+  for (const { task } of [first, second])
+    expect((await get(task.id)).state).toBe("failed");
+  expect(fake.getEvent).toHaveBeenCalledTimes(2);
+});
+
+it("permits a final Calendar recheck after automatic crash recovery was inconclusive", async () => {
+  const { taskId, accepted } = await interruptedBooking();
+  fake.getEvent.mockRejectedValueOnce(Error("not visible"));
+  await sweep();
+  expect(await runDue(taskId, userId)).toBe("uncertain");
+  const failed = await get(taskId);
+  expect(failed.attempts).toBe(2);
+  await api.change({ id: taskId, action: "recheck", version: failed.version });
+  expect(await sweep()).toContainEqual({ id: taskId, userId });
+  fake.getEvent.mockResolvedValueOnce(receipt(accepted));
+  await runDue(taskId, userId);
+  const done = await get(taskId);
+  expect(done.state).toBe("completed");
+  expect(done.attempts).toBe(3);
+  expect(done.events).toHaveLength(1);
+  expect(fake.getEvent).toHaveBeenCalledTimes(2);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+});
+
+it("stops a queued Calendar recheck when workspace access is revoked", async () => {
+  const { task, command } = await uncertainMeeting();
+  const orgId = randomUUID();
+  await db.organization.create({ data: { id: orgId, name: "Calendar check" } });
+  const member = await db.membership.create({ data: { orgId, userId } });
+  await db.assistantTask.update({
+    where: { id: task.id },
+    data: { workspace: orgId },
+  });
+  await expect(api.change(command)).rejects.toThrow();
+  const scoped = assistantRouter.createCaller({ ...ctx(userId), orgId });
+  await scoped.change(command);
+  await db.membership.delete({ where: { id: member.id } });
+  expect(await runDue(task.id, userId)).toBe("uncertain");
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+});
+
+it("refuses a Calendar recheck after the original approval expires", async () => {
+  const { task, command } = await uncertainMeeting();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(task.expiresAt);
+  await expect(api.change(command)).rejects.toThrow();
+  expect((await get(task.id)).state).toBe("failed");
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+});
+
+it.each(["web", "telegram", "whatsapp"])(
+  "scopes a %s Calendar recheck to one explicit request in the original chat",
+  async (channel) => {
+    const cid =
+      channel === "web"
+        ? (await chat("Kya pending hai?")).headers.get("x-conversation-id")!
+        : (
+            (await db.chatConversation.findFirst({
+              where: { userId, title: "channel:" + channel, workspace: null },
+            })) ??
+            (await db.chatConversation.create({
+              data: { userId, title: "channel:" + channel },
+            }))
+          ).id;
+    const { task, accepted } = await uncertainMeeting(cid);
+    const before = fake.stream.mock.calls.length;
+    expect(await (await chat("Recheck my booking")).text()).toContain(
+      "Activity",
+    );
+    expect((await get(task.id)).state).toBe("failed");
+    const message =
+      channel === "web"
+        ? await (await chat("Booking dobara check karo", cid)).text()
+        : (await runChannelAgent(userId, channel, "Recheck my booking")).text;
+    expect(message).toContain("Activity");
+    expect(fake.stream.mock.calls.length).toBe(before);
+    expect(await sweep()).toContainEqual({ id: task.id, userId });
+    fake.getEvent.mockResolvedValueOnce(receipt(accepted));
+    await runDue(task.id, userId);
+    expect((await get(task.id)).state).toBe("completed");
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  },
+);

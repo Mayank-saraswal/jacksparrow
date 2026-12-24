@@ -368,9 +368,19 @@ try {
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await page.getByText("Review the launch plan").waitFor();
     await capture("activity");
+    const recheck = page.getByRole("button", { name: "Check Calendar again" });
+    await recheck.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await capture("calendar-check");
+    if (width > 600) await recheck.press("Enter");
+    else await recheck.click();
+    assert.deepEqual(await page.evaluate(() => window.lastChange), {
+      action: "recheck",
+      id: "late-calendar",
+      version: 4,
+    });
     console.log(
       name,
-      "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed",
+      "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms, approval rendering and Calendar recheck passed",
     );
     if (width > 600) {
       await page.setViewportSize({ width: 768, height: 900 });

@@ -3,6 +3,10 @@ import {
   createTRPCRouter,
   protectedProcedure as user,
 } from "@/server/api/trpc";
+import {
+  canCheckBooking,
+  requestBookingCheck,
+} from "@/server/agent/booking-check";
 import { nextReminder } from "@/lib/routine";
 import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
@@ -50,7 +54,12 @@ export const assistantRouter = createTRPCRouter({
         delete safe.activeSince;
         delete safe.options;
         delete safe.sources;
-        return { ...task, scope: safe };
+        delete safe.receipt;
+        return {
+          ...task,
+          scope: safe,
+          canCheckBooking: canCheckBooking({ ...task, scope }),
+        };
       }),
       prefs,
       events,
@@ -82,7 +91,14 @@ export const assistantRouter = createTRPCRouter({
       z.object({
         id: z.string(),
         version: z.number().int(),
-        action: z.enum(["cancel", "activate", "pause", "resume", "edit"]),
+        action: z.enum([
+          "cancel",
+          "activate",
+          "pause",
+          "resume",
+          "edit",
+          "recheck",
+        ]),
         goal: text.optional(),
         at: z.string().datetime().optional(),
       }),
@@ -98,6 +114,11 @@ export const assistantRouter = createTRPCRouter({
         expiresAt: { gt: new Date() },
       };
       const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
+      if (action === "recheck") {
+        if (!(await requestBookingCheck(current)))
+          throw Error("This check is no longer available. Refresh Activity.");
+        return { id };
+      }
       if (
         current.kind === "approval" &&
         (action !== "cancel" || current.state !== "queued")
