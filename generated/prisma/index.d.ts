@@ -15571,6 +15571,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinAggregateOutputType = {
+    scheduledMailAlerts: boolean | null
     deliveryLinkId: string | null
     recall: boolean | null
     notify: boolean | null
@@ -15585,6 +15586,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxAggregateOutputType = {
+    scheduledMailAlerts: boolean | null
     deliveryLinkId: string | null
     recall: boolean | null
     notify: boolean | null
@@ -15599,6 +15601,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountAggregateOutputType = {
+    scheduledMailAlerts: number
     deliveryLinkId: number
     recall: number
     notify: number
@@ -15627,6 +15630,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinAggregateInputType = {
+    scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
     notify?: true
@@ -15641,6 +15645,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxAggregateInputType = {
+    scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
     notify?: true
@@ -15655,6 +15660,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountAggregateInputType = {
+    scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
     notify?: true
@@ -15758,6 +15764,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceGroupByOutputType = {
+    scheduledMailAlerts: boolean
     deliveryLinkId: string | null
     recall: boolean
     notify: boolean
@@ -15793,6 +15800,7 @@ export namespace Prisma {
 
 
   export type UserPreferenceSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
     notify?: boolean
@@ -15810,6 +15818,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
     notify?: boolean
@@ -15827,6 +15836,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
     notify?: boolean
@@ -15844,6 +15854,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectScalar = {
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
     notify?: boolean
@@ -15859,7 +15870,7 @@ export namespace Prisma {
     defaultSchedulingProvider?: boolean
   }
 
-  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
+  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"scheduledMailAlerts" | "deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
   export type UserPreferenceInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -15876,6 +15887,7 @@ export namespace Prisma {
       user: Prisma.$UserPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      scheduledMailAlerts: boolean
       deliveryLinkId: string | null
       recall: boolean
       notify: boolean
@@ -15972,8 +15984,8 @@ export namespace Prisma {
      * // Get first 10 UserPreferences
      * const userPreferences = await prisma.userPreference.findMany({ take: 10 })
      * 
-     * // Only select the `deliveryLinkId`
-     * const userPreferenceWithDeliveryLinkIdOnly = await prisma.userPreference.findMany({ select: { deliveryLinkId: true } })
+     * // Only select the `scheduledMailAlerts`
+     * const userPreferenceWithScheduledMailAlertsOnly = await prisma.userPreference.findMany({ select: { scheduledMailAlerts: true } })
      * 
      */
     findMany<T extends UserPreferenceFindManyArgs>(args?: SelectSubset<T, UserPreferenceFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$UserPreferencePayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -16017,9 +16029,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many UserPreferences and only return the `deliveryLinkId`
-     * const userPreferenceWithDeliveryLinkIdOnly = await prisma.userPreference.createManyAndReturn({
-     *   select: { deliveryLinkId: true },
+     * // Create many UserPreferences and only return the `scheduledMailAlerts`
+     * const userPreferenceWithScheduledMailAlertsOnly = await prisma.userPreference.createManyAndReturn({
+     *   select: { scheduledMailAlerts: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -16108,9 +16120,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more UserPreferences and only return the `deliveryLinkId`
-     * const userPreferenceWithDeliveryLinkIdOnly = await prisma.userPreference.updateManyAndReturn({
-     *   select: { deliveryLinkId: true },
+     * // Update zero or more UserPreferences and only return the `scheduledMailAlerts`
+     * const userPreferenceWithScheduledMailAlertsOnly = await prisma.userPreference.updateManyAndReturn({
+     *   select: { scheduledMailAlerts: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -16313,6 +16325,7 @@ export namespace Prisma {
    * Fields of the UserPreference model
    */
   interface UserPreferenceFieldRefs {
+    readonly scheduledMailAlerts: FieldRef<"UserPreference", 'Boolean'>
     readonly deliveryLinkId: FieldRef<"UserPreference", 'String'>
     readonly recall: FieldRef<"UserPreference", 'Boolean'>
     readonly notify: FieldRef<"UserPreference", 'Boolean'>
@@ -53477,6 +53490,7 @@ export namespace Prisma {
 
 
   export const UserPreferenceScalarFieldEnum: {
+    scheduledMailAlerts: 'scheduledMailAlerts',
     deliveryLinkId: 'deliveryLinkId',
     recall: 'recall',
     notify: 'notify',
@@ -54791,6 +54805,7 @@ export namespace Prisma {
     AND?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
     OR?: UserPreferenceWhereInput[]
     NOT?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
+    scheduledMailAlerts?: BoolFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
     recall?: BoolFilter<"UserPreference"> | boolean
     notify?: BoolFilter<"UserPreference"> | boolean
@@ -54808,6 +54823,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceOrderByWithRelationInput = {
+    scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrderInput | SortOrder
     recall?: SortOrder
     notify?: SortOrder
@@ -54830,6 +54846,7 @@ export namespace Prisma {
     AND?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
     OR?: UserPreferenceWhereInput[]
     NOT?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
+    scheduledMailAlerts?: BoolFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
     recall?: BoolFilter<"UserPreference"> | boolean
     notify?: BoolFilter<"UserPreference"> | boolean
@@ -54845,6 +54862,7 @@ export namespace Prisma {
   }, "id" | "userId">
 
   export type UserPreferenceOrderByWithAggregationInput = {
+    scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrderInput | SortOrder
     recall?: SortOrder
     notify?: SortOrder
@@ -54869,6 +54887,7 @@ export namespace Prisma {
     AND?: UserPreferenceScalarWhereWithAggregatesInput | UserPreferenceScalarWhereWithAggregatesInput[]
     OR?: UserPreferenceScalarWhereWithAggregatesInput[]
     NOT?: UserPreferenceScalarWhereWithAggregatesInput | UserPreferenceScalarWhereWithAggregatesInput[]
+    scheduledMailAlerts?: BoolWithAggregatesFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
     recall?: BoolWithAggregatesFilter<"UserPreference"> | boolean
     notify?: BoolWithAggregatesFilter<"UserPreference"> | boolean
@@ -58040,6 +58059,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateInput = {
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
     notify?: boolean
@@ -58056,6 +58076,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedCreateInput = {
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
     notify?: boolean
@@ -58072,6 +58093,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateInput = {
+    scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
     notify?: BoolFieldUpdateOperationsInput | boolean
@@ -58088,6 +58110,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateInput = {
+    scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
     notify?: BoolFieldUpdateOperationsInput | boolean
@@ -58104,6 +58127,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateManyInput = {
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
     notify?: boolean
@@ -58120,6 +58144,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateManyMutationInput = {
+    scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
     notify?: BoolFieldUpdateOperationsInput | boolean
@@ -58135,6 +58160,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateManyInput = {
+    scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
     notify?: BoolFieldUpdateOperationsInput | boolean
@@ -61460,6 +61486,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountOrderByAggregateInput = {
+    scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
     notify?: SortOrder
@@ -61481,6 +61508,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxOrderByAggregateInput = {
+    scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
     notify?: SortOrder
@@ -61495,6 +61523,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinOrderByAggregateInput = {
+    scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
     notify?: SortOrder
@@ -65676,6 +65705,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateWithoutUserInput = {
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
     notify?: boolean
@@ -65691,6 +65721,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedCreateWithoutUserInput = {
+    scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
     notify?: boolean
@@ -66261,6 +66292,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateWithoutUserInput = {
+    scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
     notify?: BoolFieldUpdateOperationsInput | boolean
@@ -66276,6 +66308,7 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateWithoutUserInput = {
+    scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
     notify?: BoolFieldUpdateOperationsInput | boolean

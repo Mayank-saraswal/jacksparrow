@@ -46,4 +46,10 @@ await db.query(
     "utf8",
   ),
 );
+await db.query(
+  readFileSync(
+    "prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql",
+    "utf8",
+  ),
+);
 await db.end();

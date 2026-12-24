@@ -183,6 +183,7 @@ model PendingAction {
 }
 
 model UserPreference {
+  scheduledMailAlerts Boolean @default(false) @map("scheduled_mail_alerts")
   deliveryLinkId String? @map("delivery_link_id")
   recall Boolean @default(false)
   notify Boolean @default(true)

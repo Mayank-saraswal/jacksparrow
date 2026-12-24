@@ -220,6 +220,7 @@ exports.Prisma.PendingActionScalarFieldEnum = {
 };
 
 exports.Prisma.UserPreferenceScalarFieldEnum = {
+  scheduledMailAlerts: 'scheduledMailAlerts',
   deliveryLinkId: 'deliveryLinkId',
   recall: 'recall',
   notify: 'notify',

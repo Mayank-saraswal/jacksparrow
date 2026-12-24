@@ -8,6 +8,7 @@ for (const file of [
   "prisma/migrations/20261223000000_assistant/migration.sql",
   "prisma/migrations/20261223000100_delivery/migration.sql",
   "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
+  "prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -64,6 +65,28 @@ assert.deepEqual(
 );
 console.log(
   "Scheduled email rollback refused active recovery and preserved settled mail",
+);
+const undoAlerts = readFileSync(
+  "prisma/rollback-scheduled-mail-alerts.sql",
+  "utf8",
+);
+await db.exec(
+  "INSERT INTO user_preferences(id,user_id,scheduled_mail_alerts) VALUES ('pref','sender',true)",
+);
+await assert.rejects(
+  db.exec(undoAlerts),
+  /Preserve active scheduled mail preferences/,
+);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE user_preferences SET scheduled_mail_alerts=false WHERE id='pref'",
+);
+await db.exec(undoAlerts);
+assert.deepEqual((await db.query("SELECT id FROM user_preferences")).rows, [
+  { id: "pref" },
+]);
+console.log(
+  "Alert rollback refused active consent and preserved the preference row",
 );
 await db.exec(readFileSync("prisma/rollback-assistant.sql", "utf8"));
 assert.equal(
