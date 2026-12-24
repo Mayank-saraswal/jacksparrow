@@ -6,6 +6,12 @@ export function briefRequest(text: string) {
     .replace(/[.!?]$/, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
+  if (
+    /^(?:(?:prepare me for|brief me on) my next meeting today|(?:mujhe )?aaj ki (?:agli|next) meeting ka brief(?:ing)? (?:do|dikhao|batao))$/.test(
+      request,
+    )
+  )
+    return { gmail: false, calendar: "meeting" } as const;
   const en =
     /^(?:show|give) me today['’]s brief(?:ing)?(?: (with|without) (?:my )?(.+))?$/.exec(
       request,

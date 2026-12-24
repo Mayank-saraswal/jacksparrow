@@ -375,6 +375,10 @@ export async function turn(args: {
   const todayBrief = !attachment && briefRequest(text);
   if (todayBrief) {
     const now = new Date();
+    if (todayBrief.calendar === "meeting")
+      return reply(
+        (await briefSources(identity, now, todayBrief)).join("\n\n"),
+      );
     const brief = await readBrief(identity, now, "today");
     if (!brief) return reply("I couldn’t verify access to that workspace.");
     const summary = brief.body

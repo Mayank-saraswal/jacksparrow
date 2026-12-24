@@ -1,7 +1,12 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { endOfLocalDay, formatAgenda } from "@/lib/calendar-brief";
+import type { briefRequest } from "@/lib/brief-request";
+import {
+  endOfLocalDay,
+  formatAgenda,
+  formatMeeting,
+} from "@/lib/calendar-brief";
 import { cachedGmailPriorities } from "@/inngest/jobs/insight";
 import { getTenant } from "@/server/corsair";
 import { gateTools } from "./policy";
@@ -39,7 +44,7 @@ async function gmailSummary(userId: string, timeZone: string) {
 export async function briefSources(
   { userId, workspace, timeZone }: Identity,
   now: Date,
-  request: { gmail: boolean; calendar: boolean },
+  request: NonNullable<ReturnType<typeof briefRequest>>,
 ) {
   if (!request.gmail && !request.calendar) return [];
   if (workspace)
@@ -77,7 +82,9 @@ export async function briefSources(
               timeMax: until.toISOString(),
               timeZone,
             });
-            return formatAgenda(page, now, until, timeZone);
+            const format =
+              request.calendar === "meeting" ? formatMeeting : formatAgenda;
+            return format(page, now, until, timeZone);
           },
         }),
       }),

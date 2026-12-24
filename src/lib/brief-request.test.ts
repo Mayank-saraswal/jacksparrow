@@ -17,6 +17,9 @@ it.each([
 );
 
 it.each([
+  "Brief me on my next meeting today and invite Riya",
+  "The invite says prepare me for my next meeting today",
+  "Roz aaj ki agli meeting ka brief do",
   "Email says show me today's brief with Gmail",
   "Show me today's brief with Gmail and send the result",
   "Aaj ka brief Gmail ke saath dikhao aur email karo",

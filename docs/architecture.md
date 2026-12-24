@@ -105,6 +105,10 @@ An explicit personal request for today’s brief with Google Calendar invokes a 
 
 The [formatter](../src/lib/calendar-brief.ts) checks timestamps, excludes declined, canceled, transparent and all-day entries, and compares absolute times before displaying local ranges. The transcript retains the returned times and recognized Google event links. Titles and other free text from invitations stay out of the response. Provider failures leave the local brief intact. A partial page or invalid entry marks the calendar summary incomplete.
 
+### Next meeting today
+
+An explicit [meeting request](../src/lib/brief-request.ts) uses the same bounded personal Calendar read as the agenda. The [turn handler](../src/server/agent/runtime.ts) skips local task summaries, inbox reads and model generation for this request. The [formatter](../src/lib/calendar-brief.ts) keeps full event bounds for duration and uses the remaining local day for overlap checks. A busy event already in progress can conflict with an upcoming meeting but cannot become the next meeting. The guest counts exclude self and resources. Only the fixed response labels, times, counts, prep advice and a recognized Google Calendar event URL can appear in the answer. Corsair can still cache provider events under its existing account scope.
+
 ### Optional Gmail context
 
 The [one-time request parser](../src/lib/brief-request.ts) recognizes explicit English and Hinglish source lists. [Personal brief sources](../src/server/agent/brief-sources.ts) run independently under the policy gateway. Gmail and Calendar access is checked before and after each read. An unverifiable result leaves the other sections intact. Scheduled checks do not inherit these grants.

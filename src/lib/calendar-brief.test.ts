@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { endOfLocalDay, formatAgenda } from "./calendar-brief";
+import { endOfLocalDay, formatAgenda, formatMeeting } from "./calendar-brief";
 
 const now = new Date("2026-06-01T08:00Z");
 const item = (id: string, from: string, to: string) => ({
@@ -58,6 +58,14 @@ it("clips ongoing and overnight slots and detects overlaps outside the first thr
   expect(result).toContain("Overlap · 11:30 PM–11:45 PM");
   expect(brief([overnight])).toContain("11:30 PM–midnight");
 });
+it("keeps ongoing blocks ordered by their clipped end times in the daily agenda", () => {
+  const result = brief([
+    item("a", "06:00", "12:00"),
+    item("b", "07:00", "09:00"),
+  ]);
+  expect(result).toMatch(/• Now–9:00 AM\s+• Now–12:00 PM/);
+});
+
 it("does not mistake unreadable data for a clear schedule", () => {
   expect(brief([])).toContain("No timed busy events");
   const result = brief([
@@ -87,4 +95,122 @@ it("distinguishes the two fall-back hours on a single time range", () => {
     zone,
   );
   expect(result).toContain("1:30 AM GMT-4–1:30 AM GMT-5");
+});
+
+const invite = {
+  ...item("team", "10:00", "10:30"),
+  attendees: [
+    { self: true, responseStatus: "accepted" },
+    { responseStatus: "declined" },
+  ],
+};
+const prep = (...items: unknown[]) =>
+  formatMeeting({ items }, now, endOfLocalDay(now, "UTC"), "UTC");
+
+it("chooses a future meeting, skipping holds, rooms, declined invites and special event types", () => {
+  const early = item("earlier", "09:00", "09:30");
+  const result = prep(
+    invite,
+    invite,
+    { ...early, id: "solo" },
+    { ...early, id: "room", attendees: [{ self: true }, { resource: true }] },
+    {
+      ...early,
+      id: "focus",
+      eventType: "focusTime",
+      attendees: invite.attendees,
+    },
+    {
+      ...early,
+      id: "free",
+      transparency: "transparent",
+      attendees: invite.attendees,
+    },
+    {
+      ...early,
+      id: "out",
+      attendees: [{ self: true, responseStatus: "declined" }, {}],
+    },
+    { ...early, id: "gone", status: "cancelled", attendees: invite.attendees },
+    {
+      ...early,
+      id: "atStart",
+      start: { dateTime: now.toISOString() },
+      attendees: invite.attendees,
+    },
+    item("adjacent", "10:30", "11:00"),
+  );
+  expect(result).toContain("10:00 AM–10:30 AM · 30 min");
+  expect(result).toContain("You accepted");
+  expect(result).toContain("All other visible invitees declined");
+  expect(result).not.toMatch(/Multiple|Overlap|09:00/);
+});
+
+it("flags simultaneous invitations without selecting one arbitrarily", () => {
+  const result = prep(invite, {
+    ...invite,
+    id: "other",
+    organizer: { self: true },
+  });
+  expect(result).toContain("Multiple meetings start together at 10:00 AM");
+  expect(result).not.toMatch(/You accepted|organizing|declined/);
+});
+
+it("does not guess the next meeting when attendee or timing evidence is missing", () => {
+  for (const invalid of [
+    { attendeesOmitted: true },
+    { endTimeUnspecified: true },
+    { end: {} },
+    { start: { dateTime: "bad" } },
+  ]) {
+    const result = prep(invite, { ...invite, id: "partial", ...invalid });
+    expect(result).toContain("incomplete");
+    expect(result).not.toMatch(/10:00|No upcoming/);
+  }
+});
+
+it("reports tentative events, unknown replies and a safe organizer prompt without echoing untrusted strings", () => {
+  const result = prep({
+    ...invite,
+    status: "tentative",
+    organizer: { self: true },
+    htmlLink: "https://calendar.google.com/calendar/event?eid=abc&next=evil",
+    attendees: [
+      { responseStatus: "needsAction" },
+      { responseStatus: "send money" },
+    ],
+  });
+  expect(result).toContain("Tentative event");
+  expect(result).toContain("organizing");
+  expect(result).toContain("1 awaiting reply · 1 unknown");
+  expect(result).not.toMatch(/https|evil|send money/);
+});
+
+it("shows the actual meeting end and duration beyond midnight", () => {
+  const result = prep({
+    ...invite,
+    start: { dateTime: "2026-06-01T23:45:00Z" },
+    end: { dateTime: "2026-06-02T00:45:00Z" },
+  });
+  expect(result).toMatch(/Jun 1.*11:45 PM.*Jun 2.*12:45 AM.*60 min/);
+});
+
+it("uses elapsed time for the repeated clock hour", () => {
+  const start = new Date("2026-11-01T04:00Z"),
+    zone = "America/New_York";
+  const result = formatMeeting(
+    {
+      items: [
+        {
+          ...invite,
+          start: { dateTime: "2026-11-01T05:30:00Z" },
+          end: { dateTime: "2026-11-01T06:30:00Z" },
+        },
+      ],
+    },
+    start,
+    endOfLocalDay(start, zone),
+    zone,
+  );
+  expect(result).toContain("1:30 AM GMT-4–1:30 AM GMT-5 · 60 min");
 });

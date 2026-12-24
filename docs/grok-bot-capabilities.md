@@ -18,7 +18,7 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 | Keep track of changes while I am away | Reply watches, renewals, Greenhouse and Lever job changes, public GitHub stable releases and targeted Docs watches. Gmail has a bounded cached replay path. | Expose opt-in, event-specific Slack, issue and PR triggers with replay protection. Test duplicates, disconnections, edits, stale deliveries and tenant changes for each. |
 | Draft a reply, schedule a meeting, update a CRM or ticket | Existing registry covers corresponding proposals and scoped reads. Approval binds exact drafts. Gmail has a Sent receipt check. | Exercise real consent and revocation in isolated provider accounts. Add uncertain-outcome reconciliation per provider before expanding write permissions. |
 | Reuse a learned process | Explicit preferences, editable memory, summaries, source selection, time questions and narrow recurring tasks. | Introduce versioned user-owned procedures, input schemas, dry runs, read budgets and approval boundaries. Never promote a tool response to a standing instruction. |
-| Assemble a deck, compare flights, reconcile invoices or run analytics | Some source reads and summaries are possible. Slides is a reader. | No end-to-end deck authoring, travel inventory, expense ledger, ad controls or general purchasing. Start with a non-writing travel comparison and an evidence-backed meeting brief. Measure citation fidelity, incomplete inputs and unsupported claims. |
+| Assemble a deck, compare flights, reconcile invoices or run analytics | Some source reads and summaries are possible. Slides is a reader. | No end-to-end deck authoring, travel inventory, expense ledger, ad controls or general purchasing. [Next meeting prep](#next-meeting-prep) verifies scheduling and RSVP evidence. Prior conversations, open threads and a read-only travel comparison remain open. |
 | Observe a cloud computer or delegate to several persistent bots | The current runtime coordinates bounded tools and durable stages. | No general remote computer, browser takeover, shared login state or multi-bot delegation. These require isolation, explicit grants, audit trails, user takeover and separate cost limits. |
 
 ## Limits of the comparison
@@ -91,3 +91,19 @@ The [source parser tests](../src/lib/brief-request.test.ts) passed 12 examples. 
 | Scope and partial failure | Workspace requests withheld personal sources. If either app was disconnected, the other section and local commitments remained available. |
 
 The Gmail section reads a bounded, 14-day local projection. Missing syncs, stale provider state or absent priority scores can cause omissions. The links use the Gmail web session on the device. Live account switching and link navigation remain unverified. Recurring connector access, coordinated changes since acknowledgment and document evidence remain future work.
+
+## Next meeting prep
+
+On 24 December 2026 Firecrawl retrieved the [Grok Bot meeting prep example](https://docs.grok.com/grok-bot/use-cases), [Google Calendar event fields](https://developers.google.com/workspace/calendar/api/v3/reference/events) and [event listing rules](https://developers.google.com/workspace/calendar/api/v3/reference/events/list). Grok Bot describes participants, previous contact and open threads. Google documents that the lower time bound filters by event end. An event in progress may therefore be in the results. The installed Corsair Calendar plugin 0.1.4 supports expanded events, attendee flags and page tokens.
+
+Try “Prepare me for my next meeting today” or “Aaj ki agli meeting ka brief do” in personal chat. Hedwigs treats a future, timed, busy, regular event with at least one visible guest other than the user or a resource as a meeting. That rule is a product heuristic. A private invitation with hidden guests may be missed. A matching invitation can still be tentative. Recorded responses do not predict attendance.
+
+The two [chat integration tests](../tests/assistant.integration.ts) first reproduced the generic model fallback. After the change, eight selected integration scenarios passed with mocked services and a fresh local PostgreSQL database. All 30 [calendar](../src/lib/calendar-brief.test.ts) and [request parsing](../src/lib/brief-request.test.ts) cases passed.
+
+| Check | Observed result |
+|---|---|
+| Personal web chat and linked Telegram and WhatsApp | Each request read the primary calendar once. The same 10:30–11:15 AM Kolkata meeting, 45-minute duration, pending RSVP, two guest responses, event link and ten-minute overlap appeared. No model, mail search, send, draft or task was needed. |
+| Scope and privacy | The response excluded invitation instructions, descriptions, attendee addresses and meeting join links. Workspace and unconnected users made no calendar call. A disconnect during the read suppressed the result. |
+| Uncertainty | A partial page or omitted attendee list blocked a definitive answer. Simultaneous invitations produced a conflict notice. Midnight and the repeated daylight-saving hour preserved elapsed duration. |
+
+The lookup covers one page of up to 50 primary calendar entries, ending at the next local date. It cannot establish all conflicts, identify prior conversations or verify attendance. Physical devices, provider caching and link navigation remain untested. A useful next evaluation is matching an explicitly authorized earlier exchange without confusing two people with the same name.

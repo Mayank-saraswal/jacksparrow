@@ -16,6 +16,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 |---|---|
 | “Remind me every Monday at 5 PM to wrap up” | One calendar schedule anchored to the local time. Pause, resume or cancel from Automations. |
 | “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |
+| “Aaj ki agli meeting ka brief do” or “Prepare me for my next meeting today” | [Personal meeting prep](grok-bot-capabilities.md#next-meeting-prep) shows local time, duration, the first overlap, visible RSVP counts and a Calendar link when available. It leaves invitations unchanged. |
 | “Aaj ka brief Gmail aur Calendar ke saath dikhao” | Combine local commitments with Calendar and up to three [synced Gmail priorities](grok-bot-capabilities.md#gmail-priorities-in-a-personal-brief) for this turn. Personal chat only. |
 | “Aaj ka brief calendar ke saath dikhao” or “Show me today’s brief with Google Calendar” | Personal chat only. Check the next timed events and first overlap on the primary calendar once. [Scope and tests](grok-bot-capabilities.md#calendar-overlaps-in-a-personal-brief) |
 | “Aaj ka brief dikhao” or “Show me today’s brief” | Show open reviews and today’s remaining alerts in local time. This leaves schedules unchanged. |
