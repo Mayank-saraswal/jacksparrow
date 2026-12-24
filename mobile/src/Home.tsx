@@ -675,6 +675,8 @@ export function Home({
                             "https://docs.google.com/document/d/" +
                               t.scope.documentId,
                           t.scope.phrase && "Stop on “" + t.scope.phrase + "”",
+                          t.scope.source === "ashby" &&
+                            "Reads the public board daily and tracks only this job",
                           t.scope.company,
                           t.scope.jobId,
                           t.scope.cents

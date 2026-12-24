@@ -104,7 +104,12 @@ const nested = (path = []) =>
       name === "useQuery"
         ? () => ({ data: data[path.join(".")] })
         : name === "useMutation"
-          ? () => ({ mutate() {} })
+          ? () => ({
+              mutate(input) {
+                if (path.join(".") === "assistant.add")
+                  window.lastWatch = input.spec;
+              },
+            })
           : name === "useUtils"
             ? () => nested()
             : nested([...path, name]),

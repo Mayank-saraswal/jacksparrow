@@ -8,7 +8,7 @@ import { db } from "@/server/db";
 import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
 import { reminderTime } from "@/lib/reminder-time";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
-import { tomorrow, zone, publicRepoFromUrl } from "@/lib/goal";
+import { tomorrow, zone, publicRepoFromUrl, parseJobRequest } from "@/lib/goal";
 import {
   assertWithinLimit,
   incrementUsage,
@@ -408,6 +408,37 @@ export async function turn(args: {
       "I’ll check your open reviews and upcoming reminders every morning at 9 (" +
         brief.timeZone +
         "). I’ll only send a brief when the list changes. Manage it in Automations.",
+    );
+  }
+  const jobWatch = !attachment && parseJobRequest(text);
+  if (jobWatch) {
+    const { job, hinglish } = jobWatch;
+    if (!job)
+      return reply(
+        "Please paste one public job link from Greenhouse, Lever, Ashby or SmartRecruiters.",
+      );
+    const watch = await schedule(
+      identity,
+      {
+        kind: "opening",
+        goal: "Job opening at " + job.company,
+        ...job,
+      },
+      true,
+    );
+    if (watch.paused) return reply("This job watch is paused in Automations.");
+    if (watch.state !== "waiting_for_approval")
+      return reply("I’m already watching this opening in Automations.");
+    if (job.board === "ashby")
+      return reply(
+        hinglish
+          ? "Automations mein activate karo. Main roz Ashby ka public board padhunga aur sirf is job ke updates bataunga."
+          : "Activate in Automations. I’ll read the company’s public board on Ashby daily and track only this job.",
+      );
+    return reply(
+      hinglish
+        ? "Automations mein watch activate karo. Main roz check karunga aur job badalne ya hatne par bataunga."
+        : "Activate this watch in Automations. I’ll check daily and tell you when the opening changes or disappears.",
     );
   }
   const releaseWatch =

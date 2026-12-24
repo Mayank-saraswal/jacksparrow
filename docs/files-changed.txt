@@ -20,6 +20,7 @@ A	docs/screens/desktop-calendar.png
 A	docs/screens/desktop-chat.png
 A	docs/screens/desktop-document-watch.png
 A	docs/screens/desktop-examples.png
+A	docs/screens/desktop-job-watch.png
 A	docs/screens/desktop-landing.png
 A	docs/screens/desktop-planner.png
 A	docs/screens/expo-activity.png
@@ -33,6 +34,7 @@ A	docs/screens/mobile-chat-dark.png
 A	docs/screens/mobile-chat.png
 A	docs/screens/mobile-document-watch.png
 A	docs/screens/mobile-examples.png
+A	docs/screens/mobile-job-watch.png
 A	docs/screens/mobile-landing.png
 A	docs/screens/mobile-menu.png
 A	docs/screens/mobile-narrow-dark.png
@@ -179,6 +181,7 @@ A	src/lib/calendar-slot.ts
 A	src/lib/goal.ts
 M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
+A	src/lib/job-request.test.ts
 A	src/lib/landing-draft.ts
 A	src/lib/reminder-time.test.ts
 A	src/lib/reminder-time.ts
@@ -196,6 +199,7 @@ A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/context.ts
 M	src/server/agent/execute.ts
 A	src/server/agent/goals.ts
+A	src/server/agent/job-providers.ts
 M	src/server/agent/pending.ts
 A	src/server/agent/people-and-slides.ts
 A	src/server/agent/policy.ts

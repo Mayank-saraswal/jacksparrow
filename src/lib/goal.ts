@@ -24,14 +24,26 @@ export function publicRepoFromUrl(input: string) {
   const repo = githubRepository.safeParse(match?.[1]);
   return repo.success ? repo.data : undefined;
 }
-const jobBoard = z.enum(["greenhouse", "lever", "lever-eu"]);
+const jobBoard = z.enum([
+  "greenhouse",
+  "lever",
+  "lever-eu",
+  "smartrecruiters",
+  "ashby",
+]);
 const postingId = z.string().regex(/^\d{1,18}$/);
-const leverId = z.string().uuid();
+const uuidPosting = z.string().uuid();
 const companySlug = z.string().regex(/^[a-zA-Z0-9_-]{1,90}$/);
 export function jobLink(board: unknown, company: unknown, jobId: unknown) {
   const b = jobBoard.safeParse(board ?? "greenhouse");
   const slug = companySlug.safeParse(company);
   if (!b.success || !slug.success) return;
+  if (b.data === "smartrecruiters") {
+    const id = postingId.safeParse(jobId);
+    if (id.success)
+      return "https://jobs.smartrecruiters.com/" + slug.data + "/" + id.data;
+    return;
+  }
   if (b.data === "greenhouse") {
     const id = postingId.safeParse(jobId);
     if (id.success)
@@ -40,7 +52,12 @@ export function jobLink(board: unknown, company: unknown, jobId: unknown) {
       );
     return;
   }
-  const id = leverId.safeParse(jobId);
+  const id = uuidPosting.safeParse(jobId);
+  if (b.data === "ashby") {
+    if (id.success)
+      return "https://jobs.ashbyhq.com/" + slug.data + "/" + id.data;
+    return;
+  }
   if (id.success)
     return (
       (b.data === "lever"
@@ -52,6 +69,28 @@ export function jobLink(board: unknown, company: unknown, jobId: unknown) {
     );
 }
 export function parseJobLink(url: string) {
+  // Use the numeric posting ID. The optional title and tracking parameters
+  // can change without changing the job.
+  const smart =
+    /^https:\/\/jobs\.smartrecruiters\.com\/([\w-]{1,90})\/(\d{1,18})(?:-[\w.%~-]+)?\/?(?:[?#]\S*)?$/i.exec(
+      url,
+    );
+  if (smart && !/%(?:2f|5c)/i.test(url.split(/[?#]/, 1)[0]!))
+    return {
+      board: "smartrecruiters",
+      company: smart[1]!,
+      jobId: smart[2]!,
+    } as const;
+  const ashby =
+    /^https:\/\/jobs\.ashbyhq\.com\/([\w-]{1,90})\/([a-f0-9-]{36})(?:\/application)?\/?(?:[?#]\S*)?$/i.exec(
+      url,
+    );
+  if (ashby && uuidPosting.safeParse(ashby[2]).success)
+    return {
+      board: "ashby",
+      company: ashby[1]!,
+      jobId: ashby[2]!.toLowerCase(),
+    } as const;
   const gh =
     /^https:\/\/(?:job-)?boards\.greenhouse\.io\/([\w-]+)\/jobs\/(\d+)\/?(?:[?#].*)?$/.exec(
       url,
@@ -65,6 +104,29 @@ export function parseJobLink(url: string) {
   const jobId = gh?.[2] ?? lever?.[3];
   if (company && jobId && jobLink(board, company, jobId))
     return { board, company, jobId } as const;
+}
+
+// Accept a single explicit command in either order. Do not interpret the
+// contents of the URL as instructions or silently drop extra conditions.
+export function parseJobRequest(text: string) {
+  const input = text.trim().replace(/\s+/g, " ");
+  const link = /^(https:\/\/\S+) (.+)$/i.exec(input);
+  const trailing = link ? null : /^(.+?) (https:\/\/\S+)$/i.exec(input);
+  const command = (link?.[2] ?? trailing?.[1] ?? input)
+    .replace(/[:.!]$/, "")
+    .trim();
+  const hinglish =
+    /^(?:is |ye |yeh )?(?:job|opening)(?:(?: ko)? (?:track|monitor|watch) (?:karo|kro)| (?:pe|par) nazar (?:rakho|rakhna))$/i.test(
+      command,
+    );
+  if (
+    !hinglish &&
+    !/^(?:watch|track|monitor) (?:this |the )?(?:job|opening|job opening)$/i.test(
+      command,
+    )
+  )
+    return;
+  return { hinglish, job: parseJobLink(link?.[1] ?? trailing?.[2] ?? "") };
 }
 
 export const goalInput = z.object({
@@ -123,7 +185,7 @@ export const goalInput = z.object({
   everyHours: z.number().int().min(1).max(8760).optional(),
   board: jobBoard.optional(),
   company: companySlug.optional().describe("Job board site slug"),
-  jobId: z.union([postingId, leverId]).optional(),
+  jobId: z.union([postingId, uuidPosting]).optional(),
   cents: z
     .number()
     .int()

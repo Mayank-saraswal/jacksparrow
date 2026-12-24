@@ -97,7 +97,9 @@ export function NewWatch() {
             } else if (kind === "opening") {
               const job = parseJobLink(field("url"));
               if (!job)
-                return setError("Paste the full Greenhouse or Lever job link.");
+                return setError(
+                  "Paste the full Greenhouse, Lever, Ashby or SmartRecruiters job link.",
+                );
               Object.assign(spec, job);
             }
             add.mutate({
@@ -170,22 +172,36 @@ export function NewWatch() {
               </label>
             </div>
           ) : (
-            <label className="block space-y-1">
-              {kind === "release"
-                ? "Public GitHub repository link"
-                : kind === "document"
-                  ? "Google Doc link"
-                  : kind === "reply"
-                    ? "Gmail thread link"
-                    : "Greenhouse or Lever job link"}
+            <div className="space-y-1">
+              <label htmlFor="automation-source" className="block">
+                {kind === "release"
+                  ? "Public GitHub repository link"
+                  : kind === "document"
+                    ? "Google Doc link"
+                    : kind === "reply"
+                      ? "Gmail thread link"
+                      : "Public job link"}
+              </label>
               <Input
+                id="automation-source"
                 key={kind}
                 name="url"
                 type="url"
                 required
                 placeholder="https://…"
+                aria-describedby={
+                  kind === "opening" ? "job-link-help" : undefined
+                }
               />
-            </label>
+              {kind === "opening" && (
+                <span
+                  id="job-link-help"
+                  className="text-muted-foreground block text-xs"
+                >
+                  Greenhouse, Lever, Ashby or SmartRecruiters
+                </span>
+              )}
+            </div>
           )}
           {kind === "document" && (
             <label className="block space-y-1">
@@ -220,7 +236,7 @@ export function NewWatch() {
             {kind === "release"
               ? "I’ll check this public repository daily and notify you when a new stable release appears. "
               : kind === "opening"
-                ? "I’ll check daily and report changes until the listing closes. "
+                ? "I’ll check daily until the listing closes. For Ashby, I read the company’s public board and track only your job. "
                 : kind === "reply"
                   ? "I’ll stop after the first matching incoming Gmail reply. "
                   : ""}

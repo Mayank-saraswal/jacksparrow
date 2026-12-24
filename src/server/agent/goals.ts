@@ -87,7 +87,9 @@ export async function schedule(
     wakeAt = null;
   } else if (kind === "opening") {
     if (!jobLink(spec.board, company, jobId))
-      throw Error("Provide a Greenhouse or Lever job URL.");
+      throw Error(
+        "Provide a Greenhouse, Lever, Ashby or SmartRecruiters job URL.",
+      );
     source = spec.board ?? "greenhouse";
     spec.everyHours = 24;
     wakeAt = new Date(now);

@@ -306,7 +306,50 @@ try {
       .fill("https://mail.google.com/mail/u/0/#inbox/thread");
     await capture("automations");
     await page.getByRole("button", { name: "Job opening" }).click();
-    await page.getByLabel("Greenhouse or Lever job link").waitFor();
+    const jobInput = page.getByLabel("Public job link");
+    await page
+      .getByLabel("What should I track?")
+      .fill("Design role at Example");
+    const saveWatch = page.getByRole("button", { name: "Save automation" });
+    await jobInput.fill(
+      "https://jobs.smartrecruiters.com.invalid/Example/744000168168919",
+    );
+    await saveWatch.click();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Paste the full" })
+      .waitFor();
+    assert.equal(await page.evaluate(() => window.lastWatch), undefined);
+    await jobInput.fill(
+      "https://jobs.smartrecruiters.com/Example/744000168168919-senior-designer?ref=test",
+    );
+    await saveWatch.click();
+    assert.deepEqual(await page.evaluate(() => window.lastWatch), {
+      kind: "opening",
+      goal: "Design role at Example",
+      company: "Example",
+      board: "smartrecruiters",
+      jobId: "744000168168919",
+    });
+    await page
+      .getByText("Greenhouse, Lever, Ashby or SmartRecruiters", { exact: true })
+      .waitFor();
+    assert.equal(
+      await jobInput.getAttribute("aria-describedby"),
+      "job-link-help",
+    );
+    const ashbyId = "fcd2c915-12cb-4457-be19-1fcacb92fada";
+    await jobInput.fill("https://jobs.ashbyhq.com/Example/" + ashbyId);
+    await saveWatch.click();
+    assert.deepEqual(await page.evaluate(() => window.lastWatch), {
+      kind: "opening",
+      goal: "Design role at Example",
+      company: "Example",
+      board: "ashby",
+      jobId: ashbyId,
+    });
+    await jobInput.evaluate((input) => input.blur());
+    await capture("job-watch");
     await page.getByRole("button", { name: "Google Doc", exact: true }).click();
     await page.getByLabel("What should I track?").fill("Launch plan sign-off");
     await page

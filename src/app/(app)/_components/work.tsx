@@ -211,6 +211,9 @@ export function Work({ automations = false }: { automations?: boolean }) {
                       {t.scope.repository}
                     </a>
                   )}
+                  {t.kind === "opening" &&
+                    t.scope.board === "ashby" &&
+                    " · Reads the public board daily and tracks only this job. "}
                   {t.scope.company && (
                     <a
                       className="underline"

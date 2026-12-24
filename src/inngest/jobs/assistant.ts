@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { runApproved } from "@/server/agent/approval";
+import {
+  ashbyUpdate,
+  smartRecruitersUpdate,
+  readPosting,
+} from "@/server/agent/job-providers";
 import { checkRelease } from "@/server/agent/releases";
 import { readDocument } from "@/server/agent/workspace-readers";
 import { getTenant } from "@/server/corsair";
@@ -79,19 +84,31 @@ async function checkOpening(task: AssistantTask) {
   const { board = "greenhouse", company, jobId } = goalInput.parse(task.scope);
   const link = jobLink(board, company, jobId);
   if (!link || !company || !jobId) throw Error("Incomplete scope");
-  const url =
-    board === "greenhouse"
-      ? "https://boards-api.greenhouse.io/v1/boards/" +
-        company +
-        "/jobs/" +
-        jobId
-      : (board === "lever"
-          ? "https://api.lever.co/v0/postings/"
-          : "https://api.eu.lever.co/v0/postings/") +
-        company +
-        "/" +
-        jobId +
-        "?mode=json";
+  const url = {
+    smartrecruiters:
+      "https://api.smartrecruiters.com/v1/companies/" +
+      company +
+      "/postings/" +
+      jobId,
+    ashby: "https://api.ashbyhq.com/posting-api/job-board/" + company,
+    greenhouse:
+      "https://boards-api.greenhouse.io/v1/boards/" +
+      company +
+      "/jobs/" +
+      jobId,
+    lever:
+      "https://api.lever.co/v0/postings/" +
+      company +
+      "/" +
+      jobId +
+      "?mode=json",
+    "lever-eu":
+      "https://api.eu.lever.co/v0/postings/" +
+      company +
+      "/" +
+      jobId +
+      "?mode=json",
+  }[board];
   const res = await fetch(url, {
     cache: "no-store",
     redirect: "error",
@@ -100,8 +117,9 @@ async function checkOpening(task: AssistantTask) {
     throw new TemporaryReadFailure();
   });
   const baseline = (task.scope as Record<string, string>).baseline;
-  if (res.status === 404)
+  if (res.status === 404 && board !== "ashby")
     return {
+      baseline,
       message: baseline
         ? "This opening is no longer listed. " + link
         : "I couldn’t locate this opening. Check its URL.",
@@ -109,7 +127,10 @@ async function checkOpening(task: AssistantTask) {
     };
   if (res.status === 429 || res.status >= 500) throw new TemporaryReadFailure();
   if (!res.ok) throw Error("Provider unavailable");
-  const data: unknown = await res.json();
+  const data: unknown = await readPosting(res);
+  const expected = { company, jobId, link, goal: task.goal, baseline };
+  if (board === "ashby") return ashbyUpdate(data, expected);
+  if (board === "smartrecruiters") return smartRecruitersUpdate(data, expected);
   const item =
     board === "greenhouse"
       ? z

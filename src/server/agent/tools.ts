@@ -120,7 +120,7 @@ export function buildAgentTools(
     ...workspaceReaders(tenant, request),
     proposeGoal: tool({
       description:
-        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, a daily public GitHub release watch, or a job monitor for an explicit Greenhouse, Lever or EU Lever link. The user activates it in Automations.",
+        "Propose a 9 am daily briefing of open reviews and reminders, a reminder, monthly subscription, Gmail reply watch, daily Google Doc text change or phrase watch for an explicit document link, a daily public GitHub release watch, or a job monitor for an explicit Greenhouse, Lever (US or EU), Ashby or SmartRecruiters link. The user activates it in Automations.",
       inputSchema: goalInput,
       execute: async (args) => {
         if (proposed) return "One proposal per turn.";
@@ -135,7 +135,7 @@ export function buildAgentTools(
               );
             })
           )
-            return "Ask for the full Greenhouse or Lever job link.";
+            return "Ask for the full Greenhouse, Lever, Ashby or SmartRecruiters job link.";
         }
         if (
           args.kind === "document" &&
