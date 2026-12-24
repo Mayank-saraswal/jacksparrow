@@ -42,6 +42,7 @@ export const registry = {
   getThread: mail,
   listEvents: policy("googlecalendar"),
   calendarBrief: policy("googlecalendar"),
+  gmailBrief: policy("gmail"),
   summarizeThread: mail,
   searchSemantic: policy("gmail"),
   sendEmail: policy("gmail", true),
@@ -106,7 +107,7 @@ export function gateTools(
           return { error: "stopped" };
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          let calendarAccount: string | undefined;
+          let binding: { plugin: string; key: string } | undefined;
           if (rule.scope === "organization")
             await db.membership.findFirstOrThrow({
               where: { userId, orgId: orgId! },
@@ -135,7 +136,8 @@ export function gateTools(
               rule.scope === "organization" ? "org:" + orgId : userId,
               plugin,
             );
-            if (plugin === "googlecalendar") calendarAccount = current;
+            if (plugin === "googlecalendar" || name === "gmailBrief")
+              binding = { plugin, key: current };
             if (accounts && current !== accounts[plugin])
               return { error: "Authorization changed" };
           }
@@ -149,8 +151,8 @@ export function gateTools(
             }),
           ]);
           if (
-            calendarAccount &&
-            calendarAccount !== (await accountKey(userId, "googlecalendar"))
+            binding &&
+            binding.key !== (await accountKey(userId, binding.plugin))
           )
             return { error: "Authorization changed" };
           const raw = JSON.stringify(result);

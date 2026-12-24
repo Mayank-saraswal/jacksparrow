@@ -2,6 +2,7 @@ import "server-only";
 import { accountKey } from "@/server/agent/binding";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { db } from "@/server/db";
+import { Prisma } from "../../../generated/prisma";
 
 // Read the existing sync/triage projection. Reclassifying every message in
 // another worker would duplicate both spend and exposure of message bodies.
@@ -15,6 +16,41 @@ export type InboxInsight = {
   timestamp: Date;
 };
 
+// Activity and one-time briefs share owner, freshness, dismissal and thread checks.
+const visible = (userId: string) => Prisma.sql`
+ FROM priority_scores p
+ JOIN sync_items s ON s.user_id=p.user_id AND s.thread_id=p.thread_id AND s.corsair_entity_id=p.corsair_entity_id
+ JOIN corsair_entities e ON e.id=s.corsair_entity_id
+ JOIN corsair_accounts a ON e.account_id=a.id AND a.tenant_id=s.user_id
+ JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
+ WHERE s.user_id=${userId} AND s.org_id IS NULL AND s.shared_inbox_id IS NULL
+   AND s.type='email' AND s.unread AND p.label IN ('urgent','important')
+   AND s.timestamp BETWEEN NOW() - interval '14 days' AND NOW()
+   AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.id='insight-dismiss-' || s.id
+     AND l.actor_user_id=s.user_id AND l.action='insight.dismissed')
+   AND NOT EXISTS (SELECT 1 FROM sync_items newer WHERE newer.user_id=s.user_id
+       AND newer.type='email' AND newer.thread_id=s.thread_id AND newer.timestamp>s.timestamp)
+`;
+const rank = Prisma.sql`ORDER BY (p.label='urgent') DESC, s.timestamp DESC, s.id DESC`;
+
+// The caller gates Gmail access before and after this bounded metadata read.
+// In particular s.title can contain a snippet when a subject was missing.
+export async function cachedGmailPriorities(userId: string) {
+  return db.$queryRaw<
+    (Pick<InboxInsight, "threadId" | "label" | "timestamp"> & {
+      manual: boolean;
+    })[]
+  >`
+ SELECT s.thread_id AS "threadId", p.label, s.timestamp, p.source='manual' AS manual
+ ${visible(userId)}
+   AND e.entity_type='messages' AND e.data->>'threadId'=s.thread_id
+   AND s.thread_id ~ '^[A-Za-z0-9_-]{1,160}$'
+   AND e.data->'labelIds' @> '["INBOX","UNREAD"]'::jsonb
+   AND NOT (e.data->'labelIds' ?| array['SENT','SPAM','TRASH','DRAFT'])
+ ${rank}
+ LIMIT 4`;
+}
+
 export async function inboxInsights(
   userId: string,
   filters: { thread?: string; item?: string; limit: number },
@@ -27,21 +63,10 @@ export async function inboxInsights(
  SELECT s.id, s.thread_id AS "threadId", left(s.title,180) AS title,
      left(coalesce(nullif(s.from_name,''),s.from_email,'Gmail'),100) AS sender,
      p.label, left(p.reason,240) AS reason, s.timestamp
- FROM priority_scores p
- JOIN sync_items s ON s.user_id=p.user_id AND s.thread_id=p.thread_id AND s.corsair_entity_id=p.corsair_entity_id
- JOIN corsair_entities e ON e.id=s.corsair_entity_id
- JOIN corsair_accounts a ON e.account_id=a.id AND a.tenant_id=s.user_id
- JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
- WHERE s.user_id=${userId} AND s.org_id IS NULL AND s.shared_inbox_id IS NULL
-   AND s.type='email' AND s.unread AND p.label IN ('urgent','important')
-   AND s.timestamp BETWEEN NOW() - interval '14 days' AND NOW()
+ ${visible(userId)}
    AND (${filters.thread ?? null}::text IS NULL OR s.thread_id=${filters.thread ?? null})
    AND (${filters.item ?? null}::text IS NULL OR s.id=${filters.item ?? null})
-   AND NOT EXISTS (SELECT 1 FROM audit_logs l WHERE l.id='insight-dismiss-' || s.id
-     AND l.actor_user_id=s.user_id AND l.action='insight.dismissed')
-   AND NOT EXISTS (SELECT 1 FROM sync_items newer WHERE newer.user_id=s.user_id
-       AND newer.type='email' AND newer.thread_id=s.thread_id AND newer.timestamp>s.timestamp)
- ORDER BY (p.label='urgent') DESC, s.timestamp DESC, s.id DESC
+ ${rank}
  LIMIT ${filters.limit}`;
   if (
     rows.length &&

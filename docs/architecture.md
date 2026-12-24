@@ -101,6 +101,12 @@ The [briefing reader](../src/server/agent/briefing.ts) rechecks workspace member
 
 ### Optional calendar context
 
-An explicit personal request for today’s brief with Google Calendar invokes a [read-only tool](../src/server/agent/calendar-brief.ts) through the existing policy gateway. The server fixes the primary calendar, the interval from now to the next local date and a single page of up to 50 expanded events. Calendar reads check the account fingerprint before and after the provider call. A disconnect or changed binding discards the result. The ordinary and scheduled paths have no calendar grant.
+An explicit personal request for today’s brief with Google Calendar invokes a [read-only tool](../src/server/agent/brief-sources.ts) through the existing policy gateway. The server fixes the primary calendar, the interval from now to the next local date and a single page of up to 50 expanded events. Calendar reads check the account fingerprint before and after the provider call. A disconnect or changed binding discards the result. The ordinary and scheduled paths have no calendar grant.
 
 The [formatter](../src/lib/calendar-brief.ts) checks timestamps, excludes declined, canceled, transparent and all-day entries, and compares absolute times before displaying local ranges. The transcript retains the returned times and recognized Google event links. Titles and other free text from invitations stay out of the response. Provider failures leave the local brief intact. A partial page or invalid entry marks the calendar summary incomplete.
+
+### Optional Gmail context
+
+The [one-time request parser](../src/lib/brief-request.ts) recognizes explicit English and Hinglish source lists. [Personal brief sources](../src/server/agent/brief-sources.ts) run independently under the policy gateway. Gmail and Calendar access is checked before and after each read. An unverifiable result leaves the other sections intact. Scheduled checks do not inherit these grants.
+
+The Gmail section reuses [Activity’s scoped priority query](../src/inngest/jobs/insight.ts) with additional message filters. Both the sync record and the Gmail entity must identify the same unread personal inbox message. Sent, draft, spam and trash labels disqualify it. Up to four rows are read to display three ranked links and detect overflow. Only the thread ID, timestamp, priority and whether it was set manually are selected. The chat transcript retains links and priority metadata. This read does not fetch mail bodies, change labels or run a classifier.

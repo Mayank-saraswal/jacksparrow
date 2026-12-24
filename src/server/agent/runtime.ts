@@ -16,7 +16,8 @@ import {
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
 import { readBrief } from "./briefing";
-import { calendarBrief } from "./calendar-brief";
+import { briefSources } from "./brief-sources";
+import { briefRequest } from "@/lib/brief-request";
 import { rememberCommand } from "./recall";
 import { contextFor, saveAnswer } from "./context";
 import {
@@ -371,11 +372,7 @@ export async function turn(args: {
     )
   )
     return reply(await attention(identity));
-  const todayBrief =
-    !attachment &&
-    /^(?:(?:show|give) me today['’]s brief(?:ing)?(?: with (?:my )?(?:google )?calendar)?|(?:mujhe )?aaj ka brief(?:ing)?(?: (?:google )?calendar ke saa?th)?(?: dikhao| batao)?)[.!?]?$/i.test(
-      text,
-    );
+  const todayBrief = !attachment && briefRequest(text);
   if (todayBrief) {
     const now = new Date();
     const brief = await readBrief(identity, now, "today");
@@ -383,8 +380,8 @@ export async function turn(args: {
     const summary = brief.body
       ? "Open reviews and today’s remaining alerts\n\n" + brief.body
       : "No open reviews or remaining alerts today (" + timeZone + ").";
-    if (!/calendar/i.test(text)) return reply(summary);
-    return reply(summary + "\n\n" + (await calendarBrief(identity, now)));
+    const sections = await briefSources(identity, now, todayBrief);
+    return reply([summary, ...sections].join("\n\n"));
   }
   if (
     !attachment &&
