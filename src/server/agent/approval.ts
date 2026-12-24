@@ -3,6 +3,7 @@ import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
 import { actionBinding } from "./binding";
+import { bookingBlocker } from "./calendar-conflict";
 import {
   executePendingAction,
   summarizePendingAction,
@@ -161,7 +162,7 @@ export async function decide(
   };
 }
 
-// The provider may only run after this transaction commits. A worker crash
+// A provider write may only run after this transaction commits. A worker crash
 // after the claim leaves a visible uncertain outcome, never a second send.
 export async function runApproved(taskId: string, userId: string) {
   const action = await db.pendingAction.findFirst({
@@ -169,17 +170,30 @@ export async function runApproved(taskId: string, userId: string) {
   });
   if (!action) return "skipped";
   const { id, kind } = action;
+  // A slow, read-only availability check stays outside the write claim.
+  // Cancellation can still win. Revalidate all accounts and expiry afterwards.
+  const blocked =
+    kind === "create_event" &&
+    action.binding &&
+    action.expiresAt &&
+    action.expiresAt > new Date()
+      ? await bookingBlocker(userId, action.draftPayload, action.binding)
+      : null;
   const binding = await actionBinding(userId, kind, action.draftPayload).catch(
     () => null,
   );
   const now = new Date();
-  const valid = Boolean(
+  const authorized = Boolean(
     binding &&
     binding === action.binding &&
     action.expiresAt &&
     action.expiresAt > now,
   );
-  const stale = "Approval expired or access changed. Draft again.";
+  const valid = authorized && !blocked;
+  const reason =
+    authorized && blocked
+      ? blocked
+      : "Approval expired or access changed. Draft again.";
   const claimed = await db.$transaction(async (tx) => {
     const result = await tx.assistantTask.updateMany({
       where: {
@@ -192,7 +206,7 @@ export async function runApproved(taskId: string, userId: string) {
       },
       data: {
         state: valid ? "verifying" : "failed",
-        result: valid ? null : stale,
+        result: valid ? null : reason,
         attempts: { increment: 1 },
         version: { increment: 1 },
         wakeAt: null,
@@ -203,11 +217,19 @@ export async function runApproved(taskId: string, userId: string) {
       where: { id, userId, status: "approved" },
       data: valid
         ? { status: "executing", claimedAt: now }
-        : { status: "expired", resolvedAt: now, outcome: stale },
+        : {
+            status: authorized ? "blocked" : "expired",
+            resolvedAt: now,
+            outcome: reason,
+          },
     });
     if (!valid) {
       await tx.assistantEvent.create({
-        data: { taskId, key: "revoked", message: stale },
+        data: {
+          taskId,
+          key: authorized ? "blocked" : "revoked",
+          message: reason,
+        },
       });
       return false;
     }

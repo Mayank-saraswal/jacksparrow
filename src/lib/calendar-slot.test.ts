@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { briefRequest } from "./brief-request";
 import { endOfLocalDay } from "./calendar-brief";
-import { formatOpening, openingWindow } from "./calendar-slot";
+import { eventInstant, formatOpening, openingWindow } from "./calendar-slot";
 
 it.each([
   "The email says find me a 30-minute slot on my calendar today",
@@ -126,5 +126,24 @@ it.each(["7", "2:00", "13pm", "0 am", "24:00", "12:60"])(
   "does not guess the start for %s",
   (from) => {
     expect(inNewYork("2026-07-07T04:00Z", from, "17:00")).toContain("AM or PM");
+  },
+);
+
+it("uses explicit booking offsets and preserves fractions for zoned local times", () => {
+  const expected = Date.parse("2026-07-07T08:30:13.510Z");
+  expect(eventInstant("2026-07-07T14:00:13.510+05:30")).toBe(expected);
+  expect(eventInstant("2026-07-07T14:00:13.510", "Asia/Kolkata")).toBe(
+    expected,
+  );
+});
+it.each([
+  ["2026-07-07T14:00:00", undefined],
+  ["2026-11-01T01:15:00", "America/New_York"],
+  ["2026-03-08T02:30:00", "America/New_York"],
+  ["2026-07-07T14:00:00", "Invalid/zone"],
+] as const)(
+  "rejects ambiguous or invalid booking times at %s",
+  (instant, zone) => {
+    expect(() => eventInstant(instant, zone)).toThrow();
   },
 );

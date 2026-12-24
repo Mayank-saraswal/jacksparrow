@@ -35,6 +35,8 @@ const fake = vi.hoisted(() => {
     checkLimit: vi.fn(),
     calendar: vi.fn(),
     freeBusy: vi.fn(),
+    insertEvent: vi.fn(),
+    insertMeet: vi.fn(),
     calendarConnected: true,
     contacts: vi.fn(),
     deck: vi.fn(),
@@ -48,6 +50,9 @@ const fake = vi.hoisted(() => {
     stream: vi.fn(),
   };
 });
+vi.mock("@/server/calendar/google-event", () => ({
+  createGoogleCalendarEvent: fake.insertMeet,
+}));
 vi.mock("@/server/channels/dispatch", () => ({ sendChannelText: fake.notify }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/env", () => ({
@@ -64,7 +69,7 @@ vi.mock("@/server/corsair", () => ({
   getTenant: () => ({
     googlecalendar: {
       api: {
-        events: { getMany: fake.calendar },
+        events: { getMany: fake.calendar, create: fake.insertEvent },
         calendar: { getAvailability: fake.freeBusy },
       },
     },
@@ -2843,6 +2848,215 @@ it("clarifies unclear hours and skips FreeBusy for impossible or elapsed windows
     expect(fake.stream).toHaveBeenCalledTimes(before);
   } finally {
     vi.useRealTimers();
+    fake.freeBusy.mockReset();
+  }
+});
+
+const bookingDate = new Date(Date.now() + 86_400_000)
+  .toISOString()
+  .slice(0, 10);
+const meetingDraft = {
+  summary: "Project check-in",
+  start: bookingDate + "T14:00:00+05:30",
+  end: bookingDate + "T14:30:00+05:30",
+  attendees: ["guest@example.test"],
+  timeZone,
+};
+const bookingSlot = {
+  ...freeDay,
+  timeMin: new Date(meetingDraft.start).toISOString(),
+  timeMax: new Date(meetingDraft.end).toISOString(),
+};
+async function queuedBooking(
+  payload: typeof meetingDraft & { meetingProvider?: "meet" } = meetingDraft,
+) {
+  const action = await propose({
+    data: {
+      userId,
+      channel: "web",
+      kind: "create_event",
+      status: "pending",
+      draftPayload: payload,
+    },
+  });
+  await pending.approve({ id: action.id });
+  return { id: action.id, taskId: action.taskId! };
+}
+
+it("blocks an approved booking if the slot has filled since the suggestion", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(bookingDate + "T08:00:00Z"));
+    fake.freeBusy.mockResolvedValueOnce(bookingSlot);
+    const suggestion = await (
+      await chat(slotPrompt + " between 2 PM and 2:30 PM")
+    ).text();
+    expect(suggestion).toContain("2:00 PM–2:30 PM");
+    fake.insertEvent.mockResolvedValue({ id: "unexpected" });
+    const { id, taskId } = await queuedBooking();
+    expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+    fake.freeBusy.mockResolvedValue({
+      ...bookingSlot,
+      calendars: {
+        primary: {
+          busy: [
+            {
+              start: bookingDate + "T08:29:00Z",
+              end: bookingDate + "T08:31:00Z",
+            },
+          ],
+        },
+      },
+    });
+    await db.$disconnect();
+    await runDue(taskId, userId);
+    await runDue(taskId, userId);
+    expect(fake.insertEvent).not.toHaveBeenCalled();
+    expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+    const task = await get(taskId);
+    expect(task.state).toBe("failed");
+    expect(task.result).toMatch(/busy/i);
+    expect(task.events.map((e) => e.message)).toEqual([task.result]);
+    expect(
+      await db.pendingAction.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({
+      outcome: task.result,
+      status: "blocked",
+      claimedAt: null,
+    });
+  } finally {
+    vi.useRealTimers();
+    fake.insertEvent.mockReset();
+    fake.freeBusy.mockReset();
+  }
+});
+
+it("checks only the approved booking interval and writes once under racing wakes", async () => {
+  try {
+    fake.insertEvent.mockResolvedValue({ id: "accepted" });
+    fake.freeBusy.mockResolvedValue({
+      ...bookingSlot,
+      calendars: {
+        primary: {
+          busy: [
+            { start: bookingDate + "T08:00:00Z", end: bookingSlot.timeMin },
+            { start: bookingSlot.timeMax, end: bookingDate + "T10:00:00Z" },
+          ],
+        },
+      },
+    });
+    const { taskId } = await queuedBooking();
+    await runDue(taskId, other);
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    await Promise.all([runDue(taskId, userId), runDue(taskId, userId)]);
+    expect(fake.freeBusy).toHaveBeenCalledWith({
+      timeMin: bookingSlot.timeMin,
+      timeMax: bookingSlot.timeMax,
+      items: [{ id: "primary" }],
+      timeZone: "UTC",
+    });
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+    expect(fake.insertEvent.mock.calls[0]?.[0]).toMatchObject({
+      calendarId: "primary",
+      sendUpdates: "all",
+      event: {
+        start: { dateTime: meetingDraft.start, timeZone },
+        end: { dateTime: meetingDraft.end, timeZone },
+        attendees: [{ email: "guest@example.test" }],
+      },
+    });
+    expect((await get(taskId)).state).toBe("completed");
+  } finally {
+    fake.insertEvent.mockReset();
+    fake.freeBusy.mockReset();
+  }
+});
+
+it("keeps the booking revision immutable and honors cancellation during the read", async () => {
+  try {
+    const { id, taskId } = await queuedBooking();
+    await expect(
+      db.pendingAction.update({
+        where: { id },
+        data: {
+          draftPayload: {
+            ...meetingDraft,
+            attendees: ["different@example.test"],
+          },
+        },
+      }),
+    ).rejects.toThrow("Create a new approval revision");
+    fake.freeBusy.mockImplementationOnce(async () => {
+      const task = await get(taskId);
+      await api.change({ id: taskId, version: task.version, action: "cancel" });
+      return bookingSlot;
+    });
+    await runDue(taskId, userId);
+    expect((await get(taskId)).state).toBe("canceled");
+    expect(fake.insertEvent).not.toHaveBeenCalled();
+  } finally {
+    fake.insertEvent.mockReset();
+    fake.freeBusy.mockReset();
+  }
+});
+
+it("withholds a Meet booking for incomplete availability, failed reads or revoked permission", async () => {
+  try {
+    fake.freeBusy
+      .mockResolvedValueOnce({ ...bookingSlot, timeMax: bookingSlot.timeMin })
+      .mockResolvedValueOnce({
+        ...bookingSlot,
+        calendars: {
+          primary: { busy: [], errors: [{ reason: "private failure" }] },
+        },
+      })
+      .mockRejectedValueOnce(Error("private timeout"))
+      .mockImplementationOnce(async () => {
+        fake.calendarConnected = false;
+        return bookingSlot;
+      });
+    for (let i = 0; i < 4; i++) {
+      const { taskId } = await queuedBooking({
+        ...meetingDraft,
+        meetingProvider: "meet",
+      });
+      await runDue(taskId, userId);
+      const task = await get(taskId);
+      expect(task.state).toBe("failed");
+      expect(task.result).toMatch(
+        i === 3 ? /access changed/ : /Nothing booked/,
+      );
+      expect(task.result).not.toMatch(/private|uncertain/);
+    }
+    expect(fake.insertMeet).not.toHaveBeenCalled();
+    expect(fake.freeBusy).toHaveBeenCalledTimes(4);
+  } finally {
+    fake.calendarConnected = true;
+    fake.insertMeet.mockReset();
+    fake.freeBusy.mockReset();
+  }
+});
+
+it("keeps booking writes with missing receipts or timeouts uncertain without replay", async () => {
+  try {
+    fake.freeBusy.mockResolvedValue(bookingSlot);
+    fake.insertEvent
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(Error("timeout"));
+    for (let i = 0; i < 2; i++) {
+      const { taskId } = await queuedBooking({
+        ...meetingDraft,
+        start: bookingDate + "T14:00:00",
+        end: bookingDate + "T14:30:00",
+      });
+      await runDue(taskId, userId);
+      await runDue(taskId, userId);
+      expect((await get(taskId)).result).toMatch(/uncertain/);
+    }
+    expect(fake.insertEvent).toHaveBeenCalledTimes(2);
+    expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+  } finally {
+    fake.insertEvent.mockReset();
     fake.freeBusy.mockReset();
   }
 });

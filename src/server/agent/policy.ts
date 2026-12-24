@@ -42,6 +42,7 @@ export const registry = {
   getThread: mail,
   listEvents: policy("googlecalendar"),
   calendarBrief: policy("googlecalendar"),
+  calendarConflict: policy("googlecalendar"),
   gmailBrief: policy("gmail"),
   summarizeThread: mail,
   searchSemantic: policy("gmail"),

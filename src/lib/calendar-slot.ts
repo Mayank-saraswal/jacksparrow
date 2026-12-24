@@ -44,14 +44,12 @@ function clockMinutes(text: string) {
 
 // Reconstruct each wall time with the offsets on both sides of today.
 // Round-tripping rules out missing times. Two matches mean the hour repeats.
-function localClock(now: Date, timeZone: string) {
+function localClock(date: number, timeZone: string) {
   const wall = (ms: number) => {
     const p = localParts(new Date(ms), timeZone);
     return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
   };
-  const today = localParts(now, timeZone);
-  const date = Date.UTC(today.year, today.month - 1, today.day);
-  const anchor = Math.floor(+now / minute) * minute;
+  const anchor = date + 12 * 60 * minute;
   const offsets = new Set(
     [-1, 0, 1].map((day) => {
       const ms = anchor + day * 1440 * minute;
@@ -65,6 +63,30 @@ function localClock(now: Date, timeZone: string) {
       .filter((ms) => wall(ms) === local);
     return matches.length === 1 ? matches[0] : undefined;
   };
+}
+
+// Google also allows wall-clock datetimes with a separate time zone.
+// Only accept a single, unambiguous instant for either endpoint.
+export function eventInstant(value: string, timeZone?: string) {
+  const absolute = instant.safeParse(value);
+  if (absolute.success) return absolute.data;
+  if (!timeZone) throw Error("Missing time zone");
+  const wall = instant.parse(value + "Z");
+  const date = new Date(wall).setUTCHours(0, 0, 0, 0);
+  const elapsed = wall - date;
+  const at = localClock(date, timeZone)(Math.floor(elapsed / minute));
+  if (at === undefined) throw Error("Ambiguous event time");
+  return at + (elapsed % minute);
+}
+
+export function checkedBusyTimes(raw: unknown, window: CalendarWindow) {
+  const { calendars, timeMin, timeMax } = availability.parse(raw);
+  if (
+    timeMin !== Date.parse(window.timeMin) ||
+    timeMax !== Date.parse(window.timeMax)
+  )
+    throw Error("Calendar window changed");
+  return calendars.primary.busy;
 }
 
 type OpeningRequest = {
@@ -95,7 +117,11 @@ export function openingWindow(
       return hinglish
         ? "Aaj ka end time start ke baad hona chahiye."
         : "Please choose an end after the start, both today.";
-    const resolve = localClock(now, timeZone);
+    const today = localParts(now, timeZone);
+    const resolve = localClock(
+      Date.UTC(today.year, today.month - 1, today.day),
+      timeZone,
+    );
     const lower = resolve(from),
       upper = resolve(to);
     if (lower === undefined || upper === undefined)
@@ -126,20 +152,17 @@ export function formatOpening(
   { minutes, hinglish, hours }: OpeningRequest,
   now: number,
 ) {
-  const { calendars, timeMin, timeMax } = availability.parse(raw);
-  if (
-    timeMin !== Date.parse(window.timeMin) ||
-    timeMax !== Date.parse(window.timeMax) ||
-    (!hours && now < timeMin) ||
-    now >= timeMax
-  )
+  const intervals = checkedBusyTimes(raw, window);
+  const timeMin = Date.parse(window.timeMin),
+    timeMax = Date.parse(window.timeMax);
+  if ((!hours && now < timeMin) || now >= timeMax)
     throw Error("Calendar window changed");
 
   // Use elapsed minutes and [start, end) intervals, even across clock changes.
   // Moving only forward handles nested, overlapping and duplicated blocks.
   const length = minutes * minute;
   let start = ceilMinute(Math.max(now, timeMin));
-  for (const busy of calendars.primary.busy.sort((a, b) => a.start - b.start)) {
+  for (const busy of intervals.sort((a, b) => a.start - b.start)) {
     if (start + length <= busy.start) break;
     start = Math.max(start, ceilMinute(busy.end));
   }

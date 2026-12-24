@@ -320,7 +320,7 @@ export function buildAgentTools(
 
     createEvent: tool({
       description:
-        "Draft a calendar event (ISO start/end) and invite attendees (e.g. a client). Set meetingProvider to add a video link: 'meet' (Google Meet — default for Google users, link lands on the Google Calendar event and the invite is emailed to attendees), 'zoom' (needs Zoom connected), or 'teams' (needs a Microsoft/Outlook account). Call meetingAvailableProviders to see what's connected. Creates a pending action the user must approve.",
+        "Draft a calendar event (ISO start/end with explicit UTC offset or timeZone) and invite attendees (e.g. a client). Set meetingProvider to add a video link: 'meet' (Google Meet — default for Google users, link lands on the Google Calendar event and the invite is emailed to attendees), 'zoom' (needs Zoom connected), or 'teams' (needs a Microsoft/Outlook account). Call meetingAvailableProviders to see what's connected. Creates a pending action the user must approve.",
       inputSchema: createEventSchema,
       execute: (args) => createPending(userId, channel, "create_event", args),
     }),

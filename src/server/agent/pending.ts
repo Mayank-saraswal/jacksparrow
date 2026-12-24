@@ -147,6 +147,7 @@ export async function executePendingAction(
           attendees: p.attendees,
           withMeet: true,
         });
+        if (!result.id?.trim()) throw Error("Missing Calendar receipt");
         const link = result.meetLink ? " with Google Meet link" : "";
         return { summary: `Created event "${p.summary}"${link}` };
       }
@@ -191,7 +192,7 @@ export async function executePendingAction(
         description = injectMeetingIntoDescription(description, meeting);
       }
 
-      await tenant.googlecalendar.api.events.create({
+      const created = await tenant.googlecalendar.api.events.create({
         calendarId: p.calendarId,
         sendUpdates: p.attendees.length > 0 ? "all" : "none",
         event: {
@@ -203,6 +204,8 @@ export async function executePendingAction(
           attendees: p.attendees.map((email) => ({ email })),
         },
       });
+      if (!created.id?.trim() || created.status === "cancelled")
+        throw Error("Unverified Calendar receipt");
       const suffix = p.meetingProvider === "zoom" ? " with zoom link" : "";
       return { summary: `Created event "${p.summary}"${suffix}` };
     }
