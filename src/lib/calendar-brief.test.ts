@@ -105,7 +105,7 @@ const invite = {
   ],
 };
 const prep = (...items: unknown[]) =>
-  formatMeeting({ items }, now, endOfLocalDay(now, "UTC"), "UTC");
+  formatMeeting({ items }, now, endOfLocalDay(now, "UTC"), "UTC").text;
 
 it("chooses a future meeting, skipping holds, rooms, declined invites and special event types", () => {
   const early = item("earlier", "09:00", "09:30");
@@ -212,5 +212,47 @@ it("uses elapsed time for the repeated clock hour", () => {
     endOfLocalDay(start, zone),
     zone,
   );
-  expect(result).toContain("1:30 AM GMT-4–1:30 AM GMT-5 · 60 min");
+  expect(result.text).toContain("1:30 AM GMT-4–1:30 AM GMT-5 · 60 min");
+});
+
+it("only selects an explicitly requested guest address from an unambiguous invitation", () => {
+  const owner = {
+    self: true,
+    responseStatus: "accepted",
+    email: "owner@example.test",
+  };
+  const guest = { email: "Riya+UX@example.test", responseStatus: "accepted" };
+  const event = { ...invite, attendees: [owner, guest] };
+  const details = (items: unknown[], requested = true) =>
+    formatMeeting({ items }, now, endOfLocalDay(now, "UTC"), "UTC", requested);
+  expect(details([event], false)).not.toHaveProperty("guest");
+  expect(details([event]).guest).toBe("riya+ux@example.test");
+  expect(
+    details([
+      {
+        ...event,
+        organizer: { self: true },
+        attendees: [guest, { resource: true }],
+      },
+    ]).guest,
+  ).toBe("riya+ux@example.test");
+  expect(details([event, { ...event, id: "collision" }]).guest).toBeUndefined();
+  for (const patch of [
+    { guestsCanSeeOtherGuests: false },
+    { attendeesOmitted: true },
+    { attendees: [guest] },
+    { attendees: [owner, owner, guest] },
+    { attendees: [owner, guest, { responseStatus: "declined" }] },
+    { attendees: [{ ...owner, responseStatus: "needsAction" }, guest] },
+    { attendees: [{ ...owner, responseStatus: "tentative" }, guest] },
+    { attendees: [owner, { ...guest, email: owner.email }] },
+    { attendees: [owner, { ...guest, email: "Guest <other@example.test>" }] },
+    { attendees: [owner, { ...guest, additionalGuests: 1 }] },
+    { attendees: [owner, { ...guest, responseStatus: "declined" }] },
+    { attendees: [owner, { ...guest, responseStatus: "unknown" }] },
+  ]) {
+    const result = details([{ ...event, ...patch }]);
+    expect(result.guest).toBeUndefined();
+    expect(result.text).not.toContain("@");
+  }
 });

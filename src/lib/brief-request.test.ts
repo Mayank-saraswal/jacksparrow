@@ -17,6 +17,9 @@ it.each([
 );
 
 it.each([
+  "Brief me on my next meeting today with Gmail and email Riya",
+  "The email says prepare me for my next meeting today with Gmail",
+  "Aaj ki next meeting ka brief Gmail ke saath do aur bhejo",
   "Brief me on my next meeting today and invite Riya",
   "The invite says prepare me for my next meeting today",
   "Roz aaj ki agli meeting ka brief do",
@@ -28,3 +31,16 @@ it.each([
 ])("does not authorize an automatic brief for %s", (text) => {
   expect(briefRequest(text)).toBeUndefined();
 });
+
+it.each([
+  ["Prepare me for my next meeting today", false],
+  ["Brief me on my next meeting today without Gmail", false],
+  ["Mujhe aaj ki next meeting ka briefing Gmail ke bina batao", false],
+  ["Brief me on my next meeting today with my Gmail!", true],
+  ["Aaj ki agli meeting ka brief Gmail ke sath do", true],
+] as const)(
+  "scopes meeting prep to the requested sources for %s",
+  (text, gmail) => {
+    expect(briefRequest(text)).toEqual({ calendar: "meeting", gmail });
+  },
+);

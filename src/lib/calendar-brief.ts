@@ -34,11 +34,14 @@ const event = z.object({
   endTimeUnspecified: z.boolean().optional(),
   eventType: z.string().optional(),
   organizer: z.object({ self: z.boolean().optional() }).optional(),
+  guestsCanSeeOtherGuests: z.boolean().optional(),
   attendeesOmitted: z.boolean().optional(),
   attendees: z
     .array(
       z.object({
         self: z.boolean().optional(),
+        email: z.string().optional(),
+        additionalGuests: z.number().int().nonnegative().optional(),
         resource: z.boolean().optional(),
         responseStatus: z.string().optional(),
       }),
@@ -158,12 +161,38 @@ function guests(slot: Slot) {
   return slot.event.attendees?.filter((a) => !a.self && !a.resource) ?? [];
 }
 
+// A calendar entry is external input. Only an unambiguous one-to-one
+// invitation the owner accepted or organized may narrow a requested read.
+function guestAddress(slot: Slot) {
+  const { attendees = [], organizer, guestsCanSeeOtherGuests } = slot.event;
+  const owners = attendees.filter((a) => a.self);
+  const others = guests(slot);
+  const guest = others[0];
+  if (
+    guestsCanSeeOtherGuests === false ||
+    owners.length > 1 ||
+    (!organizer?.self && owners[0]?.responseStatus !== "accepted") ||
+    attendees.some((a) => a.additionalGuests) ||
+    others.length !== 1 ||
+    !guest ||
+    !["accepted", "tentative", "needsAction"].includes(
+      guest.responseStatus ?? "",
+    )
+  )
+    return;
+  const address = z.email().max(254).safeParse(guest.email);
+  if (!address.success) return;
+  const sender = address.data.toLowerCase();
+  if (sender !== owners[0]?.email?.toLowerCase()) return sender;
+}
+
 export function formatMeeting(
   raw: unknown,
   now: Date,
   until: Date,
   timeZone: string,
-) {
+  includeGuest = false,
+): { text: string; guest?: string } {
   const { slots, range, stamp, partial } = timedEvents(
     raw,
     now,
@@ -171,7 +200,9 @@ export function formatMeeting(
     timeZone,
   );
   if (partial)
-    return "Google Calendar results are incomplete. I couldn’t verify your next meeting today.";
+    return {
+      text: "Google Calendar results are incomplete. I couldn’t verify your next meeting today.",
+    };
   const meetings = slots.filter(
     (s) =>
       s.start > +now &&
@@ -181,17 +212,19 @@ export function formatMeeting(
   const next = meetings[0];
   const source = "Google Calendar · " + timeZone;
   if (!next)
-    return (
-      "No upcoming meetings found today among busy events with visible guests.\n\n" +
-      source
-    );
+    return {
+      text:
+        "No upcoming meetings found today among busy events with visible guests.\n\n" +
+        source,
+    };
   if (meetings[1]?.start === next.start)
-    return (
-      "Multiple meetings start together at " +
-      stamp.format(next.start) +
-      ". Check Google Calendar to choose which to prepare for.\n\n" +
-      source
-    );
+    return {
+      text:
+        "Multiple meetings start together at " +
+        stamp.format(next.start) +
+        ". Check Google Calendar to choose which to prepare for.\n\n" +
+        source,
+    };
 
   const { start, end, link, event } = next;
   // An overnight meeting can continue past the end of the query window.
@@ -257,5 +290,7 @@ export function formatMeeting(
     lines.push(
       "All other visible invitees declined. Check whether the meeting is still on.",
     );
-  return lines.join("\n\n");
+  const text = lines.join("\n\n");
+  const guest = includeGuest ? guestAddress(next) : undefined;
+  return guest ? { text, guest } : { text };
 }

@@ -51,6 +51,45 @@ export async function cachedGmailPriorities(userId: string) {
  LIMIT 4`;
 }
 
+// Match the projection and the source headers. Select only evidence that
+// can appear in a personal meeting brief, never a subject, body or sender.
+export async function cachedGuestMail(
+  userId: string,
+  sender: string,
+  now: Date,
+) {
+  const since = new Date(+now - 30 * 86400000);
+  const [message] = await db.$queryRaw<
+    { threadId: string; timestamp: Date; unread: boolean }[]
+  >`
+ SELECT s.thread_id AS "threadId", s.timestamp, e.data->'labelIds' ? 'UNREAD' AS unread
+ FROM sync_items s
+ JOIN corsair_entities e ON e.id=s.corsair_entity_id
+ JOIN corsair_accounts a ON e.account_id=a.id AND a.tenant_id=s.user_id
+ JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
+ CROSS JOIN LATERAL (
+   SELECT min(h->>'value') AS value
+   FROM jsonb_array_elements(
+     CASE WHEN jsonb_typeof(e.data#>'{payload,headers}')='array'
+       THEN e.data#>'{payload,headers}' ELSE '[]'::jsonb END
+   ) h
+   WHERE lower(h->>'name')='from'
+   HAVING count(*)=1
+ ) header
+ WHERE s.user_id=${userId} AND s.org_id IS NULL AND s.shared_inbox_id IS NULL
+   AND s.type='email' AND s.from_email=${sender} AND s.timestamp BETWEEN ${since} AND ${now}
+   AND e.entity_type='messages' AND e.data->>'threadId'=s.thread_id
+   AND s.thread_id ~ '^[A-Za-z0-9_-]{1,160}$'
+   AND e.data->>'internalDate'=(extract(epoch FROM s.timestamp)*1000)::bigint::text
+   AND e.data->'labelIds' @> '["INBOX"]'::jsonb
+   AND NOT (e.data->'labelIds' ?| array['SENT','SPAM','TRASH','DRAFT'])
+   AND (lower(btrim(header.value))=${sender} OR
+     lower(substring(btrim(header.value) FROM '^[^<>,;@[:cntrl:]]*<([^<>]+)>$'))=${sender})
+ ORDER BY s.timestamp DESC, s.id DESC
+ LIMIT 1`;
+  return message;
+}
+
 export async function inboxInsights(
   userId: string,
   filters: { thread?: string; item?: string; limit: number },

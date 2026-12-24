@@ -107,9 +107,11 @@ The [formatter](../src/lib/calendar-brief.ts) checks timestamps, excludes declin
 
 ### Next meeting today
 
-An explicit [meeting request](../src/lib/brief-request.ts) uses the same bounded personal Calendar read as the agenda. The [turn handler](../src/server/agent/runtime.ts) skips local task summaries, inbox reads and model generation for this request. The [formatter](../src/lib/calendar-brief.ts) keeps full event bounds for duration and uses the remaining local day for overlap checks. A busy event already in progress can conflict with an upcoming meeting but cannot become the next meeting. The guest counts exclude self and resources. Only the fixed response labels, times, counts, prep advice and a recognized Google Calendar event URL can appear in the answer. Corsair can still cache provider events under its existing account scope.
+An explicit [meeting request](../src/lib/brief-request.ts) uses the same bounded personal Calendar read as the agenda. The [turn handler](../src/server/agent/runtime.ts) skips local task summaries and model generation. By default it also skips inbox reads. The [formatter](../src/lib/calendar-brief.ts) keeps full event bounds for duration and uses the remaining local day for overlap checks. A busy event already in progress can conflict with an upcoming meeting but cannot become the next meeting. The guest counts exclude self and resources. The Calendar section contains fixed response labels, times, counts, prep advice and a recognized Google Calendar event URL when available. Corsair can still cache provider events under its existing account scope.
 
-### Optional Gmail context
+When the user explicitly adds Gmail, [meeting prep](../src/server/agent/brief-sources.ts) reads the sources sequentially. A verified Calendar response may supply a single guest address to a separately gated [personal inbox query](../src/inngest/jobs/insight.ts). Both the normalized sync sender and a single source From header must match the address. The source thread, message date and inbox labels must agree with the selection. Only a thread link, local time and read state can enter chat. The Calendar account stays pinned through the Gmail lookup. A change to Calendar access withholds both sections. A Gmail failure preserves the verified Calendar section.
+
+### Optional Gmail context for daily briefs
 
 The [one-time request parser](../src/lib/brief-request.ts) recognizes explicit English and Hinglish source lists. [Personal brief sources](../src/server/agent/brief-sources.ts) run independently under the policy gateway. Gmail and Calendar access is checked before and after each read. An unverifiable result leaves the other sections intact. Scheduled checks do not inherit these grants.
 

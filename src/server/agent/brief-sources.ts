@@ -7,13 +7,13 @@ import {
   formatAgenda,
   formatMeeting,
 } from "@/lib/calendar-brief";
-import { cachedGmailPriorities } from "@/inngest/jobs/insight";
+import { cachedGuestMail, cachedGmailPriorities } from "@/inngest/jobs/insight";
 import { getTenant } from "@/server/corsair";
+import { accountKey } from "./binding";
 import { gateTools } from "./policy";
 import type { Identity } from "./goals";
 
-async function gmailSummary(userId: string, timeZone: string) {
-  const rows = await cachedGmailPriorities(userId);
+function mailLink(timeZone: string, threadId: string, timestamp: Date) {
   const stamp = new Intl.DateTimeFormat("en-US", {
     timeZone,
     month: "short",
@@ -21,16 +21,19 @@ async function gmailSummary(userId: string, timeZone: string) {
     hour: "numeric",
     minute: "2-digit",
   });
+  const url =
+    "https://mail.google.com/mail/#inbox/" + encodeURIComponent(threadId);
+  return "[" + stamp.format(timestamp) + "](" + url + ")";
+}
+
+async function gmailSummary(userId: string, timeZone: string) {
+  const rows = await cachedGmailPriorities(userId);
   const lines = [
     "Gmail · synced unread priorities · last 14 days · " + timeZone,
   ];
   for (const { threadId, label, timestamp, manual } of rows.slice(0, 3)) {
     const rank = manual ? "Marked " + label + " by you" : "Suggested " + label;
-    const url =
-      "https://mail.google.com/mail/#inbox/" + encodeURIComponent(threadId);
-    lines.push(
-      "• " + rank + " · [" + stamp.format(timestamp) + "](" + url + ")",
-    );
+    lines.push("• " + rank + " · " + mailLink(timeZone, threadId, timestamp));
   }
   if (rows.length > 3)
     lines.push("More priorities available. Open Gmail to review your inbox.");
@@ -57,53 +60,101 @@ export async function briefSources(
             : "Google Calendar") +
         ".",
     ];
-  const inputSchema = z.strictObject({});
-  const allowed = gateTools(
-    {
-      ...(request.gmail && {
-        gmailBrief: tool({
-          inputSchema,
-          execute: () => gmailSummary(userId, timeZone),
-        }),
-      }),
-      ...(request.calendar && {
-        calendarBrief: tool({
-          inputSchema,
-          execute: async () => {
-            const until = endOfLocalDay(now, timeZone);
-            const page = await getTenant(
-              userId,
-            ).googlecalendar.api.events.getMany({
-              calendarId: "primary",
-              singleEvents: true,
-              orderBy: "startTime",
-              maxResults: 50,
-              timeMin: now.toISOString(),
-              timeMax: until.toISOString(),
-              timeZone,
-            });
-            const format =
-              request.calendar === "meeting" ? formatMeeting : formatAgenda;
-            return format(page, now, until, timeZone);
-          },
-        }),
-      }),
-    },
-    userId,
-    null,
-    true,
-  );
-  async function run(name: string, source: string) {
-    const result: unknown = await allowed[name]?.execute?.(
+  const withGuest = request.calendar === "meeting" && request.gmail;
+  // Keep Calendar bound across both reads. Each individual read also
+  // checks its own connector before and after execution.
+  const calendarKey = withGuest
+    ? await accountKey(userId, "googlecalendar").catch(() => null)
+    : null;
+  if (withGuest && !calendarKey) return [unavailable("Google Calendar")];
+
+  async function read(
+    name: "calendarBrief" | "gmailBrief",
+    execute: () => Promise<{ text: string; guest?: string }>,
+  ) {
+    const allowed = gateTools(
+      { [name]: tool({ inputSchema: z.strictObject({}), execute }) },
+      userId,
+      null,
+      true,
+      name === "calendarBrief" && calendarKey
+        ? { googlecalendar: calendarKey }
+        : undefined,
+    );
+    const raw: unknown = await allowed[name]?.execute?.(
       {},
       { toolCallId: name, messages: [] },
     );
-    return typeof result === "string"
-      ? result
-      : "I couldn’t verify " + source + ". Check the connection or try again.";
+    const result = z
+      .strictObject({ text: z.string(), guest: z.email().max(254).optional() })
+      .safeParse(raw);
+    return result.success
+      ? { ...result.data, verified: true }
+      : {
+          verified: false,
+          guest: undefined,
+          text: unavailable(
+            name === "calendarBrief" ? "Google Calendar" : "Gmail",
+          ),
+        };
   }
-  const sections: Promise<string>[] = [];
-  if (request.calendar) sections.push(run("calendarBrief", "Google Calendar"));
-  if (request.gmail) sections.push(run("gmailBrief", "Gmail"));
-  return Promise.all(sections);
+  const calendar = () =>
+    read("calendarBrief", async () => {
+      const until = endOfLocalDay(now, timeZone);
+      const page = await getTenant(userId).googlecalendar.api.events.getMany({
+        calendarId: "primary",
+        singleEvents: true,
+        orderBy: "startTime",
+        maxResults: 50,
+        timeMin: now.toISOString(),
+        timeMax: until.toISOString(),
+        timeZone,
+      });
+      return request.calendar === "meeting"
+        ? formatMeeting(page, now, until, timeZone, withGuest)
+        : { text: formatAgenda(page, now, until, timeZone) };
+    });
+
+  if (withGuest) {
+    const { text, guest, verified } = await calendar();
+    if (!verified) return [text];
+    if (!guest)
+      return [
+        text,
+        "Skipped Gmail. I need one visible guest on a meeting you accepted or organized.",
+      ];
+    const mail = await read("gmailBrief", async () => {
+      const message = await cachedGuestMail(userId, guest, now);
+      if (!message)
+        return {
+          text: "No matching inbox message in the last 30 days of synced Gmail.",
+        };
+      return {
+        text:
+          "Gmail · latest synced inbox match for the guest’s address · last 30 days\n\n" +
+          mailLink(timeZone, message.threadId, message.timestamp) +
+          (message.unread ? " · Unread" : " · Read"),
+      };
+    });
+    if (
+      calendarKey !==
+      (await accountKey(userId, "googlecalendar").catch(() => null))
+    )
+      return [unavailable("Google Calendar")];
+    return [text, mail.text];
+  }
+
+  const sections = [];
+  if (request.calendar) sections.push(calendar());
+  if (request.gmail)
+    sections.push(
+      read("gmailBrief", async () => ({
+        text: await gmailSummary(userId, timeZone),
+      })),
+    );
+  return (await Promise.all(sections)).map((section) => section.text);
+}
+
+function unavailable(source: string) {
+  return "I couldn’t verify " + source + ". Check the connection or try again.";
 }
