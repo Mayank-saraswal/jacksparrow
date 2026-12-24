@@ -9,6 +9,7 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  type TextInput,
   View,
 } from "react-native";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
@@ -24,7 +25,8 @@ import Trash2 from "lucide-react-native/icons/trash-2";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import type { Service, Account, Data, Message } from "./client";
-import { Label, Card, s, Field, Action, Bird, usePalette } from "./theme";
+import { Label, Card, s, Field, Action, usePalette } from "./theme";
+import { ChatWelcome } from "./ChatWelcome";
 import { Calendar } from "./Calendar";
 
 const tabs = [
@@ -91,11 +93,13 @@ function Content({ text }: { text: string }) {
 export function Home({
   api,
   name,
+  workspace = false,
   url,
   logout,
 }: {
   api: Service;
   name: string;
+  workspace?: boolean;
   url: string;
   logout?: () => Promise<unknown>;
 }) {
@@ -118,6 +122,7 @@ export function Home({
     [value, setValue] = useState(""),
     [when, setWhen] = useState("");
   const [memory, save] = useState("");
+  const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null),
     version = useRef(0),
     busy = useRef(false);
@@ -436,63 +441,22 @@ export function Home({
         {chat && (
           <>
             {!messages.length && !thread && (
-              <View
-                style={{
-                  flex: 1,
-                  gap: 16,
-                  justifyContent: "center",
-                  alignItems: "center",
+              <ChatWelcome
+                name={name}
+                workspace={workspace}
+                active={active}
+                reviewCount={drafts.length}
+                update={
+                  feed.prefs?.notify === false ? undefined : report?.message
+                }
+                onActivity={() => go("Activity")}
+                text={text}
+                hasFile={!!file}
+                onPick={(prompt) => {
+                  write(prompt);
+                  composer.current?.focus();
                 }}
-              >
-                <Bird />
-                <Label
-                  style={{
-                    fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
-                    fontSize: 35,
-                    lineHeight: 44,
-                    letterSpacing: -1,
-                  }}
-                >
-                  Hello, {name}.
-                </Label>
-                <View style={[s.wrap, { justifyContent: "center" }]}>
-                  {[
-                    ["Plan my day", "Plan my day using my calendar."],
-                    [
-                      "Catch me up",
-                      "Summarize my inbox and flag anything urgent.",
-                    ],
-                    ["Remind me", "Remind me tomorrow morning to "],
-                  ].map(([title, prompt]) => (
-                    <Action
-                      key={title}
-                      name={title!}
-                      onPress={() => write(prompt!)}
-                    />
-                  ))}
-                </View>
-                {feed.prefs?.notify !== false && report && (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => go("Activity")}
-                  >
-                    <Card>
-                      <Text
-                        numberOfLines={3}
-                        style={{ color: p.ink, lineHeight: 20 }}
-                      >
-                        ● {report.message}
-                      </Text>
-                    </Card>
-                  </Pressable>
-                )}
-                {!!drafts.length && (
-                  <Action
-                    name={"Review drafts · " + drafts.length}
-                    onPress={() => go("Activity")}
-                  />
-                )}
-              </View>
+              />
             )}
             {messages.map((m, i) => (
               <View
@@ -904,7 +868,19 @@ export function Home({
               onPress={() => attach(undefined)}
             />
           )}
-          <View style={s.row}>
+          <View
+            style={[
+              s.row,
+              {
+                borderWidth: 1,
+                borderColor: p.line,
+                backgroundColor: p.card,
+                padding: 5,
+                borderRadius: 23,
+                gap: 2,
+              },
+            ]}
+          >
             <Action
               name="Attach text"
               onPress={() => void pick()}
@@ -913,7 +889,13 @@ export function Home({
               <Paperclip size={19} color={p.ink} />
             </Action>
             <Field
-              style={{ flex: 1 }}
+              ref={composer}
+              style={{
+                flex: 1,
+                minHeight: 44,
+                paddingHorizontal: 8,
+                backgroundColor: "transparent",
+              }}
               placeholder="Message Hedwigs"
               multiline
               value={text}

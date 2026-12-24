@@ -122,6 +122,7 @@ function Session({ url }: { url: string }) {
       url={url}
       api={client}
       name={user?.firstName ?? "there"}
+      workspace={Boolean(orgId)}
       logout={() => signOut()}
     />
   );

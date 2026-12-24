@@ -16,6 +16,8 @@ export function usePalette() {
     ? {
         ink: "#f6f4ef",
         sub: "#bcb7b2",
+        forest: "#f5f2e9",
+        wash: "#25332f",
         paper: "#191919",
         card: "#252525",
         soft: "#343332",
@@ -26,6 +28,8 @@ export function usePalette() {
     : {
         ink: "#201c18",
         sub: "#69635c",
+        forest: "#153535",
+        wash: "#eff4ed",
         paper: "#fffdfa",
         card: "#ffffff",
         soft: "#f4f1eb",
@@ -121,7 +125,11 @@ export function Action({
     </Pressable>
   );
 }
-export function Field(props: TextInputProps) {
+export function Field(
+  props: TextInputProps & {
+    ref?: React.Ref<React.ComponentRef<typeof TextInput>>;
+  },
+) {
   const p = usePalette();
   return (
     <TextInput
@@ -166,6 +174,14 @@ export const s = StyleSheet.create({
 export function Bird() {
   return (
     <Svg width={84} height={67} viewBox="0 0 120 96">
+      <BirdFolds />
+    </Svg>
+  );
+}
+
+export function BirdFolds() {
+  return (
+    <>
       <Path fill="#ffa537" d="M4 31 62 46 81 78 43 61Z" />
       <Path fill="#e75115" d="m4 31 39 30 38 17-53-14Z" />
       <Path fill="#ff7026" d="m28 9 48 35 5 34-28-23Z" />
@@ -173,6 +189,6 @@ export function Bird() {
       <Path fill="#ff8735" d="m81 78-9-21 18-28 8 23Z" />
       <Path fill="#f45e13" d="m90 29 14 9 12 14-18 0Z" />
       <Path fill="#b83d0c" d="m104 38 12 14-13-4Z" />
-    </Svg>
+    </>
   );
 }
