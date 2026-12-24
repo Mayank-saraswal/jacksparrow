@@ -2,7 +2,11 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { inngest } from "../client";
 import { db } from "@/server/db";
-import { runApproved } from "@/server/agent/approval";
+import {
+  approvalTimeoutMs,
+  recoverBooking,
+  runApproved,
+} from "@/server/agent/approval";
 import {
   ashbyUpdate,
   smartRecruitersUpdate,
@@ -25,6 +29,13 @@ function due(now: Date): Prisma.AssistantTaskWhereInput {
     expiresAt: { gt: now },
     OR: [
       { state: { in: ["queued", "waiting_for_event"] }, wakeAt: { lte: now } },
+      {
+        kind: "approval",
+        state: "verifying",
+        attempts: 1,
+        budget: { gte: 2 },
+        leaseUntil: { lte: now },
+      },
       {
         state: { in: ["running", "verifying"] },
         leaseUntil: { lte: now },
@@ -182,9 +193,12 @@ export async function runDue(id: string, userId: string) {
   const now = new Date();
   const record = await db.assistantTask.findFirst({
     where: { id, userId },
-    select: { kind: true },
+    select: { kind: true, state: true },
   });
-  if (record?.kind === "approval") return runApproved(id, userId);
+  if (record?.kind === "approval")
+    return record.state === "verifying"
+      ? recoverBooking(id, userId)
+      : runApproved(id, userId);
   const task = await db.$transaction(async (tx) => {
     const claim = await tx.assistantTask.updateMany({
       where: { id, userId, ...due(now) },
@@ -399,6 +413,7 @@ export const wakeAssistant = inngest.createFunction(
 
 export async function sweep() {
   const now = new Date();
+  const cutoff = new Date(now.getTime() - approvalTimeoutMs);
   await db.$transaction([
     db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' WHERE kind='work' AND scope ? 'notes' AND "expiresAt" <= ${now}`,
     db.assistantRun.updateMany({
@@ -441,7 +456,7 @@ export async function sweep() {
     db.assistantRun.updateMany({
       where: {
         state: "verifying",
-        startedAt: { lt: new Date(Date.now() - 300000) },
+        startedAt: { lt: cutoff },
         endedAt: null,
       },
       data: { state: "failed", endedAt: now },
@@ -450,20 +465,26 @@ export async function sweep() {
       where: {
         kind: "approval",
         state: "verifying",
-        updatedAt: { lt: new Date(Date.now() - 300000) },
+        updatedAt: { lt: cutoff },
+        OR: [
+          { leaseUntil: null },
+          { expiresAt: { lte: now } },
+          { paused: true },
+          { budget: { lt: 2 } },
+        ],
       },
       data: {
         state: "failed",
+        leaseUntil: null,
         result: "Outcome uncertain. Check the provider before retrying.",
       },
     }),
-    db.pendingAction.updateMany({
-      where: {
-        status: "executing",
-        claimedAt: { lt: new Date(Date.now() - 300000) },
-      },
-      data: { status: "uncertain", resolvedAt: now },
-    }),
+    // Keep the immutable claim while a receipt check is due or in flight.
+    // PendingAction.taskId has no Prisma relation, so join on owner as well.
+    db.$executeRaw`UPDATE pending_actions AS a SET status='uncertain', resolved_at=${now}
+      WHERE a.status='executing' AND a.claimed_at < ${cutoff}
+      AND NOT EXISTS (SELECT 1 FROM assistant_tasks t
+        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying')`,
   ]);
   return db.assistantTask.findMany({
     where: due(now),

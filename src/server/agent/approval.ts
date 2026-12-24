@@ -4,12 +4,17 @@ import { db } from "@/server/db";
 import { audit } from "@/server/audit";
 import { actionBinding } from "./binding";
 import { bookingBlocker } from "./calendar-conflict";
+import { primaryBooking, readBooking } from "./calendar-receipt";
 import {
   executePendingAction,
   summarizePendingAction,
   sendEmailSchema,
 } from "./pending";
 import type { Prisma } from "../../../generated/prisma";
+
+export const approvalTimeoutMs = 5 * 60_000;
+const uncertain =
+  "Outcome uncertain. Check the connected app before trying again.";
 
 export async function propose({
   data,
@@ -162,8 +167,8 @@ export async function decide(
   };
 }
 
-// A provider write may only run after this transaction commits. A worker crash
-// after the claim leaves a visible uncertain outcome, never a second send.
+// The write claim commits before dispatch. Only a verifiable Calendar
+// booking gets a lease for one subsequent read, never another write.
 export async function runApproved(taskId: string, userId: string) {
   const action = await db.pendingAction.findFirst({
     where: { userId, taskId, status: "approved" },
@@ -200,12 +205,19 @@ export async function runApproved(taskId: string, userId: string) {
         id: taskId,
         userId,
         state: "queued",
+        attempts: 0,
         kind: "approval",
         paused: false,
         expiresAt: { gt: now },
       },
       data: {
         state: valid ? "verifying" : "failed",
+        leaseUntil:
+          valid &&
+          kind === "create_event" &&
+          primaryBooking(action.draftPayload)
+            ? new Date(now.getTime() + approvalTimeoutMs)
+            : null,
         result: valid ? null : reason,
         attempts: { increment: 1 },
         version: { increment: 1 },
@@ -239,9 +251,7 @@ export async function runApproved(taskId: string, userId: string) {
     return true;
   });
   if (!claimed || !action.binding) return "skipped";
-  let summary =
-    "Outcome uncertain. Check the connected app before trying again.";
-  let ok = false;
+  let summary: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
@@ -257,37 +267,120 @@ export async function runApproved(taskId: string, userId: string) {
       }),
     ]);
     summary = result.summary;
-    ok = true;
   } catch {
     /* An ambiguous outcome must never release the claim. */
   } finally {
     clearTimeout(timer);
   }
-  await db.$transaction(async (tx) => {
+  return finishApproval({ id, kind, userId, taskId }, 1, summary);
+}
+
+export async function recoverBooking(taskId: string, userId: string) {
+  const now = new Date();
+  const claimed = await db.$transaction(async (tx) => {
+    // Consume the lease before the network read. Concurrent wakes and
+    // retries after another crash cannot consume it twice.
+    const { count } = await tx.assistantTask.updateMany({
+      where: {
+        id: taskId,
+        userId,
+        kind: "approval",
+        state: "verifying",
+        attempts: 1,
+        budget: { gte: 2 },
+        paused: false,
+        expiresAt: { gt: now },
+        leaseUntil: { lte: now },
+      },
+      data: {
+        leaseUntil: null,
+        attempts: 2,
+        updatedAt: now,
+        version: { increment: 1 },
+      },
+    });
+    if (!count) return false;
+    await tx.assistantRun.updateMany({
+      where: { taskId, attempt: 1, endedAt: null },
+      data: { state: "failed", endedAt: now },
+    });
+    await tx.assistantRun.create({
+      data: { taskId, attempt: 2, state: "verifying", startedAt: now },
+    });
+    return true;
+  });
+  if (!claimed) return "skipped";
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { taskId, userId, status: "executing", kind: "create_event" },
+  });
+  const draft = primaryBooking(action.draftPayload);
+  let summary: string | undefined;
+  if (
+    draft &&
+    action.binding &&
+    action.claimedAt &&
+    action.expiresAt &&
+    action.expiresAt > new Date()
+  ) {
+    const verified = await readBooking(
+      userId,
+      action.id,
+      action.binding,
+      draft,
+    ).catch(() => null);
+    if (action.expiresAt > new Date()) summary = verified?.summary;
+  }
+  return finishApproval(
+    { id: action.id, kind: action.kind, userId, taskId },
+    2,
+    summary,
+  );
+}
+
+async function finishApproval(
+  {
+    id,
+    kind,
+    userId,
+    taskId,
+  }: { id: string; kind: string; userId: string; taskId: string },
+  attempt: 1 | 2,
+  confirmed?: string,
+) {
+  const ok = confirmed !== undefined;
+  const summary = confirmed ?? uncertain;
+  const state = ok ? "completed" : "failed";
+  const saved = await db.$transaction(async (tx) => {
+    // A delayed response from the original worker cannot settle a newer run.
+    const { count } = await tx.assistantTask.updateMany({
+      where: {
+        id: taskId,
+        userId,
+        state: "verifying",
+        kind: "approval",
+        attempts: attempt,
+      },
+      data: { state, result: summary, leaseUntil: null },
+    });
+    if (!count) return false;
     await tx.pendingAction.update({
-      where: { id, userId, status: "executing" },
+      where: { id, userId, taskId, status: "executing" },
       data: {
         status: ok ? "executed" : "uncertain",
         resolvedAt: new Date(),
         outcome: summary,
       },
     });
-    if (taskId)
-      await tx.assistantTask.update({
-        where: { id: taskId, userId, state: "verifying" },
-        data: {
-          state: ok ? "completed" : "failed",
-          result: summary,
-          events: { create: { key: "outcome", message: summary } },
-          runs: {
-            updateMany: {
-              where: { attempt: 1 },
-              data: { state: ok ? "completed" : "failed", endedAt: new Date() },
-            },
-          },
-        },
-      });
+    await tx.assistantRun.update({
+      where: { taskId_attempt: { taskId, attempt } },
+      data: { state, endedAt: new Date() },
+    });
+    await tx.assistantEvent.create({
+      data: { taskId, key: "outcome", message: summary },
+    });
+    return true;
   });
+  if (!saved) return "skipped";
   if (!ok) return "uncertain";
   audit({ userId }, "agent.action_executed", {
     targetType: "pending_action",

@@ -3530,3 +3530,196 @@ it.each([
     }
   },
 );
+
+// Fail only the settlement transaction after the provider has accepted the
+// insert. Keep the committed claim and reconnect through the real sweep path.
+async function interruptedBooking(meet = false) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    fake.calendarConnected = true;
+    fake.insertEvent.mockReset();
+    fake.freeBusy.mockReset();
+  });
+  fake.freeBusy.mockResolvedValue(bookingSlot);
+  const { id, taskId } = await queuedBooking(
+    meet ? { ...meetingDraft, meetingProvider: "meet" } : meetingDraft,
+  );
+  let accepted = "";
+  fake.insertEvent.mockImplementationOnce(
+    ({ event }: { event: { id: string } }) => {
+      accepted = event.id;
+      const fail = vi
+        .spyOn(db, "$transaction")
+        .mockRejectedValueOnce(Error("lost commit"));
+      onTestFinished(() => fail.mockRestore());
+      return receipt(accepted);
+    },
+  );
+  await expect(runDue(taskId, userId)).rejects.toThrow("lost commit");
+  expect(accepted).toBeTruthy();
+  await db.$disconnect();
+  expect((await get(taskId)).state).toBe("verifying");
+  expect(await runDue(taskId, userId)).toBe("skipped");
+  expect(fake.getEvent).not.toHaveBeenCalled();
+  vi.setSystemTime(Date.now() + 6 * 60000);
+  return { id, taskId, accepted };
+}
+
+it("recovers an interrupted Calendar booking through sweep and one read under racing wakes", async () => {
+  const { id, taskId, accepted } = await interruptedBooking(true);
+  fake.getEvent.mockResolvedValueOnce({
+    ...receipt(accepted),
+    hangoutLink: "https://meet.google.com/abc-defg-hij",
+  });
+  const wake = { id: taskId, userId };
+  expect(await sweep()).toContainEqual(wake);
+  await db.$disconnect();
+  expect(await sweep()).toContainEqual(wake);
+  expect(await runDue(taskId, other)).toBe("skipped");
+  expect(fake.getEvent).not.toHaveBeenCalled();
+  await Promise.all([runDue(taskId, userId), runDue(taskId, userId)]);
+  expect(await sweep()).not.toContainEqual(wake);
+  expect(await runDue(taskId, userId)).toBe("skipped");
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+  expect(fake.getEvent).toHaveBeenCalledWith({
+    calendarId: "primary",
+    id: accepted,
+    timeZone: "UTC",
+  });
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  const task = await get(taskId);
+  expect(task.state).toBe("completed");
+  expect(task.result).toMatch(/Verified.*Google Meet link is attached/);
+  expect(task.events).toHaveLength(1);
+  expect(task.runs).toHaveLength(2);
+  expect(task.runs.find((x) => x.attempt === 2)?.state).toBe("completed");
+  expect(task.runs.every((x) => x.endedAt)).toBe(true);
+  expect(
+    (await db.pendingAction.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe("executed");
+});
+
+it.each([
+  "revoked",
+  "substituted",
+  "expired",
+  "unavailable",
+  "expired during lookup",
+  "over budget",
+  "legacy",
+])(
+  "keeps the interrupted Calendar insert uncertain when evidence is %s",
+  async (cause) => {
+    const { taskId, id, accepted } = await interruptedBooking();
+    if (cause === "over budget" || cause === "legacy")
+      await db.assistantTask.update({
+        where: { id: taskId },
+        data: {
+          ...(cause === "legacy" ? { leaseUntil: null } : { budget: 1 }),
+          updatedAt: new Date(Date.now() - 6 * 60000),
+        },
+      });
+    if (cause === "expired during lookup")
+      fake.getEvent.mockImplementationOnce(() => {
+        vi.setSystemTime(Date.now() + 86400000);
+        return receipt(accepted);
+      });
+    if (cause === "revoked") fake.calendarConnected = false;
+    if (cause === "expired") vi.setSystemTime(Date.now() + 86400000);
+    if (cause === "substituted")
+      fake.getEvent.mockResolvedValueOnce({
+        ...receipt(accepted),
+        summary: "Different meeting",
+      });
+    if (cause === "unavailable")
+      fake.getEvent.mockRejectedValueOnce(Error("private provider failure"));
+    await sweep();
+    await runDue(taskId, userId);
+    await sweep();
+    await runDue(taskId, userId);
+    const task = await get(taskId);
+    expect(task.state).toBe("failed");
+    expect(task.result).toMatch(/uncertain/i);
+    expect(task.result).not.toMatch(/private|Different/);
+    expect(
+      (await db.pendingAction.findUniqueOrThrow({ where: { id } })).status,
+    ).toBe("uncertain");
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+    expect(fake.getEvent).toHaveBeenCalledTimes(
+      ["revoked", "expired", "legacy", "over budget"].includes(cause) ? 0 : 1,
+    );
+  },
+);
+
+it("limits an interrupted Calendar recovery to one read even if settlement fails twice", async () => {
+  const { taskId, id, accepted } = await interruptedBooking();
+  expect(await sweep()).toContainEqual({ id: taskId, userId });
+  fake.getEvent.mockImplementationOnce(async () => {
+    expect(await sweep()).not.toContainEqual({ id: taskId, userId });
+    vi.spyOn(db, "$transaction").mockRejectedValueOnce(
+      Error("lost verification commit"),
+    );
+    return receipt(accepted);
+  });
+  await expect(runDue(taskId, userId)).rejects.toThrow(
+    "lost verification commit",
+  );
+  await db.$disconnect();
+  expect(await runDue(taskId, userId)).toBe("skipped");
+  vi.setSystemTime(Date.now() + 6 * 60000);
+  expect(await sweep()).not.toContainEqual({ id: taskId, userId });
+  expect(await runDue(taskId, userId)).toBe("skipped");
+  const task = await get(taskId);
+  expect(task.state).toBe("failed");
+  expect(task.result).toMatch(/uncertain/);
+  expect(task.runs.every((x) => x.state === "failed" && x.endedAt)).toBe(true);
+  expect(
+    (await db.pendingAction.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe("uncertain");
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+});
+
+it("prevents a late booking response from overwriting the recovery result", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  let notify!: (id: string) => void;
+  let resume!: () => void;
+  const posted = new Promise<string>((resolve) => {
+    notify = resolve;
+  });
+  const release = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  try {
+    fake.freeBusy.mockResolvedValue(bookingSlot);
+    const { taskId } = await queuedBooking();
+    fake.insertEvent.mockImplementationOnce(
+      async ({ event }: { event: { id: string } }) => {
+        notify(event.id);
+        await release;
+        return receipt(event.id);
+      },
+    );
+    const initial = runDue(taskId, userId);
+    const accepted = await posted;
+    vi.setSystemTime(Date.now() + 6 * 60000);
+    expect(await sweep()).toContainEqual({ id: taskId, userId });
+    fake.getEvent.mockResolvedValueOnce(receipt(accepted));
+    await runDue(taskId, userId);
+    resume();
+    expect(await initial).toBe("skipped");
+    const task = await get(taskId);
+    expect(task.state).toBe("completed");
+    expect(task.events).toHaveLength(1);
+    expect(task.runs.find((x) => x.attempt === 1)?.state).toBe("failed");
+    expect(fake.getEvent).toHaveBeenCalledTimes(1);
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  } finally {
+    resume();
+    vi.useRealTimers();
+    fake.freeBusy.mockReset();
+    fake.insertEvent.mockReset();
+  }
+});

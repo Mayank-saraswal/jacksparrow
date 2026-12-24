@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
 import { eventInstant } from "@/lib/calendar-slot";
-import type { createEventSchema } from "@/lib/pending-kinds";
+import { createEventSchema } from "@/lib/pending-kinds";
 import { insertGoogleCalendarEvent } from "@/server/calendar/google-event";
 import { getTenant } from "@/server/corsair";
 import { accountKey } from "./binding";
@@ -58,16 +58,31 @@ function match(raw: unknown, id: string, draft: Draft) {
     : "event";
 }
 
+export function primaryBooking(payload: unknown) {
+  const parsed = createEventSchema.safeParse(payload);
+  if (!parsed.success) return;
+  const draft = parsed.data;
+  if (
+    draft.calendarId === "primary" &&
+    (draft.meetingProvider === "none" || draft.meetingProvider === "meet")
+  )
+    return draft;
+}
+
+function eventId(userId: string, actionId: string) {
+  // One opaque Google-compatible ID per tenant and immutable review revision.
+  return createHash("sha256")
+    .update(JSON.stringify(["calendar-v1", userId, actionId]))
+    .digest("hex");
+}
+
 export async function bookPrimaryEvent(
   userId: string,
   actionId: string,
   binding: string,
   draft: Draft,
 ) {
-  // One opaque Google-compatible ID per tenant and immutable review revision.
-  const id = createHash("sha256")
-    .update(JSON.stringify(["calendar-v1", userId, actionId]))
-    .digest("hex");
+  const id = eventId(userId, actionId);
   const withMeet = draft.meetingProvider === "meet";
   let result: unknown;
   try {
@@ -90,32 +105,50 @@ export async function bookPrimaryEvent(
   } catch {
     result = "unknown";
   }
-  if (result === "unknown") {
-    // An accepted insert may lose its response. Never repeat the POST.
-    const tools = gateTools(
-      {
-        calendarReceipt: tool({
-          inputSchema: z.strictObject({}),
-          execute: async () => {
-            const event = await getTenant(userId).googlecalendar.api.events.get(
-              { calendarId: "primary", id, timeZone: "UTC" },
-            );
-            return match(event, id, draft);
-          },
-        }),
-      },
-      userId,
-      null,
-      true,
-      { googlecalendar: binding },
-    );
-    result = await tools.calendarReceipt?.execute?.(
-      {},
-      { toolCallId: "calendarReceipt", messages: [] },
-    );
-  } else if ((await accountKey(userId, "googlecalendar")) !== binding) {
+  if (result === "unknown")
+    return readBooking(userId, actionId, binding, draft);
+  if ((await accountKey(userId, "googlecalendar")) !== binding)
     throw Error("Calendar access changed");
-  }
+  return confirmed(result, draft);
+}
+
+// Used both after an inconclusive response and after a worker restart.
+// This path only has the read-only Calendar tool, never a second insert.
+export async function readBooking(
+  userId: string,
+  actionId: string,
+  binding: string,
+  draft: Draft,
+) {
+  const id = eventId(userId, actionId);
+  const tools = gateTools(
+    {
+      calendarReceipt: tool({
+        inputSchema: z.strictObject({}),
+        execute: async () => {
+          const event = await getTenant(userId).googlecalendar.api.events.get({
+            calendarId: "primary",
+            id,
+            timeZone: "UTC",
+          });
+          return match(event, id, draft);
+        },
+      }),
+    },
+    userId,
+    null,
+    true,
+    { googlecalendar: binding },
+  );
+  const result: unknown = await tools.calendarReceipt?.execute?.(
+    {},
+    { toolCallId: "calendarReceipt", messages: [] },
+  );
+  return confirmed(result, draft);
+}
+
+function confirmed(result: unknown, draft: Draft) {
+  const withMeet = draft.meetingProvider === "meet";
   if (result !== "event" && result !== "meet")
     throw Error("Unverified Calendar receipt");
   const note = !withMeet
