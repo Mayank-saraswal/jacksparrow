@@ -20,7 +20,6 @@ try {
     "prisma/neon/baseline.sql",
     "prisma/migrations/20261223000000_assistant/migration.sql",
     "prisma/migrations/20261223000100_delivery/migration.sql",
-    "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
   ])
     await db.exec(readFileSync(file, "utf8"));
   await server.start();
@@ -86,11 +85,27 @@ try {
       "Planner landing returned HTTP 200 and account writes and webhook acknowledgements stayed closed.",
     );
   } else {
-    assert.equal(response?.status, 200);
+    assert.equal(response?.status, 503);
+    assert.deepEqual(await response.json(), { ok: false });
+    console.log(
+      "Readiness correctly refused a database missing scheduled mail leases.",
+    );
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
+        "utf8",
+      ),
+    );
+    await delay(5100); // Allow the five-second readiness cache to expire.
+    response = await fetch(origin + "/api/health", {
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(response.headers.get("cache-control"), "no-store");
     console.log(
-      "Standalone readiness returned HTTP 200 with pgvector and assistant migrations.",
+      "Standalone readiness returned HTTP 200 with pgvector, assistant and scheduled mail migrations.",
     );
   }
 } finally {

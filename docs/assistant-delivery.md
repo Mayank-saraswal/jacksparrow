@@ -33,6 +33,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 | “Find Priya in Google Contacts” | With consent, look up names and addresses. A Google Slides link can also be read with its separate grant. |
 | “Research Gmail and Outlook in the background” | Answer the provider question in the same conversation within 15 minutes to resume a single report. |
 | “Draft an email to…” | Review the exact revision and account. Approval schedules one claimed attempt. If its outcome is uncertain, use [Check Gmail Sent](grok-bot-capabilities.md#checking-gmail-sent) once before expiry. It only reads the receipt. |
+| Send Later and Undo Send | After [an interrupted Gmail send](grok-bot-capabilities.md#interrupted-scheduled-gmail), look in Scheduled. One automatic check can verify the original Sent copy. If uncertain, inspect Sent before trying again. |
 | “Mujhe kal 5:20 baje yaad dilana ki Mira ko call karna” | A single clock question. Answer “shaam” in the same chat within 15 minutes. Activity and Expo return to that conversation. |
 | “Kal subah yaad dilana ki chai lana” | Set a 9 am local reminder. “Kya pending hai?” lists upcoming alerts, reviews and current work. |
 | “Find the launch plan in Google Drive and summarize the Google Doc” | With both grants, look up files by name and read plain text from the selected result. For a spreadsheet, provide its Google Sheets link, tab and range. |

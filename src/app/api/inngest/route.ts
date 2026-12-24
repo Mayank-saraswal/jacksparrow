@@ -1,5 +1,6 @@
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
 import { assistantDelivery } from "@/inngest/jobs/delivery";
+import { scheduledReceipt } from "@/inngest/jobs/scheduled-receipt";
 import { wakeAssistant, assistantClock } from "@/inngest/jobs/assistant";
 // src/app/api/inngest/route.ts
 import { serve } from "inngest/next";
@@ -61,6 +62,7 @@ export const { GET, POST, PUT } = serve({
     channelCallbackReceived,
     snoozeWake,
     scheduledSend,
+    scheduledReceipt,
     followUpReminders,
     styleIngestSent,
     styleBackfill,

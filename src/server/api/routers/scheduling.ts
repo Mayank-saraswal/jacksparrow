@@ -151,7 +151,15 @@ export const schedulingRouter = createTRPCRouter({
       z
         .object({
           status: z
-            .enum(["scheduled", "sent", "canceled", "failed"])
+            .enum([
+              "scheduled",
+              "sending",
+              "verifying",
+              "uncertain",
+              "sent",
+              "canceled",
+              "failed",
+            ])
             .optional(),
         })
         .optional(),

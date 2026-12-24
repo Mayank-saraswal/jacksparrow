@@ -7,7 +7,10 @@ import { runChannelAgent } from "@/server/channels/agent";
 import { deliver } from "@/inngest/jobs/delivery";
 import * as insights from "@/inngest/jobs/insight";
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
-import { sweep, runDue } from "@/inngest/jobs/assistant";
+import { assistantClock, sweep, runDue } from "@/inngest/jobs/assistant";
+import { scheduledSend } from "@/inngest/jobs/scheduling";
+import { scheduledReceipt } from "@/inngest/jobs/scheduled-receipt";
+import { schedulingRouter } from "@/server/api/routers/scheduling";
 import { corsairWebhookReceived } from "@/inngest/jobs/sync";
 import { pendingRouter } from "@/server/api/routers/pending";
 import { feedRouter } from "@/server/api/routers/feed";
@@ -4222,3 +4225,247 @@ it.each(["web", "telegram", "whatsapp"])(
     expect(fake.insertEvent).toHaveBeenCalledTimes(1);
   },
 );
+
+// Exercise the registered handlers. The Inngest fixture runs steps locally,
+// and all Gmail traffic uses the synthetic transport above.
+const scheduledApi = schedulingRouter.createCaller(ctx(userId));
+type MailWake = { scheduledId: string; userId: string };
+const instantSteps = {
+  run: (_: string, fn: () => unknown) => fn(),
+  sleepUntil: async () => undefined,
+};
+const invokeMail = (worker: unknown, data: MailWake) =>
+  (worker as (args: unknown) => Promise<unknown>)({
+    event: { data },
+    step: instantSteps,
+  });
+async function clockMail(name: string) {
+  const emitted: MailWake[] = [];
+  const worker = assistantClock as unknown as (
+    args: unknown,
+  ) => Promise<unknown>;
+  await worker({
+    step: {
+      ...instantSteps,
+      sendEvent: (_: string, events: { name: string; data: MailWake }[]) => {
+        for (const event of events)
+          if (event.name === name) emitted.push(event.data);
+      },
+    },
+  });
+  return emitted;
+}
+const scheduledRow = (id: string) =>
+  db.scheduledEmail.findUniqueOrThrow({ where: { id } });
+async function queuedMail() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const row = await scheduledApi.schedule({ draft: mail, useUndoDelay: true });
+  const fixture = sentFixture(row.id);
+  fake.send.mockReset().mockResolvedValue({ id: fixture.hit.id });
+  const data = { userId, scheduledId: row.id };
+  return { ...fixture, id: row.id, data, dueAt: new Date(row.sendAt) };
+}
+async function interruptedMail() {
+  const queued = await queuedMail();
+  vi.setSystemTime(queued.dueAt);
+  let restore: (() => void) | undefined;
+  fake.send.mockImplementationOnce(() => {
+    // Interrupt the final commit after the provider accepted the send.
+    const many = vi
+      .spyOn(db.scheduledEmail, "updateMany")
+      .mockRejectedValue(Error("lost send commit"));
+    restore = () => {
+      many.mockRestore();
+    };
+    return { id: queued.hit.id };
+  });
+  try {
+    await expect(invokeMail(scheduledSend, queued.data)).rejects.toThrow(
+      "lost send commit",
+    );
+  } finally {
+    restore?.();
+  }
+  await db.$disconnect();
+  expect((await scheduledRow(queued.id)).status).toBe("sending");
+  await invokeMail(scheduledSend, queued.data);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(+queued.dueAt + 6 * 60000);
+  return queued;
+}
+it("recovers scheduled Gmail after acceptance and restart using one read across duplicate wakes", async () => {
+  const { data, id, read, list, metadata, dueAt } = await interruptedMail();
+  vi.setSystemTime(+dueAt + 299999);
+  expect(await clockMail("email/scheduled.verify")).not.toContainEqual(data);
+  await invokeMail(scheduledReceipt, data);
+  expect(read).not.toHaveBeenCalled();
+  vi.setSystemTime(+dueAt + 300000);
+  expect(await clockMail("email/scheduled.verify")).toContainEqual(data);
+  expect(await clockMail("email/scheduled.send")).not.toContainEqual(data);
+  await invokeMail(scheduledReceipt, { ...data, userId: other });
+  expect(read).not.toHaveBeenCalled();
+  read
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(metadata));
+  await Promise.all([
+    invokeMail(scheduledReceipt, data),
+    invokeMail(scheduledReceipt, data),
+  ]);
+  expect(await scheduledRow(id)).toMatchObject({
+    status: "sent",
+    error: null,
+    leaseUntil: null,
+  });
+  expect(
+    (await scheduledApi.list({ status: "sent" })).some((r) => r.id === id),
+  ).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(new URL(read.mock.calls[0]![0]).searchParams.get("q")).toBe(
+    "rfc822msgid:<" + id + "@actions.hedwigs.site>",
+  );
+  await invokeMail(scheduledSend, data);
+  await invokeMail(scheduledReceipt, data);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(await clockMail("email/scheduled.verify")).not.toContainEqual(data);
+});
+
+it("protects scheduled Gmail against cross-user dispatch, early wakes, cancellation and duplicate sends", async () => {
+  const { data, id, read, dueAt } = await queuedMail();
+  await invokeMail(scheduledSend, data);
+  expect(fake.send).not.toHaveBeenCalled();
+  const undo = await scheduledApi.schedule({ draft: mail, useUndoDelay: true });
+  await scheduledApi.cancel({ id: undo.id });
+  vi.setSystemTime(dueAt);
+  await invokeMail(scheduledSend, { ...data, userId: other });
+  await invokeMail(scheduledSend, { ...data, scheduledId: undo.id });
+  expect(fake.send).not.toHaveBeenCalled();
+  expect(await clockMail("email/scheduled.send")).toContainEqual(data);
+  await Promise.all([
+    invokeMail(scheduledSend, data),
+    invokeMail(scheduledSend, data),
+  ]);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
+  expect(await scheduledRow(id)).toMatchObject({
+    status: "sent",
+    leaseUntil: null,
+  });
+  expect((await scheduledRow(undo.id)).status).toBe("canceled");
+});
+
+it.each([
+  "revoked",
+  "different account",
+  "missing",
+  "wrong recipient",
+  "expired",
+])("leaves %s scheduled Gmail uncertain without a resend", async (reason) => {
+  const { data, id, read, list, metadata, dueAt } = await interruptedMail();
+  if (reason === "revoked") fake.connected = false;
+  if (reason === "different account")
+    await db.corsairAccount.update({
+      where: { id: accountId },
+      data: { updatedAt: new Date() },
+    });
+  if (reason === "expired") vi.setSystemTime(+dueAt + 86400000);
+  metadata.payload.headers[1]!.value = "untrusted@example.test";
+  read
+    .mockResolvedValueOnce(Response.json(reason === "missing" ? {} : list))
+    .mockResolvedValueOnce(Response.json(metadata));
+  await invokeMail(scheduledReceipt, data);
+  expect(await clockMail("email/scheduled.verify")).not.toContainEqual(data);
+  const row = await scheduledRow(id);
+  expect(row).toMatchObject({
+    status: "uncertain",
+    leaseUntil: null,
+    sentAt: null,
+  });
+  expect(row.error).toMatch(/Check .*Sent/);
+  expect(row.error).not.toContain("untrusted");
+  await expect(scheduledApi.retry({ id })).rejects.toThrow();
+  await invokeMail(scheduledSend, data);
+  await invokeMail(scheduledReceipt, data);
+  expect(read).toHaveBeenCalledTimes(
+    reason === "missing" ? 1 : reason === "wrong recipient" ? 2 : 0,
+  );
+  expect(fake.send).toHaveBeenCalledTimes(1);
+});
+
+it("stops scheduled Gmail recovery after a second crash during receipt settlement", async () => {
+  const { data, id, read, list, metadata } = await interruptedMail();
+  read
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(metadata));
+  const lost = vi
+    .spyOn(db.scheduledEmail, "updateMany")
+    .mockRejectedValueOnce(Error("lost lookup commit"));
+  try {
+    await expect(invokeMail(scheduledReceipt, data)).rejects.toThrow(
+      "lost lookup commit",
+    );
+  } finally {
+    lost.mockRestore();
+  }
+  await db.$disconnect();
+  const checking = await scheduledRow(id);
+  expect(checking.status).toBe("verifying");
+  await invokeMail(scheduledReceipt, data);
+  vi.setSystemTime(checking.leaseUntil!);
+  expect(await clockMail("email/scheduled.verify")).not.toContainEqual(data);
+  expect(await scheduledRow(id)).toMatchObject({
+    status: "uncertain",
+    leaseUntil: null,
+  });
+  await invokeMail(scheduledReceipt, data);
+  await invokeMail(scheduledSend, data);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a late scheduled Gmail send response from overwriting a newer check", async () => {
+  const { data, id, read, dueAt } = await queuedMail();
+  vi.setSystemTime(dueAt);
+  let release!: (value: { id: string }) => void;
+  const waiting = new Promise<{ id: string }>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    fake.send.mockImplementationOnce(() => {
+      resolve();
+      return waiting;
+    });
+  });
+  const send = invokeMail(scheduledSend, data);
+  try {
+    await started;
+    vi.setSystemTime(+dueAt + 6 * 60000);
+    read.mockResolvedValueOnce(Response.json({}));
+    await invokeMail(scheduledReceipt, data);
+    expect((await scheduledRow(id)).status).toBe("uncertain");
+  } finally {
+    release({ id: "late" });
+    await send;
+  }
+  expect((await scheduledRow(id)).status).toBe("uncertain");
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+});
+
+it("never reads or dispatches a legacy scheduled Gmail claim without a lease", async () => {
+  const { data, id, read, dueAt } = await queuedMail();
+  await db.scheduledEmail.update({
+    where: { id },
+    data: { status: "sending" },
+  });
+  vi.setSystemTime(+dueAt + 600000);
+  expect(await clockMail("email/scheduled.verify")).not.toContainEqual(data);
+  await invokeMail(scheduledReceipt, data);
+  await invokeMail(scheduledSend, data);
+  expect((await scheduledRow(id)).status).toBe("sending");
+  expect(read).not.toHaveBeenCalled();
+  expect(fake.send).not.toHaveBeenCalled();
+});

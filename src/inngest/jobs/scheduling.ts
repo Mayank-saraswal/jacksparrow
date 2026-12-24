@@ -1,4 +1,5 @@
 import { inngest } from "../client";
+import { mailEvent, mailLeaseMs, uncertainMail } from "./scheduled-receipt";
 import { db } from "@/server/db";
 import { env } from "@/env";
 import { getTenant } from "@/server/corsair";
@@ -73,90 +74,75 @@ export const snoozeWake = inngest.createFunction(
   },
 );
 
-/**
- * Sends a ScheduledEmail (Send Later + Undo Send). Sleeps until `sendAt`, then
- * — critically — re-reads the row inside the same step before sending so a
- * cancel during the undo window wins the race. Marks sent/failed atomically.
- */
+// The sleeping step carries no draft. Claim the still-scheduled row and
+// return the exact payload in one conditional update before dispatch.
 export const scheduledSend = inngest.createFunction(
   {
     id: "email-scheduled-send",
     retries: 3,
+    concurrency: { limit: 2, key: "event.data.userId" },
     triggers: { event: "email/scheduled.send" },
   },
   async ({ event, step }) => {
-    const { scheduledId } = event.data as {
-      scheduledId: string;
-      userId: string;
-    };
-
+    const { scheduledId: id, userId } = mailEvent.parse(event.data);
     const row = await step.run("load-scheduled", async () => {
-      const r = await db.scheduledEmail.findUnique({
-        where: { id: scheduledId },
+      const pending = await db.scheduledEmail.findUnique({
+        where: { id, userId },
+        select: { sendAt: true, status: true },
       });
-      if (!r) return null;
-      return {
-        userId: r.userId,
-        sendAt: r.sendAt.toISOString(),
-        status: r.status,
-      };
+      return (
+        pending && {
+          status: pending.status,
+          sendAt: pending.sendAt.toISOString(),
+        }
+      );
     });
-
-    if (!row) return { skipped: "not-found" };
-    if (row.status !== "scheduled") return { skipped: row.status };
-
+    if (row?.status !== "scheduled") return { skipped: true };
     await step.sleepUntil("until-send", new Date(row.sendAt));
 
     const result = await step.run("send", async () => {
-      // Re-read inside the step so a cancel during the window is honoured.
-      const fresh = await db.scheduledEmail.findUnique({
-        where: { id: scheduledId },
-        select: {
-          status: true,
-          draftPayload: true,
-          userId: true,
-          binding: true,
-        },
+      const now = new Date();
+      const leaseUntil = new Date(now.getTime() + mailLeaseMs);
+      const [fresh] = await db.scheduledEmail.updateManyAndReturn({
+        where: { id, userId, status: "scheduled", sendAt: { lte: now } },
+        data: { status: "sending", leaseUntil },
+        select: { draftPayload: true, binding: true },
       });
-      if (fresh?.status !== "scheduled") {
-        return { sent: false as const, reason: fresh?.status ?? "missing" };
-      }
-      const claim = await db.scheduledEmail.updateMany({
-        where: {
-          id: scheduledId,
-          status: "scheduled",
-          sendAt: { lte: new Date() },
-        },
-        data: { status: "sending" },
-      });
-      if (!claim.count) return { sent: false, reason: "unavailable" };
+      if (!fresh) return { sent: false, reason: "unavailable" };
+      const claim = { id, userId, status: "sending", leaseUntil };
       try {
         if (
           !fresh.binding ||
-          fresh.binding !== (await accountKey(fresh.userId, "gmail"))
+          fresh.binding !== (await accountKey(userId, "gmail")) ||
+          leaseUntil <= new Date()
         )
-          throw new Error("Review account before sending");
-        await sendEmail(fresh.userId, fresh.draftPayload, scheduledId, fresh.binding);
-        await db.scheduledEmail.update({
-          where: { id: scheduledId },
-          // Guard against a concurrent cancel: only the still-scheduled row flips.
-          data: { status: "sent", sentAt: new Date(), error: null },
+          throw Error("Send unavailable");
+        await sendEmail(
+          userId,
+          fresh.draftPayload,
+          id,
+          fresh.binding,
+          leaseUntil,
+        );
+      } catch {
+        await db.scheduledEmail.updateMany({
+          where: claim,
+          data: uncertainMail,
         });
-        return { sent: true as const };
-      } catch (err) {
-        await db.scheduledEmail.update({
-          where: { id: scheduledId },
-          data: {
-            status: "uncertain",
-            error: "Check Sent and the connected account before rescheduling.",
-          },
-        });
-        return {
-          sent: false as const,
-          reason: "error",
-          error: err instanceof Error ? err.message : String(err),
-        };
+        return { sent: false, reason: "uncertain" };
       }
+      // A lost commit after provider acceptance leaves the lease recoverable.
+      // A late response cannot replace a newer verification.
+      const { count } = await db.scheduledEmail.updateMany({
+        where: claim,
+        data: {
+          status: "sent",
+          sentAt: new Date(),
+          error: null,
+          leaseUntil: null,
+        },
+      });
+      return { sent: count === 1 };
     });
 
     return result;

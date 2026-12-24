@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { inngest } from "../client";
+import { dueScheduledReceipts } from "./scheduled-receipt";
 import { db } from "@/server/db";
 import {
   approvalTimeoutMs,
@@ -522,6 +523,15 @@ export const assistantClock = inngest.createFunction(
         notices.map((row) => ({
           name: "assistant/notify",
           data: { id: row.id, userId: row.task.userId },
+        })),
+      );
+    const interrupted = await step.run("interrupted-mail", dueScheduledReceipts);
+    if (interrupted.length)
+      await step.sendEvent(
+        "verify-scheduled",
+        interrupted.map((row) => ({
+          name: "email/scheduled.verify",
+          data: { scheduledId: row.id, userId: row.userId },
         })),
       );
     const mail = await step.run("unsent", () =>

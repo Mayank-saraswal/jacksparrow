@@ -98,8 +98,10 @@ M	next.config.js
 M	package.json
 A	prisma/migrations/20261223000000_assistant/migration.sql
 A	prisma/migrations/20261223000100_delivery/migration.sql
+A	prisma/migrations/20261224000000_scheduled_receipts/migration.sql
 A	prisma/neon/baseline.sql
 A	prisma/rollback-assistant.sql
+A	prisma/rollback-scheduled-receipts.sql
 M	prisma/schema.prisma
 A	public/fonts/dm-sans-LICENSE.txt
 A	public/fonts/dm-sans.woff2
@@ -173,6 +175,7 @@ M	src/inngest/jobs/channels.ts
 A	src/inngest/jobs/delivery.ts
 A	src/inngest/jobs/insight.ts
 A	src/inngest/jobs/recover-replies.ts
+A	src/inngest/jobs/scheduled-receipt.ts
 M	src/inngest/jobs/scheduling.ts
 M	src/inngest/jobs/sync.ts
 A	src/lib/brief-request.test.ts
