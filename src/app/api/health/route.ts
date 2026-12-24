@@ -7,7 +7,7 @@ let probe: Promise<boolean> | undefined;
 let nextCheck = 0;
 
 // Coalesce load balancer probes. No account data, error text, third-party
-// API calls, or changes to the database. Require both assistant migrations.
+// API calls, or changes to the database. Require the assistant and scheduled send migrations.
 async function ready() {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -17,6 +17,8 @@ async function ready() {
           EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')
           AND EXISTS (SELECT 1 FROM information_schema.columns
             WHERE table_schema='public' AND table_name='assistant_events' AND column_name='delivery')
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='scheduled_emails' AND column_name='lease_until')
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
             AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='immutable_review'

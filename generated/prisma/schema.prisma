@@ -220,12 +220,14 @@ model SnoozedThread {
 }
 
 model ScheduledEmail {
+  // Only a claimed send or its single verification may hold a lease.
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(3)
   binding      String?
   id           String    @id @default(cuid())
   userId       String    @map("user_id")
   draftPayload Json      @map("draft_payload")
   sendAt       DateTime  @map("send_at") @db.Timestamptz
-  status       String    @default("scheduled") // scheduled | sent | canceled | failed
+  status       String    @default("scheduled") // scheduled | sending | verifying | sent | uncertain | canceled | failed
   inngestRunId String?   @map("inngest_run_id")
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz

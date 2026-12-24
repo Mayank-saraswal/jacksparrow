@@ -7,6 +7,7 @@ for (const file of [
   "prisma/neon/baseline.sql",
   "prisma/migrations/20261223000000_assistant/migration.sql",
   "prisma/migrations/20261223000100_delivery/migration.sql",
+  "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -47,6 +48,23 @@ assert.deepEqual(
   ["match", "other"],
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
+const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
+await db.exec(
+  "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",
+);
+await assert.rejects(db.exec(undo), /outstanding scheduled email checks/);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE scheduled_emails SET status='sent',lease_until=NULL WHERE id='scheduled'",
+);
+await db.exec(undo);
+assert.deepEqual(
+  (await db.query("SELECT id,status FROM scheduled_emails")).rows,
+  [{ id: "scheduled", status: "sent" }],
+);
+console.log(
+  "Scheduled email rollback refused active recovery and preserved settled mail",
+);
 await db.exec(readFileSync("prisma/rollback-assistant.sql", "utf8"));
 assert.equal(
   (await db.query("SELECT id FROM email_embeddings")).rows.length,

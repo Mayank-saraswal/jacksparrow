@@ -20,6 +20,7 @@ try {
     "prisma/neon/baseline.sql",
     "prisma/migrations/20261223000000_assistant/migration.sql",
     "prisma/migrations/20261223000100_delivery/migration.sql",
+    "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
   ])
     await db.exec(readFileSync(file, "utf8"));
   await server.start();

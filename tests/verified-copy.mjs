@@ -8,12 +8,18 @@ const dest = await PGlite.create({ extensions: { vector } });
 try {
   for (const db of [source, dest])
     await db.exec(readFileSync("prisma/neon/baseline.sql", "utf8"));
-  for (const name of ["20261223000000_assistant", "20261223000100_delivery"])
+  for (const name of [
+    "20261223000000_assistant",
+    "20261223000100_delivery",
+    "20261224000000_scheduled_receipts",
+  ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
     );
   await source.exec(`INSERT INTO users (id,updated_at) SELECT 'test-'||n,'2026-05-04 03:02:01.123456+00' FROM generate_series(1,130) n;
  INSERT INTO corsair_integrations(id,updated_at,name,config,dek) VALUES('provider',now(),'gmail','{"big":9007199254740993,"a":null}','synthetic');
+ INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status)
+ VALUES('legacy','test-1','{}',now(),'sending');
  INSERT INTO chat_conversations(id,user_id,updated_at) VALUES('thread','test-1',now());
  INSERT INTO chat_messages(id,conversation_id,role,content) VALUES('message','thread','user','कल 5 बजे · hello');`);
   const embedding = JSON.stringify([1, ...Array(1535).fill(0)]);
@@ -30,7 +36,15 @@ try {
   assert.equal((await dest.query("SELECT * FROM users")).rows.length, 0);
   console.log("Injected field mismatch rolled back all candidate rows");
   await dest.exec("DROP TRIGGER distort ON chat_messages");
-  assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 134 });
+  assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 135 });
+  assert.deepEqual(
+    (
+      await dest.query(
+        "SELECT status, lease_until FROM scheduled_emails WHERE id='legacy'",
+      )
+    ).rows,
+    [{ status: "sending", lease_until: null }],
+  );
   assert.equal(
     (await dest.query("SELECT embedding::text AS v FROM email_embeddings"))
       .rows[0].v,
@@ -41,7 +55,7 @@ try {
   await assert.rejects(verifiedCopy(source, dest), /Review legacy columns/);
   assert.equal((await source.query("SELECT * FROM users")).rows.length, 130);
   console.log(
-    "39 tables, 134 synthetic rows including multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.",
+    "39 tables, 135 synthetic rows including legacy scheduled mail, multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.",
   );
 } finally {
   await source.close();
