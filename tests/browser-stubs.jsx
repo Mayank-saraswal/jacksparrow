@@ -33,7 +33,10 @@ export const UserButton = () => (
 export const OrganizationSwitcher = () => (
   <span className="text-xs">Personal</span>
 );
-export const useAuth = () => ({ userId: "fixture" });
+export const useAuth = () => ({
+  userId: "fixture",
+  orgId: location.search === "?workspace" ? "studio" : null,
+});
 export const useRealtimeSync = () => undefined;
 const items = [
   ["Notion", 2, 1200],

@@ -169,12 +169,16 @@ try {
     await page.goto("http://fixture.test/?signed");
     await page.getByRole("button", { name: "Plan my day" }).click();
     await page.getByLabel("Ask Hedwigs").fill("Check my personal notes");
+    assert(await page.locator(".valley-ideas button").first().isDisabled());
     await page.getByLabel("Continue to chat").click();
     await page.waitForURL("http://fixture.test/dashboard");
     await page.getByLabel("Message Hedwigs").waitFor();
     await page.waitForFunction(
       () =>
         document.querySelector("textarea")?.value === "Check my personal notes",
+    );
+    assert(
+      await page.getByRole("button", { name: /Prep a meeting/ }).isDisabled(),
     );
     await page.reload();
     await page.getByText("Hello, Mayank.").waitFor();
@@ -186,12 +190,67 @@ try {
     );
     await page.goto("http://fixture.test/dashboard");
     await page.getByText("Hello, Mayank.").waitFor();
+    const composer = page.getByLabel("Message Hedwigs");
+    const quick = page.getByRole("button", { name: /Prep a meeting/ });
+    await page.getByText("Thursday, December 17", { exact: true }).waitFor();
+    await page
+      .locator(".letter-stamp img")
+      .first()
+      .evaluate((el) => el.decode());
     await capture("chat");
+    await quick.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(
+      await composer.inputValue(),
+      "Prepare me for my next meeting today",
+    );
+    assert(await composer.evaluate((el) => el === document.activeElement));
+    assert(await page.getByLabel("Send", { exact: true }).isEnabled());
+    await composer.fill("My unsent draft");
+    assert(await quick.isDisabled());
+    await composer.fill("");
+    await page.getByLabel("Attach text file").setInputFiles({
+      name: "budget.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("sample"),
+    });
+    const remove = page.getByRole("button", { name: "Remove budget.txt" });
+    await remove.waitFor();
+    assert(await quick.isDisabled());
+    await remove.click();
+    assert(await quick.isEnabled());
+    if (width < 600) {
+      await page.setViewportSize({ width: 320, height: 660 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.evaluate(() => document.documentElement.classList.add("dark"));
+      await capture("chat-dark");
+      await page.getByRole("button", { name: "Menu", exact: true }).click();
+      const drawer = page.getByRole("dialog", { name: "Hedwigs" });
+      await drawer.waitFor();
+      await capture("navigation-dark");
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label") === "Menu",
+      );
+      await page.evaluate(() =>
+        document.documentElement.classList.remove("dark"),
+      );
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    }
     await page.getByRole("button", { name: "Remind me" }).click();
     await page.getByLabel("Message Hedwigs").pressSequentially("call Mia");
+    assert.equal(
+      await composer.inputValue(),
+      "Remind me tomorrow morning to call Mia",
+    );
     await page.keyboard.press("Enter");
     await page.getByText(/Reminder set for/).waitFor();
-    if (width < 600) await page.getByLabel("Menu").click();
+    if (width < 600) {
+      await page.getByLabel("Menu", { exact: true }).click();
+      await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();
+    }
     await page.getByText("Subscriptions", { exact: true }).click();
     await page.getByText("$58.97").waitFor();
     await capture("calendar");
@@ -269,6 +328,31 @@ try {
     console.log(
       name,
       "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms and approval rendering passed",
+    );
+    if (width > 600) {
+      await page.setViewportSize({ width: 768, height: 900 });
+      await page.goto("http://fixture.test/dashboard?workspace");
+      await page.getByText("Reviews & reminders").waitFor();
+      assert.equal(await page.getByText("Prep a meeting").count(), 0);
+      assert.equal(await page.getByText("Calendar & Gmail").count(), 0);
+      await page.getByRole("button", { name: /Plan my day/ }).click();
+      assert.equal(await composer.inputValue(), "Show me today's brief");
+      await page.getByRole("button", { name: /Catch me up/ }).click();
+      assert.equal(await composer.inputValue(), "What needs my attention?");
+      await page.setViewportSize({ width: 700, height: 760 });
+      await page.getByRole("button", { name: "Menu", exact: true }).click();
+      const panel = page.getByRole("dialog", { name: "Hedwigs" });
+      await panel.waitFor();
+      await page.setViewportSize({ width: 768, height: 760 });
+      await panel.waitFor({ state: "hidden" });
+      assert.equal(await composer.inputValue(), "What needs my attention?");
+      assert(
+        await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+      );
+    }
+    console.log(
+      name,
+      "editable shortcuts, protected drafts, keyboard focus and responsive navigation passed",
     );
     assert.deepEqual(failures, []);
     await page.close();

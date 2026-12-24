@@ -107,3 +107,5 @@ The two [chat integration tests](../tests/assistant.integration.ts) first reprod
 | Uncertainty | A partial page or omitted attendee list blocked a definitive answer. Simultaneous invitations produced a conflict notice. Midnight and the repeated daylight-saving hour preserved elapsed duration. |
 
 The lookup covers one page of up to 50 primary calendar entries, ending at the next local date. It cannot establish all conflicts, identify prior conversations or verify attendance. Physical devices, provider caching and link navigation remain untested. A useful next evaluation is matching an explicitly authorized earlier exchange without confusing two people with the same name.
+
+[Chat home](interaction-research.md#chat-home-and-draft-shortcuts) now offers “Prep a meeting” alongside the personal day and inbox briefs. Web keyboard and Expo touch fixtures verified that selecting it focuses an editable request. A typed draft blocks replacement. The web workspace fixture offered the local brief and pending tasks instead of personal connector choices. No connected account was used in these UI checks.

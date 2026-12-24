@@ -45,7 +45,33 @@ try {
   await page.goto("https://fixture.test");
   await page.getByText("Hello, Mayank.").waitFor();
   await capture("chat");
-  await page.getByPlaceholder("Message Hedwigs").fill("Test");
+  const input = page.getByPlaceholder("Message Hedwigs");
+  const prep = page.getByLabel("Prep a meeting", { exact: true });
+  await prep.tap();
+  assert.equal(
+    await input.inputValue(),
+    "Prepare me for my next meeting today",
+  );
+  assert(await input.evaluate((el) => el === document.activeElement));
+  await input.fill("Test");
+  assert(await prep.isDisabled());
+  await input.fill("");
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 670 });
+  await input.blur();
+  await capture("chat-dark");
+  const reminder = await page
+    .getByLabel("Remind me", { exact: true })
+    .boundingBox();
+  const field = await input.boundingBox();
+  assert(
+    reminder && field && reminder.y + reminder.height <= field.y,
+    "Reminder shortcut must clear the composer",
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await input.fill("Test");
   await page.getByLabel("Send", { exact: true }).click();
   await page.getByText(/This is a local preview/).waitFor();
   await page.getByText("Renewals", { exact: true }).click();

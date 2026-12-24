@@ -26,3 +26,22 @@ Firecrawl retrieved the following public sources. Social posts helped shortlist 
 ## Assumptions to verify
 
 The artwork and typography are design choices. No user study has established an improvement in activation. Chromium checks exercise synthetic accounts and CSS viewport sizes. Production font delivery, assistive technologies, on-screen keyboards, real swipe physics, physical phones and returning through a live OAuth session still need device validation. Measure first input latency and successful first requests separately from authenticated completion and notification ratings.
+
+## Chat home and draft shortcuts
+
+On 24 December 2026 Firecrawl retrieved [BenjaminUIX’s post](https://x.com/BenjaminUIX/status/2135653447517016221) and the ten public pages it links to. The post is a reading list. It does not prescribe a single screen. These are the decisions we took from it. We did not install the referenced skills or import their templates.
+
+| References | Application in Hedwigs |
+|---|---|
+| [Taste](https://github.com/Leonxlnx/taste-skill), [Hallmark](https://github.com/Nutlope/hallmark), [No Slop Design](https://github.com/agshinrajabov/no-slop-design) | Start with the product’s own visual material. The new chat greeting uses a postage stamp with the existing valley and folded bird. The compact native illustration uses vector shapes and the same bird folds. Once a conversation starts, the illustration gives way to the messages. |
+| [Impeccable](https://github.com/pbakaus/impeccable), [No Slop UI](https://github.com/LeoStehlik/no-slop-ui), [Design Anti-Slop](https://github.com/prathameshagrawal/design-anti-slop) | Review a rendered task. The composer is the primary web action. A single update leads to Activity. An aligned list explains what each shortcut will use. The public page groups its draft starters into one control strip. |
+| [Emil Kowalski’s resources](https://github.com/emilkowalski/skills), [motion examples](https://emilkowal.ski/ui/good-vs-great-animations), [web.dev](https://web.dev/articles/animations-guide) | Use short feedback on press and hover. The mobile web drawer moves from the opening edge. Reduced motion disables its transitions. No looping decoration or entrance delay. |
+| [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill), [Anthropic skills](https://github.com/anthropics/skills), [UI Taste](https://www.skills.sh/site/uizze.sh/ui-taste), [React Native accessibility](https://reactnative.dev/docs/accessibility) | Keep the composer within reach on phones. Touch, keyboard, accessible names and realistic data states are part of the review. Personal and workspace shortcuts differ. A shortcut fills a draft for review and cannot replace a custom draft or attachment. |
+
+Web uses the existing [Base UI 1.10.0 drawer](https://base-ui.com/react/overview/releases/v1-10-0) ([MIT](https://github.com/mui/base-ui/blob/v1.10.0/LICENSE)) and [Phosphor](https://github.com/phosphor-icons/react). Expo retains [react-native-svg 15.16.0](https://github.com/software-mansion/react-native-svg/releases/tag/v15.16.0) ([MIT](https://github.com/software-mansion/react-native-svg/blob/v15.16.0/LICENSE)) and [Lucide](https://lucide.dev/guide/react-native). The stamp uses a small Next image on web and local vector paths on Expo. No new UI packages, fonts or network services are required.
+
+### Visual checks
+
+[Desktop](screens/desktop-chat.png) · [Phone](screens/mobile-chat.png) · [Dark phone](screens/mobile-chat-dark.png) · [Drawer](screens/mobile-navigation-dark.png) · [Expo](screens/expo-chat.png) · [Compact Expo](screens/expo-chat-dark.png)
+
+The [browser suite](../tests/browser.mjs) exercises keyboard insertion, draft handoff, attachment removal, Escape and focus return, workspace choices and a resize across the tablet breakpoint. The [Expo preview](../tests/expo-preview.mjs) checks tap-to-edit, draft protection and the position of the last shortcut above the composer. A 320 × 670 preview initially clipped the reminder row. Reducing padding on short screens kept all four choices visible. Screenshots use a fixed date and synthetic records. Device keyboards, screen readers and native swipe behavior still need physical-device checks.
