@@ -43,6 +43,7 @@ export const registry = {
   listEvents: policy("googlecalendar"),
   calendarBrief: policy("googlecalendar"),
   calendarConflict: policy("googlecalendar"),
+  calendarReceipt: policy("googlecalendar"),
   gmailBrief: policy("gmail"),
   summarizeThread: mail,
   searchSemantic: policy("gmail"),

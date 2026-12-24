@@ -1,4 +1,4 @@
-import { it, expect, vi, beforeAll, afterAll } from "vitest";
+import { it, expect, vi, beforeAll, afterAll, onTestFinished } from "vitest";
 import { randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { POST } from "@/app/api/chat/route";
@@ -36,7 +36,7 @@ const fake = vi.hoisted(() => {
     calendar: vi.fn(),
     freeBusy: vi.fn(),
     insertEvent: vi.fn(),
-    insertMeet: vi.fn(),
+    getEvent: vi.fn(),
     calendarConnected: true,
     contacts: vi.fn(),
     deck: vi.fn(),
@@ -50,9 +50,6 @@ const fake = vi.hoisted(() => {
     stream: vi.fn(),
   };
 });
-vi.mock("@/server/calendar/google-event", () => ({
-  createGoogleCalendarEvent: fake.insertMeet,
-}));
 vi.mock("@/server/channels/dispatch", () => ({ sendChannelText: fake.notify }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/env", () => ({
@@ -68,8 +65,13 @@ vi.mock("@clerk/nextjs/server", () => ({
 vi.mock("@/server/corsair", () => ({
   getTenant: () => ({
     googlecalendar: {
+      keys: { get_access_token: async () => "fixture" },
       api: {
-        events: { getMany: fake.calendar, create: fake.insertEvent },
+        events: {
+          getMany: fake.calendar,
+          create: fake.insertEvent,
+          get: fake.getEvent,
+        },
         calendar: { getAvailability: fake.freeBusy },
       },
     },
@@ -2867,9 +2869,44 @@ const bookingSlot = {
   timeMin: new Date(meetingDraft.start).toISOString(),
   timeMax: new Date(meetingDraft.end).toISOString(),
 };
+function receipt(id: string) {
+  return {
+    id,
+    status: "confirmed",
+    organizer: { self: true },
+    start: { dateTime: bookingSlot.timeMin },
+    end: { dateTime: bookingSlot.timeMax },
+    summary: meetingDraft.summary,
+    attendees: [{ email: "guest@example.test" }],
+  };
+}
+
 async function queuedBooking(
   payload: typeof meetingDraft & { meetingProvider?: "meet" } = meetingDraft,
 ) {
+  // Exercise the real adapter without permitting any network traffic.
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const target = new URL(url);
+    if (
+      target.origin !== "https://www.googleapis.com" ||
+      target.pathname !== "/calendar/v3/calendars/primary/events" ||
+      init.method !== "POST" ||
+      typeof init.body !== "string"
+    )
+      throw Error("Unexpected transport");
+    const event: unknown = JSON.parse(init.body);
+    const result: unknown = await fake.insertEvent({
+      calendarId: "primary",
+      sendUpdates: target.searchParams.get("sendUpdates"),
+      event,
+      conferenceDataVersion: target.searchParams.get("conferenceDataVersion"),
+    });
+    return result instanceof Response ? result : Response.json(result);
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    fake.getEvent.mockReset();
+  });
   const action = await propose({
     data: {
       userId,
@@ -2933,7 +2970,9 @@ it("blocks an approved booking if the slot has filled since the suggestion", asy
 
 it("checks only the approved booking interval and writes once under racing wakes", async () => {
   try {
-    fake.insertEvent.mockResolvedValue({ id: "accepted" });
+    fake.insertEvent.mockImplementation(
+      ({ event }: { event: { id: string } }) => receipt(event.id),
+    );
     fake.freeBusy.mockResolvedValue({
       ...bookingSlot,
       calendars: {
@@ -2956,6 +2995,7 @@ it("checks only the approved booking interval and writes once under racing wakes
       timeZone: "UTC",
     });
     expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+    expect(fake.getEvent).not.toHaveBeenCalled();
     expect(fake.insertEvent.mock.calls[0]?.[0]).toMatchObject({
       calendarId: "primary",
       sendUpdates: "all",
@@ -3028,11 +3068,11 @@ it("withholds a Meet booking for incomplete availability, failed reads or revoke
       );
       expect(task.result).not.toMatch(/private|uncertain/);
     }
-    expect(fake.insertMeet).not.toHaveBeenCalled();
+    expect(fake.insertEvent).not.toHaveBeenCalled();
     expect(fake.freeBusy).toHaveBeenCalledTimes(4);
   } finally {
     fake.calendarConnected = true;
-    fake.insertMeet.mockReset();
+    fake.insertEvent.mockReset();
     fake.freeBusy.mockReset();
   }
 });
@@ -3060,3 +3100,175 @@ it("keeps booking writes with missing receipts or timeouts uncertain without rep
     fake.freeBusy.mockReset();
   }
 });
+
+it("recovers a booking accepted before timeout by exact ID without another invitation", async () => {
+  try {
+    fake.freeBusy.mockResolvedValue(bookingSlot);
+    let accepted = "";
+    fake.insertEvent.mockImplementationOnce(
+      ({ event }: { event: { id: string } }) => {
+        accepted = event.id;
+        throw Error("response lost");
+      },
+    );
+    fake.getEvent.mockImplementationOnce(async ({ id }: { id: string }) => {
+      if (id !== accepted) throw Error("unknown");
+      return receipt(accepted);
+    });
+    const { taskId, id } = await queuedBooking();
+    await runDue(taskId, userId);
+    await db.$disconnect();
+    await runDue(taskId, userId);
+    const task = await get(taskId);
+    expect(task.state).toBe("completed");
+    expect(task.result).toMatch(/Verified.*Google Calendar/);
+    expect(task.events).toHaveLength(1);
+    expect(task.runs).toHaveLength(1);
+    expect(accepted).toMatch(/^[0-9a-v]{5,1024}$/);
+    expect(accepted).not.toContain(id);
+    expect(fake.getEvent).toHaveBeenCalledTimes(1);
+    expect(fake.getEvent).toHaveBeenCalledWith({
+      calendarId: "primary",
+      id: accepted,
+      timeZone: "UTC",
+    });
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+    expect(
+      (await db.pendingAction.findUniqueOrThrow({ where: { id } })).status,
+    ).toBe("executed");
+  } finally {
+    fake.freeBusy.mockReset();
+    fake.insertEvent.mockReset();
+  }
+});
+
+it("skips the booking lookup after access is revoked during the insert", async () => {
+  try {
+    fake.freeBusy.mockResolvedValue(bookingSlot);
+    fake.insertEvent.mockImplementationOnce(() => {
+      fake.calendarConnected = false;
+      throw Error("response lost");
+    });
+    const { taskId } = await queuedBooking();
+    await runDue(taskId, userId);
+    await runDue(taskId, userId);
+    expect((await get(taskId)).result).toMatch(/uncertain/);
+    expect(fake.getEvent).not.toHaveBeenCalled();
+    expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  } finally {
+    fake.calendarConnected = true;
+    fake.freeBusy.mockReset();
+    fake.insertEvent.mockReset();
+  }
+});
+
+it("never confirms a booking from a substituted receipt or changed account", async () => {
+  try {
+    fake.freeBusy.mockResolvedValue(bookingSlot);
+    fake.insertEvent.mockResolvedValue(receipt("unrelated"));
+    fake.getEvent
+      .mockImplementationOnce(({ id }: { id: string }) => ({
+        ...receipt(id),
+        attendees: [{ email: "different@example.test" }],
+      }))
+      .mockImplementationOnce(({ id }: { id: string }) => {
+        fake.calendarConnected = false;
+        return receipt(id);
+      });
+    for (let i = 0; i < 2; i++) {
+      const { taskId } = await queuedBooking();
+      await runDue(taskId, userId);
+      const task = await get(taskId);
+      expect(task.result).toMatch(/uncertain/);
+      expect(task.result).not.toMatch(/different|unrelated/);
+    }
+    expect(fake.getEvent).toHaveBeenCalledTimes(2);
+    expect(fake.insertEvent).toHaveBeenCalledTimes(2);
+  } finally {
+    fake.calendarConnected = true;
+    fake.freeBusy.mockReset();
+    fake.insertEvent.mockReset();
+  }
+});
+
+it("verifies a Meet booking after a conflict and distinguishes a missing link", async () => {
+  try {
+    fake.freeBusy.mockResolvedValue(bookingSlot);
+    const ids: string[] = [];
+    fake.insertEvent.mockImplementation(
+      ({ event }: { event: { id: string } }) => {
+        ids.push(event.id);
+        return new Response(null, { status: 409 });
+      },
+    );
+    for (const hangoutLink of [
+      "https://meet.google.com/abc-defg-hij",
+      "https://meet.google.com.invalid/abc-defg-hij",
+    ]) {
+      fake.getEvent.mockImplementationOnce(({ id }: { id: string }) => ({
+        ...receipt(id),
+        hangoutLink,
+      }));
+      const { taskId } = await queuedBooking({
+        ...meetingDraft,
+        meetingProvider: "meet",
+      });
+      await runDue(taskId, userId);
+      const task = await get(taskId);
+      expect(task.state).toBe("completed");
+      expect(task.result).toMatch(
+        ids.length === 1
+          ? /Google Meet link is attached/
+          : /Check Calendar for the Google Meet link/,
+      );
+      expect(task.result).not.toContain(hangoutLink);
+    }
+    expect(new Set(ids).size).toBe(2);
+    expect(fake.getEvent).toHaveBeenCalledTimes(2);
+    expect(fake.insertEvent).toHaveBeenCalledTimes(2);
+    expect(fake.insertEvent.mock.calls[0]?.[0]).toMatchObject({
+      conferenceDataVersion: "1",
+      event: {
+        id: ids[0],
+        conferenceData: {
+          createRequest: {
+            requestId: ids[0],
+            conferenceSolutionKey: { type: "hangoutsMeet" },
+          },
+        },
+      },
+    });
+  } finally {
+    fake.freeBusy.mockReset();
+    fake.insertEvent.mockReset();
+  }
+});
+
+it.each([
+  { field: "status", change: { status: "cancelled" } },
+  { field: "organizer", change: { organizer: { self: false } } },
+  { field: "time", change: { end: { dateTime: bookingSlot.timeMin } } },
+  { field: "guest list", change: { attendeesOmitted: true } },
+  { field: "recurrence", change: { recurrence: ["RRULE:FREQ=DAILY"] } },
+])(
+  "leaves a booking uncertain when the recovered $field differs",
+  async ({ change }) => {
+    try {
+      fake.freeBusy.mockResolvedValue(bookingSlot);
+      fake.insertEvent.mockRejectedValueOnce(Error("lost"));
+      fake.getEvent.mockImplementationOnce(({ id }: { id: string }) => ({
+        ...receipt(id),
+        ...change,
+      }));
+      const { taskId } = await queuedBooking();
+      await runDue(taskId, userId);
+      await runDue(taskId, userId);
+      expect((await get(taskId)).result).toMatch(/uncertain/);
+      expect(fake.getEvent).toHaveBeenCalledTimes(1);
+      expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+    } finally {
+      fake.freeBusy.mockReset();
+      fake.insertEvent.mockReset();
+    }
+  },
+);

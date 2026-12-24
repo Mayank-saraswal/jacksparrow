@@ -1,16 +1,11 @@
 import "server-only";
 
+import { accountKey } from "@/server/agent/binding";
 import { getTenant } from "@/server/corsair";
 import { meetCreateRequest, extractMeetLink } from "@/lib/meeting-link";
 
-/**
- * Creates a Google Calendar event via the Calendar REST API directly (not the
- * Corsair typed wrapper), because the wrapper's zod schema strips
- * `conferenceData` — which is exactly what we need to mint a native Google Meet
- * link on the event. We reuse the user's googlecalendar OAuth token (same
- * pattern as the Gmail watch). Setting attendees + `sendUpdates=all` sends the
- * invite to the client and updates everyone's calendars automatically.
- */
+// The typed Corsair 0.1.4 insert input omits the caller's event ID and
+// conferenceData. Use the same tenant's OAuth connection for these fields.
 const CALENDAR_BASE = "https://www.googleapis.com/calendar/v3";
 
 export interface GoogleEventInput {
@@ -36,24 +31,49 @@ interface CalendarEventResponse {
   id?: string;
   htmlLink?: string;
   hangoutLink?: string;
-  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+  conferenceData?: {
+    entryPoints?: { entryPointType?: string; uri?: string }[];
+  };
 }
 
 export async function createGoogleCalendarEvent(
   userId: string,
   input: GoogleEventInput,
 ): Promise<GoogleEventResult> {
-  const tenant = getTenant(userId);
+  const event = await insertGoogleCalendarEvent(userId, input);
+  return {
+    id: event.id ?? null,
+    meetLink: extractMeetLink(event),
+    htmlLink: event.htmlLink ?? null,
+  };
+}
 
-  // Force a token refresh if stale (a cheap call), then read the valid token.
-  await tenant.googlecalendar.api.events.getMany({
-    calendarId: input.calendarId,
-    maxResults: 1,
-  });
+export async function insertGoogleCalendarEvent(
+  userId: string,
+  input: GoogleEventInput,
+  approval?: { id: string; binding: string },
+): Promise<CalendarEventResponse> {
+  const signal = approval ? AbortSignal.timeout(9000) : undefined;
+  const tenant = getTenant(userId);
+  // The approved worker already refreshed the token through scoped FreeBusy.
+  // Preserve the existing refresh for direct calendar edits.
+  if (!approval)
+    await tenant.googlecalendar.api.events.getMany({
+      calendarId: input.calendarId,
+      maxResults: 1,
+    });
   const accessToken = await tenant.googlecalendar.keys.get_access_token();
   if (!accessToken) throw new Error("Google Calendar is not connected");
 
+  if (
+    approval &&
+    (input.calendarId !== "primary" ||
+      approval.binding !== (await accountKey(userId, "googlecalendar")))
+  )
+    throw Error("Calendar access changed");
+  signal?.throwIfAborted();
   const body: Record<string, unknown> = {
+    ...(approval && { id: approval.id }),
     summary: input.summary,
     start: { dateTime: input.startDateTime, timeZone: input.timeZone },
     end: { dateTime: input.endDateTime, timeZone: input.timeZone },
@@ -62,7 +82,9 @@ export async function createGoogleCalendarEvent(
   if (input.description) body.description = input.description;
   if (input.location) body.location = input.location;
   if (input.withMeet) {
-    const reqId = `js-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const reqId =
+      approval?.id ??
+      `js-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     Object.assign(body, meetCreateRequest(reqId));
   }
 
@@ -74,6 +96,8 @@ export async function createGoogleCalendarEvent(
     `${CALENDAR_BASE}/calendars/${encodeURIComponent(input.calendarId)}/events?${params.toString()}`,
     {
       method: "POST",
+      redirect: "error",
+      signal,
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
@@ -83,16 +107,12 @@ export async function createGoogleCalendarEvent(
   );
 
   if (!res.ok) {
+    if (approval) throw Error("Google Calendar insert unconfirmed");
     const text = await res.text();
     throw new Error(
       `Failed to create Google Calendar event (${res.status}): ${text.slice(0, 200)}`,
     );
   }
 
-  const event = (await res.json()) as CalendarEventResponse;
-  return {
-    id: event.id ?? null,
-    meetLink: extractMeetLink(event),
-    htmlLink: event.htmlLink ?? null,
-  };
+  return (await res.json()) as CalendarEventResponse;
 }

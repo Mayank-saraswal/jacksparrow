@@ -12,6 +12,7 @@ import {
   resolveTeamsMeeting,
 } from "@/server/meetings/provider";
 import { injectMeetingIntoDescription } from "@/lib/meeting-link";
+import { bookPrimaryEvent } from "./calendar-receipt";
 import { createGoogleCalendarEvent } from "@/server/calendar/google-event";
 import { hasFeature, orgOwner } from "@/server/billing/entitlements";
 import { audit } from "@/server/audit";
@@ -119,6 +120,7 @@ export async function executePendingAction(
   kind: string,
   payload: unknown,
   actionId: string,
+  binding: string,
 ): Promise<{ summary: string }> {
   const tenant = getTenant(userId);
 
@@ -129,6 +131,11 @@ export async function executePendingAction(
     }
     case "create_event": {
       const p = createEventSchema.parse(payload);
+      if (
+        p.calendarId === "primary" &&
+        (p.meetingProvider === "none" || p.meetingProvider === "meet")
+      )
+        return bookPrimaryEvent(userId, actionId, binding, p);
       const tz = p.timeZone ?? "UTC";
 
       // Google Meet: created natively on the Google Calendar event via the

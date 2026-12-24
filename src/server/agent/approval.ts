@@ -238,14 +238,20 @@ export async function runApproved(taskId: string, userId: string) {
     });
     return true;
   });
-  if (!claimed) return "skipped";
+  if (!claimed || !action.binding) return "skipped";
   let summary =
     "Outcome uncertain. Check the connected app before trying again.";
   let ok = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      executePendingAction(userId, kind, action.draftPayload, id),
+      executePendingAction(
+        userId,
+        kind,
+        action.draftPayload,
+        id,
+        action.binding,
+      ),
       new Promise<never>((_, fail) => {
         timer = setTimeout(() => fail(new Error("Timeout")), 25000);
       }),

@@ -192,6 +192,7 @@ A	src/server/agent/binding.ts
 A	src/server/agent/brief-sources.ts
 A	src/server/agent/briefing.ts
 A	src/server/agent/calendar-conflict.ts
+A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/context.ts
 M	src/server/agent/execute.ts
 A	src/server/agent/goals.ts
@@ -217,6 +218,7 @@ M	src/server/api/routers/pending.ts
 M	src/server/api/routers/scheduling.ts
 M	src/server/api/routers/sharedInbox.ts
 M	src/server/api/trpc.ts
+M	src/server/calendar/google-event.ts
 M	src/server/channels/agent.ts
 M	src/server/channels/telegram.ts
 M	src/server/channels/whatsapp.ts
