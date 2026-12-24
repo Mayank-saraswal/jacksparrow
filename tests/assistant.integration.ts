@@ -1879,6 +1879,19 @@ it("does not extend a calendar brief grant to workspace chats or scheduled check
 });
 
 it("combines only explicitly requested Gmail priorities with Calendar across personal chats", async () => {
+  const owner = randomUUID();
+  const mailbox = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  await db.userPreference.create({ data: { userId: owner, timeZone } });
+  for (const name of ["gmail", "googlecalendar"]) {
+    await db.corsairAccount.create({
+      data: {
+        id: name === "gmail" ? mailbox : randomUUID(),
+        tenantId: owner,
+        integration: { create: { id: randomUUID(), name } },
+      },
+    });
+  }
   const cached = async (
     threadId: string,
     options: {
@@ -1892,14 +1905,14 @@ it("combines only explicitly requested Gmail priorities with Calendar across per
     const entity = await db.corsairEntity.create({
       data: {
         id: randomUUID(),
-        accountId: options.account ?? accountId,
+        accountId: options.account ?? mailbox,
         entityId: randomUUID(),
         entityType: "messages",
         version: "1",
         data: { threadId, labelIds: options.labels ?? ["INBOX", "UNREAD"] },
       },
     });
-    const fields = { userId, threadId, corsairEntityId: entity.id };
+    const fields = { userId: owner, threadId, corsairEntityId: entity.id };
     const item = await db.syncItem.create({
       data: {
         ...fields,
@@ -1931,22 +1944,16 @@ it("combines only explicitly requested Gmail priorities with Calendar across per
   await cached("alreadyRead", { labels: ["INBOX"] });
   await cached("shared", { shared: true });
   await cached("bad](https://example.test)");
-  const foreign = await db.corsairAccount.create({
-    data: {
-      id: randomUUID(),
-      tenantId: other,
-      integration: { create: { id: randomUUID(), name: "gmail" } },
-    },
-  });
-  await cached("foreign", { account: foreign.id });
+  await cached("foreign", { account: accountId });
   const before = [fake.stream, fake.send, fake.search].map(
     (fn) => fn.mock.calls.length,
   );
-  const tasks = await db.assistantTask.count({ where: { userId } });
-  const drafts = await db.pendingAction.count({ where: { userId } });
-  await api.preferences({ timeZone });
+  const tasks = await db.assistantTask.count({ where: { userId: owner } });
+  const drafts = await db.pendingAction.count({ where: { userId: owner } });
+  const previous = fake.user;
   const read = async (prompt: string) => (await chat(prompt)).text();
   try {
+    fake.user = owner;
     expect(await read("Show me today's brief")).not.toContain(
       "mail.google.com",
     );
@@ -1970,7 +1977,7 @@ it("combines only explicitly requested Gmail priorities with Calendar across per
     expect(combined).toContain("#inbox/abc123");
     for (const channel of ["telegram", "whatsapp"]) {
       const answer = await runChannelAgent(
-        userId,
+        owner,
         channel,
         "Aaj ka brief calendar aur Gmail ke saath dikhao",
       );
@@ -1980,7 +1987,7 @@ it("combines only explicitly requested Gmail priorities with Calendar across per
     expect(await read("Aaj ka brief Gmail ke bina dikhao")).not.toContain(
       "mail.google.com",
     );
-    await feedRouter.createCaller(ctx(userId)).dismissInsight({ id: first.id });
+    await feedRouter.createCaller(ctx(owner)).dismissInsight({ id: first.id });
     const updated = await read("Show me today's brief with Gmail");
     expect(updated).not.toContain("#inbox/abc123");
     expect(updated).toContain("#inbox/def456");
@@ -1999,9 +2006,14 @@ it("combines only explicitly requested Gmail priorities with Calendar across per
     expect(
       [fake.stream, fake.send, fake.search].map((fn) => fn.mock.calls.length),
     ).toEqual(before);
-    expect(await db.assistantTask.count({ where: { userId } })).toBe(tasks);
-    expect(await db.pendingAction.count({ where: { userId } })).toBe(drafts);
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(
+      tasks,
+    );
+    expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(
+      drafts,
+    );
   } finally {
+    fake.user = previous;
     fake.gmailAccess.mockReset();
     fake.calendar.mockReset();
   }

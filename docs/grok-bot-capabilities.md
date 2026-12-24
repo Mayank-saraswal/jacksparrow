@@ -81,7 +81,7 @@ On 24 December 2026 Firecrawl retrieved the [Grok Bot use cases](https://docs.gr
 
 Try “Aaj ka brief Gmail aur Calendar ke saath dikhao” in personal chat. “Show me today's brief with Gmail” requests only mail alongside local commitments. Up to three recent urgent or important threads appear, with local times and Gmail links. A user-applied priority is distinguished from a suggestion. “Aaj ka brief Gmail ke bina dikhao” returns the local brief. None of these requests changes a daily schedule.
 
-The [source parser tests](../src/lib/brief-request.test.ts) passed 12 examples. Two new [integration scenarios](../tests/assistant.integration.ts) first fell through to a generic model response. After implementation all ten focused briefing and inbox scenarios passed with synthetic PostgreSQL data and mocked providers.
+The [source parser tests](../src/lib/brief-request.test.ts) passed 12 examples. Two new [integration scenarios](../tests/assistant.integration.ts) first fell through to a generic model response. After implementation all ten focused briefing and inbox scenarios passed with synthetic PostgreSQL data and mocked providers. The first full run caught an unrelated approval address in a shared test account. With a separate test user and the same privacy assertions, all 51 integration scenarios passed on a fresh database.
 
 | Check | Observed behavior |
 |---|---|
