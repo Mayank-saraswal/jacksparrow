@@ -1,3 +1,7 @@
+import {
+  isIncomingGmail,
+  possibleReplyHeaders,
+} from "@/server/mail/gmail-reply";
 import { onReply } from "@/server/agent/goals";
 import { inngest } from "../client";
 import { db } from "@/server/db";
@@ -75,6 +79,7 @@ interface DerivedMeta {
   unread: boolean;
   starred: boolean;
   timestamp: Date;
+  possibleReply?: boolean;
 }
 
 function safeDate(value: string | number | undefined): Date {
@@ -146,12 +151,15 @@ function deriveMeta(
   }
 
   const m = data as GmailEntityData;
-  const parsedHeaders: { name: string; value: string }[] = (
-    m.payload?.headers ?? []
-  ).filter(
-    (h): h is { name: string; value: string } =>
-      typeof h.name === "string" && typeof h.value === "string",
-  );
+  const headers = m.payload?.headers;
+  const parsedHeaders: { name: string; value: string }[] = [];
+  for (const h of Array.isArray(headers) ? headers : []) {
+    if (typeof h?.name === "string")
+      parsedHeaders.push({
+        name: h.name,
+        value: typeof h.value === "string" ? h.value : "",
+      });
+  }
   let snippet = m.snippet ?? "";
 
   // If Corsair synced the raw message instead of payload, extract headers manually
@@ -193,7 +201,8 @@ function deriveMeta(
 
   const fromHeader = header("from");
   const parsed = parseAddress(fromHeader);
-  const labelIds = m.labelIds ?? [];
+  const labelIds = Array.isArray(m.labelIds) ? m.labelIds : [];
+  const timestamp = safeDate(m.internalDate);
   return {
     type: "email",
     title: header("subject") || (snippet ? snippet.slice(0, 80) : "Email"),
@@ -204,7 +213,11 @@ function deriveMeta(
     threadId: m.threadId ?? (entityType === "threads" ? entityId : ""),
     unread: labelIds.includes("UNREAD"),
     starred: labelIds.includes("STARRED"),
-    timestamp: safeDate(m.internalDate),
+    timestamp,
+    possibleReply:
+      /^\d{13}$/.test(String(m.internalDate)) &&
+      possibleReplyHeaders(parsedHeaders) &&
+      isIncomingGmail(parsed.email, timestamp, labelIds),
   };
 }
 
@@ -319,7 +332,7 @@ export const corsairWebhookReceived = inngest.createFunction(
       });
     });
 
-    if (plugin === "gmail" && !orgId && entity.data.internalDate) {
+    if (plugin === "gmail" && !orgId && meta.possibleReply) {
       await step.run("match-watches", () =>
         onReply({
           userId,
@@ -332,6 +345,23 @@ export const corsairWebhookReceived = inngest.createFunction(
       );
     }
     if (meta.type === "email") {
+      // A late or duplicate callback cannot overwrite a dismissal or a
+      // follow-up armed after this message arrived.
+      const resolveFollowUp = () =>
+        step.run("resolve-follow-up", () =>
+          db.followUp.updateMany({
+            where: {
+              userId,
+              threadId: meta.threadId,
+              status: { in: ["watching", "reminded"] },
+              lastSentAt: { lt: meta.timestamp },
+            },
+            data: { status: "replied" },
+          }),
+        );
+      // Gmail evidence is already available even if the embedding budget is exhausted.
+      if (plugin === "gmail" && meta.threadId && meta.possibleReply)
+        await resolveFollowUp();
       const embedResult = await step.run("embed-email", async () => {
         const contentHash = embeddingContentHash(meta.title, meta.snippet);
 
@@ -385,26 +415,7 @@ export const corsairWebhookReceived = inngest.createFunction(
           }),
         );
 
-        // If this thread has an active follow-up watch, a new inbound message
-        // after we sent counts as a reply — stop reminding.
-        await step.run("resolve-follow-up", async () => {
-          const watch = await db.followUp.findUnique({
-            where: { userId_threadId: { userId, threadId: meta.threadId } },
-            select: { id: true, status: true, lastSentAt: true },
-          });
-          if (!watch) return { skipped: "no-watch" };
-          if (watch.status === "replied" || watch.status === "dismissed") {
-            return { skipped: watch.status };
-          }
-          if (meta.timestamp.getTime() <= watch.lastSentAt.getTime()) {
-            return { skipped: "not-newer" };
-          }
-          await db.followUp.update({
-            where: { id: watch.id },
-            data: { status: "replied" },
-          });
-          return { replied: true };
-        });
+        if (plugin === "outlook") await resolveFollowUp();
 
         // Mine this thread for the user's own sent messages (voice samples).
         await step.sendEvent("ingest-sent-style", {

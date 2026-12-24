@@ -1,5 +1,5 @@
 import "server-only";
-import { z } from "zod";
+import { isIncomingGmail } from "@/server/mail/gmail-reply";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
@@ -378,15 +378,9 @@ export async function onReply(input: {
   labels: string[];
 }) {
   if (
-    !z.string().email().max(254).safeParse(input.sender).success ||
     !input.messageId ||
-    !Number.isFinite(input.at.getTime()) ||
-    input.at.getTime() > Date.now() + 60_000 ||
     !input.threadId ||
-    !input.labels.includes("INBOX") ||
-    ["SENT", "DRAFT", "SPAM", "TRASH"].some((label) =>
-      input.labels.includes(label),
-    )
+    !isIncomingGmail(input.sender, input.at, input.labels)
   )
     return 0;
   const tasks = await db.assistantTask.findMany({

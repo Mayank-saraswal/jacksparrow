@@ -1,4 +1,5 @@
 import "server-only";
+import { cachedReplyHeader } from "@/server/mail/gmail-reply";
 import { accountKey } from "@/server/agent/binding";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { db } from "@/server/db";
@@ -67,15 +68,7 @@ export async function cachedGuestMail(
  JOIN corsair_entities e ON e.id=s.corsair_entity_id
  JOIN corsair_accounts a ON e.account_id=a.id AND a.tenant_id=s.user_id
  JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
- CROSS JOIN LATERAL (
-   SELECT min(h->>'value') AS value
-   FROM jsonb_array_elements(
-     CASE WHEN jsonb_typeof(e.data#>'{payload,headers}')='array'
-       THEN e.data#>'{payload,headers}' ELSE '[]'::jsonb END
-   ) h
-   WHERE lower(h->>'name')='from'
-   HAVING count(*)=1
- ) header
+ ${cachedReplyHeader}
  WHERE s.user_id=${userId} AND s.org_id IS NULL AND s.shared_inbox_id IS NULL
    AND s.type='email' AND s.from_email=${sender} AND s.timestamp BETWEEN ${since} AND ${now}
    AND e.entity_type='messages' AND e.data->>'threadId'=s.thread_id

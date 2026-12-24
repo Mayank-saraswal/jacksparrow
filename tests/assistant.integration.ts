@@ -32,6 +32,7 @@ const fake = vi.hoisted(() => {
     org: null as string | null,
     connected: true,
     gmailAccess: vi.fn<() => boolean | undefined>(),
+    checkLimit: vi.fn(),
     calendar: vi.fn(),
     calendarConnected: true,
     contacts: vi.fn(),
@@ -93,7 +94,7 @@ vi.mock("@/inngest/client", () => ({
 }));
 vi.mock("@/server/billing/entitlements", () => ({
   ownerForContext: () => ({}),
-  assertWithinLimit: () => undefined,
+  assertWithinLimit: fake.checkLimit,
   incrementUsage: () => undefined,
 }));
 vi.mock("@/inngest/jobs/shared", () => ({ scoreThread: () => null }));
@@ -305,6 +306,137 @@ it("filters webhook ownership, irrelevant threads and sent mail, deduplicates co
   expect((await get(watch.id)).events).toHaveLength(1);
   expect(fake.send).not.toHaveBeenCalled();
 });
+it.each(["webhook", "replay"])(
+  "keeps watching past automatic mail during Gmail %s",
+  async (path) => {
+    const threadId = randomUUID(),
+      sender = "ravi@example.test";
+    const watch = await schedule(
+      { userId, timeZone },
+      { kind: "reply", goal: "Watch for Ravi", threadId, sender },
+    );
+    const start = past();
+    await db.assistantTask.update({
+      where: { id: watch.id },
+      data: { createdAt: start },
+    });
+    const follow = await db.followUp.create({
+      data: {
+        userId,
+        threadId,
+        lastSentAt: start,
+        remindAt: new Date(future()),
+      },
+    });
+    const legacy = () =>
+      db.followUp.findUniqueOrThrow({ where: { id: follow.id } });
+    const step = {
+      run: (_: string, fn: () => unknown) => fn(),
+      sendEvent: () => undefined,
+    };
+    const sync = corsairWebhookReceived as unknown as (
+      args: unknown,
+    ) => Promise<unknown>;
+    const recover = recoverReplies as unknown as (
+      args: unknown,
+    ) => Promise<unknown>;
+    const replay = () => recover({ step });
+    let offset = 0;
+    async function receive(
+      values: string[],
+      options: {
+        raw?: boolean;
+        labels?: string[];
+        duplicateFrom?: boolean;
+      } = {},
+    ) {
+      const headers = [
+        { name: "From", value: sender },
+        ...(options.duplicateFrom
+          ? [{ name: "FROM", value: "other@example.test" }]
+          : []),
+        ...values.map((value) => ({ name: "aUTo-SuBmitted", value })),
+      ];
+      const entity = await db.corsairEntity.create({
+        data: {
+          id: randomUUID(),
+          accountId,
+          entityType: "messages",
+          entityId: randomUUID(),
+          version: "1",
+          data: {
+            threadId,
+            labelIds: options.labels ?? ["INBOX"],
+            internalDate: String(+start + 1000 * ++offset),
+            snippet: "Auto-Submitted: auto-replied is quoted here",
+            ...(options.raw
+              ? {
+                  raw: Buffer.from(
+                    headers.map((h) => h.name + ": " + h.value).join("\r\n") +
+                      "\r\n\r\nhello",
+                  ).toString("base64url"),
+                }
+              : { payload: { headers } }),
+          },
+        },
+      });
+      if (path === "webhook") {
+        const event = {
+          data: {
+            tenantId: userId,
+            plugin: "gmail",
+            corsairEntityId: entity.id,
+          },
+        };
+        await sync({ step, event });
+      }
+      return entity;
+    }
+    const first = await receive([" Auto-Replied; reason=vacation"]);
+    await receive(["auto-generated"]);
+    await receive(["x-extension"]);
+    await receive(["no", "no"]);
+    await receive([""]);
+    await receive(["auto-replied"], { raw: true });
+    await receive([], { duplicateFrom: true });
+    await receive([], { labels: ["SENT", "INBOX"] });
+    if (path === "webhook") {
+      expect(
+        await db.syncItem.count({
+          where: { userId, corsairEntityId: first.id },
+        }),
+      ).toBe(1);
+      expect((await legacy()).status).toBe("watching");
+    }
+    await replay();
+    expect(await get(watch.id)).toMatchObject({
+      state: "waiting_for_event",
+      events: [],
+    });
+    if (path === "webhook")
+      fake.checkLimit.mockRejectedValueOnce(
+        new Error("Embedding budget exhausted"),
+      );
+    const reply = await receive([" NO ; source=manual"]);
+    await db.$disconnect();
+    await Promise.all([replay(), replay()]);
+    const final = await get(watch.id);
+    expect(final.state).toBe("completed");
+    expect(final.events.map((event) => event.key)).toEqual([
+      "gmail:" + reply.entityId,
+    ]);
+    if (path === "webhook") {
+      expect((await legacy()).status).toBe("replied");
+      await db.followUp.update({
+        where: { id: follow.id },
+        data: { status: "dismissed" },
+      });
+      await receive([]);
+      expect((await legacy()).status).toBe("dismissed");
+    }
+  },
+);
+
 it("resumes approval once, even for two simultaneous clients", async () => {
   const a = await draft();
   expect((await get(a.taskId!)).state).toBe("waiting_for_approval");
@@ -2218,6 +2350,7 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
       minutes?: number;
       from?: string;
       headers?: string[];
+      auto?: string[];
       labels?: string[];
       foreign?: boolean;
       shared?: boolean;
@@ -2229,6 +2362,8 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
     const headers = (
       options.headers ?? ["Riya <" + fromEmail.toUpperCase() + ">"]
     ).map((value) => ({ name: "From", value }));
+    for (const value of options.auto ?? [])
+      headers.push({ name: "Auto-Submitted", value });
     const entity = await db.corsairEntity.create({
       data: {
         id: randomUUID(),
@@ -2270,6 +2405,9 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
   await add("wrong-header", { headers: ["Riya <someone@example.test>"] });
   await add("ambiguous", { headers: [address, address] });
   await add("wrong-time", { mismatch: true });
+  await add("vacation", { auto: ["auto-replied"] });
+  await add("robot", { auto: ["auto-generated; reason=receipt"] });
+  await add("duplicate", { auto: ["no", "no"] });
   const previous = fake.user;
   const calls = () =>
     [fake.stream, fake.search, fake.send, fake.answer].map(
@@ -2290,7 +2428,7 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
     expect(await read()).toContain(
       "[Jul 7, 7:30 AM](https://mail.google.com/mail/#inbox/older) · Read",
     );
-    await add("latest", { minutes: 60 });
+    await add("latest", { minutes: 60, auto: ["No"] });
     const answer = await read();
     expect(answer).toContain("10:30 AM–11:15 AM");
     expect(answer).toContain(

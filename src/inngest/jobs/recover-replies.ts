@@ -1,3 +1,4 @@
+import { cachedReplyHeader } from "@/server/mail/gmail-reply";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { onReply } from "@/server/agent/goals";
@@ -23,23 +24,20 @@ async function recover() {
   FROM assistant_tasks WHERE kind='reply' AND state='waiting_for_event' AND NOT paused AND "expiresAt">now()
  )
  SELECT DISTINCT ON (w.id) w.user_id AS "userId", w.thread AS "threadId", e.entity_id AS "messageId",
-    header.value->>'value' AS sender, e.data->>'internalDate' AS at
+    header.value AS sender, e.data->>'internalDate' AS at
  FROM watches w
  JOIN corsair_accounts a ON a.tenant_id=w.user_id
  JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
  JOIN corsair_entities e ON e.account_id=a.id AND e.entity_type='messages'
    AND e.data->>'threadId'=w.thread
- CROSS JOIN LATERAL jsonb_array_elements(
-   CASE WHEN jsonb_typeof(e.data#>'{payload,headers}')='array' THEN e.data#>'{payload,headers}' ELSE '[]'::jsonb END
- ) AS header(value)
+ ${cachedReplyHeader}
  WHERE e.updated_at > NOW()-interval '48 hours'
  AND e.data->'labelIds' @> '["INBOX"]'::jsonb
  AND NOT (e.data->'labelIds' ?| array['SENT','SPAM','TRASH','DRAFT'])
  AND CASE WHEN e.data->>'internalDate' ~ '^[0-9]{13}$' THEN (e.data->>'internalDate')::bigint ELSE 0 END
     BETWEEN w.since+1 AND EXTRACT(EPOCH FROM now())*1000
- AND lower(header.value->>'name')='from'
- AND length(header.value->>'value') BETWEEN 3 AND 512
- AND (w.sender IS NULL OR lower(btrim(coalesce(substring(header.value->>'value' from '<([^>]+)>$'), header.value->>'value')))=w.sender)
+ AND length(header.value) BETWEEN 3 AND 512
+ AND (w.sender IS NULL OR lower(btrim(coalesce(substring(header.value from '<([^>]+)>$'), header.value)))=w.sender)
  ORDER BY w.id,e.data->>'internalDate',e.id
  LIMIT 100`;
   let matched = 0;
