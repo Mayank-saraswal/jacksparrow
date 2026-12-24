@@ -174,6 +174,8 @@ A	src/lib/calendar-brief.test.ts
 A	src/lib/calendar-brief.ts
 A	src/lib/calendar-file.test.ts
 A	src/lib/calendar-file.ts
+A	src/lib/calendar-slot.test.ts
+A	src/lib/calendar-slot.ts
 A	src/lib/goal.ts
 M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts

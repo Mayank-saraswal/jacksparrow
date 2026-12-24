@@ -6,6 +6,24 @@ export function briefRequest(text: string) {
     .replace(/[.!?]$/, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
+  const slot =
+    /^find (?:me )?a (\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar today$/.exec(
+      request,
+    ) ??
+    /^when am i free for (\d{1,4}) (?:minutes?|mins?) today on my (?:google )?calendar$/.exec(
+      request,
+    );
+  const hinglishSlot =
+    /^aaj (?:mere )?(?:google )?calendar (?:mein|me|pe|par) (\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu)|ka free slot (?:batao|dikhao))$/.exec(
+      request,
+    );
+  if (slot || hinglishSlot)
+    return {
+      calendar: "availability",
+      minutes: Number(slot?.[1] ?? hinglishSlot?.[1]),
+      hinglish: Boolean(hinglishSlot),
+      gmail: false,
+    } as const;
   const meeting =
     /^(?:prepare me for|brief me on) my next meeting today(?: (with|without) (?:my )?gmail)?$/.exec(
       request,

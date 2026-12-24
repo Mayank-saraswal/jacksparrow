@@ -375,7 +375,10 @@ export async function turn(args: {
   const todayBrief = !attachment && briefRequest(text);
   if (todayBrief) {
     const now = new Date();
-    if (todayBrief.calendar === "meeting")
+    if (
+      todayBrief.calendar === "meeting" ||
+      todayBrief.calendar === "availability"
+    )
       return reply(
         (await briefSources(identity, now, todayBrief)).join("\n\n"),
       );

@@ -111,6 +111,10 @@ An explicit [meeting request](../src/lib/brief-request.ts) uses the same bounded
 
 When the user explicitly adds Gmail, [meeting prep](../src/server/agent/brief-sources.ts) reads the sources sequentially. A verified Calendar response may supply a single guest address to a separately gated [personal inbox query](../src/inngest/jobs/insight.ts). Both the normalized sync sender and a single source From header must match the address. The source thread, message date and inbox labels must agree with the selection. Only a thread link, local time and read state can enter chat. The Calendar account stays pinned through the Gmail lookup. A change to Calendar access withholds both sections. A Gmail failure preserves the verified Calendar section.
 
+### Personal calendar openings
+
+The [one-time request parser](../src/lib/brief-request.ts) recognizes English and Hinglish requests that specify a calendar, today and a duration. Personal chat uses the existing read-only Calendar gate with account checks before and after one Corsair FreeBusy request. The server fixes the primary calendar and the next local date boundary. The [slot finder](../src/lib/calendar-slot.ts) validates coverage and sorts up to 1,000 busy intervals. It advances a whole-minute start past conflicts. Only the resulting suggestion or status enters chat. No event details, model call, scheduled grant or booking are needed. [Scope and test results](grok-bot-capabilities.md#personal-free-time).
+
 ### Optional Gmail context for daily briefs
 
 The [one-time request parser](../src/lib/brief-request.ts) recognizes explicit English and Hinglish source lists. [Personal brief sources](../src/server/agent/brief-sources.ts) run independently under the policy gateway. Gmail and Calendar access is checked before and after each read. An unverifiable result leaves the other sections intact. Scheduled checks do not inherit these grants.

@@ -15,6 +15,21 @@ export function endOfLocalDay(now: Date, timeZone: string) {
   return new Date(hi * 1000);
 }
 
+export function calendarClock(timeZone: string, from: number, through: number) {
+  const offset = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "shortOffset",
+  });
+  const zoneAt = (at: number) =>
+    offset.formatToParts(at).find((p) => p.type === "timeZoneName")?.value;
+  return new Intl.DateTimeFormat("en-US", {
+    timeZoneName: zoneAt(from) !== zoneAt(through) ? "shortOffset" : undefined,
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 const page = z.object({
   items: z.array(z.unknown()).max(50),
   nextPageToken: z.string().optional(),
@@ -108,19 +123,7 @@ function timedEvents(raw: unknown, now: Date, until: Date, timeZone: string) {
       Math.max(a.start, +now) - Math.max(b.start, +now) ||
       Math.min(a.end, +until) - Math.min(b.end, +until),
   );
-  const offset = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    timeZoneName: "shortOffset",
-  });
-  const zoneAt = (at: number) =>
-    offset.formatToParts(at).find((p) => p.type === "timeZoneName")?.value;
-  const stamp = new Intl.DateTimeFormat("en-US", {
-    timeZoneName:
-      zoneAt(+now) !== zoneAt(+until - 1) ? "shortOffset" : undefined,
-    timeZone,
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const stamp = calendarClock(timeZone, +now, +until - 1);
   const range = (a: number, b: number) =>
     (a <= +now ? "Now" : stamp.format(a)) +
     "–" +
