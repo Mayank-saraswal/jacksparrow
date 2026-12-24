@@ -9,7 +9,9 @@ export function Personal() {
   const links = api.channels.links.useQuery();
   const prefs = list.data?.prefs;
   const update = api.assistant.preferences.useMutation({
-    onSuccess: () => void list.refetch(),
+    onSuccess: async () => {
+      await list.refetch();
+    },
   });
   const [id, setId] = useState<string>();
   const [text, setText] = useState("");
@@ -35,6 +37,28 @@ export function Personal() {
         />{" "}
         Show new Activity updates in chat
       </label>
+      <div>
+        <label className="flex cursor-pointer items-start gap-2">
+          <input
+            className="mt-1"
+            type="checkbox"
+            aria-describedby="scheduled-mail-help"
+            disabled={!list.data || update.isPending}
+            checked={prefs?.scheduledMailAlerts ?? false}
+            onChange={(e) =>
+              update.mutate({ scheduledMailAlerts: e.target.checked })
+            }
+          />
+          Alert me when a scheduled email needs review
+        </label>
+        <p
+          id="scheduled-mail-help"
+          className="text-muted-foreground mt-1 pl-5 text-xs leading-5"
+        >
+          If Gmail can’t confirm a send, show one notice in Activity. No email
+          details or linked chat alerts.
+        </p>
+      </div>
       <label className="block">
         Offline notifications
         <select

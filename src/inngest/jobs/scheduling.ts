@@ -1,5 +1,6 @@
 import { inngest } from "../client";
-import { mailEvent, mailLeaseMs, uncertainMail } from "./scheduled-receipt";
+import { markMailUncertain } from "@/server/agent/mail-review";
+import { mailEvent, mailLeaseMs } from "./scheduled-receipt";
 import { db } from "@/server/db";
 import { env } from "@/env";
 import { getTenant } from "@/server/corsair";
@@ -125,10 +126,7 @@ export const scheduledSend = inngest.createFunction(
           leaseUntil,
         );
       } catch {
-        await db.scheduledEmail.updateMany({
-          where: claim,
-          data: uncertainMail,
-        });
+        await markMailUncertain(claim);
         return { sent: false, reason: "uncertain" };
       }
       // A lost commit after provider acceptance leaves the lease recoverable.

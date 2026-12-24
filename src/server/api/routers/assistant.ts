@@ -22,7 +22,10 @@ export const assistantRouter = createTRPCRouter({
     };
     const [tasks, prefs, events] = await Promise.all([
       ctx.db.assistantTask.findMany({
-        where: tenant,
+        where: {
+          ...tenant,
+          NOT: { kind: "mail_review", events: { none: { seen: false } } },
+        },
         orderBy: { updatedAt: "desc" },
         take: 150,
       }),
@@ -31,6 +34,7 @@ export const assistantRouter = createTRPCRouter({
         select: {
           deliveryLinkId: true,
           notify: true,
+          scheduledMailAlerts: true,
           recall: true,
           timeZone: true,
         },
@@ -250,6 +254,7 @@ export const assistantRouter = createTRPCRouter({
       z.object({
         deliveryLinkId: z.string().nullable().optional(),
         notify: z.boolean().optional(),
+        scheduledMailAlerts: z.boolean().optional(),
         recall: z.boolean().optional(),
         timeZone: zone.optional(),
       }),
@@ -265,10 +270,18 @@ export const assistantRouter = createTRPCRouter({
         await ctx.db.channelLink.findFirstOrThrow({
           where: { userId, id: input.deliveryLinkId },
         });
-      return ctx.db.userPreference.upsert({
-        where: { userId },
-        create: { userId, ...input },
-        update: input,
+      return ctx.db.$transaction(async (tx) => {
+        const prefs = await tx.userPreference.upsert({
+          where: { userId },
+          create: { userId, ...input },
+          update: input,
+        });
+        if (input.scheduledMailAlerts === false)
+          await tx.assistantEvent.updateMany({
+            where: { task: { userId, kind: "mail_review" }, seen: false },
+            data: { seen: true },
+          });
+        return prefs;
       });
     }),
   memories: user.query(({ ctx }) =>

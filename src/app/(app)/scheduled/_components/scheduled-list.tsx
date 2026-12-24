@@ -16,10 +16,16 @@ const STATUS_STYLES: Record<string, string> = {
   canceled: "text-muted-foreground line-through",
 };
 
-export function ScheduledList() {
+export function ScheduledList({
+  reviewOnly = false,
+}: {
+  reviewOnly?: boolean;
+}) {
   const { toast } = useToast();
   const utils = api.useUtils();
-  const list = api.scheduling.list.useQuery();
+  const list = api.scheduling.list.useQuery(
+    reviewOnly ? { status: "uncertain" } : undefined,
+  );
 
   const cancel = api.scheduling.cancel.useMutation({
     onSuccess: () => {
@@ -46,11 +52,19 @@ export function ScheduledList() {
     );
   }
 
+  if (list.isError)
+    return (
+      <button type="button" onClick={() => void list.refetch()}>
+        Couldn’t load scheduled mail. Retry
+      </button>
+    );
   const rows = list.data ?? [];
   if (rows.length === 0) {
     return (
       <p className="border-border text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm">
-        Nothing scheduled. Use “Send later” from the composer.
+        {reviewOnly
+          ? "No scheduled emails need review."
+          : "Nothing scheduled. Use “Send later” from the composer."}
       </p>
     );
   }

@@ -78,6 +78,19 @@ if (location.pathname === "/activity") {
     canCheckSent: email,
   });
 }
+const review =
+  location.pathname === "/activity" && location.search === "?mail-review";
+if (review)
+  tasks.unshift({
+    id: "review",
+    kind: "mail_review",
+    goal: "Review scheduled email",
+    result: "Check Gmail Sent before sending again.",
+    state: "failed",
+    updatedAt: new Date(),
+    scope: {},
+    version: 1,
+  });
 const data = {
   "feed.getInsights": [
     {
@@ -92,7 +105,17 @@ const data = {
   ],
   "assistant.list": {
     tasks,
-    events: [{ id: "1", message: "The design team replied to your proposal." }],
+    events: review
+      ? [
+          {
+            id: "alert",
+            taskId: "review",
+            message:
+              "A scheduled email needs review. Check Gmail Sent before sending again.",
+            delivery: "in_app",
+          },
+        ]
+      : [{ id: "1", message: "The design team replied to your proposal." }],
   },
   "pending.list":
     location.pathname === "/activity"
@@ -120,10 +143,31 @@ const nested = (path = []) =>
   new Proxy(() => undefined, {
     get: (_, name) =>
       name === "useQuery"
-        ? () => ({ data: data[path.join(".")] })
+        ? (input) => {
+            if (path.join(".") === "scheduling.list")
+              return {
+                data:
+                  input?.status === "uncertain"
+                    ? [
+                        {
+                          id: "held",
+                          to: ["private@example.test"],
+                          subject: "Private travel notes",
+                          status: "uncertain",
+                          sendAt: new Date().toISOString(),
+                        },
+                      ]
+                    : [],
+              };
+            return { data: data[path.join(".")] };
+          }
         : name === "useMutation"
           ? () => ({
               mutate(input) {
+                if (path.join(".") === "assistant.preferences")
+                  window.lastPreference = input;
+                if (path.join(".") === "assistant.seen")
+                  window.lastRead = input;
                 if (path.join(".") === "assistant.change")
                   window.lastChange = input;
                 if (path.join(".") === "assistant.add")

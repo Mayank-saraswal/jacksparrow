@@ -4469,3 +4469,164 @@ it("never reads or dispatches a legacy scheduled Gmail claim without a lease", a
   expect(read).not.toHaveBeenCalled();
   expect(fake.send).not.toHaveBeenCalled();
 });
+
+async function reviewFeed(owner = userId) {
+  const feed = await assistantRouter.createCaller(ctx(owner)).list();
+  const tasks = feed.tasks.filter((t) => t.kind === "mail_review");
+  const events = feed.events.filter((e) =>
+    tasks.some((t) => t.id === e.taskId),
+  );
+  return { tasks, events };
+}
+
+it("keeps scheduled mail notices off by default and never backfills on opt-in", async () => {
+  const { data, read, dueAt } = await queuedMail();
+  await api.preferences({ notify: true });
+  expect((await api.list()).prefs?.scheduledMailAlerts).toBe(false);
+  vi.setSystemTime(dueAt);
+  fake.send.mockRejectedValueOnce(Error("inconclusive"));
+  read.mockResolvedValueOnce(Response.json({}));
+  await invokeMail(scheduledSend, data);
+  expect((await reviewFeed()).events).toHaveLength(0);
+  await api.preferences({ scheduledMailAlerts: true });
+  await invokeMail(scheduledSend, data);
+  expect((await reviewFeed()).events).toHaveLength(0);
+});
+
+it("coalesces scheduled mail notices privately across sends and protects new alerts from stale reads", async () => {
+  const { data, id, read, dueAt } = await queuedMail();
+  const link = await db.channelLink.create({
+    data: { userId, channel: "telegram", externalChatId: randomUUID() },
+  });
+  const before = fake.notify.mock.calls.length;
+  await api.preferences({ scheduledMailAlerts: true, deliveryLinkId: link.id });
+  const second = await scheduledApi.schedule({
+    draft: mail,
+    useUndoDelay: true,
+  });
+  vi.setSystemTime(dueAt);
+  fake.send.mockRejectedValue(Error("private provider details"));
+  read.mockImplementation(async () => Response.json({}));
+  await Promise.all([
+    invokeMail(scheduledSend, data),
+    invokeMail(scheduledSend, data),
+  ]);
+  const first = await reviewFeed();
+  expect(first.events).toHaveLength(1);
+  expect(first.events[0]?.delivery).toBe("in_app");
+  expect(first.events[0]?.message).toMatch(/Gmail Sent/);
+  expect(JSON.stringify(first)).not.toMatch(
+    /person@example|Example|Hello|private provider details/,
+  );
+  expect(JSON.stringify(first)).not.toContain(id);
+  expect((await reviewFeed(other)).tasks).toHaveLength(0);
+  const own = await scheduledApi.list({ status: "uncertain" });
+  const foreign = await schedulingRouter
+    .createCaller(ctx(other))
+    .list({ status: "uncertain" });
+  expect(own.some((row) => row.id === id)).toBe(true);
+  expect(foreign.some((row) => row.id === id)).toBe(false);
+  const oldId = first.events[0]!.id;
+  await assistantRouter.createCaller(ctx(other)).seen([oldId]);
+  expect((await reviewFeed()).events).toHaveLength(1);
+  expect(await deliver(oldId, userId)).toBe("skipped");
+  await invokeMail(scheduledSend, { ...data, scheduledId: second.id });
+  await api.seen([oldId]);
+  const next = await reviewFeed();
+  expect(next.tasks).toHaveLength(1);
+  expect(next.events).toHaveLength(1);
+  expect(next.events[0]!.id).not.toBe(oldId);
+  expect(fake.notify).toHaveBeenCalledTimes(before);
+  expect(fake.send).toHaveBeenCalledTimes(2);
+  await api.seen([next.events[0]!.id]);
+  expect((await reviewFeed()).events).toHaveLength(0);
+});
+
+it("keeps one unread scheduled mail notice when distinct sends fail concurrently", async () => {
+  await api.preferences({ scheduledMailAlerts: true });
+  const { data, id, read } = await queuedMail();
+  const second = await scheduledApi.schedule({ draft: mail, useUndoDelay: true });
+  vi.setSystemTime(new Date(second.sendAt));
+  fake.send.mockRejectedValue(Error("unconfirmed"));
+  read.mockImplementation(async () => Response.json({}));
+  await Promise.all([
+    invokeMail(scheduledSend, data),
+    invokeMail(scheduledSend, { ...data, scheduledId: second.id }),
+  ]);
+  expect(fake.send).toHaveBeenCalledTimes(2);
+  expect((await scheduledRow(id)).status).toBe("uncertain");
+  expect((await scheduledRow(second.id)).status).toBe("uncertain");
+  const feed = await reviewFeed();
+  expect(feed.tasks).toHaveLength(1);
+  expect(feed.events).toHaveLength(1);
+  await api.preferences({ scheduledMailAlerts: false });
+  expect((await reviewFeed()).tasks).toHaveLength(0);
+});
+
+it("creates one scheduled mail notice on an unsuccessful receipt check despite racing wakes", async () => {
+  await api.preferences({ scheduledMailAlerts: true });
+  const { data, read } = await interruptedMail();
+  read.mockResolvedValueOnce(Response.json({}));
+  await Promise.all([
+    invokeMail(scheduledReceipt, data),
+    invokeMail(scheduledReceipt, data),
+  ]);
+  const feed = await reviewFeed();
+  expect(feed.events).toHaveLength(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  await api.preferences({ scheduledMailAlerts: false });
+  expect((await reviewFeed()).events).toHaveLength(0);
+  await invokeMail(scheduledReceipt, data);
+  expect((await reviewFeed()).events).toHaveLength(0);
+});
+
+it("skips scheduled mail notices after opt-out during a receipt check", async () => {
+  await api.preferences({ scheduledMailAlerts: true });
+  const { data, id, read } = await interruptedMail();
+  read.mockImplementationOnce(async () => {
+    await api.preferences({ scheduledMailAlerts: false });
+    return Response.json({});
+  });
+  await invokeMail(scheduledReceipt, data);
+  expect((await scheduledRow(id)).status).toBe("uncertain");
+  expect((await reviewFeed()).events).toHaveLength(0);
+});
+
+it("groups expired scheduled mail notices by opted-in owner and ignores duplicate clock passes", async () => {
+  await api.preferences({ scheduledMailAlerts: true });
+  const { data, dueAt, read } = await interruptedMail();
+  await db.scheduledEmail.createMany({
+    data: [userId, other].map((owner) => ({
+      userId: owner,
+      sendAt: dueAt,
+      leaseUntil: new Date(),
+      status: "verifying",
+      draftPayload: mail,
+    })),
+  });
+  vi.setSystemTime(+dueAt + 86400000);
+  await clockMail("email/scheduled.verify");
+  const feed = await reviewFeed();
+  expect(feed.events).toHaveLength(1);
+  expect((await reviewFeed(other)).events).toHaveLength(0);
+  await api.seen([feed.events[0]!.id]);
+  await clockMail("email/scheduled.verify");
+  await invokeMail(scheduledReceipt, data);
+  expect((await reviewFeed()).events).toHaveLength(0);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("stays quiet on confirmed sends and recovered copies with scheduled mail notices enabled", async () => {
+  await api.preferences({ scheduledMailAlerts: true });
+  const { data, read, list, metadata } = await interruptedMail();
+  read
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(metadata));
+  await invokeMail(scheduledReceipt, data);
+  const next = await scheduledApi.schedule({ draft: mail, useUndoDelay: true });
+  vi.setSystemTime(new Date(next.sendAt));
+  await invokeMail(scheduledSend, { ...data, scheduledId: next.id });
+  expect((await scheduledRow(next.id)).status).toBe("sent");
+  expect((await reviewFeed()).events).toHaveLength(0);
+});

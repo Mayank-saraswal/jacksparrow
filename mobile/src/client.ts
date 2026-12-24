@@ -45,6 +45,7 @@ export type Feed = {
   events: { id: string; message: string; delivery: string }[];
   prefs: {
     notify: boolean;
+    scheduledMailAlerts?: boolean;
     recall: boolean;
     deliveryLinkId: string | null;
   } | null;

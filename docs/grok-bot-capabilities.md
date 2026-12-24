@@ -288,7 +288,19 @@ If Gmail accepted a Send Later or Undo Send email but the worker stopped before 
 
 **Evidence.** A focused run of `tests/assistant.integration.ts` passed 33 cases including ten new scheduled Gmail cases. They exercise the scheduling router, registered send and verification handlers, and assistant clock with local PostgreSQL, a simulated step runner and mocked Gmail. Losing the result commit, reconnecting to the database and racing duplicate wakes produced one original send, one search and one metadata read. Early and cross-user events never dispatched. Cancellation, mismatched recipients, revocation, a changed account, expiry, a second crash, late completion and old rows were covered. No live provider was contacted.
 
-**Limits and next step.** Recovery applies to interrupted sends. A provider error already settled as uncertain still requires manual inspection. Only the Scheduled view exposes the result. Next, evaluate an opt-in Activity notice for a scheduled send requiring review, without surfacing the subject or recipients outside the owning account.
+**Limits.** Recovery applies to interrupted sends. A provider error already settled as uncertain still requires manual inspection. See [private scheduled mail notices](#private-scheduled-mail-notices).
+
+## Private scheduled mail notices
+
+In [Personal settings](screens/desktop-mail-preference.png) or [Expo Profile](screens/expo-mail-preference.png), enable scheduled email alerts. Future sends that Gmail cannot confirm produce one [Activity notice](screens/mobile-mail-review.png). On the web, choose **Review in Scheduled** to inspect the account’s latest 100 uncertain messages by scheduled time. Check Gmail Sent before sending again. Marking the notice read leaves the mail untouched.
+
+**Research on 24 December 2026.** Firecrawl retrieved [Apple’s guidance on repeated and sensitive notifications](https://developer.apple.com/design/human-interface-guidelines/notifications), [PostgreSQL Read Committed behavior](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) and [Prisma transactions](https://www.prisma.io/docs/orm/prisma-client/queries/transactions). The design groups related notices and rechecks each lease during the update. A [design post on X about checkbox feedback](https://x.com/kloss_xyz/status/2018097344345223455) and [W3C checkbox guidance](https://www.w3.org/WAI/ARIA/apg/patterns/checkbox/) informed the labeled control, disabled during save. Reused the installed MIT-licensed [React 19.2.7](https://github.com/facebook/react/releases/tag/v19.2.7) and [React Native 0.88.2](https://github.com/facebook/react-native/releases/tag/v0.88.2) controls and existing feed. No extra polling, UI package or model call.
+
+**Policy.** Off by default. An inconclusive send, unsuccessful recovery or expired claim can create a generic notice in the same transaction as the change to uncertain. Only the owner sees it. No recipient, subject, body or provider error enters Activity. The existing chat preference controls the in-app preview. Telegram and WhatsApp never receive these events. Opting out clears the notice. Opting back in does not replay old mail.
+
+**Evidence.** Four regressions were reproduced before wiring the handlers. The full local run passed 143 integration tests, including seven notice cases in [the application suite](../tests/assistant.integration.ts). Two distinct sends failed concurrently and both stayed uncertain with one unread notice. Duplicate wakes, a stale Mark read, another user, opt-out during lookup, expired leases, a linked Telegram account and confirmed sends were exercised with mocked providers. Chromium covered the keyboard and phone layouts. The Expo web fixture checked the offline control. No real email or device was used.
+
+**Next step.** Add a read-only, paginated Scheduled view in Expo. The current native Activity flow can acknowledge the alert. Detailed inspection is available on the web.
 
 ## Public job monitoring
 

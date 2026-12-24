@@ -41,7 +41,8 @@ export function Work({ automations = false }: { automations?: boolean }) {
   });
   const tasks =
     query.data?.tasks.filter(
-      (t) => !automations || !["approval", "work"].includes(t.kind),
+      (t) =>
+        !automations || !["approval", "work", "mail_review"].includes(t.kind),
     ) ?? [];
   const events = query.data?.events ?? [];
   return (
@@ -65,9 +66,10 @@ export function Work({ automations = false }: { automations?: boolean }) {
       {!automations && !!events.length && (
         <button
           className="text-primary mb-4 text-sm"
+          disabled={seen.isPending}
           onClick={() => seen.mutate(events.map((e) => e.id))}
         >
-          Mark {events.length} updates read
+          Mark {events.length} {events.length === 1 ? "update" : "updates"} read
         </button>
       )}
       {query.isLoading && <p role="status">Loading…</p>}
@@ -75,6 +77,11 @@ export function Work({ automations = false }: { automations?: boolean }) {
         <button onClick={() => void query.refetch()}>
           Couldn’t load activity. Retry
         </button>
+      )}
+      {seen.error && (
+        <p role="alert" className="text-destructive">
+          Couldn’t mark updates read. Try again.
+        </p>
       )}
       {change.error && (
         <p role="alert" className="text-destructive">
@@ -90,6 +97,40 @@ export function Work({ automations = false }: { automations?: boolean }) {
       )}
       {tasks.map((t) => {
         const { id, version } = t;
+        if (t.kind === "mail_review") {
+          const notice = events.find((event) => event.taskId === id);
+          return (
+            <article key={id} className="flex gap-4 border-t py-5 text-sm">
+              <WarningCircle
+                size={21}
+                aria-hidden
+                className="text-primary shrink-0"
+              />
+              <div className="min-w-0 space-y-1">
+                <h2 className="font-medium">{t.goal}</h2>
+                <p className="text-muted-foreground">{t.result}</p>
+                <div className="flex flex-wrap items-center gap-x-4">
+                  <Link
+                    href="/scheduled?review=1"
+                    className="text-primary py-2 underline underline-offset-4"
+                  >
+                    Review in Scheduled
+                  </Link>
+                  {notice && (
+                    <button
+                      type="button"
+                      className="text-muted-foreground py-2 hover:underline"
+                      disabled={seen.isPending}
+                      onClick={() => seen.mutate([notice.id])}
+                    >
+                      Mark read
+                    </button>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        }
         const active = !["completed", "failed", "canceled"].includes(t.state);
         const Icon =
           t.state === "completed"

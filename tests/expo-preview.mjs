@@ -104,9 +104,21 @@ try {
   await page.getByPlaceholder("Remind me to…").waitFor();
   await page.getByText("Profile", { exact: true }).click();
   await page.getByText("Personalization").waitFor();
+  const warning = page.getByText(/Tap to refresh/);
+  if (await warning.isVisible()) await warning.click();
+  await warning.waitFor({ state: "hidden" });
+  const alertToggle = page.getByText("Enable scheduled email alerts", {
+    exact: true,
+  });
+  await alertToggle.waitFor();
+  await capture("mail-preference");
+  await alertToggle.click();
+  await page
+    .getByText(/Preview only. Connect your account to save changes/)
+    .waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and preferences passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and opt-in scheduled mail preference passed",
   );
 } finally {
   await browser.close();

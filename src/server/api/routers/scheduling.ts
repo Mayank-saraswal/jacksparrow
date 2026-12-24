@@ -170,7 +170,7 @@ export const schedulingRouter = createTRPCRouter({
           userId: ctx.userId,
           ...(input?.status ? { status: input.status } : {}),
         },
-        orderBy: { sendAt: "asc" },
+        orderBy: { sendAt: input?.status === "uncertain" ? "desc" : "asc" },
         take: 100,
       });
       return rows.map((r) => {

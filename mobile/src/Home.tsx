@@ -635,7 +635,9 @@ export function Home({
             {feed.tasks
               .filter(
                 (t) =>
-                  tab === "Activity" || !["work", "approval"].includes(t.kind),
+                  t.kind !== "mail_review" &&
+                  (tab === "Activity" ||
+                    !["work", "approval"].includes(t.kind)),
               )
               .map((t) => {
                 const change = (action: string) =>
@@ -771,6 +773,23 @@ export function Home({
                 onPress={() =>
                   void mutate("assistant.preferences", {
                     notify: feed.prefs?.notify === false,
+                  })
+                }
+              />
+              <Label muted>
+                Get one Activity notice if Gmail can’t confirm a scheduled send.
+                No email details or linked chat alerts.
+              </Label>
+              <Action
+                disabled={pending}
+                name={
+                  feed.prefs?.scheduledMailAlerts
+                    ? "Disable scheduled email alerts"
+                    : "Enable scheduled email alerts"
+                }
+                onPress={() =>
+                  void mutate("assistant.preferences", {
+                    scheduledMailAlerts: !feed.prefs?.scheduledMailAlerts,
                   })
                 }
               />

@@ -6,7 +6,7 @@ The GitHub branch has been published. A fresh Neon database has the verified sch
 
 ## Recurring reminder and migration checks
 
-See the [Grok Bot comparison](grok-bot-capabilities.md) and [transfer status](neon-cutover.md). The [snapshot test](verification/copy.txt) verified 134 synthetic rows and rollback after a field mismatch. [Planner mode](verification/planner.txt) served the public page in an isolated build and refused account operations. No live user records were accessed. [Desktop](screens/desktop-planner.png) and [phone](screens/mobile-planner.png) captures show the optional maintenance wording. In a normal build open `/?planner=1` for the same device-only calendar tool without the maintenance notice.
+See the [Grok Bot comparison](grok-bot-capabilities.md) and [transfer status](neon-cutover.md). The [snapshot test](verification/copy.txt) verified 136 synthetic rows and rollback after a field mismatch. [Planner mode](verification/planner.txt) served the public page in an isolated build and refused account operations. No live user records were accessed. [Desktop](screens/desktop-planner.png) and [phone](screens/mobile-planner.png) captures show the optional maintenance wording. In a normal build open `/?planner=1` for the same device-only calendar tool without the maintenance notice.
 
 The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https://jacksparrow-1zybwhkcj-mayanks-projects-5405b8b5.vercel.app/), [planner](https://jacksparrow-1zybwhkcj-mayanks-projects-5405b8b5.vercel.app/?planner=1) and the database health route `/api/health` with `{"ok":true}`. These checks establish preview reachability and database connectivity only.
 
@@ -14,6 +14,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 
 | Request or action | Expected experience |
 |---|---|
+| Enable scheduled email alerts in [Personal settings](screens/mobile-mail-preference.png) or [Expo Profile](screens/expo-mail-preference.png) | An unconfirmed send adds one private [Activity notice](screens/desktop-mail-review.png). The web link opens uncertain mail for manual review. [Tests and limits](grok-bot-capabilities.md#private-scheduled-mail-notices) |
 | “Remind me every Monday at 5 PM to wrap up” | One calendar schedule anchored to the local time. Pause, resume or cancel from Automations. |
 | “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |
 | “Aaj ki agli meeting ka brief do” or “Prepare me for my next meeting today” | [Personal meeting prep](grok-bot-capabilities.md#next-meeting-prep) shows local time, duration, the first overlap, visible RSVP counts and a Calendar link when available. It leaves invitations unchanged. |

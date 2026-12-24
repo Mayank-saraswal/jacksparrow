@@ -1,3 +1,3 @@
 Injected field mismatch rolled back all candidate rows
-39 tables, 134 synthetic rows including multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.
+39 tables, 136 synthetic rows including legacy preferences and scheduled mail, multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.
 Exit code 0

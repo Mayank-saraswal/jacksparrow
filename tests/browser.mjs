@@ -391,6 +391,35 @@ try {
       id: "late-email",
       version: 6,
     });
+    await page.goto("http://fixture.test/settings");
+    const optIn = page.getByRole("checkbox", {
+      name: "Alert me when a scheduled email needs review",
+    });
+    assert.equal(await optIn.isChecked(), false);
+    await capture("mail-preference");
+    if (width > 600) await optIn.press("Space");
+    else await optIn.click();
+    assert.deepEqual(await page.evaluate(() => window.lastPreference), {
+      scheduledMailAlerts: true,
+    });
+    await page.goto("http://fixture.test/activity?mail-review");
+    const review = page.getByRole("link", { name: "Review in Scheduled" });
+    await review.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    assert.equal(
+      await page.getByText(/Private travel notes|private@example/).count(),
+      0,
+    );
+    await capture("mail-review");
+    await review.click();
+    await page.getByText("Private travel notes").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Retry" }).count(), 0);
+    await page.goto("http://fixture.test/activity?mail-review");
+    await page.getByRole("button", { name: "Mark read", exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.lastRead), ["alert"]);
+    console.log(
+      name,
+      "private scheduled email preference, mark read and review link passed",
+    );
     console.log(
       name,
       "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms, approval rendering, Calendar and Gmail Sent checks passed",

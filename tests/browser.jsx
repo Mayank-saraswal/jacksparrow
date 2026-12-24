@@ -7,6 +7,9 @@ import Layout from "@/app/(app)/layout";
 import { DashboardChat } from "@/app/(app)/dashboard/_components/dashboard-chat";
 import Subscriptions from "@/app/(app)/subscriptions/page";
 import Automations from "@/app/(app)/automations/page";
+import { Personal } from "@/app/(app)/settings/_components/personal";
+import { ScheduledList } from "@/app/(app)/scheduled/_components/scheduled-list";
+import { ToastProvider } from "@/app/_components/toast";
 import Activity from "@/app/(app)/activity/page";
 localStorage.setItem("hedwigs_tour_completed", "1");
 const route = location.pathname;
@@ -19,7 +22,15 @@ createRoot(document.getElementById("root")).render(
     />
   ) : (
     <Layout>
-      {route === "/automations" ? (
+      {route === "/settings" ? (
+        <main className="mx-auto max-w-2xl p-5">
+          <Personal />
+        </main>
+      ) : route === "/scheduled" ? (
+        <ToastProvider>
+          <ScheduledList reviewOnly={location.search === "?review=1"} />
+        </ToastProvider>
+      ) : route === "/automations" ? (
         <Automations />
       ) : route === "/subscriptions" ? (
         <Subscriptions />

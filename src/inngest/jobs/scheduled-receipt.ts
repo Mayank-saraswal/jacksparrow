@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { db } from "@/server/db";
+import { markMailUncertain } from "@/server/agent/mail-review";
+import type { Prisma } from "../../../generated/prisma";
 import { readSent } from "@/server/agent/gmail-receipt";
 import { inngest } from "../client";
 
@@ -9,12 +11,6 @@ export const mailEvent = z.object({
 });
 export const mailLeaseMs = 5 * 60_000;
 const windowMs = 24 * 60 * 60_000;
-export const uncertainMail = {
-  status: "uncertain",
-  error: "Check Gmail Sent and the connected account before rescheduling.",
-  leaseUntil: null,
-};
-
 function interrupted(now: Date) {
   return {
     status: "sending",
@@ -27,19 +23,27 @@ function interrupted(now: Date) {
 // verification consumes the check and eventually becomes a manual review.
 export async function dueScheduledReceipts() {
   const now = new Date();
-  await db.scheduledEmail.updateMany({
-    where: {
-      leaseUntil: { lte: now },
-      OR: [
-        { status: "verifying" },
-        {
-          status: "sending",
-          sendAt: { lte: new Date(now.getTime() - windowMs) },
-        },
-      ],
-    },
-    data: uncertainMail,
+  const stale: Prisma.ScheduledEmailWhereInput = {
+    leaseUntil: { lte: now },
+    OR: [
+      { status: "verifying" },
+      {
+        status: "sending",
+        sendAt: { lte: new Date(now.getTime() - windowMs) },
+      },
+    ],
+  };
+  const expired = await db.scheduledEmail.findMany({
+    where: stale,
+    select: { id: true },
+    orderBy: [{ leaseUntil: "asc" }, { id: "asc" }],
+    take: 100,
   });
+  if (expired.length)
+    await markMailUncertain({
+      ...stale,
+      id: { in: expired.map((row) => row.id) },
+    });
   return db.scheduledEmail.findMany({
     where: interrupted(now),
     orderBy: [{ leaseUntil: "asc" }, { id: "asc" }],
@@ -78,15 +82,17 @@ export const scheduledReceipt = inngest.createFunction(
           row.draftPayload,
           deadline,
         ).catch(() => null));
-      // A receipt confirms a Sent copy, not a delivery timestamp. Leave
-      // sentAt unknown rather than recording the time of this later check.
+      const claim = { id, userId, status: "verifying", leaseUntil };
+      if (!verified) {
+        await markMailUncertain(claim);
+        return { verified: false };
+      }
+      // A receipt confirms a Sent copy. Its original timestamp is unknown.
       const { count } = await db.scheduledEmail.updateMany({
-        where: { id, userId, status: "verifying", leaseUntil },
-        data: verified
-          ? { status: "sent", leaseUntil: null, error: null }
-          : uncertainMail,
+        where: claim,
+        data: { status: "sent", leaseUntil: null, error: null },
       });
-      return { verified: count === 1 && !!verified };
+      return { verified: count === 1 };
     });
   },
 );
