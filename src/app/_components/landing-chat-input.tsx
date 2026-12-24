@@ -31,6 +31,7 @@ const ideas = [
 
 export function LandingChatInput({ signedIn }: { signedIn: boolean }) {
   const [input, setInput] = useState("");
+  const [picked, setPicked] = useState("");
   const [error, setError] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -101,12 +102,14 @@ export function LandingChatInput({ signedIn }: { signedIn: boolean }) {
           <Link href={signedIn ? "/dashboard" : "/sign-in"}>open chat</Link>.
         </p>
       )}
-      <div className="valley-ideas">
+      <div className="valley-ideas" role="group" aria-label="Draft starters">
         {ideas.map(([Icon, label, prompt]) => (
           <button
             type="button"
             key={label}
+            disabled={leaving || (!!input.trim() && input !== picked)}
             onClick={() => {
+              setPicked(prompt);
               setInput(prompt);
               ref.current?.focus();
             }}

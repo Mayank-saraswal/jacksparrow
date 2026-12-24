@@ -1,19 +1,12 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import {
-  ArrowUp,
-  Paperclip,
-  X,
-  SunHorizon,
-  BellSimple,
-  EnvelopeSimple,
-  ArrowUpRight,
-} from "@phosphor-icons/react";
+import { ArrowUp, Paperclip, X, ArrowUpRight } from "@phosphor-icons/react";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { api } from "@/trpc/react";
-import Image from "next/image";
+import { ChatWelcome, ChatShortcuts } from "./chat-home";
+import "./chat-home.css";
 import { takeLandingDraft } from "@/lib/landing-draft";
 import { Reviews } from "@/app/_components/review";
 
@@ -21,20 +14,6 @@ interface Msg {
   role: "user" | "assistant";
   content: string;
 }
-const suggestions = [
-  [
-    SunHorizon,
-    "Plan my day",
-    "Plan my day around my calendar and flag time-sensitive email.",
-  ],
-  [
-    EnvelopeSimple,
-    "Catch me up",
-    "Summarize important unread emails and show what needs my attention.",
-  ],
-  [BellSimple, "Remind me", "Remind me tomorrow morning to "],
-] as const;
-
 export function DashboardChat({
   firstName,
   initialMessages = [],
@@ -48,6 +27,8 @@ export function DashboardChat({
   const [thread, setThread] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
+  const [picked, setPicked] = useState("");
+  const [reading, setReading] = useState(false);
   const [file, setFile] = useState<{ name: string; text: string }>();
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null),
@@ -83,12 +64,13 @@ export function DashboardChat({
   const waiting = tasks.filter((t) => t.state === "waiting_for_approval");
   async function send() {
     const content = input.trim();
-    if (!content || busy) return;
+    if (!content || busy || reading) return;
     const user: Msg = { role: "user", content };
     const next = [...messages, user];
     setBusy(true);
     setError("");
     setInput("");
+    setPicked("");
     setMessages([...next, { role: "assistant", content: "" }]);
     try {
       const res = await fetch("/api/chat", {
@@ -120,7 +102,7 @@ export function DashboardChat({
     } catch {
       setError("Couldn’t confirm a result. Check Activity before retrying.");
       setMessages(next);
-      setInput(content);
+      setInput((draft) => draft || content);
     } finally {
       setBusy(false);
       void utils.chat.invalidate();
@@ -130,20 +112,22 @@ export function DashboardChat({
   }
   return (
     <main id="tour-chat" className="flex h-full min-h-0 flex-col">
-      <header className="text-muted-foreground flex items-center justify-between px-5 py-3 text-xs md:px-8 md:py-5">
-        <span>{empty ? "New chat" : "Conversation"}</span>
-        <Link href="/activity" className="flex items-center gap-2">
-          {!!working && (
-            <span className="bg-primary size-2 animate-pulse rounded-full" />
-          )}
-          {working
-            ? working + " working"
-            : waiting.length
-              ? waiting.length + " to review"
-              : "Activity"}
-          <ArrowUpRight size={14} />
-        </Link>
-      </header>
+      {(!empty || !!working || !!waiting.length) && (
+        <header className="text-muted-foreground flex items-center justify-between px-5 py-3 text-xs md:px-8 md:py-5">
+          <span>{empty ? "New chat" : "Conversation"}</span>
+          <Link href="/activity" className="flex items-center gap-2">
+            {!!working && (
+              <span className="bg-primary size-2 animate-pulse rounded-full" />
+            )}
+            {working
+              ? working + " working"
+              : waiting.length
+                ? waiting.length + " to review"
+                : "Activity"}
+            <ArrowUpRight size={14} />
+          </Link>
+        </header>
+      )}
       {!empty && (
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
           <div className="mx-auto max-w-2xl py-4">
@@ -194,52 +178,36 @@ export function DashboardChat({
           </div>
         </div>
       )}
-      <div
-        className={
-          empty
-            ? "flex min-h-0 flex-1 flex-col items-center justify-center overflow-auto px-5 pb-[9vh]"
-            : "px-4 pb-5"
-        }
-      >
-        {empty && (
-          <>
-            <Image
-              src="/logo/hedwigs.svg"
-              className="mb-4 drop-shadow-md"
-              width={94}
-              height={75}
-              alt=""
-              unoptimized
-            />
-            <h1 className="mb-8 text-center font-serif text-4xl tracking-[-.045em] sm:text-5xl">
-              Hello, {firstName}.
-            </h1>
-          </>
-        )}
-        <div className="mx-auto w-full max-w-2xl">
+      <div className={empty ? "letter-home" : "letter-footer"}>
+        <div className="letter-column">
+          {empty && <ChatWelcome firstName={firstName} />}
           {!!error && (
             <p role="alert" className="text-destructive mb-2 text-sm">
               {error}
             </p>
           )}
-          <div className="border-foreground/15 bg-card focus-within:border-foreground/30 rounded-[26px] border p-3 shadow-[0_8px_36px_-15px_#432e151f,0_2px_6px_#20150308]">
+          <div className="letter-composer">
             {file && (
               <button
-                className="bg-muted flex items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                aria-label={"Remove " + file.name}
+                disabled={busy}
+                className="bg-muted flex min-h-10 max-w-full items-center gap-2 rounded-xl px-3 py-2 text-xs"
                 onClick={() => setFile(undefined)}
               >
-                {file.name}
-                <X />
+                <span className="truncate">{file.name}</span>
+                <X className="shrink-0" />
               </button>
             )}
             <textarea
               ref={ta}
               aria-label="Message Hedwigs"
-              rows={empty ? 3 : 2}
+              rows={2}
               maxLength={16000}
               value={input}
-              placeholder="Ask anything, or give me something to do…"
-              className="placeholder:text-muted-foreground/80 w-full resize-none bg-transparent px-2 py-1.5 outline-none"
+              placeholder={
+                empty ? "What can I take off your plate?" : "Message Hedwigs…"
+              }
+              className="letter-input"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (
@@ -253,9 +221,11 @@ export function DashboardChat({
               }}
             />
             <div className="flex items-center justify-between">
-              <label className="text-muted-foreground hover:bg-muted relative flex cursor-pointer items-center gap-2 rounded-full p-2 focus-within:ring">
-                <Paperclip size={20} />
+              <label className="letter-attach">
+                <Paperclip size={19} aria-hidden />{" "}
+                {reading ? "Reading…" : "Attach"}
                 <input
+                  disabled={busy || reading}
                   aria-label="Attach text file"
                   className="sr-only"
                   type="file"
@@ -269,46 +239,43 @@ export function DashboardChat({
                       return;
                     }
                     setError("");
-                    setFile({ name: f.name, text: await f.text() });
+                    setReading(true);
+                    try {
+                      setFile({ name: f.name, text: await f.text() });
+                    } catch {
+                      setError("Couldn’t read this file. Try another one.");
+                    } finally {
+                      setReading(false);
+                    }
                   }}
                 />
               </label>
               <button
                 aria-label="Send"
-                disabled={busy || !input.trim()}
+                disabled={busy || reading || !input.trim()}
                 onClick={() => void send()}
-                className="bg-foreground text-background grid size-10 place-items-center rounded-full disabled:opacity-30"
+                className="letter-send"
               >
                 <ArrowUp weight="bold" size={20} />
               </button>
             </div>
           </div>
-          {empty && (
-            <div className="mt-5 flex flex-wrap justify-center gap-1.5 sm:gap-2">
-              {suggestions.map(([Icon, label, prompt]) => (
-                <button
-                  key={label}
-                  onClick={() => {
-                    setInput(prompt);
-                    ta.current?.focus();
-                  }}
-                  className="hover:bg-muted flex min-h-10 items-center gap-1 rounded-full border px-2 py-2 text-xs sm:gap-2 sm:px-3 sm:text-[13px]"
-                >
-                  <Icon size={16} className="text-primary max-[370px]:hidden" />
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
           {empty && !!updates.length && (
-            <Link
-              href="/activity"
-              className="bg-muted/70 mx-auto mt-9 flex max-w-lg items-center gap-3 rounded-xl px-4 py-3 text-sm"
-            >
-              <span className="bg-primary size-2 shrink-0 rounded-full" />
-              <span className="truncate">{updates[0]?.message}</span>
-              <ArrowUpRight className="ml-auto shrink-0" />
+            <Link href="/activity" className="letter-event">
+              <span aria-hidden />
+              <span>{updates[0]?.message}</span>
+              <ArrowUpRight size={17} aria-hidden />
             </Link>
+          )}
+          {empty && (
+            <ChatShortcuts
+              locked={reading || !!file || (!!input.trim() && input !== picked)}
+              onPick={(prompt) => {
+                setPicked(prompt);
+                setInput(prompt);
+                ta.current?.focus();
+              }}
+            />
           )}
         </div>
       </div>

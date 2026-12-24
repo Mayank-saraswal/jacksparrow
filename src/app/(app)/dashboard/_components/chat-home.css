@@ -1,0 +1,353 @@
+/* The postage stamp recalls the valley on the public page. The writing
+   surface and the reading column share a measure, even after first send. */
+.letter-home,
+.letter-footer {
+  --ink: #153535;
+  --ember: #bf420e;
+  --quiet: #656861;
+  --wash: #eff4ed;
+  --rule: #e6e6df;
+  padding-inline: clamp(18px, 5%, 52px);
+  container-type: inline-size;
+}
+.dark :is(.letter-home, .letter-footer) {
+  --ink: #f5f2e9;
+  --ember: #ff966a;
+  --quiet: #b9b9b0;
+  --wash: #25332f;
+  --rule: #403f3b;
+}
+.letter-home {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-block: clamp(36px, calc(50dvh - 314px), 22dvh) 36px;
+}
+.letter-footer {
+  padding-bottom: 20px;
+}
+.letter-column {
+  margin: auto;
+  max-width: 42rem;
+  color: var(--ink);
+}
+.letter-greeting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 4px 24px;
+}
+.letter-greeting p {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 520;
+  color: var(--quiet);
+}
+.letter-greeting p svg {
+  color: var(--ember);
+}
+.letter-greeting > div:first-child {
+  position: relative;
+  z-index: 1;
+  background: var(--background);
+  padding-right: 6px;
+}
+.letter-greeting h1 {
+  font: 440 clamp(34px, 9.1cqi, 56px)/1.04 var(--font-serif);
+  letter-spacing: -0.052em;
+  margin: 16px 0 0 -2px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.letter-flight {
+  position: relative;
+  flex: none;
+  width: clamp(88px, 20cqi, 134px);
+  margin-right: 10px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #3b240f38) drop-shadow(0 5px 5px #3b240f13);
+}
+.letter-flight > svg {
+  position: absolute;
+  right: 67%;
+  width: 120%;
+  top: 10%;
+  color: var(--quiet);
+  opacity: 0.58;
+}
+.letter-stamp {
+  --pitch: clamp(7px, 1.55cqi, 10px);
+  width: 100%;
+  aspect-ratio: 1.16;
+  transform: rotate(8deg);
+  background: #fdfcf5;
+  padding: 8%;
+  position: relative;
+  mask:
+    radial-gradient(circle at center, transparent 2px, black 2.5px)
+      calc(var(--pitch) / -2) calc(var(--pitch) / -2) / var(--pitch)
+      var(--pitch) round,
+    linear-gradient(black, black) center / calc(100% - 6px) calc(100% - 6px)
+      no-repeat;
+}
+.letter-stamp img:first-child {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 20% center;
+  border: 1px solid #18281626;
+}
+.letter-stamp img:last-child {
+  position: absolute;
+  width: 43%;
+  top: 12%;
+  left: 33%;
+  transform: rotate(-16deg);
+  filter: drop-shadow(1px 2px 1px #4f321e27);
+}
+.letter-composer {
+  border: 1px solid color-mix(in srgb, var(--ink) 19%, transparent);
+  box-shadow:
+    0 2px 3px #32241006,
+    0 10px 28px -12px #32241021;
+  background: var(--card);
+  border-radius: 22px;
+  padding: 12px;
+}
+.letter-composer:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.letter-input {
+  display: block;
+  field-sizing: content;
+  resize: none;
+  width: 100%;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  line-height: 1.5;
+  padding: 6px 9px;
+  outline: none;
+  min-height: 68px;
+  max-height: min(230px, 26dvh);
+  margin-bottom: 6px;
+}
+.letter-input::placeholder {
+  color: var(--quiet);
+}
+.letter-attach,
+.letter-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+}
+.letter-attach {
+  position: relative;
+  gap: 7px;
+  cursor: pointer;
+  padding-inline: 9px;
+  border-radius: 10px;
+  color: var(--quiet);
+  font-size: 14px;
+  font-weight: 500;
+}
+.letter-attach:focus-within {
+  outline: 2px solid var(--ink);
+}
+.letter-send {
+  width: 44px;
+  border-radius: 50%;
+  color: white;
+  background: #c3440c;
+}
+.letter-send:disabled {
+  background: var(--muted);
+  color: var(--quiet);
+  cursor: default;
+}
+.letter-event {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  min-height: 52px;
+  margin: 22px 0 0;
+  border-radius: 12px;
+  background: var(--wash);
+  font-size: 14px;
+  font-weight: 500;
+  align-items: center;
+}
+.letter-event span:first-child {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ember);
+}
+.letter-event span:nth-child(2) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.letter-event svg {
+  margin-left: auto;
+  flex: none;
+}
+.letter-starts {
+  margin: 32px 4px 0;
+}
+.letter-starts h2 {
+  font-size: 13px;
+  color: var(--quiet);
+  font-weight: 550;
+  margin-bottom: 7px;
+}
+.letter-starts button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  width: 100%;
+  min-height: 54px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 15px;
+  font-weight: 530;
+}
+.letter-starts button:last-of-type {
+  border-bottom: none;
+}
+.letter-starts button svg:first-child {
+  color: var(--ember);
+}
+.letter-starts button svg {
+  flex: none;
+}
+.letter-starts small {
+  margin-left: auto;
+  font-size: 13px;
+  text-align: right;
+  font-weight: 430;
+  color: var(--quiet);
+}
+.letter-starts button svg:last-child {
+  color: var(--quiet);
+  margin-right: 4px;
+}
+.letter-starts button:disabled {
+  color: var(--quiet);
+  cursor: default;
+}
+.letter-starts button:disabled svg {
+  color: var(--quiet);
+}
+.letter-starts button:disabled svg:last-child {
+  visibility: hidden;
+}
+@media (hover: hover) {
+  .letter-attach:hover {
+    background: var(--muted);
+    color: var(--ink);
+  }
+  .letter-starts button:enabled:hover,
+  .letter-event:hover {
+    color: var(--ember);
+  }
+  .letter-starts button:enabled:hover svg:last-child {
+    color: var(--ember);
+    transform: translate(-3px, -3px);
+  }
+  .letter-event:hover svg {
+    transform: translate(2px, -2px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .letter-send:active:enabled {
+    transform: scale(0.92);
+  }
+  .letter-composer {
+    transition:
+      border-color 0.16s,
+      box-shadow 0.16s;
+  }
+  .letter-send,
+  .letter-starts svg,
+  .letter-event svg {
+    transition:
+      transform 0.16s ease-out,
+      background-color 0.16s,
+      color 0.16s;
+  }
+}
+@container (max-width: 480px) {
+  .letter-flight {
+    margin-right: 2px;
+    width: clamp(66px, 23cqi, 97px);
+  }
+  .letter-flight > svg {
+    display: none;
+  }
+  .letter-greeting {
+    margin-bottom: 18px;
+    gap: 8px;
+  }
+  .letter-greeting p {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .letter-greeting h1 {
+    margin-top: 10px;
+  }
+  .letter-composer {
+    padding: 9px;
+    border-radius: 18px;
+  }
+  .letter-event {
+    padding: 12px;
+    gap: 10px;
+    font-size: 13px;
+    margin-top: 16px;
+  }
+  .letter-starts {
+    margin-top: 26px;
+  }
+  .letter-starts button {
+    gap: 9px;
+    font-size: 15px;
+  }
+  .letter-starts small {
+    font-size: 12px;
+  }
+  .letter-starts button svg:last-child {
+    margin-right: 0;
+  }
+}
+@container (max-width: 310px) {
+  .letter-starts small {
+    display: none;
+  }
+  .letter-starts button svg:last-child {
+    margin-left: auto;
+  }
+  .letter-greeting h1 {
+    font-size: 30px;
+  }
+  .letter-greeting p {
+    font-size: 12px;
+  }
+}
+@media (max-height: 600px) {
+  .letter-home {
+    padding-top: 14px;
+  }
+  .letter-flight {
+    max-width: 78px;
+  }
+}
