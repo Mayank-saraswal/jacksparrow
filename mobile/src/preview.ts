@@ -96,6 +96,9 @@ export const preview: Service = {
       },
     };
   },
+  async setMailReview() {
+    throw Error("Preview only");
+  },
   async reviewMail(before) {
     const rows = before
       ? [["", "archive@example.test"] as const]
@@ -110,6 +113,8 @@ export const preview: Service = {
         subject,
         recipient,
         recipientCount: i === 2 ? 3 : 1,
+        reviewedAt: i === 1 ? now : null,
+        reviewVersion: i === 1 ? 1 : 0,
         sendAt: new Date(+now - (before ? 10 : i + 1) * 86400000),
       })),
       nextCursor: before ? null : "older",

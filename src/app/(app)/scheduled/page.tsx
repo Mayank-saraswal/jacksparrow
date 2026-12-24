@@ -19,11 +19,11 @@ export default async function ScheduledPage({
       <header className="mb-6">
         <SectionLabel>Outbox</SectionLabel>
         <h1 className="mt-3 text-2xl font-bold tracking-tight">
-          {reviewOnly ? "Scheduled emails to review" : "Scheduled & sending"}
+          {reviewOnly ? "Unconfirmed scheduled mail" : "Scheduled & sending"}
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
           {reviewOnly
-            ? "Gmail couldn’t confirm these sends. Check Sent before sending again."
+            ? "Check Gmail Sent before sending again. Marking an email reviewed only updates your list."
             : "Messages waiting to send, plus anything that failed."}
         </p>
         {reviewOnly && (

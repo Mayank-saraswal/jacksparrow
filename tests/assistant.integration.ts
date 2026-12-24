@@ -4752,12 +4752,133 @@ it("limits Expo scheduled mail to explicit metadata even for incomplete legacy d
         subject: null,
         recipient: null,
         recipientCount: 0,
+        reviewedAt: null,
+        reviewVersion: 0,
       },
     ],
     nextCursor: null,
   });
+  const [legacy] = await caller.list({ status: "uncertain" });
+  expect(legacy).toMatchObject({ subject: "", to: [], preview: "" });
+  await db.scheduledEmail.update({
+    where: { id: row.id },
+    data: { draftPayload: { ...mail, subject: "" } },
+  });
+  const [blank] = await caller.list({ status: "uncertain" });
+  expect(blank).toMatchObject({ subject: "", to: mail.to, preview: "" });
   await expect(caller.reviewPage({ before: "" })).rejects.toThrow();
   await expect(
     caller.reviewPage({ before: "x".repeat(129) }),
   ).rejects.toThrow();
+});
+
+it("shares scheduled mail review and undo across Expo and web without confirming or resending mail", async () => {
+  const { service } = await import("../mobile/src/client");
+  const { fetchRequestHandler } = await import("@trpc/server/adapters/fetch");
+  const { createTRPCRouter } = await import("@/server/api/trpc");
+  const router = createTRPCRouter({ scheduling: schedulingRouter });
+  const phone = service(
+    "https://fixture.test",
+    async () => "fixture",
+    async (url, init) => {
+      const req = new Request(url, init);
+      expect(req.headers.get("Authorization")).toBe("Bearer fixture");
+      return fetchRequestHandler({
+        endpoint: "/api/trpc",
+        req,
+        router,
+        createContext: () => ctx(userId),
+      });
+    },
+  );
+  await api.preferences({ scheduledMailAlerts: true });
+  const { data, id, read, dueAt } = await queuedMail();
+  vi.setSystemTime(dueAt);
+  fake.send.mockRejectedValueOnce(Error("unconfirmed"));
+  read.mockResolvedValueOnce(Response.json({}));
+  await invokeMail(scheduledSend, data);
+  const original = await scheduledRow(id);
+  const notices = (await reviewFeed()).events;
+  expect(notices).toHaveLength(1);
+  const views = () => scheduledApi.list({ status: "uncertain" });
+  const review = { id, reviewed: true, version: 0 };
+  const [mobile, web] = await Promise.all([
+    phone.setMailReview(review),
+    scheduledApi.setReviewed(review),
+  ]);
+  expect(mobile).toEqual(web);
+  expect(mobile.reviewedAt).toBeInstanceOf(Date);
+  expect(mobile.reviewVersion).toBe(1);
+  expect((await views()).find((m) => m.id === id)).toMatchObject(mobile);
+  expect(
+    (await phone.reviewMail()).items.find((m) => m.id === id),
+  ).toMatchObject(mobile);
+  await db.$disconnect();
+  expect(await phone.setMailReview(review)).toEqual(mobile);
+  expect(await scheduledRow(id)).toEqual({ ...original, ...mobile });
+  await expect(scheduledApi.retry({ id })).rejects.toThrow();
+  const undo = { id, reviewed: false, version: 1 };
+  expect(await scheduledApi.setReviewed(undo)).toEqual({
+    reviewedAt: null,
+    reviewVersion: 2,
+  });
+  await expect(phone.setMailReview(review)).rejects.toThrow();
+  const again = await phone.setMailReview({ ...review, version: 2 });
+  await expect(scheduledApi.setReviewed(undo)).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  expect(again.reviewVersion).toBe(3);
+  await invokeMail(scheduledSend, data);
+  await invokeMail(scheduledReceipt, data);
+  expect(await scheduledRow(id)).toEqual({ ...original, ...again });
+  expect((await reviewFeed()).events).toEqual(notices);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+});
+
+it("rejects foreign, anonymous and non-uncertain scheduled mail review requests", async () => {
+  const row = await db.scheduledEmail.create({
+    data: {
+      userId,
+      sendAt: new Date(),
+      draftPayload: mail,
+      status: "uncertain",
+    },
+  });
+  const input = { id: row.id, reviewed: true, version: 0 };
+  const foreign = schedulingRouter.createCaller(ctx(other));
+  const anonymous = schedulingRouter.createCaller(ctx(""));
+  await expect(anonymous.setReviewed(input)).rejects.toMatchObject({
+    code: "UNAUTHORIZED",
+  });
+  await expect(foreign.setReviewed(input)).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
+  await expect(
+    scheduledApi.setReviewed({ ...input, id: randomUUID() }),
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(
+    scheduledApi.setReviewed({ ...input, reviewed: false }),
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(
+    scheduledApi.setReviewed({ ...input, version: -1 }),
+  ).rejects.toThrow();
+  expect(await scheduledRow(row.id)).toEqual(row);
+  for (const status of [
+    "scheduled",
+    "sending",
+    "verifying",
+    "sent",
+    "failed",
+    "canceled",
+  ]) {
+    const before = await db.scheduledEmail.update({
+      where: { id: row.id },
+      data: { status },
+    });
+    await expect(scheduledApi.setReviewed(input)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(await scheduledRow(row.id)).toEqual(before);
+  }
 });

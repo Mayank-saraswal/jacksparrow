@@ -28,7 +28,9 @@ createRoot(document.getElementById("root")).render(
         </main>
       ) : route === "/scheduled" ? (
         <ToastProvider>
-          <ScheduledList reviewOnly={location.search === "?review=1"} />
+          <main className="mx-auto max-w-3xl px-4 py-8">
+            <ScheduledList reviewOnly={location.search === "?review=1"} />
+          </main>
         </ToastProvider>
       ) : route === "/automations" ? (
         <Automations />

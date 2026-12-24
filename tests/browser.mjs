@@ -412,13 +412,39 @@ try {
     await capture("mail-review");
     await review.click();
     await page.getByText("Private travel notes").waitFor();
+    const mark = page.getByRole("button", { name: "Mark reviewed" });
+    if (width > 600) await mark.press("Enter");
+    else await mark.click();
+    assert.deepEqual(await page.evaluate(() => window.lastReview), {
+      id: "held",
+      version: 0,
+      reviewed: true,
+    });
+    await page.getByText(/^Reviewed /).waitFor();
+    await page.getByText("Unconfirmed", { exact: true }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    await page
+      .getByRole("main")
+      .filter({ hasText: "Private travel notes" })
+      .last()
+      .screenshot({
+        path: dir + "/" + name + "-mail-reviewed.png",
+      });
+    await page.getByRole("button", { name: "Undo review" }).click();
+    assert.deepEqual(await page.evaluate(() => window.lastReview), {
+      id: "held",
+      version: 1,
+      reviewed: false,
+    });
+    await mark.waitFor();
     assert.equal(await page.getByRole("button", { name: "Retry" }).count(), 0);
     await page.goto("http://fixture.test/activity?mail-review");
     await page.getByRole("button", { name: "Mark read", exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.lastRead), ["alert"]);
     console.log(
       name,
-      "private scheduled email preference, mark read and review link passed",
+      "private scheduled email preference, mark read, review link, mark reviewed and undo passed",
     );
     console.log(
       name,

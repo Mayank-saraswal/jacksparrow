@@ -2,13 +2,14 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
+  Pressable,
   ScrollView,
   Text,
   View,
 } from "react-native";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import type { MailPage, Service } from "./client";
+import type { MailPage, ReviewState, Service } from "./client";
 import { Action, Label, s, usePalette } from "./theme";
 
 // Keep subject lines and addresses as plain text, including apparent links.
@@ -24,8 +25,43 @@ function preview(value: string | null, limit: number) {
     : chars.join("");
 }
 
-function MailRow({ item }: { item: MailPage["items"][number] }) {
+function MailRow({
+  item,
+  api,
+  offline,
+}: {
+  item: MailPage["items"][number];
+  api: Service;
+  offline: boolean;
+}) {
   const p = usePalette();
+  const [saved, setSaved] = useState<ReviewState>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const state =
+    saved && saved.reviewVersion > item.reviewVersion ? saved : item;
+  const label = state.reviewedAt ? "Undo review" : "Mark reviewed";
+  async function changeReview() {
+    if (offline) {
+      setError("Preview only. Connect your account to save reviews.");
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      setSaved(
+        await api.setMailReview({
+          id: item.id,
+          reviewed: !state.reviewedAt,
+          version: state.reviewVersion,
+        }),
+      );
+    } catch {
+      setError("Couldn’t confirm that change. Refresh scheduled mail.");
+    } finally {
+      setSaving(false);
+    }
+  }
   const recipient = preview(item.recipient, 254);
   return (
     <View
@@ -52,6 +88,46 @@ function MailRow({ item }: { item: MailPage["items"][number] }) {
           ? " +" + (item.recipientCount - 1) + " more"
           : ""}
       </Label>
+      <View style={[s.wrap, { justifyContent: "space-between" }]}>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[s.small, { color: p.sub }]}
+        >
+          {state.reviewedAt
+            ? "Reviewed " +
+              state.reviewedAt.toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })
+            : "Needs review"}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityHint="Updates only this review. The email stays unconfirmed."
+          accessibilityState={{ busy: saving, disabled: saving || !!error }}
+          disabled={saving || !!error}
+          onPress={() => void changeReview()}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            justifyContent: "center",
+            paddingHorizontal: 14,
+            backgroundColor: p.soft,
+            borderRadius: 22,
+            opacity: pressed || saving || error ? 0.55 : 1,
+          })}
+        >
+          <Text style={{ fontWeight: "600", color: p.ink }}>
+            {saving ? "Saving…" : label}
+          </Text>
+        </Pressable>
+      </View>
+      {!!error && (
+        <Text accessibilityRole="alert" style={[s.small, { color: p.err }]}>
+          {error}
+        </Text>
+      )}
     </View>
   );
 }
@@ -147,13 +223,18 @@ export function MailReview({
                 <View style={{ gap: 5 }}>
                   <Label style={s.title}>Check Gmail Sent</Label>
                   <Label muted>
-                    We couldn’t confirm whether these emails went out. Check
-                    Sent before sending another copy.
+                    These emails are unconfirmed. Marking one reviewed only
+                    updates your list.
                   </Label>
                 </View>
                 <View>
                   {page.items.map((item) => (
-                    <MailRow key={item.id} item={item} />
+                    <MailRow
+                      key={item.id}
+                      item={item}
+                      api={api}
+                      offline={offline}
+                    />
                   ))}
                 </View>
               </>
@@ -161,7 +242,7 @@ export function MailReview({
               <Label muted>
                 {cursor
                   ? "No older emails to show. Refresh to see the latest."
-                  : "No scheduled emails need review."}
+                  : "No unconfirmed scheduled emails."}
               </Label>
             )}
             <View

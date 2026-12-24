@@ -96,7 +96,24 @@ try {
       .count(),
     0,
   );
+  await page.getByText(/^Reviewed /).waitFor();
   await capture("mail-review");
+  const marks = button("Mark reviewed");
+  assert.equal(await marks.count(), 2);
+  await marks.first().tap();
+  await page
+    .getByText("Preview only. Connect your account to save reviews.")
+    .waitFor();
+  await button("Undo review").tap();
+  assert.equal(
+    await page
+      .getByText("Preview only. Connect your account to save reviews.")
+      .count(),
+    2,
+  );
+  assert.equal(await marks.count(), 2);
+  await button("Refresh scheduled mail").tap();
+  await latest.waitFor();
   await button("Older").tap();
   await page.getByText("No subject").waitFor();
   assert.equal(await latest.count(), 0);
@@ -167,7 +184,7 @@ try {
     .waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and read-only scheduled mail paging, dismissal, background privacy and opt-in preference passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and scheduled mail paging, offline review and undo guards, dismissal, background privacy and opt-in preference passed",
   );
 } finally {
   await browser.close();

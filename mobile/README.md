@@ -23,7 +23,9 @@ Use the latest compatible Expo Go on the same network. Scan the QR code with Cam
 
 In Activity, tap **Review scheduled mail**. Only unconfirmed sends appear. Use Older and Newer to move through pages and Refresh to see recent changes. Compare the subject, scheduled time and first To address with Gmail Sent before sending another copy. A blank subject stays blank in the API and appears as “No subject” on screen.
 
-The view works independently of the optional Profile alert. Details load on demand. Back and leaving the foreground close the view. Opening it never sends, cancels or marks anything read. Try the [offline example](../docs/screens/expo-mail-review.png) with no credentials. Connected use requires the matching server with `scheduling.reviewPage`.
+The view works independently of the optional Profile alert. Details load on demand. Back and leaving the foreground close the view. Opening it never sends, cancels or marks anything read. Try the [offline example](../docs/screens/expo-mail-review.png) with no credentials. Connected use requires the matching server with `scheduling.reviewPage` and `scheduling.setReviewed`.
+
+Use **Mark reviewed** after checking one item. **Undo review** removes that marker. Both leave delivery unconfirmed and the Activity notice unchanged. Refresh after changing a marker on another device or if saving could not be confirmed. Preview mode shows sample states and blocks saving.
 
 ## Verification
 

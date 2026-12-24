@@ -1,5 +1,6 @@
 import { accountKey } from "@/server/agent/binding";
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { Prisma } from "../../../../generated/prisma";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -16,7 +17,11 @@ import { sendEmailSchema } from "@/server/agent/execute";
 
 const MIN_GRACE_MS = 60_000;
 const reviewSize = 8;
-const reviewItem = z.object({
+const reviewState = z.object({
+  reviewedAt: z.date().nullable(),
+  reviewVersion: z.number().int().nonnegative(),
+});
+const reviewItem = reviewState.extend({
   id: z.string(),
   sendAt: z.date(),
   subject: z.string().nullable(),
@@ -183,28 +188,37 @@ export const schedulingRouter = createTRPCRouter({
         take: 100,
       });
       return rows.map((r) => {
-        const draft = r.draftPayload as {
-          to?: string[];
-          subject?: string;
-          body?: string;
-        };
-        const subject = draft.subject ?? "";
-        const previewText = subject.length > 0 ? subject : (draft.body ?? "");
+        const payload = r.draftPayload;
+        const draft: Prisma.JsonObject =
+          payload && typeof payload === "object" && !Array.isArray(payload)
+            ? payload
+            : {};
+        const subject = typeof draft.subject === "string" ? draft.subject : "";
+        const previewText =
+          subject ||
+          (r.status !== "uncertain" && typeof draft.body === "string"
+            ? draft.body
+            : "");
         return {
           id: r.id,
-          to: draft.to ?? [],
+          to: Array.isArray(draft.to)
+            ? draft.to.filter(
+                (address): address is string => typeof address === "string",
+              )
+            : [],
           subject,
           preview: previewText.slice(0, 80),
           sendAt: r.sendAt.toISOString(),
           status: r.status,
           error: r.error,
           sentAt: r.sentAt?.toISOString() ?? null,
+          reviewedAt: r.reviewedAt,
+          reviewVersion: r.reviewVersion,
         };
       });
     }),
 
-  // Explicit review only. Project the fields in PostgreSQL so an empty
-  // subject can never cause the web outbox's body preview to reach Expo.
+  // Explicit mobile review. Project only the metadata required for the list.
   reviewPage: protectedProcedure
     .input(z.object({ before: z.string().min(1).max(128).optional() }).strict())
     .output(
@@ -224,6 +238,7 @@ export const schedulingRouter = createTRPCRouter({
         : Prisma.empty;
       const rows = await ctx.db.$queryRaw<z.infer<typeof reviewItem>[]>`
         SELECT id, send_at AS "sendAt",
+          reviewed_at AS "reviewedAt", review_version AS "reviewVersion",
           CASE WHEN jsonb_typeof(draft_payload->'subject') = 'string'
             THEN left(draft_payload->>'subject', 161) END AS subject,
           CASE WHEN jsonb_typeof(draft_payload->'to') = 'array'
@@ -239,6 +254,52 @@ export const schedulingRouter = createTRPCRouter({
         items: rows.slice(0, reviewSize),
         nextCursor: rows.length > reviewSize ? rows[reviewSize - 1]!.id : null,
       };
+    }),
+
+  // An owner's personal marker. Never change send state or enqueue a job.
+  setReviewed: protectedProcedure
+    .input(
+      z
+        .object({
+          id: z.string().min(1).max(128),
+          version: z.number().int().min(0).max(2147483646),
+          reviewed: z.boolean(),
+        })
+        .strict(),
+    )
+    .output(reviewState)
+    .mutation(async ({ ctx, input }) => {
+      const target = { id: input.id, userId: ctx.userId, status: "uncertain" };
+      const select = { reviewedAt: true, reviewVersion: true } as const;
+      const [changed] = await ctx.db.scheduledEmail.updateManyAndReturn({
+        where: {
+          ...target,
+          reviewVersion: input.version,
+          reviewedAt: input.reviewed ? null : { not: null },
+        },
+        data: {
+          reviewedAt: input.reviewed ? new Date() : null,
+          reviewVersion: { increment: 1 },
+        },
+        select,
+      });
+      if (changed) return changed;
+
+      // A duplicate tap or a lost response can read back exactly its own
+      // transition. A later undo or re-review invalidates that request.
+      const replay = await ctx.db.scheduledEmail.findFirst({
+        where: {
+          ...target,
+          reviewVersion: input.version + 1,
+          reviewedAt: input.reviewed ? { not: null } : null,
+        },
+        select,
+      });
+      if (replay) return replay;
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "Refresh scheduled mail to see the latest review.",
+      });
     }),
 
   /** Count of currently-scheduled emails (for the Scheduled nav badge). */

@@ -57,7 +57,7 @@ Google Contacts requires an explicit search string in the request and returns up
 | AssistantRun | One execution per task and attempt with start, end and outcome state |
 | AssistantEvent | Unique task and event key, message, unread state, delivery status and optional linked destination. Serves as the notification outbox. |
 | PendingAction | One immutable payload and account binding per review id, optional parent task, expiration, claim time and outcome |
-| ScheduledEmail, SnoozedThread, FollowUp | Existing deferred mail, snooze and reply reminder workflows. Scheduled mail binds the account and uses a nullable `lease_until` for an atomic send claim and one independent verification claim. |
+| ScheduledEmail, SnoozedThread, FollowUp | Existing deferred mail, snooze and reply reminder workflows. Scheduled mail binds the account and uses a nullable `lease_until` for an atomic send claim and one independent verification claim. Nullable `reviewed_at` and integer `review_version` track personal review independently. |
 | UserPreference, AuditLog | Notification, recall and time zone preferences plus existing append-only audit history |
 
 The canonical schema is [schema.prisma](../prisma/schema.prisma). The two additive SQL migrations add the assistant, repair missing chat tables, install live triggers, freeze reviewed fields and add notification delivery. Indexes cover state and wake, expiry, owner and update, and delivery and creation. Prisma handles row ownership in application code. Do not issue database credentials to clients.
@@ -95,6 +95,8 @@ Use the pooled endpoint for Prisma and Corsair application queries. Account for 
 The Expo client refreshes on foreground, coalesces live hints, reconnects on stream failure, and periodically refreshes while active. It clears in-memory view state when identity changes and stores the Clerk session in SecureStore. Background delivery uses linked chats. There is no device push registration or native offline mutation queue.
 
 The [Expo scheduled mail view](../mobile/src/MailReview.tsx) fetches `scheduling.reviewPage` only on explicit navigation or refresh. It is independent of the Activity feed and linked notification delivery. A parameterized query returns up to eight uncertain sends and a cursor. PostgreSQL compares `(send_at, id)` against a same-owner uncertain anchor. The projection excludes draft bodies, provider errors and credentials. Back navigation stores only cursor IDs for earlier pages. Closing the view or leaving the foreground unmounts it and discards late responses.
+
+The [scheduled mail router](../src/server/api/routers/scheduling.ts) handles `scheduling.setReviewed` for web and Expo. It matches the owner, uncertain status, expected revision and previous marker in one conditional update. Only the marker and revision change. Matching retries return the saved transition. Stale, missing or other-owner rows return the same conflict. No Inngest event, Gmail call or Activity acknowledgment is triggered. The web client invalidates the list on settlement. Expo applies a confirmed response locally and requests a refresh after an error.
 
 ## Morning brief
 

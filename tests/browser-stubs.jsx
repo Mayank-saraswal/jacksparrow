@@ -139,12 +139,21 @@ const data = {
     "Plan my week",
   ].map((title, i) => ({ id: String(i), title })),
 };
+let reviewVersion = 0;
+function subscribeReview(refresh) {
+  window.addEventListener("fixture-review", refresh);
+  return () => window.removeEventListener("fixture-review", refresh);
+}
 const nested = (path = []) =>
   new Proxy(() => undefined, {
     get: (_, name) =>
       name === "useQuery"
         ? (input) => {
-            if (path.join(".") === "scheduling.list")
+            if (path.join(".") === "scheduling.list") {
+              const version = React.useSyncExternalStore(
+                subscribeReview,
+                () => reviewVersion,
+              );
               return {
                 data:
                   input?.status === "uncertain"
@@ -154,16 +163,26 @@ const nested = (path = []) =>
                           to: ["private@example.test"],
                           subject: "Private travel notes",
                           status: "uncertain",
+                          error:
+                            "Check Gmail Sent and the connected account before rescheduling.",
+                          reviewVersion: version,
+                          reviewedAt: version % 2 ? new Date() : null,
                           sendAt: new Date().toISOString(),
                         },
                       ]
                     : [],
               };
+            }
             return { data: data[path.join(".")] };
           }
         : name === "useMutation"
           ? () => ({
               mutate(input) {
+                if (path.join(".") === "scheduling.setReviewed") {
+                  window.lastReview = input;
+                  if (input.version === reviewVersion) reviewVersion++;
+                  window.dispatchEvent(new Event("fixture-review"));
+                }
                 if (path.join(".") === "assistant.preferences")
                   window.lastPreference = input;
                 if (path.join(".") === "assistant.seen")

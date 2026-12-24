@@ -25,6 +25,7 @@ A	docs/screens/desktop-job-watch.png
 A	docs/screens/desktop-landing.png
 A	docs/screens/desktop-mail-preference.png
 A	docs/screens/desktop-mail-review.png
+A	docs/screens/desktop-mail-reviewed.png
 A	docs/screens/desktop-planner.png
 A	docs/screens/desktop-sent-check.png
 A	docs/screens/expo-activity.png
@@ -47,6 +48,7 @@ A	docs/screens/mobile-job-watch.png
 A	docs/screens/mobile-landing.png
 A	docs/screens/mobile-mail-preference.png
 A	docs/screens/mobile-mail-review.png
+A	docs/screens/mobile-mail-reviewed.png
 A	docs/screens/mobile-menu.png
 A	docs/screens/mobile-narrow-dark.png
 A	docs/screens/mobile-navigation-dark.png
@@ -108,9 +110,11 @@ A	prisma/migrations/20261223000000_assistant/migration.sql
 A	prisma/migrations/20261223000100_delivery/migration.sql
 A	prisma/migrations/20261224000000_scheduled_receipts/migration.sql
 A	prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql
+A	prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql
 A	prisma/neon/baseline.sql
 A	prisma/rollback-assistant.sql
 A	prisma/rollback-scheduled-mail-alerts.sql
+A	prisma/rollback-scheduled-mail-reviews.sql
 A	prisma/rollback-scheduled-receipts.sql
 M	prisma/schema.prisma
 A	public/fonts/dm-sans-LICENSE.txt

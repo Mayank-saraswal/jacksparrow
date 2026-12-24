@@ -66,18 +66,24 @@ export type Turn = {
   conversationId?: string;
   attachment?: string;
 };
+export type ReviewState = { reviewedAt: Date | null; reviewVersion: number };
 export type MailPage = {
-  items: {
+  items: (ReviewState & {
     id: string;
     sendAt: Date;
     subject: string | null;
     recipient: string | null;
     recipientCount: number;
-  }[];
+  })[];
   nextCursor: string | null;
 };
 export type Service = {
   reviewMail(before?: string): Promise<MailPage>;
+  setMailReview(input: {
+    id: string;
+    reviewed: boolean;
+    version: number;
+  }): Promise<ReviewState>;
   load(): Promise<Data>;
   settings(): Promise<Account>;
   history(id: string): Promise<Message[]>;
@@ -147,6 +153,8 @@ export function service(
       ]);
       return { feed, drafts, history };
     },
+    setMailReview: (input) =>
+      rpc.mutation("scheduling.setReviewed", input) as Promise<ReviewState>,
     reviewMail: (before) =>
       query<MailPage>("scheduling.reviewPage", before ? { before } : {}),
     async settings() {

@@ -39,6 +39,9 @@ test("signed-out requests cannot use the network", async () => {
   await assert.rejects(api.chat({ text: "Hello" }, () => {}));
   await assert.rejects(api.load());
   await assert.rejects(api.reviewMail());
+  await assert.rejects(
+    api.setMailReview({ id: "sample", reviewed: true, version: 0 }),
+  );
   assert.equal(count, 0);
 });
 test("split UTF-8 replies retain characters and one latest message", async () => {

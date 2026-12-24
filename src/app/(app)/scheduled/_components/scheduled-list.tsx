@@ -12,7 +12,7 @@ const STATUS_STYLES: Record<string, string> = {
   scheduled: "text-primary",
   sent: "text-muted-foreground",
   failed: "text-destructive",
-  uncertain: "text-destructive",
+  uncertain: "text-amber-900 dark:text-amber-200",
   canceled: "text-muted-foreground line-through",
 };
 
@@ -27,6 +27,11 @@ export function ScheduledList({
     reviewOnly ? { status: "uncertain" } : undefined,
   );
 
+  const review = api.scheduling.setReviewed.useMutation({
+    // A response can be lost after committing. Read back the current marker
+    // before offering another change, including when the version was stale.
+    onSettled: () => utils.scheduling.list.invalidate(),
+  });
   const cancel = api.scheduling.cancel.useMutation({
     onSuccess: () => {
       void utils.scheduling.list.invalidate();
@@ -63,7 +68,7 @@ export function ScheduledList({
     return (
       <p className="border-border text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm">
         {reviewOnly
-          ? "No scheduled emails need review."
+          ? "No unconfirmed scheduled emails."
           : "Nothing scheduled. Use “Send later” from the composer."}
       </p>
     );
@@ -74,28 +79,56 @@ export function ScheduledList({
       {rows.map((r) => (
         <div
           key={r.id}
-          className="border-border bg-card flex items-center justify-between gap-3 rounded-md border p-3"
+          className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
         >
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">
+          <div
+            className={cn(
+              "min-w-0 flex-1",
+              r.status === "uncertain" && "basis-full space-y-1 sm:basis-0",
+            )}
+          >
+            <p
+              id={`scheduled-subject-${r.id}`}
+              className={cn(
+                "text-sm font-medium",
+                r.status === "uncertain" ? "wrap-anywhere" : "truncate",
+              )}
+            >
               {r.subject || "(no subject)"}
             </p>
-            <p className="text-muted-foreground truncate text-xs">
+            <p
+              id={`scheduled-to-${r.id}`}
+              className={cn(
+                "text-muted-foreground text-xs",
+                r.status === "uncertain" ? "wrap-anywhere" : "truncate",
+              )}
+            >
               To {r.to.join(", ") || "—"}
             </p>
-            {r.error ? (
+            {r.error && r.status !== "uncertain" && (
               <p className="text-destructive text-xs">{r.error}</p>
-            ) : null}
+            )}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <div className="text-right">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-3",
+              r.status === "uncertain" && "max-sm:w-full",
+            )}
+          >
+            <div
+              className={cn(
+                "text-right",
+                r.status === "uncertain" &&
+                  "max-sm:flex max-sm:flex-1 max-sm:flex-wrap max-sm:items-center max-sm:justify-between max-sm:gap-1",
+              )}
+            >
               <p
                 className={cn(
                   "text-xs font-medium capitalize",
                   STATUS_STYLES[r.status] ?? "",
                 )}
               >
-                {r.status}
+                {r.status === "uncertain" ? "Unconfirmed" : r.status}
               </p>
               <p className="text-muted-foreground text-[11px]">
                 {new Date(r.sentAt ?? r.sendAt).toLocaleString()}
@@ -120,6 +153,49 @@ export function ScheduledList({
               </Button>
             )}
           </div>
+          {r.status === "uncertain" && r.error && (
+            <p className="text-muted-foreground basis-full text-xs">
+              {r.error}
+            </p>
+          )}
+          {r.status === "uncertain" && (
+            <div className="flex basis-full flex-wrap items-center justify-between gap-2 border-t pt-2">
+              <p role="status" className="text-muted-foreground text-xs">
+                {r.reviewedAt
+                  ? "Reviewed " +
+                    r.reviewedAt.toLocaleDateString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })
+                  : "Needs review"}
+              </p>
+              <Button
+                variant="outline"
+                className="min-h-11 rounded-full px-4 sm:min-h-9"
+                aria-describedby={`scheduled-subject-${r.id} scheduled-to-${r.id}`}
+                disabled={review.isPending}
+                onClick={() =>
+                  review.mutate({
+                    id: r.id,
+                    version: r.reviewVersion,
+                    reviewed: !r.reviewedAt,
+                  })
+                }
+              >
+                {review.isPending && review.variables?.id === r.id
+                  ? "Saving…"
+                  : r.reviewedAt
+                    ? "Undo review"
+                    : "Mark reviewed"}
+              </Button>
+              {review.error && review.variables?.id === r.id && (
+                <p role="alert" className="text-destructive basis-full text-xs">
+                  Couldn’t confirm that change. Check the latest review above.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       ))}
     </div>
