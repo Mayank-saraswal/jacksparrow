@@ -16,6 +16,7 @@ import {
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
 import { readBrief } from "./briefing";
+import { calendarBrief } from "./calendar-brief";
 import { rememberCommand } from "./recall";
 import { contextFor, saveAnswer } from "./context";
 import {
@@ -370,19 +371,20 @@ export async function turn(args: {
     )
   )
     return reply(await attention(identity));
-  if (
+  const todayBrief =
     !attachment &&
-    /^(?:(?:show|give) me today['’]s brief(?:ing)?|(?:mujhe )?aaj ka brief(?:ing)?(?: dikhao| batao)?)[.!?]?$/i.test(
+    /^(?:(?:show|give) me today['’]s brief(?:ing)?(?: with (?:my )?(?:google )?calendar)?|(?:mujhe )?aaj ka brief(?:ing)?(?: (?:google )?calendar ke saa?th)?(?: dikhao| batao)?)[.!?]?$/i.test(
       text,
-    )
-  ) {
-    const brief = await readBrief(identity, new Date(), "today");
-    if (!brief) return reply("I couldn’t verify access to that workspace.");
-    return reply(
-      brief.body
-        ? "Open reviews and today’s remaining alerts\n\n" + brief.body
-        : "No open reviews or remaining alerts today (" + timeZone + ").",
     );
+  if (todayBrief) {
+    const now = new Date();
+    const brief = await readBrief(identity, now, "today");
+    if (!brief) return reply("I couldn’t verify access to that workspace.");
+    const summary = brief.body
+      ? "Open reviews and today’s remaining alerts\n\n" + brief.body
+      : "No open reviews or remaining alerts today (" + timeZone + ").";
+    if (!/calendar/i.test(text)) return reply(summary);
+    return reply(summary + "\n\n" + (await calendarBrief(identity, now)));
   }
   if (
     !attachment &&

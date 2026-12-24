@@ -98,3 +98,9 @@ The Expo client refreshes on foreground, coalesces live hints, reconnects on str
 “Give me a morning brief” creates one daily commitment check per owner and workspace. A transaction locks the owner row and reuses an existing active or pending brief. A new check starts at the next local 09:00. Scheduled summaries cover open approvals and upcoming reminder or renewal alerts before the following local 09:00. “Aaj ka brief dikhao” and “Show me today's brief” return open approvals and alerts remaining on the current local date without scheduling anything.
 
 The [briefing reader](../src/server/agent/briefing.ts) rechecks workspace membership, reserves space for each nonempty category, then fills six places in deadline order. It labels dates and reports overflow. The worker fingerprints the selected records, overflow status and time zone. Empty and unchanged summaries stay silent. No model, inbox or third-party call is needed. Pause, expiry and task version guards apply.
+
+### Optional calendar context
+
+An explicit personal request for today’s brief with Google Calendar invokes a [read-only tool](../src/server/agent/calendar-brief.ts) through the existing policy gateway. The server fixes the primary calendar, the interval from now to the next local date and a single page of up to 50 expanded events. Calendar reads check the account fingerprint before and after the provider call. A disconnect or changed binding discards the result. The ordinary and scheduled paths have no calendar grant.
+
+The [formatter](../src/lib/calendar-brief.ts) checks timestamps, excludes declined, canceled, transparent and all-day entries, and compares absolute times before displaying local ranges. The transcript retains the returned times and recognized Google event links. Titles and other free text from invitations stay out of the response. Provider failures leave the local brief intact. A partial page or invalid entry marks the calendar summary incomplete.

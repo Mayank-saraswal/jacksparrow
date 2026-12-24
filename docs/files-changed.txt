@@ -161,6 +161,8 @@ A	src/inngest/jobs/insight.ts
 A	src/inngest/jobs/recover-replies.ts
 M	src/inngest/jobs/scheduling.ts
 M	src/inngest/jobs/sync.ts
+A	src/lib/calendar-brief.test.ts
+A	src/lib/calendar-brief.ts
 A	src/lib/calendar-file.test.ts
 A	src/lib/calendar-file.ts
 A	src/lib/goal.ts
@@ -177,6 +179,7 @@ A	src/server/agent/approval.ts
 A	src/server/agent/attention.ts
 A	src/server/agent/binding.ts
 A	src/server/agent/briefing.ts
+A	src/server/agent/calendar-brief.ts
 A	src/server/agent/context.ts
 M	src/server/agent/execute.ts
 A	src/server/agent/goals.ts
