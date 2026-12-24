@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getTenant } from "@/server/corsair";
+import { readSent, sentMessageId } from "./gmail-receipt";
 import { buildRawMessage } from "@/server/gmail";
 import { sendEmailSchema, type SendEmailInput } from "@/lib/pending-kinds";
 
@@ -23,10 +24,12 @@ export async function sendEmail(
   userId: string,
   payload: unknown,
   actionId?: string,
+  binding?: string,
+  expiresAt?: Date,
 ): Promise<SendEmailResult> {
   const p = sendEmailSchema.parse(payload);
   const tenant = getTenant(userId);
-  const messageId = actionId ? actionId + "@actions.hedwigs.site" : undefined;
+  const messageId = actionId ? sentMessageId(actionId) : undefined;
   const raw = buildRawMessage({
     messageId,
     to: p.to,
@@ -50,17 +53,7 @@ export async function sendEmail(
       summary: `Sent email to ${p.to.join(", ")}`,
     };
   } catch (error) {
-    if (!messageId) throw error;
-    const sent = await tenant.gmail.api.threads.list({
-      q: "in:sent rfc822msgid:" + messageId,
-      maxResults: 1,
-    });
-    const threadId = sent.threads?.[0]?.id;
-    if (!threadId) throw error;
-    return {
-      id: null,
-      threadId,
-      summary: "Verified in Sent for " + p.to.join(", "),
-    };
+    if (!actionId || !binding) throw error;
+    return readSent(userId, actionId, binding, p, expiresAt);
   }
 }

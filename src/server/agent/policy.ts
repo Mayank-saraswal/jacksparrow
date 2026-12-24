@@ -45,6 +45,7 @@ export const registry = {
   calendarConflict: policy("googlecalendar"),
   calendarReceipt: policy("googlecalendar"),
   gmailBrief: policy("gmail"),
+  gmailReceipt: policy("gmail"),
   summarizeThread: mail,
   searchSemantic: policy("gmail"),
   sendEmail: policy("gmail", true),
@@ -138,7 +139,11 @@ export function gateTools(
               rule.scope === "organization" ? "org:" + orgId : userId,
               plugin,
             );
-            if (plugin === "googlecalendar" || name === "gmailBrief")
+            if (
+              plugin === "googlecalendar" ||
+              name === "gmailBrief" ||
+              name === "gmailReceipt"
+            )
               binding = { plugin, key: current };
             if (accounts && current !== accounts[plugin])
               return { error: "Authorization changed" };

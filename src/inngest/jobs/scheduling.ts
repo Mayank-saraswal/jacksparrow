@@ -136,7 +136,7 @@ export const scheduledSend = inngest.createFunction(
           fresh.binding !== (await accountKey(fresh.userId, "gmail"))
         )
           throw new Error("Review account before sending");
-        await sendEmail(fresh.userId, fresh.draftPayload, scheduledId);
+        await sendEmail(fresh.userId, fresh.draftPayload, scheduledId, fresh.binding);
         await db.scheduledEmail.update({
           where: { id: scheduledId },
           // Guard against a concurrent cancel: only the still-scheduled row flips.

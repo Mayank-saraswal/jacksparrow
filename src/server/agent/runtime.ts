@@ -15,7 +15,7 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
-import { bookingCheckCommand } from "./booking-check";
+import { receiptCheckCommand } from "./receipt-check";
 import { readBrief } from "./briefing";
 import { briefSources } from "./brief-sources";
 import { briefRequest } from "@/lib/brief-request";
@@ -374,7 +374,7 @@ export async function turn(args: {
   )
     return reply(await attention(identity));
   if (!attachment) {
-    const answer = await bookingCheckCommand(identity, text);
+    const answer = await receiptCheckCommand(identity, text);
     if (answer) return reply(answer);
   }
   const todayBrief = !attachment && briefRequest(text);

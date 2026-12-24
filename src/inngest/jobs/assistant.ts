@@ -4,7 +4,7 @@ import { inngest } from "../client";
 import { db } from "@/server/db";
 import {
   approvalTimeoutMs,
-  recoverBooking,
+  recoverReceipt,
   runApproved,
 } from "@/server/agent/approval";
 import {
@@ -203,7 +203,7 @@ export async function runDue(id: string, userId: string) {
   });
   if (record?.kind === "approval")
     return record.state === "verifying"
-      ? recoverBooking(id, userId)
+      ? recoverReceipt(id, userId)
       : runApproved(id, userId);
   const task = await db.$transaction(async (tx) => {
     const claim = await tx.assistantTask.updateMany({

@@ -700,15 +700,21 @@ export function Home({
                       </Label>
                     )}
                     {t.result && <Content text={t.result} />}
-                    {t.canCheckBooking && (
+                    {(t.canCheckBooking || t.canCheckSent) && (
                       <Label muted style={s.small}>
-                        One check only. No new invite.
+                        {t.canCheckSent
+                          ? "One check only. No resend."
+                          : "One check only. No new invite."}
                       </Label>
                     )}
                     <View style={s.wrap}>
-                      {t.canCheckBooking && (
+                      {(t.canCheckBooking || t.canCheckSent) && (
                         <Action
-                          name="Check Calendar again"
+                          name={
+                            t.canCheckSent
+                              ? "Check Gmail Sent"
+                              : "Check Calendar again"
+                          }
                           disabled={pending}
                           onPress={() => change("recheck")}
                         />

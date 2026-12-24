@@ -273,7 +273,7 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   </Markdown>
                 </div>
               )}
-              {t.canCheckBooking && (
+              {(t.canCheckBooking || t.canCheckSent) && (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
@@ -288,12 +288,16 @@ export function Work({ automations = false }: { automations?: boolean }) {
                         checking ? "motion-safe:animate-spin" : undefined
                       }
                     />
-                    Check Calendar again
+                    {t.canCheckSent
+                      ? "Check Gmail Sent"
+                      : "Check Calendar again"}
                   </Button>
                   <span role="status" className="text-muted-foreground text-xs">
                     {checking
                       ? "Requesting check…"
-                      : "One check only. No new invite."}
+                      : t.canCheckSent
+                        ? "One check only. No resend."
+                        : "One check only. No new invite."}
                   </span>
                 </div>
               )}

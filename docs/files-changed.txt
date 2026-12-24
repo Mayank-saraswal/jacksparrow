@@ -24,10 +24,12 @@ A	docs/screens/desktop-examples.png
 A	docs/screens/desktop-job-watch.png
 A	docs/screens/desktop-landing.png
 A	docs/screens/desktop-planner.png
+A	docs/screens/desktop-sent-check.png
 A	docs/screens/expo-activity.png
 A	docs/screens/expo-calendar.png
 A	docs/screens/expo-chat-dark.png
 A	docs/screens/expo-chat.png
+A	docs/screens/expo-sent-check.png
 A	docs/screens/mobile-activity.png
 A	docs/screens/mobile-automations.png
 A	docs/screens/mobile-calendar-check.png
@@ -42,6 +44,7 @@ A	docs/screens/mobile-menu.png
 A	docs/screens/mobile-narrow-dark.png
 A	docs/screens/mobile-navigation-dark.png
 A	docs/screens/mobile-planner.png
+A	docs/screens/mobile-sent-check.png
 A	docs/vercel-gateway.md
 A	docs/verification/bootstrap.txt
 A	docs/verification/browser.txt
@@ -194,13 +197,13 @@ M	src/middleware.ts
 A	src/server/agent/approval.ts
 A	src/server/agent/attention.ts
 A	src/server/agent/binding.ts
-A	src/server/agent/booking-check.ts
 A	src/server/agent/brief-sources.ts
 A	src/server/agent/briefing.ts
 A	src/server/agent/calendar-conflict.ts
 A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/context.ts
 M	src/server/agent/execute.ts
+A	src/server/agent/gmail-receipt.ts
 A	src/server/agent/goals.ts
 A	src/server/agent/job-providers.ts
 M	src/server/agent/pending.ts
@@ -208,6 +211,7 @@ A	src/server/agent/people-and-slides.ts
 A	src/server/agent/policy.ts
 A	src/server/agent/read-grants.ts
 A	src/server/agent/recall.ts
+A	src/server/agent/receipt-check.ts
 A	src/server/agent/releases.ts
 A	src/server/agent/report-plan.ts
 A	src/server/agent/runtime.ts

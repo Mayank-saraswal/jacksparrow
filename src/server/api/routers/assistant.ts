@@ -4,9 +4,9 @@ import {
   protectedProcedure as user,
 } from "@/server/api/trpc";
 import {
-  canCheckBooking,
-  requestBookingCheck,
-} from "@/server/agent/booking-check";
+  availableReceipt,
+  requestReceiptCheck,
+} from "@/server/agent/receipt-check";
 import { nextReminder } from "@/lib/routine";
 import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
@@ -55,10 +55,13 @@ export const assistantRouter = createTRPCRouter({
         delete safe.options;
         delete safe.sources;
         delete safe.receipt;
+        delete safe.sentReceipt;
+        const check = availableReceipt({ ...task, scope });
         return {
           ...task,
           scope: safe,
-          canCheckBooking: canCheckBooking({ ...task, scope }),
+          canCheckBooking: check?.kind === "create_event",
+          canCheckSent: check?.kind === "send_email",
         };
       }),
       prefs,
@@ -115,7 +118,7 @@ export const assistantRouter = createTRPCRouter({
       };
       const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
       if (action === "recheck") {
-        if (!(await requestBookingCheck(current)))
+        if (!(await requestReceiptCheck(current)))
           throw Error("This check is no longer available. Refresh Activity.");
         return { id };
       }

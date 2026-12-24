@@ -39,6 +39,20 @@ tasks.unshift({
   scope: { source: "Choose AM or PM in chat", stop: "reply or 15 minutes" },
 });
 tasks.unshift({
+  id: "late-email",
+  kind: "approval",
+  goal: "Send launch notes to Maya",
+  version: 6,
+  state: "failed",
+  timeZone: "UTC",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(Date.now() + 86400000),
+  scope: {},
+  result: "Email send uncertain.",
+  canCheckSent: true,
+});
+tasks.unshift({
   id: "late-calendar",
   kind: "approval",
   goal: "Design sync",

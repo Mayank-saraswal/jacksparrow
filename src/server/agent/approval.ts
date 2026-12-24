@@ -3,9 +3,10 @@ import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
 import { actionBinding } from "./binding";
+import { readSent } from "./gmail-receipt";
 import { bookingBlocker } from "./calendar-conflict";
 import { primaryBooking, readBooking } from "./calendar-receipt";
-import { bookingAccess, receiptMarker } from "./booking-check";
+import { receiptAccess, receiptMarker } from "./receipt-check";
 import {
   executePendingAction,
   summarizePendingAction,
@@ -14,6 +15,7 @@ import {
 import type { Prisma } from "../../../generated/prisma";
 
 export const approvalTimeoutMs = 5 * 60_000;
+const executionTimeoutMs = 25_000;
 const uncertain =
   "Outcome uncertain. Check the connected app before trying again.";
 
@@ -219,6 +221,11 @@ export async function runApproved(taskId: string, userId: string) {
           ? new Date(now.getTime() + approvalTimeoutMs)
           : null,
         ...(booking && { scope: { receipt: { id, requested: false } } }),
+        // A Gmail lease is issued only by a new user request.
+        ...(valid &&
+          kind === "send_email" && {
+            scope: { sentReceipt: { id, requested: false } },
+          }),
         result: valid ? null : reason,
         attempts: { increment: 1 },
         version: { increment: 1 },
@@ -251,7 +258,12 @@ export async function runApproved(taskId: string, userId: string) {
     });
     return true;
   });
-  if (!claimed || !action.binding) return "skipped";
+  if (!claimed || !action.binding || !action.expiresAt) return "skipped";
+  // Promise.race cannot stop a slow send from rejecting later. Its implicit
+  // receipt lookup must stop with this attempt, even while consent is valid.
+  const deadline = new Date(
+    Math.min(action.expiresAt.getTime(), Date.now() + executionTimeoutMs),
+  );
   let summary: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -262,9 +274,13 @@ export async function runApproved(taskId: string, userId: string) {
         action.draftPayload,
         id,
         action.binding,
+        deadline,
       ),
       new Promise<never>((_, fail) => {
-        timer = setTimeout(() => fail(new Error("Timeout")), 25000);
+        timer = setTimeout(
+          () => fail(new Error("Timeout")),
+          executionTimeoutMs,
+        );
       }),
     ]);
     summary = result.summary;
@@ -276,7 +292,7 @@ export async function runApproved(taskId: string, userId: string) {
   return finishApproval({ id, kind, userId, taskId }, 1, summary);
 }
 
-export async function recoverBooking(taskId: string, userId: string) {
+export async function recoverReceipt(taskId: string, userId: string) {
   const now = new Date();
   const claim = await db.$transaction(async (tx) => {
     const where = {
@@ -301,6 +317,7 @@ export async function recoverBooking(taskId: string, userId: string) {
     if (!task || task.attempts >= task.budget) return;
     const marker = receiptMarker(task.scope);
     const requested = marker?.requested === true;
+    if (marker?.kind === "send_email" && !requested) return;
     if (task.attempts !== 1 && !(requested && task.attempts === 2)) return;
     const attempt = task.attempts + 1;
     // Consume the lease before reading. This branch never claims a write.
@@ -325,6 +342,8 @@ export async function recoverBooking(taskId: string, userId: string) {
       attempt,
       requested,
       actionId: marker?.id,
+      // Leases from before receipt markers were Calendar-only.
+      kind: marker?.kind ?? "create_event",
       workspace: task.workspace,
     };
   });
@@ -335,28 +354,38 @@ export async function recoverBooking(taskId: string, userId: string) {
       taskId,
       userId,
       status: claim.requested ? "uncertain" : "executing",
-      kind: "create_event",
+      kind: claim.kind,
     },
   });
-  const draft = primaryBooking(action.draftPayload);
   let summary: string | undefined;
   if (
-    draft &&
     action.binding &&
     action.claimedAt &&
-    (await bookingAccess(userId, claim.workspace)) &&
+    (await receiptAccess(userId, claim.workspace)) &&
     action.expiresAt &&
     action.expiresAt > new Date()
   ) {
-    const verified = await readBooking(
-      userId,
-      action.id,
-      action.binding,
-      draft,
-    ).catch(() => null);
+    const draft =
+      action.kind === "create_event"
+        ? primaryBooking(action.draftPayload)
+        : null;
+    const verified =
+      action.kind === "send_email"
+        ? await readSent(
+            userId,
+            action.id,
+            action.binding,
+            action.draftPayload,
+            action.expiresAt,
+          ).catch(() => null)
+        : draft
+          ? await readBooking(userId, action.id, action.binding, draft).catch(
+              () => null,
+            )
+          : null;
     if (
       verified &&
-      (await bookingAccess(userId, claim.workspace)) &&
+      (await receiptAccess(userId, claim.workspace)) &&
       action.expiresAt > new Date()
     )
       summary = verified.summary;
@@ -383,9 +412,11 @@ async function finishApproval(
   const ok = confirmed !== undefined;
   const summary =
     confirmed ??
-    (requested
-      ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
-      : uncertain);
+    (requested && kind === "send_email"
+      ? "Send still uncertain. Check Gmail Sent before trying again. No email was resent."
+      : requested
+        ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
+        : uncertain);
   const state = ok ? "completed" : "failed";
   const saved = await db.$transaction(async (tx) => {
     // A delayed response from the original worker cannot settle a newer run.

@@ -60,21 +60,24 @@ const tasks = items.map(([goal, day, cents], i) => ({
     cents,
   },
 }));
-if (location.pathname === "/activity")
+if (location.pathname === "/activity") {
+  const email = location.search === "?sent";
   tasks.unshift({
-    id: "late-calendar",
+    id: email ? "late-email" : "late-calendar",
     kind: "approval",
-    goal: "Design sync",
-    version: 4,
+    goal: email ? "Send launch notes to Maya" : "Design sync",
+    version: email ? 6 : 4,
     state: "failed",
     timeZone: "UTC",
     updatedAt: new Date(),
     wakeAt: null,
     expiresAt: new Date(Date.now() + 86400000),
     scope: {},
-    result: "Booking outcome uncertain.",
-    canCheckBooking: true,
+    result: email ? "Email send uncertain." : "Booking outcome uncertain.",
+    canCheckBooking: !email,
+    canCheckSent: email,
   });
+}
 const data = {
   "feed.getInsights": [
     {

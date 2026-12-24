@@ -87,6 +87,15 @@ try {
   await page
     .getByText(/Preview only. Connect your account to save changes/)
     .waitFor();
+  await page.getByText(/Tap to refresh/).click();
+  await page.getByText(/Tap to refresh/).waitFor({ state: "hidden" });
+  const sent = page.getByText("Check Gmail Sent", { exact: true });
+  await sent.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture("sent-check");
+  await sent.click();
+  await page
+    .getByText(/Preview only. Connect your account to save changes/)
+    .waitFor();
   await page.getByText("Watches", { exact: true }).click();
   await page.getByText("Answer in chat").click();
   await page.getByText(/Did you mean 5:00 AM/).waitFor();
@@ -97,7 +106,7 @@ try {
   await page.getByText("Personalization").waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, offline Calendar check guard, original reminder conversation, reminder form and preferences passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and preferences passed",
   );
 } finally {
   await browser.close();

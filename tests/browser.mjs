@@ -378,9 +378,22 @@ try {
       id: "late-calendar",
       version: 4,
     });
+    await page.goto("http://fixture.test/activity?sent");
+    const sent = page.getByRole("button", { name: "Check Gmail Sent" });
+    await sent.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.getByText("One check only. No resend.").waitFor();
+    assert.equal(await recheck.count(), 0);
+    await capture("sent-check");
+    if (width > 600) await sent.press("Enter");
+    else await sent.click();
+    assert.deepEqual(await page.evaluate(() => window.lastChange), {
+      action: "recheck",
+      id: "late-email",
+      version: 6,
+    });
     console.log(
       name,
-      "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms, approval rendering and Calendar recheck passed",
+      "chat send, calendar, month totals, sorting, email, job, GitHub release and document watch forms, approval rendering, Calendar and Gmail Sent checks passed",
     );
     if (width > 600) {
       await page.setViewportSize({ width: 768, height: 900 });
