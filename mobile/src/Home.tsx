@@ -12,6 +12,8 @@ import {
   type TextInput,
   View,
 } from "react-native";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import MailClock from "lucide-react-native/icons/mail-clock";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import Bell from "lucide-react-native/icons/bell";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
@@ -28,6 +30,7 @@ import type { Service, Account, Data, Message } from "./client";
 import { Label, Card, s, Field, Action, usePalette } from "./theme";
 import { ChatWelcome } from "./ChatWelcome";
 import { Calendar } from "./Calendar";
+import { MailReview } from "./MailReview";
 
 const tabs = [
   ["Chat", MessagesSquare],
@@ -122,6 +125,8 @@ export function Home({
     [value, setValue] = useState(""),
     [when, setWhen] = useState("");
   const [memory, save] = useState("");
+  const [review, setReview] = useState(false);
+  const closeReview = useCallback(() => setReview(false), []);
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null),
     version = useRef(0),
@@ -152,9 +157,10 @@ export function Home({
   const latest = useRef(refresh);
   latest.current = refresh;
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (v) =>
-      focus(v === "active"),
-    );
+    const sub = AppState.addEventListener("change", (v) => {
+      focus(v === "active");
+      if (v !== "active") setReview(false);
+    });
     return () => sub.remove();
   }, []);
   useEffect(() => {
@@ -335,6 +341,8 @@ export function Home({
         issue("Open Connectors on the web."),
       );
   };
+  if (review && active)
+    return <MailReview api={api} close={closeReview} offline={preview} />;
   return (
     <View
       style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: 750 }}
@@ -493,6 +501,29 @@ export function Home({
         )}
         {tab === "Activity" && (
           <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Review scheduled mail"
+              disabled={pending}
+              onPress={() => setReview(true)}
+              style={({ pressed }) => [
+                s.row,
+                { minHeight: 48, opacity: pressed || pending ? 0.55 : 1 },
+              ]}
+            >
+              <MailClock color={p.accent} size={21} />
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 16,
+                  color: p.ink,
+                  fontWeight: "600",
+                }}
+              >
+                Review scheduled mail
+              </Text>
+              <ChevronRight color={p.sub} size={19} />
+            </Pressable>
             {drafts.map((d) => (
               <Card key={d.id}>
                 <Label style={s.heading}>Review · {d.summary}</Label>

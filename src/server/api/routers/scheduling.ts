@@ -1,5 +1,6 @@
 import { accountKey } from "@/server/agent/binding";
 import { z } from "zod";
+import { Prisma } from "../../../../generated/prisma";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { inngest } from "@/inngest/client";
@@ -14,6 +15,14 @@ import { sendEmailSchema } from "@/server/agent/execute";
  */
 
 const MIN_GRACE_MS = 60_000;
+const reviewSize = 8;
+const reviewItem = z.object({
+  id: z.string(),
+  sendAt: z.date(),
+  subject: z.string().nullable(),
+  recipient: z.string().nullable(),
+  recipientCount: z.number().int().nonnegative(),
+});
 
 export const schedulingRouter = createTRPCRouter({
   /**
@@ -192,6 +201,44 @@ export const schedulingRouter = createTRPCRouter({
           sentAt: r.sentAt?.toISOString() ?? null,
         };
       });
+    }),
+
+  // Explicit review only. Project the fields in PostgreSQL so an empty
+  // subject can never cause the web outbox's body preview to reach Expo.
+  reviewPage: protectedProcedure
+    .input(z.object({ before: z.string().min(1).max(128).optional() }).strict())
+    .output(
+      z.object({
+        items: reviewItem.array(),
+        nextCursor: z.string().nullable(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      // Resolve the anchor inside the same owner-scoped statement. Comparing
+      // in Postgres preserves timestamp precision and handles equal send times.
+      const before = input.before
+        ? Prisma.sql`AND (send_at, id) < (
+            SELECT send_at, id FROM scheduled_emails
+            WHERE user_id = ${ctx.userId} AND status = 'uncertain' AND id = ${input.before}
+          )`
+        : Prisma.empty;
+      const rows = await ctx.db.$queryRaw<z.infer<typeof reviewItem>[]>`
+        SELECT id, send_at AS "sendAt",
+          CASE WHEN jsonb_typeof(draft_payload->'subject') = 'string'
+            THEN left(draft_payload->>'subject', 161) END AS subject,
+          CASE WHEN jsonb_typeof(draft_payload->'to') = 'array'
+            AND jsonb_typeof(draft_payload->'to'->0) = 'string'
+            THEN left(draft_payload->'to'->>0, 255) END AS recipient,
+          CASE WHEN jsonb_typeof(draft_payload->'to') = 'array'
+            THEN jsonb_array_length(draft_payload->'to') ELSE 0 END AS "recipientCount"
+        FROM scheduled_emails
+        WHERE user_id = ${ctx.userId} AND status = 'uncertain' ${before}
+        ORDER BY send_at DESC, id DESC
+        LIMIT ${reviewSize + 1}`;
+      return {
+        items: rows.slice(0, reviewSize),
+        nextCursor: rows.length > reviewSize ? rows[reviewSize - 1]!.id : null,
+      };
     }),
 
   /** Count of currently-scheduled emails (for the Scheduled nav badge). */

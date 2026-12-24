@@ -96,6 +96,25 @@ export const preview: Service = {
       },
     };
   },
+  async reviewMail(before) {
+    const rows = before
+      ? [["", "archive@example.test"] as const]
+      : ([
+          ["Proposed times for Friday", "maya@example.test"],
+          ["Revised itinerary", "trips@example.test"],
+          ["Notes from our design review", "studio@example.test"],
+        ] as const);
+    return {
+      items: rows.map(([subject, recipient], i) => ({
+        id: recipient,
+        subject,
+        recipient,
+        recipientCount: i === 2 ? 3 : 1,
+        sendAt: new Date(+now - (before ? 10 : i + 1) * 86400000),
+      })),
+      nextCursor: before ? null : "older",
+    };
+  },
   async settings() {
     return { links: [], memories: [], apps: [] };
   },

@@ -19,6 +19,12 @@ Use the latest compatible Expo Go on the same network. Scan the QR code with Cam
 3. Copy `.env.example` to `.env`. Set `EXPO_PUBLIC_API_URL` to the API origin without a path. Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` to the public Clerk key. Restart Metro with `npm start -- --go --clear`. Sign in with an existing account and its email code. Verify resume and sign-out on a test device. Social-only users, sign-up, SSO and additional MFA steps need further native work. A separate browser session may be required for OAuth management.
 4. Chat streams via Expo fetch. The client batches tRPC queries, refreshes on foreground and listens for authorized invalidations. It sends the Clerk token in request headers only. Review exact drafts in Activity. Activate, pause, resume or stop watches. Create reminders with local date and time, start a morning brief or add USD subscriptions in Renewals. Use chat or the web for complex watches and draft edits. App data lives in memory apart from Clerk’s token cache. Offline work runs on the server. Closed-app alerts use an explicitly linked chat. No APNs or FCM setup is included.
 
+## Review scheduled mail
+
+In Activity, tap **Review scheduled mail**. Only unconfirmed sends appear. Use Older and Newer to move through pages and Refresh to see recent changes. Compare the subject, scheduled time and first To address with Gmail Sent before sending another copy. A blank subject stays blank in the API and appears as “No subject” on screen.
+
+The view works independently of the optional Profile alert. Details load on demand. Back and leaving the foreground close the view. Opening it never sends, cancels or marks anything read. Try the [offline example](../docs/screens/expo-mail-review.png) with no credentials. Connected use requires the matching server with `scheduling.reviewPage`.
+
 ## Verification
 
 ```sh

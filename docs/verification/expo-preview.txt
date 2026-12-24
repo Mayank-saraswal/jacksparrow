@@ -1,2 +1,2 @@
-Expo web preview · offline chat, month flip, approval preview, original reminder conversation, reminder form and preferences passed
+Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and read-only scheduled mail paging, dismissal, background privacy and opt-in preference passed
 Exit code 0

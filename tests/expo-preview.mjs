@@ -83,6 +83,55 @@ try {
   await page.getByText("Activity", { exact: true }).last().click();
   await page.getByText("Approve", { exact: true }).waitFor();
   await capture("activity");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const latest = page.getByText("Proposed times for Friday");
+  assert.equal(await latest.count(), 0);
+  await button("Review scheduled mail").tap();
+  await latest.waitFor();
+  await page.getByText("To studio@example.test +2 more").waitFor();
+  await page.getByText(/Scheduled · Dec 16, 2026, 11:30 AM/).waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: /send|approve|cancel|mark read/i })
+      .count(),
+    0,
+  );
+  await capture("mail-review");
+  await button("Older").tap();
+  await page.getByText("No subject").waitFor();
+  assert.equal(await latest.count(), 0);
+  assert.equal(await button("Older").count(), 0);
+  await button("Newer").tap();
+  await latest.waitFor();
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 670 });
+  await capture("mail-review-dark");
+  await button("Older").tap();
+  await page.getByText("No subject").waitFor();
+  await button("Refresh scheduled mail").tap();
+  await latest.waitFor();
+  await button("Back to Activity").tap();
+  await button("Review scheduled mail").waitFor();
+  assert.equal(await latest.count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await button("Review scheduled mail").tap();
+  await latest.waitFor();
+  // React Native Web drives AppState from the page visibility event.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await latest.waitFor({ state: "detached" });
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await button("Review scheduled mail").waitFor();
+  assert.equal(await latest.count(), 0);
   await page.getByText("Check Calendar again", { exact: true }).click();
   await page
     .getByText(/Preview only. Connect your account to save changes/)
@@ -118,7 +167,7 @@ try {
     .waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and opt-in scheduled mail preference passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and read-only scheduled mail paging, dismissal, background privacy and opt-in preference passed",
   );
 } finally {
   await browser.close();

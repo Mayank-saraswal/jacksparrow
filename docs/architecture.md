@@ -94,6 +94,8 @@ Use the pooled endpoint for Prisma and Corsair application queries. Account for 
 
 The Expo client refreshes on foreground, coalesces live hints, reconnects on stream failure, and periodically refreshes while active. It clears in-memory view state when identity changes and stores the Clerk session in SecureStore. Background delivery uses linked chats. There is no device push registration or native offline mutation queue.
 
+The [Expo scheduled mail view](../mobile/src/MailReview.tsx) fetches `scheduling.reviewPage` only on explicit navigation or refresh. It is independent of the Activity feed and linked notification delivery. A parameterized query returns up to eight uncertain sends and a cursor. PostgreSQL compares `(send_at, id)` against a same-owner uncertain anchor. The projection excludes draft bodies, provider errors and credentials. Back navigation stores only cursor IDs for earlier pages. Closing the view or leaving the foreground unmounts it and discards late responses.
+
 ## Morning brief
 
 “Give me a morning brief” creates one daily commitment check per owner and workspace. A transaction locks the owner row and reuses an existing active or pending brief. A new check starts at the next local 09:00. Scheduled summaries cover open approvals and upcoming reminder or renewal alerts before the following local 09:00. “Aaj ka brief dikhao” and “Show me today's brief” return open approvals and alerts remaining on the current local date without scheduling anything.

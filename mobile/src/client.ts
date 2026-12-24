@@ -66,7 +66,18 @@ export type Turn = {
   conversationId?: string;
   attachment?: string;
 };
+export type MailPage = {
+  items: {
+    id: string;
+    sendAt: Date;
+    subject: string | null;
+    recipient: string | null;
+    recipientCount: number;
+  }[];
+  nextCursor: string | null;
+};
 export type Service = {
+  reviewMail(before?: string): Promise<MailPage>;
   load(): Promise<Data>;
   settings(): Promise<Account>;
   history(id: string): Promise<Message[]>;
@@ -136,6 +147,8 @@ export function service(
       ]);
       return { feed, drafts, history };
     },
+    reviewMail: (before) =>
+      query<MailPage>("scheduling.reviewPage", before ? { before } : {}),
     async settings() {
       const [links, memories, apps] = await Promise.all([
         query<Account["links"]>("channels.links"),

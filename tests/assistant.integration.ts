@@ -4630,3 +4630,134 @@ it("stays quiet on confirmed sends and recovered copies with scheduled mail noti
   expect((await scheduledRow(next.id)).status).toBe("sent");
   expect((await reviewFeed()).events).toHaveLength(0);
 });
+
+it("pages private Expo scheduled mail beyond 100 with tied timestamps and new arrivals", async () => {
+  const { service } = await import("../mobile/src/client");
+  const { fetchRequestHandler } = await import("@trpc/server/adapters/fetch");
+  const { createTRPCRouter } = await import("@/server/api/trpc");
+  const router = createTRPCRouter({ scheduling: schedulingRouter });
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const client = service(
+    "https://fixture.test",
+    async () => "fixture",
+    async (input, init) => {
+      const req = new Request(input, init);
+      expect(req.headers.get("Authorization")).toBe("Bearer fixture");
+      expect(req.method).toBe("GET");
+      return fetchRequestHandler({
+        endpoint: "/api/trpc",
+        req,
+        router,
+        createContext: () => ctx(owner),
+      });
+    },
+  );
+  const row = {
+    userId: owner,
+    sendAt: new Date("2026-11-14T09:00:00.123Z"),
+    status: "uncertain",
+    draftPayload: {
+      to: ["first@example.test", "private@example.test"],
+      cc: ["private@example.test"],
+      bcc: ["private@example.test"],
+      subject: "",
+      body: "private draft",
+      html: "private markup",
+    },
+    error: "private provider error",
+    binding: "private binding",
+  };
+  const ids = Array.from(
+    { length: 103 },
+    (_, i) => owner + "-" + String(i).padStart(3, "0"),
+  );
+  await db.scheduledEmail.createMany({
+    data: ids.map((id) => ({ ...row, id })),
+  });
+  const latest = await db.scheduledEmail.create({
+    data: { ...row, id: "00-" + owner, draftPayload: mail },
+  });
+  // Keep the comparison in Postgres. JS Date loses the sub-millisecond part.
+  await db.$executeRaw`UPDATE scheduled_emails SET send_at = send_at + interval '1 microsecond' WHERE id = ${latest.id}`;
+  // Both cursors would return the entire first page without anchor scoping.
+  const later = new Date(+row.sendAt + 1000);
+  const foreign = await db.scheduledEmail.create({
+    data: { ...row, userId: other, sendAt: later },
+  });
+  const sent = await db.scheduledEmail.create({
+    data: { ...row, status: "sent", sendAt: later },
+  });
+  const sends = fake.send.mock.calls.length;
+  let page = await client.reviewMail();
+  expect(page.items).toHaveLength(8);
+  expect(page.items[0]).toMatchObject({
+    subject: "Example",
+    sendAt: row.sendAt,
+  });
+  expect(page.items[1]).toMatchObject({
+    recipient: "first@example.test",
+    recipientCount: 2,
+  });
+  expect(JSON.stringify(page)).not.toMatch(/private|Hello/);
+  const tied = await client.reviewMail(latest.id);
+  expect(tied.items[0]?.id).toBe(ids.at(-1));
+  const newer = await db.scheduledEmail.create({
+    data: { ...row, sendAt: new Date(+row.sendAt + 1) },
+  });
+  const found = page.items.map((r) => r.id);
+  for (let i = 0; page.nextCursor && i < 14; i++) {
+    page = await client.reviewMail(page.nextCursor);
+    expect(JSON.stringify(page)).not.toMatch(/private/);
+    found.push(...page.items.map((r) => r.id));
+  }
+  expect(page.nextCursor).toBeNull();
+  expect(found).toEqual([latest.id, ...ids.reverse()]);
+  expect((await client.reviewMail()).items[0]?.id).toBe(newer.id);
+  for (const invalid of [sent.id, foreign.id, randomUUID()]) {
+    expect(await client.reviewMail(invalid)).toEqual({
+      items: [],
+      nextCursor: null,
+    });
+  }
+  expect(fake.send).toHaveBeenCalledTimes(sends);
+  expect((await scheduledRow(latest.id)).status).toBe("uncertain");
+});
+
+it("limits Expo scheduled mail to explicit metadata even for incomplete legacy drafts", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const caller = schedulingRouter.createCaller(ctx(owner));
+  expect((await caller.reviewPage({})).items).toEqual([]);
+  await expect(
+    schedulingRouter.createCaller(ctx("")).reviewPage({}),
+  ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  const row = await db.scheduledEmail.create({
+    data: {
+      userId: owner,
+      status: "uncertain",
+      sendAt: new Date(),
+      draftPayload: {
+        subject: { secret: "hidden" },
+        to: "hidden",
+        body: "hidden",
+      },
+    },
+  });
+  expect(await caller.reviewPage({})).toEqual({
+    items: [
+      {
+        id: row.id,
+        sendAt: row.sendAt,
+        subject: null,
+        recipient: null,
+        recipientCount: 0,
+      },
+    ],
+    nextCursor: null,
+  });
+  await expect(caller.reviewPage({ before: "" })).rejects.toThrow();
+  await expect(
+    caller.reviewPage({ before: "x".repeat(129) }),
+  ).rejects.toThrow();
+});

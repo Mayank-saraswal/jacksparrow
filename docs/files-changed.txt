@@ -32,6 +32,8 @@ A	docs/screens/expo-calendar.png
 A	docs/screens/expo-chat-dark.png
 A	docs/screens/expo-chat.png
 A	docs/screens/expo-mail-preference.png
+A	docs/screens/expo-mail-review-dark.png
+A	docs/screens/expo-mail-review.png
 A	docs/screens/expo-sent-check.png
 A	docs/screens/mobile-activity.png
 A	docs/screens/mobile-automations.png
@@ -92,6 +94,7 @@ A	mobile/scripts/icons.mjs
 A	mobile/src/Calendar.tsx
 A	mobile/src/ChatWelcome.tsx
 A	mobile/src/Home.tsx
+A	mobile/src/MailReview.tsx
 A	mobile/src/brands.ts
 A	mobile/src/client.ts
 A	mobile/src/preview.ts

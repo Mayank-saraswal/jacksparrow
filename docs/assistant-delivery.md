@@ -14,7 +14,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 
 | Request or action | Expected experience |
 |---|---|
-| Enable scheduled email alerts in [Personal settings](screens/mobile-mail-preference.png) or [Expo Profile](screens/expo-mail-preference.png) | An unconfirmed send adds one private [Activity notice](screens/desktop-mail-review.png). The web link opens uncertain mail for manual review. [Tests and limits](grok-bot-capabilities.md#private-scheduled-mail-notices) |
+| Enable scheduled email alerts in [Personal settings](screens/mobile-mail-preference.png) or [Expo Profile](screens/expo-mail-preference.png) | An unconfirmed send adds one private [Activity notice](screens/desktop-mail-review.png). The web link opens uncertain mail. Expo offers [Activity → Review scheduled mail](screens/expo-mail-review.png) with Older and Newer controls. [Tests and limits](grok-bot-capabilities.md#private-scheduled-mail-notices) |
 | “Remind me every Monday at 5 PM to wrap up” | One calendar schedule anchored to the local time. Pause, resume or cancel from Automations. |
 | “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |
 | “Aaj ki agli meeting ka brief do” or “Prepare me for my next meeting today” | [Personal meeting prep](grok-bot-capabilities.md#next-meeting-prep) shows local time, duration, the first overlap, visible RSVP counts and a Calendar link when available. It leaves invitations unchanged. |
