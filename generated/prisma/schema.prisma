@@ -221,19 +221,22 @@ model SnoozedThread {
 }
 
 model ScheduledEmail {
+  // Only the owner changes these. The provider outcome lives in status.
+  reviewedAt    DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewVersion Int       @default(0) @map("review_version")
   // Only a claimed send or its single verification may hold a lease.
-  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(3)
-  binding      String?
-  id           String    @id @default(cuid())
-  userId       String    @map("user_id")
-  draftPayload Json      @map("draft_payload")
-  sendAt       DateTime  @map("send_at") @db.Timestamptz
-  status       String    @default("scheduled") // scheduled | sending | verifying | sent | uncertain | canceled | failed
-  inngestRunId String?   @map("inngest_run_id")
-  error        String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  sentAt       DateTime? @map("sent_at") @db.Timestamptz
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leaseUntil    DateTime? @map("lease_until") @db.Timestamptz(3)
+  binding       String?
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  draftPayload  Json      @map("draft_payload")
+  sendAt        DateTime  @map("send_at") @db.Timestamptz
+  status        String    @default("scheduled") // scheduled | sending | verifying | sent | uncertain | canceled | failed
+  inngestRunId  String?   @map("inngest_run_id")
+  error         String?
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([status])

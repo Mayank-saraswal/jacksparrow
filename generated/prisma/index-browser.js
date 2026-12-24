@@ -248,6 +248,8 @@ exports.Prisma.SnoozedThreadScalarFieldEnum = {
 };
 
 exports.Prisma.ScheduledEmailScalarFieldEnum = {
+  reviewedAt: 'reviewedAt',
+  reviewVersion: 'reviewVersion',
   leaseUntil: 'leaseUntil',
   binding: 'binding',
   id: 'id',

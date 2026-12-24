@@ -21,6 +21,9 @@ async function ready() {
             WHERE table_schema='public' AND table_name='scheduled_emails' AND column_name='lease_until')
           AND EXISTS (SELECT 1 FROM information_schema.columns
             WHERE table_schema='public' AND table_name='user_preferences' AND column_name='scheduled_mail_alerts')
+          AND (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='scheduled_emails'
+            AND column_name IN ('reviewed_at','review_version')) = 2
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
             AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='immutable_review'

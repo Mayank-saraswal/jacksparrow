@@ -17856,11 +17856,23 @@ export namespace Prisma {
 
   export type AggregateScheduledEmail = {
     _count: ScheduledEmailCountAggregateOutputType | null
+    _avg: ScheduledEmailAvgAggregateOutputType | null
+    _sum: ScheduledEmailSumAggregateOutputType | null
     _min: ScheduledEmailMinAggregateOutputType | null
     _max: ScheduledEmailMaxAggregateOutputType | null
   }
 
+  export type ScheduledEmailAvgAggregateOutputType = {
+    reviewVersion: number | null
+  }
+
+  export type ScheduledEmailSumAggregateOutputType = {
+    reviewVersion: number | null
+  }
+
   export type ScheduledEmailMinAggregateOutputType = {
+    reviewedAt: Date | null
+    reviewVersion: number | null
     leaseUntil: Date | null
     binding: string | null
     id: string | null
@@ -17874,6 +17886,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMaxAggregateOutputType = {
+    reviewedAt: Date | null
+    reviewVersion: number | null
     leaseUntil: Date | null
     binding: string | null
     id: string | null
@@ -17887,6 +17901,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCountAggregateOutputType = {
+    reviewedAt: number
+    reviewVersion: number
     leaseUntil: number
     binding: number
     id: number
@@ -17902,7 +17918,17 @@ export namespace Prisma {
   }
 
 
+  export type ScheduledEmailAvgAggregateInputType = {
+    reviewVersion?: true
+  }
+
+  export type ScheduledEmailSumAggregateInputType = {
+    reviewVersion?: true
+  }
+
   export type ScheduledEmailMinAggregateInputType = {
+    reviewedAt?: true
+    reviewVersion?: true
     leaseUntil?: true
     binding?: true
     id?: true
@@ -17916,6 +17942,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMaxAggregateInputType = {
+    reviewedAt?: true
+    reviewVersion?: true
     leaseUntil?: true
     binding?: true
     id?: true
@@ -17929,6 +17957,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCountAggregateInputType = {
+    reviewedAt?: true
+    reviewVersion?: true
     leaseUntil?: true
     binding?: true
     id?: true
@@ -17981,6 +18011,18 @@ export namespace Prisma {
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
      * 
+     * Select which fields to average
+    **/
+    _avg?: ScheduledEmailAvgAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
+     * Select which fields to sum
+    **/
+    _sum?: ScheduledEmailSumAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
      * Select which fields to find the minimum value
     **/
     _min?: ScheduledEmailMinAggregateInputType
@@ -18011,11 +18053,15 @@ export namespace Prisma {
     take?: number
     skip?: number
     _count?: ScheduledEmailCountAggregateInputType | true
+    _avg?: ScheduledEmailAvgAggregateInputType
+    _sum?: ScheduledEmailSumAggregateInputType
     _min?: ScheduledEmailMinAggregateInputType
     _max?: ScheduledEmailMaxAggregateInputType
   }
 
   export type ScheduledEmailGroupByOutputType = {
+    reviewedAt: Date | null
+    reviewVersion: number
     leaseUntil: Date | null
     binding: string | null
     id: string
@@ -18028,6 +18074,8 @@ export namespace Prisma {
     createdAt: Date
     sentAt: Date | null
     _count: ScheduledEmailCountAggregateOutputType | null
+    _avg: ScheduledEmailAvgAggregateOutputType | null
+    _sum: ScheduledEmailSumAggregateOutputType | null
     _min: ScheduledEmailMinAggregateOutputType | null
     _max: ScheduledEmailMaxAggregateOutputType | null
   }
@@ -18047,6 +18095,8 @@ export namespace Prisma {
 
 
   export type ScheduledEmailSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    reviewedAt?: boolean
+    reviewVersion?: boolean
     leaseUntil?: boolean
     binding?: boolean
     id?: boolean
@@ -18062,6 +18112,8 @@ export namespace Prisma {
   }, ExtArgs["result"]["scheduledEmail"]>
 
   export type ScheduledEmailSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    reviewedAt?: boolean
+    reviewVersion?: boolean
     leaseUntil?: boolean
     binding?: boolean
     id?: boolean
@@ -18077,6 +18129,8 @@ export namespace Prisma {
   }, ExtArgs["result"]["scheduledEmail"]>
 
   export type ScheduledEmailSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    reviewedAt?: boolean
+    reviewVersion?: boolean
     leaseUntil?: boolean
     binding?: boolean
     id?: boolean
@@ -18092,6 +18146,8 @@ export namespace Prisma {
   }, ExtArgs["result"]["scheduledEmail"]>
 
   export type ScheduledEmailSelectScalar = {
+    reviewedAt?: boolean
+    reviewVersion?: boolean
     leaseUntil?: boolean
     binding?: boolean
     id?: boolean
@@ -18105,7 +18161,7 @@ export namespace Prisma {
     sentAt?: boolean
   }
 
-  export type ScheduledEmailOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"leaseUntil" | "binding" | "id" | "userId" | "draftPayload" | "sendAt" | "status" | "inngestRunId" | "error" | "createdAt" | "sentAt", ExtArgs["result"]["scheduledEmail"]>
+  export type ScheduledEmailOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"reviewedAt" | "reviewVersion" | "leaseUntil" | "binding" | "id" | "userId" | "draftPayload" | "sendAt" | "status" | "inngestRunId" | "error" | "createdAt" | "sentAt", ExtArgs["result"]["scheduledEmail"]>
   export type ScheduledEmailInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -18122,6 +18178,8 @@ export namespace Prisma {
       user: Prisma.$UserPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      reviewedAt: Date | null
+      reviewVersion: number
       leaseUntil: Date | null
       binding: string | null
       id: string
@@ -18216,8 +18274,8 @@ export namespace Prisma {
      * // Get first 10 ScheduledEmails
      * const scheduledEmails = await prisma.scheduledEmail.findMany({ take: 10 })
      * 
-     * // Only select the `leaseUntil`
-     * const scheduledEmailWithLeaseUntilOnly = await prisma.scheduledEmail.findMany({ select: { leaseUntil: true } })
+     * // Only select the `reviewedAt`
+     * const scheduledEmailWithReviewedAtOnly = await prisma.scheduledEmail.findMany({ select: { reviewedAt: true } })
      * 
      */
     findMany<T extends ScheduledEmailFindManyArgs>(args?: SelectSubset<T, ScheduledEmailFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$ScheduledEmailPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -18261,9 +18319,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many ScheduledEmails and only return the `leaseUntil`
-     * const scheduledEmailWithLeaseUntilOnly = await prisma.scheduledEmail.createManyAndReturn({
-     *   select: { leaseUntil: true },
+     * // Create many ScheduledEmails and only return the `reviewedAt`
+     * const scheduledEmailWithReviewedAtOnly = await prisma.scheduledEmail.createManyAndReturn({
+     *   select: { reviewedAt: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -18352,9 +18410,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more ScheduledEmails and only return the `leaseUntil`
-     * const scheduledEmailWithLeaseUntilOnly = await prisma.scheduledEmail.updateManyAndReturn({
-     *   select: { leaseUntil: true },
+     * // Update zero or more ScheduledEmails and only return the `reviewedAt`
+     * const scheduledEmailWithReviewedAtOnly = await prisma.scheduledEmail.updateManyAndReturn({
+     *   select: { reviewedAt: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -18557,6 +18615,8 @@ export namespace Prisma {
    * Fields of the ScheduledEmail model
    */
   interface ScheduledEmailFieldRefs {
+    readonly reviewedAt: FieldRef<"ScheduledEmail", 'DateTime'>
+    readonly reviewVersion: FieldRef<"ScheduledEmail", 'Int'>
     readonly leaseUntil: FieldRef<"ScheduledEmail", 'DateTime'>
     readonly binding: FieldRef<"ScheduledEmail", 'String'>
     readonly id: FieldRef<"ScheduledEmail", 'String'>
@@ -53524,6 +53584,8 @@ export namespace Prisma {
 
 
   export const ScheduledEmailScalarFieldEnum: {
+    reviewedAt: 'reviewedAt',
+    reviewVersion: 'reviewVersion',
     leaseUntil: 'leaseUntil',
     binding: 'binding',
     id: 'id',
@@ -54978,6 +55040,8 @@ export namespace Prisma {
     AND?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
     OR?: ScheduledEmailWhereInput[]
     NOT?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
+    reviewedAt?: DateTimeNullableFilter<"ScheduledEmail"> | Date | string | null
+    reviewVersion?: IntFilter<"ScheduledEmail"> | number
     leaseUntil?: DateTimeNullableFilter<"ScheduledEmail"> | Date | string | null
     binding?: StringNullableFilter<"ScheduledEmail"> | string | null
     id?: StringFilter<"ScheduledEmail"> | string
@@ -54993,6 +55057,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailOrderByWithRelationInput = {
+    reviewedAt?: SortOrderInput | SortOrder
+    reviewVersion?: SortOrder
     leaseUntil?: SortOrderInput | SortOrder
     binding?: SortOrderInput | SortOrder
     id?: SortOrder
@@ -55012,6 +55078,8 @@ export namespace Prisma {
     AND?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
     OR?: ScheduledEmailWhereInput[]
     NOT?: ScheduledEmailWhereInput | ScheduledEmailWhereInput[]
+    reviewedAt?: DateTimeNullableFilter<"ScheduledEmail"> | Date | string | null
+    reviewVersion?: IntFilter<"ScheduledEmail"> | number
     leaseUntil?: DateTimeNullableFilter<"ScheduledEmail"> | Date | string | null
     binding?: StringNullableFilter<"ScheduledEmail"> | string | null
     userId?: StringFilter<"ScheduledEmail"> | string
@@ -55026,6 +55094,8 @@ export namespace Prisma {
   }, "id">
 
   export type ScheduledEmailOrderByWithAggregationInput = {
+    reviewedAt?: SortOrderInput | SortOrder
+    reviewVersion?: SortOrder
     leaseUntil?: SortOrderInput | SortOrder
     binding?: SortOrderInput | SortOrder
     id?: SortOrder
@@ -55038,14 +55108,18 @@ export namespace Prisma {
     createdAt?: SortOrder
     sentAt?: SortOrderInput | SortOrder
     _count?: ScheduledEmailCountOrderByAggregateInput
+    _avg?: ScheduledEmailAvgOrderByAggregateInput
     _max?: ScheduledEmailMaxOrderByAggregateInput
     _min?: ScheduledEmailMinOrderByAggregateInput
+    _sum?: ScheduledEmailSumOrderByAggregateInput
   }
 
   export type ScheduledEmailScalarWhereWithAggregatesInput = {
     AND?: ScheduledEmailScalarWhereWithAggregatesInput | ScheduledEmailScalarWhereWithAggregatesInput[]
     OR?: ScheduledEmailScalarWhereWithAggregatesInput[]
     NOT?: ScheduledEmailScalarWhereWithAggregatesInput | ScheduledEmailScalarWhereWithAggregatesInput[]
+    reviewedAt?: DateTimeNullableWithAggregatesFilter<"ScheduledEmail"> | Date | string | null
+    reviewVersion?: IntWithAggregatesFilter<"ScheduledEmail"> | number
     leaseUntil?: DateTimeNullableWithAggregatesFilter<"ScheduledEmail"> | Date | string | null
     binding?: StringNullableWithAggregatesFilter<"ScheduledEmail"> | string | null
     id?: StringWithAggregatesFilter<"ScheduledEmail"> | string
@@ -58253,6 +58327,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateInput = {
+    reviewedAt?: Date | string | null
+    reviewVersion?: number
     leaseUntil?: Date | string | null
     binding?: string | null
     id?: string
@@ -58267,6 +58343,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedCreateInput = {
+    reviewedAt?: Date | string | null
+    reviewVersion?: number
     leaseUntil?: Date | string | null
     binding?: string | null
     id?: string
@@ -58281,6 +58359,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUpdateInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
@@ -58295,6 +58375,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
@@ -58309,6 +58391,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateManyInput = {
+    reviewedAt?: Date | string | null
+    reviewVersion?: number
     leaseUntil?: Date | string | null
     binding?: string | null
     id?: string
@@ -58323,6 +58407,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUpdateManyMutationInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
@@ -58336,6 +58422,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateManyInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
@@ -61605,6 +61693,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCountOrderByAggregateInput = {
+    reviewedAt?: SortOrder
+    reviewVersion?: SortOrder
     leaseUntil?: SortOrder
     binding?: SortOrder
     id?: SortOrder
@@ -61618,7 +61708,13 @@ export namespace Prisma {
     sentAt?: SortOrder
   }
 
+  export type ScheduledEmailAvgOrderByAggregateInput = {
+    reviewVersion?: SortOrder
+  }
+
   export type ScheduledEmailMaxOrderByAggregateInput = {
+    reviewedAt?: SortOrder
+    reviewVersion?: SortOrder
     leaseUntil?: SortOrder
     binding?: SortOrder
     id?: SortOrder
@@ -61632,6 +61728,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailMinOrderByAggregateInput = {
+    reviewedAt?: SortOrder
+    reviewVersion?: SortOrder
     leaseUntil?: SortOrder
     binding?: SortOrder
     id?: SortOrder
@@ -61642,6 +61740,10 @@ export namespace Prisma {
     error?: SortOrder
     createdAt?: SortOrder
     sentAt?: SortOrder
+  }
+
+  export type ScheduledEmailSumOrderByAggregateInput = {
+    reviewVersion?: SortOrder
   }
 
   export type FollowUpUserIdThreadIdCompoundUniqueInput = {
@@ -65772,6 +65874,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateWithoutUserInput = {
+    reviewedAt?: Date | string | null
+    reviewVersion?: number
     leaseUntil?: Date | string | null
     binding?: string | null
     id?: string
@@ -65785,6 +65889,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedCreateWithoutUserInput = {
+    reviewedAt?: Date | string | null
+    reviewVersion?: number
     leaseUntil?: Date | string | null
     binding?: string | null
     id?: string
@@ -66373,6 +66479,8 @@ export namespace Prisma {
     AND?: ScheduledEmailScalarWhereInput | ScheduledEmailScalarWhereInput[]
     OR?: ScheduledEmailScalarWhereInput[]
     NOT?: ScheduledEmailScalarWhereInput | ScheduledEmailScalarWhereInput[]
+    reviewedAt?: DateTimeNullableFilter<"ScheduledEmail"> | Date | string | null
+    reviewVersion?: IntFilter<"ScheduledEmail"> | number
     leaseUntil?: DateTimeNullableFilter<"ScheduledEmail"> | Date | string | null
     binding?: StringNullableFilter<"ScheduledEmail"> | string | null
     id?: StringFilter<"ScheduledEmail"> | string
@@ -70925,6 +71033,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailCreateManyUserInput = {
+    reviewedAt?: Date | string | null
+    reviewVersion?: number
     leaseUntil?: Date | string | null
     binding?: string | null
     id?: string
@@ -71212,6 +71322,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUpdateWithoutUserInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
@@ -71225,6 +71337,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateWithoutUserInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string
@@ -71238,6 +71352,8 @@ export namespace Prisma {
   }
 
   export type ScheduledEmailUncheckedUpdateManyWithoutUserInput = {
+    reviewedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    reviewVersion?: IntFieldUpdateOperationsInput | number
     leaseUntil?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     binding?: NullableStringFieldUpdateOperationsInput | string | null
     id?: StringFieldUpdateOperationsInput | string

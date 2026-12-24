@@ -222,6 +222,9 @@ model SnoozedThread {
 }
 
 model ScheduledEmail {
+  // Only the owner changes these. The provider outcome lives in status.
+  reviewedAt    DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewVersion Int       @default(0) @map("review_version")
   // Only a claimed send or its single verification may hold a lease.
   leaseUntil DateTime? @map("lease_until") @db.Timestamptz(3)
   binding String?

@@ -13,6 +13,7 @@ try {
     "20261223000100_delivery",
     "20261224000000_scheduled_receipts",
     "20261224010000_scheduled_mail_alerts",
+    "20261224020000_scheduled_mail_reviews",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
@@ -50,10 +51,17 @@ try {
   assert.deepEqual(
     (
       await dest.query(
-        "SELECT status, lease_until FROM scheduled_emails WHERE id='legacy'",
+        "SELECT status, lease_until, reviewed_at, review_version FROM scheduled_emails WHERE id='legacy'",
       )
     ).rows,
-    [{ status: "sending", lease_until: null }],
+    [
+      {
+        status: "sending",
+        lease_until: null,
+        reviewed_at: null,
+        review_version: 0,
+      },
+    ],
   );
   assert.equal(
     (await dest.query("SELECT embedding::text AS v FROM email_embeddings"))

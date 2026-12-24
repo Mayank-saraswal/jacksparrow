@@ -9,6 +9,7 @@ for (const file of [
   "prisma/migrations/20261223000100_delivery/migration.sql",
   "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
   "prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql",
+  "prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -53,6 +54,33 @@ const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
 await db.exec(
   "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",
 );
+const undoReviews = readFileSync(
+  "prisma/rollback-scheduled-mail-reviews.sql",
+  "utf8",
+);
+await db.exec(
+  "INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,reviewed_at,review_version) VALUES ('checked','sender','{}',now(),'uncertain',now(),1)",
+);
+await assert.rejects(db.exec(undoReviews), /Preserve scheduled mail reviews/);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE scheduled_emails SET reviewed_at=NULL,review_version=2 WHERE id='checked'",
+);
+await assert.rejects(db.exec(undoReviews), /Preserve scheduled mail reviews/);
+await db.exec("ROLLBACK");
+// Rehearse a never-used schema on synthetic data.
+await db.exec(
+  "UPDATE scheduled_emails SET review_version=0 WHERE id='checked'",
+);
+await db.exec(undoReviews);
+assert.deepEqual(
+  (await db.query("SELECT status FROM scheduled_emails WHERE id='checked'"))
+    .rows,
+  [{ status: "uncertain" }],
+);
+console.log(
+  "Review rollback refused saved and undone reviews and preserved mail",
+);
 await assert.rejects(db.exec(undo), /outstanding scheduled email checks/);
 await db.exec("ROLLBACK");
 await db.exec(
@@ -60,7 +88,11 @@ await db.exec(
 );
 await db.exec(undo);
 assert.deepEqual(
-  (await db.query("SELECT id,status FROM scheduled_emails")).rows,
+  (
+    await db.query(
+      "SELECT id,status FROM scheduled_emails WHERE id='scheduled'",
+    )
+  ).rows,
   [{ id: "scheduled", status: "sent" }],
 );
 console.log(
