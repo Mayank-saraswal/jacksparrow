@@ -48,6 +48,7 @@ import {
   briefRequest,
   calendarCutoffReply,
   calendarHoldRequest,
+  calendarHoldChoiceReply,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
@@ -435,7 +436,11 @@ export async function turn(args: {
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
   }
-  const hold = calendarHoldRequest(text);
+  const hold =
+    calendarHoldRequest(text) ??
+    (existing && calendarChat && !attachment
+      ? calendarHoldChoiceReply(text)
+      : undefined);
   if (hold) {
     const result =
       existing && calendarChat && !attachment
@@ -443,16 +448,18 @@ export async function turn(args: {
             identity,
             calendarChat,
             incoming.id,
-            hold.hinglish,
+            hold,
+            (id) => drafts.push(id),
           )
         : undefined;
-    if (result?.id) drafts.push(result.id);
-    return reply(
-      result?.text ??
-        (hold.hinglish
-          ? "Pichhla slot verify nahi hua. Kuch book nahi kiya. Naye slots poochho."
-          : "I couldn’t verify the replacement slot. Nothing booked. Ask for fresh slots."),
-    );
+    // Short replies in unrelated threads still belong to the other handlers.
+    if (result !== null)
+      return reply(
+        result ??
+          (hold.hinglish
+            ? "Pichhla slot verify nahi hua. Kuch book nahi kiya. Naye slots poochho."
+            : "I couldn’t verify that slot. Nothing booked. Ask for fresh slots."),
+      );
   }
   const replacement =
     calendarReplacementRequest(text) ??

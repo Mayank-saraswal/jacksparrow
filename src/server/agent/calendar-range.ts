@@ -1,7 +1,7 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import type { CalendarReplacement } from "@/lib/brief-request";
+import type { CalendarHold, CalendarReplacement } from "@/lib/brief-request";
 import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import {
   type CalendarWindow,
@@ -38,6 +38,7 @@ const calendarTurn = z.strictObject({
   minutes: z.int().min(5).max(240),
   hinglish: z.boolean(),
   holdStart: instant.optional(),
+  choosingHold: z.literal(true).optional(),
   // Only checked pair results carry starts. A question cannot be rechecked
   // and a list of suggestions cannot start a new range search.
   starts: z.array(instant).min(1).max(2).optional(),
@@ -284,6 +285,16 @@ export async function recheckCalendarOption(
     status +
     (hinglish ? ". Kuch book nahi kiya." : ". Nothing booked.");
   if (result !== "busy" || !state.bounds) return text;
+  return conflictPrompt(state, incomingId, index, hinglish, text);
+}
+
+function conflictPrompt(
+  state: z.infer<typeof calendarTurn>,
+  incomingId: string,
+  index: number,
+  hinglish: boolean,
+  text: string,
+) {
   return prompt(
     text +
       (hinglish
@@ -292,6 +303,7 @@ export async function recheckCalendarOption(
     {
       ...state,
       requestId: incomingId,
+      choosingHold: undefined,
       replacement: true,
       conflictIndex: index,
     },
@@ -557,17 +569,37 @@ async function searchReplacement(
   );
 }
 
-// This path has no model-supplied event fields. Only the displayed
-// replacement can become a draft, with no guests or conferencing.
+// Select from the displayed order, never from a new search. The original
+// positions stay fixed even if a time has since passed or become busy.
 export async function draftCalendarHold(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  hinglish: boolean,
+  request: CalendarHold,
+  onDraft: (id: string) => void,
 ) {
   const offer = await readCalendarTurn(identity, scope, incomingId);
-  const start = offer?.state.holdStart;
-  if (!offer || start === undefined) return;
+  if (offer === null && request.replyOnly) return null;
+  if (!offer || offer.state.replacement) return;
+  const state = offer.state;
+  const { replyOnly, replacementOnly } = request;
+  if (replyOnly && !state.choosingHold) return;
+  const hinglish = request.hinglish || (replyOnly === true && state.hinglish);
+
+  // Only the separate replacement carries holdStart. Do not renumber
+  // it as the first option or substitute it for an unavailable second.
+  const choices = replacementOnly ? undefined : state.starts;
+  const index = request.index ?? (choices?.length === 1 ? 0 : undefined);
+  if (index === undefined && choices?.length === 2 && !state.choosingHold) {
+    return prompt(
+      hinglish
+        ? "Pehla ya doosra slot hold karna hai? Kuch book nahi kiya."
+        : "Which slot should I hold, the first or the second? Nothing booked.",
+      { ...state, requestId: incomingId, hinglish, choosingHold: true },
+    );
+  }
+  const start = index === undefined ? state.holdStart : choices?.[index];
+  if (start === undefined) return;
   const { userId, conversationId, timeZone } = identity;
   const { account, date, minutes, until, linkId } = offer.state;
   const end = start + minutes * 60_000;
@@ -582,12 +614,14 @@ export async function draftCalendarHold(
     return;
   const checked = await checkPrimaryInterval(userId, account, start, end);
   if (!(await active(userId, scope)) || !(await eligible())) return;
-  if (checked === "busy")
-    return {
-      text: hinglish
-        ? "Ye slot ab busy hai. Kuch book nahi kiya."
-        : "That slot is now busy. Nothing booked.",
-    };
+  if (checked === "busy") {
+    const text = hinglish
+      ? "Ye slot ab busy hai. Kuch book nahi kiya."
+      : "That slot is now busy. Nothing booked.";
+    return index !== undefined && state.bounds
+      ? conflictPrompt(state, incomingId, index, hinglish, text)
+      : text;
+  }
   if (checked !== "free") return;
 
   const channel = scope === "personal" ? "web" : scope.channel;
@@ -642,13 +676,12 @@ export async function draftCalendarHold(
     clock.format(end) +
     " · " +
     timeZone;
-  return {
-    id,
-    text:
-      "Personal hold · Primary Google Calendar\n" +
-      when +
-      (hinglish
-        ? "\n\nDraft approval ka intezaar kar raha hai. Koi guest nahi hai. Kuch book nahi kiya."
-        : "\n\nDraft ready for approval. No guests. Nothing booked."),
-  };
+  onDraft(id);
+  return (
+    "Personal hold · Primary Google Calendar\n" +
+    when +
+    (hinglish
+      ? "\n\nDraft approval ka intezaar kar raha hai. Koi guest nahi hai. Kuch book nahi kiya."
+      : "\n\nDraft ready for approval. No guests. Nothing booked.")
+  );
 }

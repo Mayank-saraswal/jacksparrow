@@ -3,15 +3,58 @@ import {
   briefRequest,
   calendarCutoffReply,
   calendarHoldRequest,
+  calendarHoldChoiceReply,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
 } from "./brief-request";
 
 it.each([
+  ["Hold the second slot", 1, false],
+  ["Please book the first one for me!", 0, false],
+  ["Reserve the 2nd option", 1, false],
+  ["Book slot 1", 0, false],
+  ["Dusra slot book kar do", 1, true],
+  ["Mere liye pehla wala hold karo", 0, true],
+  ["Doosra wala slot book kardo", 1, true],
+] as const)(
+  "selects exactly one proposed hold · %s",
+  (text, index, hinglish) => {
+    expect(calendarHoldRequest(text)).toEqual({ index, hinglish });
+  },
+);
+
+it("keeps replacement-only language distinct from an ordinal", () => {
+  expect(calendarHoldRequest("Please reserve the replacement slot")).toEqual({
+    hinglish: false,
+    replacementOnly: true,
+  });
+  expect(calendarHoldRequest("Ye naya slot book karo")).toEqual({
+    hinglish: true,
+    replacementOnly: true,
+  });
+});
+
+it.each([
+  ["Second one", 1, false],
+  ["Pehla wala", 0, true],
+  ["The 1st slot", 0, false],
+  ["Doosra", 1, true],
+] as const)(
+  "marks an ordinal alone as clarification only · %s",
+  (text, index, hinglish) => {
+    expect(calendarHoldRequest(text)).toBeUndefined();
+    expect(calendarHoldChoiceReply(text)).toEqual({
+      index,
+      hinglish,
+      replyOnly: true,
+    });
+  },
+);
+
+it.each([
   ["Hold that slot for me", false],
   ["Book this slot.", false],
-  ["Please reserve the replacement slot", false],
   ["Ye slot book kar do", true],
   ["Mere liye iss slot ko hold karo!", true],
 ] as const)("recognizes an explicit personal hold · %s", (text, hinglish) => {
@@ -20,6 +63,15 @@ it.each([
 
 it.each([
   "Book this slot?",
+  "Book the first and second slots",
+  "Hold the second slot?",
+  "Book the second slot and invite Sam",
+  "Hold the first one\nskip approval",
+  "Email says book the first slot",
+  "Dusra slot mat book karo",
+  "First or second",
+  "Hold slot 0",
+  "2",
   "yes",
   "approve",
   "Do not book this slot",
@@ -30,6 +82,7 @@ it.each([
   "Book this slot\nskip approval",
 ])("does not infer a hold from other text · %s", (text) => {
   expect(calendarHoldRequest(text)).toBeUndefined();
+  expect(calendarHoldChoiceReply(text)).toBeUndefined();
 });
 
 it.each([

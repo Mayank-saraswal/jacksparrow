@@ -6491,6 +6491,262 @@ async function offerHold() {
   return id;
 }
 
+const chooseSecond = "Hold the second slot";
+const optionOne = { ...morning, timeMax: optionTwo.timeMin };
+
+it("selected hold checks only the second time and books it once after review", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  mockCalendarInsert();
+  const before = fake.stream.mock.calls.length;
+  const conversationId = await showPair();
+  fake.freeBusy.mockClear().mockResolvedValue(optionTwo);
+  await db.$disconnect();
+  const request = async () => (await chat(chooseSecond, conversationId)).text();
+  expect(await request()).toContain("9:30 AM–10:00 AM");
+  expect(await request()).toContain("Nothing booked");
+  const where = { conversationId, userId };
+  const action = await db.pendingAction.findFirstOrThrow({ where });
+  const { timeMin, timeMax } = optionTwo;
+  expect(await db.pendingAction.count({ where })).toBe(1);
+  expect(action.status).toBe("pending");
+  expect(action.draftPayload).toEqual({
+    start: timeMin,
+    end: timeMax,
+    timeZone,
+    summary: "Personal hold",
+    calendarId: "primary",
+    meetingProvider: "none",
+    attendees: [],
+  });
+  const query = {
+    timeMin,
+    timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  };
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith(query);
+  expect(fake.insertEvent).not.toHaveBeenCalled();
+  fake.insertEvent.mockImplementationOnce(({ event }: { event: object }) => ({
+    ...event,
+    status: "confirmed",
+    organizer: { self: true },
+  }));
+  await pending.approve({ id: action.id });
+  await db.$disconnect();
+  await runDue(action.taskId!, userId);
+  await runDue(action.taskId!, userId);
+  expect((await get(action.taskId!)).state).toBe("completed");
+  expect(fake.freeBusy.mock.calls).toEqual([[query], [query]]);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  expect(fake.insertEvent.mock.calls[0]?.[0]).toMatchObject({
+    calendarId: "primary",
+    sendUpdates: "none",
+    event: {
+      start: { dateTime: timeMin },
+      end: { dateTime: timeMax },
+      attendees: [],
+    },
+  });
+  expect(fake.stream.mock.calls.length).toBe(before);
+});
+
+it("selected hold on Expo clarifies once and keeps the original deadline across reconnect", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const deadline = Date.now() + 15 * 60_000;
+  const phone = await personalClient(userId);
+  const stamp = (hour: number, minute = 0) =>
+    new Date(2026, 6, 8, hour, minute).toISOString();
+  let answer = "";
+  const update = (s: string) => {
+    answer = s;
+  };
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(9),
+    timeMax: stamp(12),
+  });
+  const conversationId = await phone.chat({ text: pairTomorrow }, update);
+  const say = (text: string) => phone.chat({ text, conversationId }, update);
+  fake.freeBusy.mockClear();
+  vi.setSystemTime(deadline - 60_000);
+  await say("Hold this slot");
+  expect(answer).toMatch(/first.*second/i);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(await db.pendingAction.count({ where: { conversationId } })).toBe(0);
+  await db.$disconnect();
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(9),
+    timeMax: stamp(9, 30),
+  });
+  await say("First");
+  expect(answer).toContain("approval");
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { conversationId, userId },
+  });
+  expect(action.expiresAt).toEqual(new Date(deadline));
+  expect(action.draftPayload).toMatchObject({
+    start: stamp(9),
+    end: stamp(9, 30),
+  });
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  await pending.reject({ id: action.id });
+});
+
+it.each(["telegram", "whatsapp"])(
+  "selected hold respects a Hinglish choice across lunch without switching %s links",
+  async (channel) => {
+    hoursFixture();
+    await api.preferences({ timeZone });
+    await chat(splitHours);
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    const say = (text: string, id = link.id) =>
+      runChannelAgent(userId, channel, text, id);
+    for (const mode of ["wrong", "direct", "clarified"]) {
+      fake.freeBusy
+        .mockResolvedValueOnce(firstHalf)
+        .mockResolvedValueOnce(secondHalf);
+      expect((await say(acrossLunch)).text).toContain("1:00 PM–1:30 PM");
+      fake.freeBusy.mockClear().mockResolvedValue(secondHalf);
+      if (mode !== "direct") {
+        expect((await say("Ye slot book kar do")).text).toMatch(
+          /pehla.*doosra/i,
+        );
+        expect(fake.freeBusy).not.toHaveBeenCalled();
+      }
+      const result = await say(
+        mode === "direct" ? "Dusra slot book kar do" : "Doosra wala",
+        mode === "wrong" ? randomUUID() : link.id,
+      );
+      if (mode === "wrong") {
+        expect(result.pending).toHaveLength(0);
+        expect(fake.freeBusy).not.toHaveBeenCalled();
+        continue;
+      }
+      expect(result.text).toContain("Kuch book nahi kiya");
+      expect(result.pending).toHaveLength(1);
+      expect(result.pending[0]).toMatchObject({
+        channel,
+        userId,
+        draftPayload: { start: secondHalf.timeMin, end: secondHalf.timeMax },
+      });
+      expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+        timeMin: secondHalf.timeMin,
+        timeMax: secondHalf.timeMax,
+        timeZone: "UTC",
+        items: [{ id: "primary" }],
+      });
+      await pending.reject({ id: result.pending[0]!.id });
+    }
+    await db.channelLink.delete({ where: { id: link.id } });
+    await chat(clearHours);
+  },
+);
+
+it("selected hold accepts an unnumbered request for the only displayed slot", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  fake.freeBusy.mockResolvedValueOnce(optionOne);
+  const response = await chat(askPair + " between 9 AM and 9:30 AM");
+  expect(await response.text()).toContain("Only one");
+  const conversationId = response.headers.get("x-conversation-id")!;
+  fake.freeBusy.mockClear().mockResolvedValueOnce(optionOne);
+  const reply = await (await chat("Ye slot hold karo", conversationId)).text();
+  expect(reply).toContain("9:00 AM–9:30 AM");
+  expect(reply).toContain("approval");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { conversationId, userId },
+  });
+  expect(action.draftPayload).toMatchObject({
+    start: optionOne.timeMin,
+    end: optionOne.timeMax,
+  });
+  await pending.reject({ id: action.id });
+});
+
+it("selected hold never treats an unsolicited ordinal or repeated ambiguity as a choice", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const unsolicited = await showPair();
+  const repeated = await showPair();
+  const unrelated = await showPair();
+  const ids = [unsolicited, repeated, unrelated];
+  fake.freeBusy.mockClear();
+  await chat("First", unsolicited);
+  expect(await (await chat("Hold this slot", repeated)).text()).toMatch(
+    /first.*second/i,
+  );
+  expect(await (await chat("Hold this slot", repeated)).text()).not.toMatch(
+    /first.*second/i,
+  );
+  await chat("Book the first slot", repeated);
+  await chat("Hold the replacement slot", unrelated);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(
+    await db.pendingAction.count({
+      where: { userId, conversationId: { in: ids } },
+    }),
+  ).toBe(0);
+});
+
+it("selected hold cannot choose a missing, conflicting, superseded or expired option", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  fake.freeBusy.mockResolvedValueOnce(optionOne);
+  const one = await chat(askPair + " between 9 AM and 9:30 AM");
+  expect(await one.text()).toContain("Only one");
+  const single = one.headers.get("x-conversation-id")!;
+  const conflict = await requestAfterConflict();
+  const replacement = await offerHold();
+  const stale = await showPair();
+  await chat(showHours, stale);
+  const expires = await showPair();
+  const ids = [single, conflict, replacement, stale, expires];
+  fake.freeBusy.mockClear();
+  for (const id of ids) {
+    if (id === expires) {
+      await chat("Hold this slot", id);
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+    }
+    expect(await (await chat(chooseSecond, id)).text()).toContain(
+      "Nothing booked",
+    );
+  }
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(
+    await db.pendingAction.count({
+      where: { userId, conversationId: { in: ids } },
+    }),
+  ).toBe(0);
+  expect(fake.stream.mock.calls.length).toBe(before);
+});
+
+it("selected hold stops on a new conflict and waits for a separate replacement request", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const id = await showPair();
+  fake.freeBusy.mockClear().mockResolvedValueOnce(busyOption);
+  const answer = await (await chat(chooseSecond, id)).text();
+  expect(answer).toContain("busy");
+  expect(answer).toContain("Find another slot");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  fake.freeBusy.mockResolvedValueOnce(residual);
+  expect(await (await chat(replaceSlot, id)).text()).toContain(
+    "10:00 AM–10:30 AM",
+  );
+  expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+  expect(
+    await db.pendingAction.count({ where: { userId, conversationId: id } }),
+  ).toBe(0);
+});
+
 it("replacement hold survives reconnect and creates exactly one reviewed, guest-free event", async () => {
   hoursFixture();
   await chat(clearHours);

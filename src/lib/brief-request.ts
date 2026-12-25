@@ -10,23 +10,61 @@ function normalizeFollowUp(text: string) {
     .replace(/[ \t]+/g, " ");
 }
 
-// Only a direct request for the displayed slot can start a draft.
-// A positive answer, an approval command or a guest list is not a hold.
-export function calendarHoldRequest(text: string) {
+export type CalendarHold = {
+  hinglish: boolean;
+  index?: 0 | 1;
+  replyOnly?: true;
+  replacementOnly?: true;
+};
+
+function slotIndex(ordinal: string) {
+  return /^(?:first|1st|1|pehla|pahla)$/.test(ordinal) ? 0 : 1;
+}
+
+// A short answer is meaningful only after the server asked which slot
+// to hold. Leave bare numbers available for other numbered lists.
+export function calendarHoldChoiceReply(
+  text: string,
+): CalendarHold | undefined {
   if (text.trim().endsWith("?")) return;
   const value = normalizeFollowUp(text);
-  if (
+  const en = /^(?:the )?(first|second|1st|2nd)(?: one| slot| option)?$/.exec(
+    value,
+  );
+  const hi = /^(pehla|pahla|dusra|doosra)(?: wala| slot| option)?$/.exec(value);
+  const ordinal = (en ?? hi)?.[1];
+  if (ordinal)
+    return { index: slotIndex(ordinal), hinglish: !!hi, replyOnly: true };
+}
+
+// Only a direct request for a displayed slot can start a draft.
+// A positive answer, an approval command or a guest list is not a hold.
+export function calendarHoldRequest(text: string): CalendarHold | undefined {
+  if (text.trim().endsWith("?")) return;
+  const value = normalizeFollowUp(text);
+  const en =
+    /^(?:please )?(?:book|hold|reserve) (?:the )?(?:(first|second|1st|2nd) (?:slot|option|one)|(?:slot|option) ([12]))(?: for me)?$/.exec(
+      value,
+    );
+  const hi =
+    /^(?:mere liye )?(pehla|pahla|dusra|doosra|first|second) (?:wala(?: slot)?|slot|option)(?: ko)? (?:book|hold|reserve) (?:karo|kar do|kardo|kr do)$/.exec(
+      value,
+    );
+  const ordinal = en?.[1] ?? en?.[2] ?? hi?.[1];
+  if (ordinal) return { index: slotIndex(ordinal), hinglish: !!hi };
+
+  const english =
     /^(?:please )?(?:book|hold|reserve) (?:(?:this|that)(?: replacement)?|the replacement) slot(?: for me)?$/.test(
       value,
-    )
-  )
-    return { hinglish: false };
-  if (
+    );
+  const hinglish =
     /^(?:mere liye )?(?:ye|yeh|is|iss|wo|woh|us) (?:naya |replacement )?slot(?: ko)? (?:book|hold|reserve) (?:karo|kar do|kardo|kr do)$/.test(
       value,
-    )
-  )
-    return { hinglish: true };
+    );
+  if (english || hinglish)
+    return /\b(?:replacement|naya)\b/.test(value)
+      ? { hinglish, replacementOnly: true }
+      : { hinglish };
 }
 
 export type CalendarReplacement = {
@@ -114,7 +152,7 @@ export function calendarOptionRequest(text: string) {
   const ordinal = (english ?? hi)?.[1];
   if (ordinal)
     return {
-      index: /^(?:first|1st|pehla|pahla)$/.test(ordinal) ? 0 : 1,
+      index: slotIndex(ordinal),
       hinglish: !!hi,
     };
 }
