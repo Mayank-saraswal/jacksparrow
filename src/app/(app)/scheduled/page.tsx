@@ -26,14 +26,12 @@ export default async function ScheduledPage({
             ? "Check Gmail Sent before sending again. Marking an email reviewed only updates your list."
             : "Messages waiting to send, plus anything that failed."}
         </p>
-        {reviewOnly && (
-          <Link
-            className="inline-block py-2 text-sm underline underline-offset-4"
-            href="/scheduled"
-          >
-            View all scheduled mail
-          </Link>
-        )}
+        <Link
+          className="inline-block py-2 text-sm underline underline-offset-4"
+          href={reviewOnly ? "/scheduled" : "/scheduled?review=1"}
+        >
+          {reviewOnly ? "View all scheduled mail" : "Review unconfirmed mail"}
+        </Link>
       </header>
       <ScheduledList reviewOnly={reviewOnly} />
     </main>

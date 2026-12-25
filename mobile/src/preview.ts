@@ -99,7 +99,7 @@ export const preview: Service = {
   async setMailReview() {
     throw Error("Preview only");
   },
-  async reviewMail(before) {
+  async reviewMail(before, filter) {
     const rows = before
       ? [["", "archive@example.test"] as const]
       : ([
@@ -108,15 +108,17 @@ export const preview: Service = {
           ["Notes from our design review", "studio@example.test"],
         ] as const);
     return {
-      items: rows.map(([subject, recipient], i) => ({
-        id: recipient,
-        subject,
-        recipient,
-        recipientCount: i === 2 ? 3 : 1,
-        reviewedAt: i === 1 ? now : null,
-        reviewVersion: i === 1 ? 1 : 0,
-        sendAt: new Date(+now - (before ? 10 : i + 1) * 86400000),
-      })),
+      items: rows
+        .map(([subject, recipient], i) => ({
+          id: recipient,
+          subject,
+          recipient,
+          recipientCount: i === 2 ? 3 : 1,
+          reviewedAt: i === 1 ? now : null,
+          reviewVersion: i === 1 ? 1 : 0,
+          sendAt: new Date(+now - (before ? 10 : i + 1) * 86400000),
+        }))
+        .filter((item) => filter !== "needsReview" || !item.reviewedAt),
       nextCursor: before ? null : "older",
     };
   },

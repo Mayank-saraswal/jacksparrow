@@ -67,6 +67,7 @@ export type Turn = {
   attachment?: string;
 };
 export type ReviewState = { reviewedAt: Date | null; reviewVersion: number };
+export type ReviewFilter = "all" | "needsReview";
 export type MailPage = {
   items: (ReviewState & {
     id: string;
@@ -78,7 +79,7 @@ export type MailPage = {
   nextCursor: string | null;
 };
 export type Service = {
-  reviewMail(before?: string): Promise<MailPage>;
+  reviewMail(before?: string, filter?: ReviewFilter): Promise<MailPage>;
   setMailReview(input: {
     id: string;
     reviewed: boolean;
@@ -155,8 +156,11 @@ export function service(
     },
     setMailReview: (input) =>
       rpc.mutation("scheduling.setReviewed", input) as Promise<ReviewState>,
-    reviewMail: (before) =>
-      query<MailPage>("scheduling.reviewPage", before ? { before } : {}),
+    reviewMail: (before, filter) =>
+      query<MailPage>("scheduling.reviewPage", {
+        ...(before && { before }),
+        ...(filter === "needsReview" && { filter }),
+      }),
     async settings() {
       const [links, memories, apps] = await Promise.all([
         query<Account["links"]>("channels.links"),

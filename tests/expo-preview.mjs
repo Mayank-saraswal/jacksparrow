@@ -162,8 +162,19 @@ try {
   await page.getByText("No subject").waitFor();
   assert.equal(await latest.count(), 0);
   assert.equal(await button("Older").count(), 0);
+  await button("Needs review").tap();
+  await latest.waitFor();
+  assert.equal(await button("Undo review").count(), 0);
+  assert.equal(await page.getByText("Revised itinerary").count(), 0);
+  assert.equal(await button("Newer").count(), 0);
+  await capture("needs-review");
+  await button("Older").tap();
+  await page.getByText("No subject").waitFor();
   await button("Newer").tap();
   await latest.waitFor();
+  assert.equal(await button("Undo review").count(), 0);
+  await button("All").tap();
+  await page.getByText("Revised itinerary").waitFor();
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 670 });
   await capture("mail-review-dark");
@@ -230,7 +241,7 @@ try {
     .waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and scheduled mail paging, offline review and undo guards, theme contrast, dismissal, background privacy and opt-in preference passed",
+    "Expo web preview · offline chat, month flip, approval preview, offline Gmail and Calendar check guards, original reminder conversation, reminder form and scheduled mail paging, Needs review filter, offline review and undo guards, theme contrast, dismissal, background privacy and opt-in preference passed",
   );
 } finally {
   await browser.close();

@@ -17,6 +17,39 @@ import { sendEmailSchema } from "@/server/agent/execute";
 
 const MIN_GRACE_MS = 60_000;
 const reviewSize = 8;
+const reviewInput = z
+  .object({
+    before: z.string().min(1).max(128).optional(),
+    filter: z.enum(["all", "needsReview"]).optional(),
+  })
+  .strict();
+
+// Keep the anchor valid when another device marks it reviewed. Ownership
+// and uncertainty must still match. Compare at PostgreSQL timestamp precision.
+function reviewWindow(userId: string, input: z.infer<typeof reviewInput>) {
+  const before = input.before
+    ? Prisma.sql`AND (send_at, id) < (
+        SELECT send_at, id FROM scheduled_emails
+        WHERE user_id = ${userId} AND status = 'uncertain' AND id = ${input.before}
+      )`
+    : Prisma.empty;
+  const pending =
+    input.filter === "needsReview"
+      ? Prisma.sql`AND reviewed_at IS NULL`
+      : Prisma.empty;
+  return Prisma.sql`FROM scheduled_emails
+      WHERE user_id = ${userId} AND status = 'uncertain' ${pending} ${before}
+      ORDER BY send_at DESC, id DESC
+      LIMIT ${reviewSize + 1}`;
+}
+
+function reviewPage<T extends { id: string }>(rows: T[]) {
+  return {
+    items: rows.slice(0, reviewSize),
+    nextCursor: rows.length > reviewSize ? rows[reviewSize - 1]!.id : null,
+  };
+}
+
 const reviewState = z.object({
   reviewedAt: z.date().nullable(),
   reviewVersion: z.number().int().nonnegative(),
@@ -218,9 +251,44 @@ export const schedulingRouter = createTRPCRouter({
       });
     }),
 
+  // The web outbox already shows the full subject and To list. Keep these
+  // separate from the smaller mobile projection and never fetch a body.
+  webReviewPage: protectedProcedure
+    .input(reviewInput)
+    .query(async ({ ctx, input }) => {
+      const rows = await ctx.db.$queryRaw<
+        {
+          id: string;
+          sendAt: Date;
+          reviewedAt: Date | null;
+          reviewVersion: number;
+          error: string | null;
+          subject: unknown;
+          to: unknown;
+        }[]
+      >`
+        SELECT id, send_at AS "sendAt", error,
+          reviewed_at AS "reviewedAt", review_version AS "reviewVersion",
+          draft_payload->'subject' AS subject, draft_payload->'to' AS "to"
+        ${reviewWindow(ctx.userId, input)}`;
+      return reviewPage(
+        rows.map((row) => ({
+          ...row,
+          status: "uncertain" as const,
+          sentAt: null,
+          subject: typeof row.subject === "string" ? row.subject : "",
+          to: Array.isArray(row.to)
+            ? row.to.filter(
+                (address): address is string => typeof address === "string",
+              )
+            : [],
+        })),
+      );
+    }),
+
   // Explicit mobile review. Project only the metadata required for the list.
   reviewPage: protectedProcedure
-    .input(z.object({ before: z.string().min(1).max(128).optional() }).strict())
+    .input(reviewInput)
     .output(
       z.object({
         items: reviewItem.array(),
@@ -228,14 +296,6 @@ export const schedulingRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      // Resolve the anchor inside the same owner-scoped statement. Comparing
-      // in Postgres preserves timestamp precision and handles equal send times.
-      const before = input.before
-        ? Prisma.sql`AND (send_at, id) < (
-            SELECT send_at, id FROM scheduled_emails
-            WHERE user_id = ${ctx.userId} AND status = 'uncertain' AND id = ${input.before}
-          )`
-        : Prisma.empty;
       const rows = await ctx.db.$queryRaw<z.infer<typeof reviewItem>[]>`
         SELECT id, send_at AS "sendAt",
           reviewed_at AS "reviewedAt", review_version AS "reviewVersion",
@@ -246,14 +306,8 @@ export const schedulingRouter = createTRPCRouter({
             THEN left(draft_payload->'to'->>0, 255) END AS recipient,
           CASE WHEN jsonb_typeof(draft_payload->'to') = 'array'
             THEN jsonb_array_length(draft_payload->'to') ELSE 0 END AS "recipientCount"
-        FROM scheduled_emails
-        WHERE user_id = ${ctx.userId} AND status = 'uncertain' ${before}
-        ORDER BY send_at DESC, id DESC
-        LIMIT ${reviewSize + 1}`;
-      return {
-        items: rows.slice(0, reviewSize),
-        nextCursor: rows.length > reviewSize ? rows[reviewSize - 1]!.id : null,
-      };
+        ${reviewWindow(ctx.userId, input)}`;
+      return reviewPage(rows);
     }),
 
   // An owner's personal marker. Never change send state or enqueue a job.

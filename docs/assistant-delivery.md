@@ -14,7 +14,8 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 
 | Request or action | Expected experience |
 |---|---|
-| Mark an unconfirmed email reviewed in Scheduled or Expo | A [review date and Undo review](screens/mobile-mail-reviewed.png) appear. The send remains unconfirmed. [Evidence](grok-bot-capabilities.md#reviewing-an-unconfirmed-send) |
+| Find unreviewed emails in [Scheduled](screens/mobile-needs-review.png) or [Expo](screens/expo-needs-review.png) | Choose **Needs review** to skip reviewed items across all pages. Switch to **All** to see them again. [Evidence](grok-bot-capabilities.md#finding-older-emails-that-need-review) |
+| Mark an unconfirmed email reviewed in Scheduled or Expo | In All, a [review date and Undo review](screens/mobile-mail-reviewed.png) appear. The send remains unconfirmed. [Evidence](grok-bot-capabilities.md#reviewing-an-unconfirmed-send) |
 | Enable scheduled email alerts in [Personal settings](screens/mobile-mail-preference.png) or [Expo Profile](screens/expo-mail-preference.png) | An unconfirmed send adds one private [Activity notice](screens/desktop-mail-review.png). The web link opens uncertain mail. Expo offers [Activity → Review scheduled mail](screens/expo-mail-review.png) with Older and Newer controls. [Tests and limits](grok-bot-capabilities.md#private-scheduled-mail-notices) |
 | “Remind me every Monday at 5 PM to wrap up” | One calendar schedule anchored to the local time. Pause, resume or cancel from Automations. |
 | “Remind me tomorrow morning to review my notes” | Acknowledgment with local time. A durable wake produces Activity and a chat result, plus a linked notification if enabled. |

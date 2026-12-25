@@ -26,6 +26,7 @@ A	docs/screens/desktop-landing.png
 A	docs/screens/desktop-mail-preference.png
 A	docs/screens/desktop-mail-review.png
 A	docs/screens/desktop-mail-reviewed.png
+A	docs/screens/desktop-needs-review.png
 A	docs/screens/desktop-planner.png
 A	docs/screens/desktop-sent-check.png
 A	docs/screens/expo-activity.png
@@ -35,6 +36,7 @@ A	docs/screens/expo-chat.png
 A	docs/screens/expo-mail-preference.png
 A	docs/screens/expo-mail-review-dark.png
 A	docs/screens/expo-mail-review.png
+A	docs/screens/expo-needs-review.png
 A	docs/screens/expo-sent-check.png
 A	docs/screens/mobile-activity.png
 A	docs/screens/mobile-automations.png
@@ -52,6 +54,7 @@ A	docs/screens/mobile-mail-reviewed.png
 A	docs/screens/mobile-menu.png
 A	docs/screens/mobile-narrow-dark.png
 A	docs/screens/mobile-navigation-dark.png
+A	docs/screens/mobile-needs-review.png
 A	docs/screens/mobile-planner.png
 A	docs/screens/mobile-sent-check.png
 A	docs/vercel-gateway.md

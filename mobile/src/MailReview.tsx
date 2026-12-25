@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import type { MailPage, ReviewState, Service } from "./client";
+import type { MailPage, ReviewFilter, ReviewState, Service } from "./client";
 import { Action, Label, s, usePalette } from "./theme";
 
 // Keep subject lines and addresses as plain text, including apparent links.
@@ -29,7 +29,9 @@ function MailRow({
   item,
   api,
   offline,
+  onSaved,
 }: {
+  onSaved: () => void;
   item: MailPage["items"][number];
   api: Service;
   offline: boolean;
@@ -49,13 +51,13 @@ function MailRow({
     if (saving) return;
     setSaving(true);
     try {
-      setSaved(
-        await api.setMailReview({
-          id: item.id,
-          reviewed: !state.reviewedAt,
-          version: state.reviewVersion,
-        }),
-      );
+      const result = await api.setMailReview({
+        id: item.id,
+        reviewed: !state.reviewedAt,
+        version: state.reviewVersion,
+      });
+      setSaved(result);
+      onSaved();
     } catch {
       setError("Couldn’t confirm that change. Refresh scheduled mail.");
     } finally {
@@ -144,12 +146,21 @@ export function MailReview({
   const p = usePalette();
   // Keep only cursor IDs for backward navigation. A refresh starts at newest.
   const [trail, navigate] = useState<string[]>([]);
+  const [filter, select] = useState<ReviewFilter>("all");
   const [page, show] = useState<MailPage | "error">();
   const cursor = trail.at(-1);
   const older = page && page !== "error" ? page.nextCursor : null;
   function open(next: string[]) {
     show(undefined);
     navigate(next);
+  }
+  function afterSave() {
+    // All already shows the saved marker locally. Refill a filtered page,
+    // or refresh the current page if navigation or another save won the race.
+    if (filter === "needsReview") show(undefined);
+    navigate((current) =>
+      filter === "all" && current === trail ? current : [...current],
+    );
   }
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -160,7 +171,7 @@ export function MailReview({
   }, [close]);
   useEffect(() => {
     let current = true;
-    void api.reviewMail(trail.at(-1)).then(
+    void api.reviewMail(trail.at(-1), filter).then(
       (result) => {
         if (current) show(result);
       },
@@ -171,7 +182,7 @@ export function MailReview({
     return () => {
       current = false;
     };
-  }, [api, trail]);
+  }, [api, trail, filter]);
 
   return (
     <View
@@ -200,8 +211,53 @@ export function MailReview({
           Offline preview · sample data
         </Text>
       )}
+      <View
+        style={[
+          s.row,
+          {
+            backgroundColor: p.soft,
+            marginHorizontal: 20,
+            marginTop: 12,
+            padding: 4,
+            borderRadius: 28,
+          },
+        ]}
+      >
+        {(["all", "needsReview"] as const).map((key) => (
+          <Pressable
+            key={key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === key }}
+            onPress={() => {
+              if (key === filter) return;
+              select(key);
+              open([]);
+            }}
+            style={({ pressed }) => ({
+              flex: 1,
+              minHeight: 44,
+              paddingHorizontal: 4,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 24,
+              opacity: pressed ? 0.65 : 1,
+              backgroundColor: filter === key ? p.card : "transparent",
+            })}
+          >
+            <Text
+              style={{
+                textAlign: "center",
+                color: filter === key ? p.ink : p.sub,
+                fontWeight: filter === key ? "600" : "400",
+              }}
+            >
+              {key === "all" ? "All" : "Needs review"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <ScrollView
-        key={cursor ?? "latest"}
+        key={filter + ":" + (cursor ?? "latest")}
         contentContainerStyle={{ padding: 20, gap: 16 }}
       >
         {!page ? (
@@ -234,6 +290,7 @@ export function MailReview({
                       item={item}
                       api={api}
                       offline={offline}
+                      onSaved={afterSave}
                     />
                   ))}
                 </View>
@@ -242,7 +299,9 @@ export function MailReview({
               <Label muted>
                 {cursor
                   ? "No older emails to show. Refresh to see the latest."
-                  : "No unconfirmed scheduled emails."}
+                  : filter === "needsReview"
+                    ? "Nothing needs review. Choose All to see reviewed emails."
+                    : "No unconfirmed scheduled emails."}
               </Label>
             )}
             <View

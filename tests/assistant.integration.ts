@@ -4631,20 +4631,24 @@ it("stays quiet on confirmed sends and recovered copies with scheduled mail noti
   expect((await reviewFeed()).events).toHaveLength(0);
 });
 
-it("pages private Expo scheduled mail beyond 100 with tied timestamps and new arrivals", async () => {
+async function scheduledMailClient(owner: string) {
   const { service } = await import("../mobile/src/client");
   const { fetchRequestHandler } = await import("@trpc/server/adapters/fetch");
   const { createTRPCRouter } = await import("@/server/api/trpc");
   const router = createTRPCRouter({ scheduling: schedulingRouter });
-  const owner = randomUUID();
-  await db.user.create({ data: { id: owner } });
-  const client = service(
+  return service(
     "https://fixture.test",
     async () => "fixture",
     async (input, init) => {
       const req = new Request(input, init);
       expect(req.headers.get("Authorization")).toBe("Bearer fixture");
-      expect(req.method).toBe("GET");
+      const path = new URL(req.url).pathname;
+      if (path === "/api/trpc/scheduling.setReviewed") {
+        expect(req.method).toBe("POST");
+      } else {
+        expect(path).toBe("/api/trpc/scheduling.reviewPage");
+        expect(req.method).toBe("GET");
+      }
       return fetchRequestHandler({
         endpoint: "/api/trpc",
         req,
@@ -4653,6 +4657,12 @@ it("pages private Expo scheduled mail beyond 100 with tied timestamps and new ar
       });
     },
   );
+}
+
+it("pages private Expo scheduled mail beyond 100 with tied timestamps and new arrivals", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const client = await scheduledMailClient(owner);
   const row = {
     userId: owner,
     sendAt: new Date("2026-11-14T09:00:00.123Z"),
@@ -4881,4 +4891,110 @@ it("rejects foreign, anonymous and non-uncertain scheduled mail review requests"
     });
     expect(await scheduledRow(row.id)).toEqual(before);
   }
+});
+
+it("filters scheduled mail before paging on web and Expo and keeps a newly reviewed anchor usable", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const phone = await scheduledMailClient(owner);
+  const web = schedulingRouter.createCaller(ctx(owner));
+  const now = new Date();
+  const row = {
+    userId: owner,
+    sendAt: now,
+    status: "uncertain",
+    draftPayload: {
+      subject: "Travel",
+      to: ["first@example.test", "second@example.test"],
+      bcc: ["hidden@example.test"],
+      body: "hidden mail body",
+    },
+  };
+  const ids = Array.from(
+    { length: 11 },
+    (_, i) => owner + "-" + String(99 - i),
+  );
+  await db.scheduledEmail.createMany({
+    data: [
+      ...ids.map((id) => ({ ...row, id })),
+      ...Array.from({ length: 105 }, () => ({
+        ...row,
+        sendAt: new Date(+now + 100),
+        reviewedAt: now,
+        reviewVersion: 1,
+      })),
+    ],
+  });
+  const foreign = await db.scheduledEmail.create({
+    data: { ...row, userId: other, sendAt: new Date(+now + 200) },
+  });
+  const confirmed = await db.scheduledEmail.create({
+    data: { ...row, status: "sent", sendAt: new Date(+now + 200) },
+  });
+  const filter = "needsReview";
+  const sends = fake.send.mock.calls.length;
+  const mobile = await phone.reviewMail(undefined, filter);
+  expect(mobile.items.map((m) => m.id)).toEqual(ids.slice(0, 8));
+  const first = await web.webReviewPage({ filter });
+  expect(first.items.map((m) => m.id)).toEqual(ids.slice(0, 8));
+  expect(first.items[0]?.to).toEqual(row.draftPayload.to);
+  expect(JSON.stringify(mobile)).not.toMatch(/second@|hidden/);
+  expect(JSON.stringify(first)).not.toContain("hidden");
+  const before = ids[7]!;
+  expect(first.nextCursor).toBe(before);
+  expect(mobile.nextCursor).toBe(before);
+  await phone.setMailReview({ id: before, reviewed: true, version: 0 });
+  const older = await web.webReviewPage({ filter, before });
+  expect(older.items.map((m) => m.id)).toEqual(ids.slice(8));
+  expect(older.nextCursor).toBeNull();
+  expect(
+    (await phone.reviewMail(before, filter)).items.map((m) => m.id),
+  ).toEqual(ids.slice(8));
+  const current = await web.webReviewPage({ filter });
+  expect(current.nextCursor).toBe(ids[8]);
+  expect(current.items.every((m) => !m.reviewedAt)).toBe(true);
+  await web.setReviewed({ id: before, reviewed: false, version: 1 });
+  expect((await phone.reviewMail(undefined, filter)).nextCursor).toBe(before);
+  for (const invalid of [foreign.id, confirmed.id, randomUUID()]) {
+    expect(
+      (await web.webReviewPage({ filter, before: invalid })).items,
+    ).toEqual([]);
+    expect((await phone.reviewMail(invalid, filter)).items).toEqual([]);
+  }
+  expect(fake.send).toHaveBeenCalledTimes(sends);
+});
+
+it("preserves All and Undo after the last scheduled mail review leaves the filtered list", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const web = schedulingRouter.createCaller(ctx(owner));
+  const phone = await scheduledMailClient(owner);
+  const { id } = await db.scheduledEmail.create({
+    data: {
+      userId: owner,
+      status: "uncertain",
+      sendAt: new Date(),
+      draftPayload: { to: "bad", subject: {}, body: "private" },
+    },
+  });
+  await web.setReviewed({ id, reviewed: true, version: 0 });
+  const empty = { items: [], nextCursor: null };
+  expect(await web.webReviewPage({ filter: "needsReview" })).toEqual(empty);
+  expect(await phone.reviewMail(undefined, "needsReview")).toEqual(empty);
+  expect((await web.webReviewPage({})).items[0]).toMatchObject({
+    id,
+    subject: "",
+    to: [],
+    reviewVersion: 1,
+  });
+  expect((await phone.reviewMail()).items[0]?.reviewVersion).toBe(1);
+  await phone.setMailReview({ id, reviewed: false, version: 1 });
+  expect(
+    (await web.webReviewPage({ filter: "needsReview" })).items[0]?.id,
+  ).toBe(id);
+  await expect(
+    schedulingRouter.createCaller(ctx("")).webReviewPage({}),
+  ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  await expect(web.webReviewPage({ before: "" })).rejects.toThrow();
+  expect((await scheduledRow(id)).status).toBe("uncertain");
 });

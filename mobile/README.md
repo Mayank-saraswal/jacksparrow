@@ -21,7 +21,7 @@ Use the latest compatible Expo Go on the same network. Scan the QR code with Cam
 
 ## Review scheduled mail
 
-In Activity, tap **Review scheduled mail**. Only unconfirmed sends appear. Use Older and Newer to move through pages and Refresh to see recent changes. Compare the subject, scheduled time and first To address with Gmail Sent before sending another copy. A blank subject stays blank in the API and appears as “No subject” on screen.
+In Activity, tap **Review scheduled mail**. Only unconfirmed sends appear. Choose [Needs review](../docs/screens/expo-needs-review.png) to skip reviewed mail, including on older pages. Switch to **All** to find a reviewed item and undo the marker. Changing filters starts at the newest page. Use Older and Newer to move through pages and Refresh to see recent changes. Compare the subject, scheduled time and first To address with Gmail Sent before sending another copy. A blank subject stays blank in the API and appears as “No subject” on screen.
 
 The view works independently of the optional Profile alert. Details load on demand. Back and leaving the foreground close the view. Opening it never sends, cancels or marks anything read. Try the [offline example](../docs/screens/expo-mail-review.png) with no credentials. Connected use requires the matching server with `scheduling.reviewPage` and `scheduling.setReviewed`.
 

@@ -412,6 +412,21 @@ try {
     await capture("mail-review");
     await review.click();
     await page.getByText("Private travel notes").waitFor();
+    const needs = page.getByRole("button", {
+      name: "Needs review",
+      exact: true,
+    });
+    const all = page.getByRole("button", { name: "All", exact: true });
+    await page.getByRole("button", { name: "Older", exact: true }).click();
+    await page.getByText("Earlier travel notes").waitFor();
+    if (width > 600) await needs.press("Space");
+    else await needs.click();
+    await page.getByText("Private travel notes").waitFor();
+    assert.equal(await needs.getAttribute("aria-pressed"), "true");
+    assert.equal(
+      await page.getByRole("button", { name: "Newer", exact: true }).count(),
+      0,
+    );
     const mark = page.getByRole("button", { name: "Mark reviewed" });
     if (width > 600) await mark.press("Enter");
     else await mark.click();
@@ -420,6 +435,8 @@ try {
       version: 0,
       reviewed: true,
     });
+    await page.getByText(/Nothing needs review/).waitFor();
+    await all.click();
     await page.getByText(/^Reviewed /).waitFor();
     await page.getByText("Unconfirmed", { exact: true }).waitFor();
     await page.evaluate(() => document.fonts.ready);
@@ -437,14 +454,20 @@ try {
       version: 1,
       reviewed: false,
     });
+    await needs.click();
     await mark.waitFor();
+    await page
+      .getByRole("main")
+      .filter({ hasText: "Private travel notes" })
+      .last()
+      .screenshot({ path: dir + "/" + name + "-needs-review.png" });
     assert.equal(await page.getByRole("button", { name: "Retry" }).count(), 0);
     await page.goto("http://fixture.test/activity?mail-review");
     await page.getByRole("button", { name: "Mark read", exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.lastRead), ["alert"]);
     console.log(
       name,
-      "private scheduled email preference, mark read, review link, mark reviewed and undo passed",
+      "private scheduled email preference, mark read, review link, paging, Needs review filter, mark reviewed and undo passed",
     );
     console.log(
       name,

@@ -149,28 +149,41 @@ const nested = (path = []) =>
     get: (_, name) =>
       name === "useQuery"
         ? (input) => {
-            if (path.join(".") === "scheduling.list") {
+            if (path.join(".") === "scheduling.webReviewPage") {
               const version = React.useSyncExternalStore(
                 subscribeReview,
                 () => reviewVersion,
               );
+              const item = {
+                id: "held",
+                to: ["private@example.test"],
+                subject: "Private travel notes",
+                status: "uncertain",
+                error:
+                  "Check Gmail Sent and the connected account before rescheduling.",
+                reviewVersion: version,
+                reviewedAt: version % 2 ? new Date() : null,
+                sendAt: new Date().toISOString(),
+              };
+              const filtered = input.filter === "needsReview";
+              const older = input.before === "held";
+              const items = older
+                ? [
+                    {
+                      ...item,
+                      id: "earlier",
+                      subject: "Earlier travel notes",
+                      reviewedAt: new Date(),
+                    },
+                  ]
+                : filtered && item.reviewedAt
+                  ? []
+                  : [item];
               return {
-                data:
-                  input?.status === "uncertain"
-                    ? [
-                        {
-                          id: "held",
-                          to: ["private@example.test"],
-                          subject: "Private travel notes",
-                          status: "uncertain",
-                          error:
-                            "Check Gmail Sent and the connected account before rescheduling.",
-                          reviewVersion: version,
-                          reviewedAt: version % 2 ? new Date() : null,
-                          sendAt: new Date().toISOString(),
-                        },
-                      ]
-                    : [],
+                data: {
+                  items,
+                  nextCursor: !older && !filtered ? "held" : null,
+                },
               };
             }
             return { data: data[path.join(".")] };

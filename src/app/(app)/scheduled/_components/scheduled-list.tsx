@@ -23,14 +23,35 @@ export function ScheduledList({
 }) {
   const { toast } = useToast();
   const utils = api.useUtils();
-  const list = api.scheduling.list.useQuery(
-    reviewOnly ? { status: "uncertain" } : undefined,
+  const [filter, setFilter] = React.useState<"all" | "needsReview">("all");
+  const [trail, setTrail] = React.useState<string[]>([]);
+  const filters = React.useRef<HTMLDivElement>(null);
+  const before = trail.at(-1);
+  const outbox = api.scheduling.list.useQuery(undefined, {
+    enabled: !reviewOnly,
+  });
+  const reviews = api.scheduling.webReviewPage.useQuery(
+    { before, filter },
+    { enabled: reviewOnly },
   );
+  const list = reviewOnly ? reviews : outbox;
+  const rows = list.isError
+    ? []
+    : ((reviewOnly ? reviews.data?.items : outbox.data) ?? []);
+  const older = reviews.data?.nextCursor;
+  function move(next: string[]) {
+    setTrail(next);
+    filters.current?.scrollIntoView({ block: "nearest" });
+  }
 
   const review = api.scheduling.setReviewed.useMutation({
     // A response can be lost after committing. Read back the current marker
     // before offering another change, including when the version was stale.
-    onSettled: () => utils.scheduling.list.invalidate(),
+    onSettled: () =>
+      Promise.all([
+        utils.scheduling.list.invalidate(),
+        utils.scheduling.webReviewPage.invalidate(),
+      ]),
   });
   const cancel = api.scheduling.cancel.useMutation({
     onSuccess: () => {
@@ -48,34 +69,67 @@ export function ScheduledList({
     onError: (e) => toast({ title: "Couldn't retry", description: e.message }),
   });
 
-  if (list.isLoading) {
-    return (
-      <div className="space-y-2">
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-      </div>
-    );
-  }
-
-  if (list.isError)
-    return (
-      <button type="button" onClick={() => void list.refetch()}>
-        Couldn’t load scheduled mail. Retry
-      </button>
-    );
-  const rows = list.data ?? [];
-  if (rows.length === 0) {
-    return (
-      <p className="border-border text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm">
-        {reviewOnly
-          ? "No unconfirmed scheduled emails."
-          : "Nothing scheduled. Use “Send later” from the composer."}
-      </p>
-    );
-  }
-
   return (
     <div className="space-y-2">
+      {reviewOnly && (
+        <div
+          ref={filters}
+          role="group"
+          aria-label="Review status"
+          className="bg-muted mb-4 inline-grid grid-cols-2 gap-1 rounded-full p-1"
+        >
+          {(["all", "needsReview"] as const).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={filter === key}
+              disabled={review.isPending}
+              className={cn(
+                "focus-visible:ring-ring min-h-11 rounded-full px-4 text-sm focus-visible:ring-2 sm:min-h-9",
+                filter === key
+                  ? "bg-background text-foreground font-medium shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => {
+                if (filter === key) return;
+                setFilter(key);
+                setTrail([]);
+              }}
+            >
+              {key === "all" ? "All" : "Needs review"}
+            </button>
+          ))}
+        </div>
+      )}
+      {list.isLoading ? (
+        <div
+          role="status"
+          aria-label="Loading scheduled mail"
+          className="space-y-2"
+        >
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : list.isError ? (
+        <button type="button" onClick={() => void list.refetch()}>
+          Couldn’t load scheduled mail. Retry
+        </button>
+      ) : (
+        !rows.length && (
+          <p
+            role="status"
+            className="border-border text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm"
+          >
+            {!reviewOnly
+              ? "Nothing scheduled. Use “Send later” from the composer."
+              : before
+                ? "No older emails here. Go back to newer messages."
+                : filter === "needsReview"
+                  ? "Nothing needs review. Choose All to see reviewed emails."
+                  : "No unconfirmed scheduled emails."}
+          </p>
+        )
+      )}
       {rows.map((r) => (
         <div
           key={r.id}
@@ -198,6 +252,33 @@ export function ScheduledList({
           )}
         </div>
       ))}
+      {reviewOnly && (before ?? older) && (
+        <nav
+          aria-label="Email pages"
+          className="flex justify-between gap-2 pt-3"
+        >
+          {before && (
+            <Button
+              variant="outline"
+              className="min-h-11 rounded-full px-4"
+              disabled={review.isPending}
+              onClick={() => move(trail.slice(0, -1))}
+            >
+              Newer
+            </Button>
+          )}
+          {older && !list.isError && (
+            <Button
+              variant="outline"
+              className="ml-auto min-h-11 rounded-full px-4"
+              disabled={review.isPending}
+              onClick={() => move([...trail, older])}
+            >
+              Older
+            </Button>
+          )}
+        </nav>
+      )}
     </div>
   );
 }
