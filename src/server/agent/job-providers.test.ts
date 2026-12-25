@@ -128,6 +128,75 @@ it("ignores missing versus null Lever pay and identifies changes to optional det
   expect(next.message).not.toContain("Private");
 });
 
+function leverWatch() {
+  const id = "f059b275-9a09-4af6-ba5e-88490eaa518c";
+  const target = {
+    company: "Orbit",
+    jobId: id,
+    goal: "Watch",
+    link: "https://jobs.lever.co/Orbit/" + id,
+  };
+  let saved: ReturnType<typeof postingUpdate> | undefined;
+  return (allLocations: unknown, location = "Pune", text = "Designer") => {
+    saved = postingUpdate(
+      "lever",
+      { id, text, categories: { location, allLocations } },
+      { ...target, baseline: saved?.baseline },
+      saved?.jobFields,
+    );
+    return saved;
+  };
+}
+
+it("keeps the last complete Lever locations during partial responses without suppressing other changes", () => {
+  const check = leverWatch();
+  const first = check(["Pune", "Montréal"]);
+  expect(first.message).toBeNull();
+  expect(check(["Montre\u0301al", "Pune", "Pune"])).toEqual(first);
+  for (const incomplete of [
+    null,
+    [],
+    "Pune",
+    ["Goa"],
+    ["Pune", null],
+    ["Pune", " "],
+    ["Pune", "a".repeat(301)],
+    Array.from({ length: 251 }, () => "Pune"),
+  ])
+    expect(check(incomplete)).toEqual(first);
+  expect(check([], "Pune", "Lead").message).toContain("Updated title.");
+  expect(check(["Pune"], "Pune", "Lead").message).toContain(
+    "Updated location.",
+  );
+});
+
+it("reports location once alongside a title change and recognizes a new primary even if the set is unchanged", () => {
+  const check = leverWatch();
+  check(["Pune", "Goa"]);
+  const both = check(["Delhi", "Goa"], "Goa", "Lead");
+  expect(both.message).toContain("Updated title, location.");
+  expect(check(["Goa", "Delhi"], "Delhi", "Lead").message).toContain(
+    "Updated location.",
+  );
+  expect(check(undefined, "London", "Lead").message).toContain(
+    "Updated location.",
+  );
+  expect(check(["London"], "London", "Lead").message).toBeNull();
+});
+
+it("upgrades v1 Lever fields without inventing changes and repairs damaged location evidence silently", () => {
+  const check = leverWatch();
+  const old = check(undefined);
+  expect(old.jobFields).toMatch(/^v1:/);
+  const current = check(["Pune", "Goa"]);
+  expect(current.message).toBeNull();
+  expect(current.jobFields).toMatch(/^v2:/);
+  expect(current.baseline).toEqual(old.baseline);
+  current.jobFields = current.jobFields.slice(0, -1);
+  expect(check(["Pune"]).message).toBeNull();
+  expect(check(["Pune", "Delhi"]).message).toContain("Updated location.");
+});
+
 it("preserves SmartRecruiters baselines including missing optional fields", () => {
   const location = { city: "Goa" };
   const result = smartRecruitersUpdate(

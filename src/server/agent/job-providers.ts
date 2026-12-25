@@ -118,19 +118,25 @@ export function smartRecruitersUpdate(data: unknown, expected: Target) {
   });
 }
 
+function fingerprint(value: unknown) {
+  return createHash("sha256")
+    .update(JSON.stringify(value ?? null))
+    .digest("hex");
+}
+
 function compare<K extends string>(
   expected: Target,
   names: readonly K[],
   fields: Record<K, unknown>,
+  alsoChanged?: "location",
 ) {
   const previous = expected.baseline?.replace(/^missing:/, "").split(".");
   const changed: string[] = [];
   const baseline = names
     .map((label, index) => {
-      const digest = createHash("sha256")
-        .update(JSON.stringify(fields[label] ?? null))
-        .digest("hex");
-      if (previous && previous[index] !== digest) changed.push(label);
+      const digest = fingerprint(fields[label]);
+      if (previous && (previous[index] !== digest || label === alsoChanged))
+        changed.push(label);
       return digest;
     })
     .join(".");
@@ -222,6 +228,7 @@ const lever = z.object({
     location: z.string().max(300).optional(),
     commitment: z.string().max(300).optional(),
     team: z.string().max(300).optional(),
+    allLocations: z.unknown().optional(),
   }),
   descriptionPlain: z.string().max(500000).optional(),
   lists: z
@@ -239,42 +246,91 @@ const lever = z.object({
   workplaceType: z.string().optional(),
 });
 
+// Lever repeats the primary location in allLocations. Validate the optional
+// list separately so old whole-posting digests keep their original meaning.
+function leverLocationDigest(list: unknown, primary?: string) {
+  if (!primary || !Array.isArray(list) || list.length > 250) return;
+  const places = new Set<string>();
+  for (const value of list) {
+    if (typeof value !== "string" || value.length > 300 || !value.trim())
+      return;
+    places.add(value.trim().normalize("NFC"));
+  }
+  if (!places.has(primary.trim().normalize("NFC"))) return;
+  return fingerprint([...places].sort());
+}
+
+function postingSnapshot(
+  saved: unknown,
+  baseline: string | undefined,
+  names: readonly string[],
+) {
+  if (!baseline || typeof saved !== "string") return;
+  const parts = saved.split(":");
+  const [version, hash, fields, locations] = parts;
+  const digest = /^[0-9a-f]{64}$/;
+  if (hash !== baseline || !digest.test(hash) || !fields) return;
+  if (version === "v2") {
+    if (
+      names !== leverFields ||
+      parts.length !== 4 ||
+      !locations ||
+      !digest.test(locations)
+    )
+      return;
+  } else if (version !== "v1" || parts.length !== 3) return;
+  const values = fields.split(".");
+  if (values.length !== names.length || !values.every((d) => digest.test(d)))
+    return;
+  return { fields, values, locations };
+}
+
 function comparePosting<K extends string>(
   expected: Target,
-  item: { id: string | number },
+  item: z.infer<typeof greenhouse> | z.infer<typeof lever>,
   saved: unknown,
   names: readonly K[],
   fields: Record<K, unknown>,
+  locations?: string,
 ) {
   if (String(item.id) !== expected.jobId) throw Error("Wrong opening");
-  const hash = createHash("sha256").update(JSON.stringify(item)).digest("hex");
+  const hash = fingerprint(item);
   // Older workers may still update the whole digest. Only compare individual
   // fields when the snapshot belongs to that same posting revision.
-  const prefix = "v1:" + expected.baseline + ":";
-  const prior =
-    typeof saved === "string" && saved.startsWith(prefix)
-      ? saved.slice(prefix.length).split(".")
-      : undefined;
-  const valid =
-    prior?.length === names.length &&
-    prior.every((d) => /^[0-9a-f]{64}$/.test(d));
+  const prior = postingSnapshot(saved, expected.baseline, names);
+  const locationsChanged =
+    locations !== undefined &&
+    prior?.locations !== undefined &&
+    locations !== prior.locations;
   const detail = compare(
     {
       ...expected,
       goal: "Job · " + expected.goal,
-      baseline: valid ? prior.join(".") : undefined,
+      baseline: prior?.fields,
     },
     names,
     fields,
+    locationsChanged ? "location" : undefined,
   );
-  const changed = expected.baseline && expected.baseline !== hash;
+  // Missing or incomplete data is not a removal. A new primary resets the
+  // comparison if the provider did not supply a corresponding complete set.
+  let nextLocations = locations;
+  if (!nextLocations && prior?.locations) {
+    const index = names.findIndex((name) => name === "location");
+    if (prior.values[index] === detail.baseline.split(".")[index])
+      nextLocations = prior.locations;
+  }
+  const changed =
+    locationsChanged || (expected.baseline && expected.baseline !== hash);
   return {
     closed: false,
     baseline: hash,
-    jobFields: "v1:" + hash + ":" + detail.baseline,
+    jobFields: nextLocations
+      ? ["v2", hash, detail.baseline, nextLocations].join(":")
+      : ["v1", hash, detail.baseline].join(":"),
     message: !changed
       ? null
-      : valid
+      : prior
         ? detail.message
         : "Opening updated · " +
           expected.goal +
@@ -299,16 +355,24 @@ export function postingUpdate(
     });
   }
   const job = lever.parse(data);
-  return comparePosting(expected, job, saved, leverFields, {
-    title: job.text,
-    location: job.categories.location,
-    "employment type": job.categories.commitment,
-    team: job.categories.team,
-    description: job.descriptionPlain,
-    "additional details": job.lists,
-    "salary range": job.salaryRange,
-    workplace: job.workplaceType,
-  });
+  const { allLocations, ...categories } = job.categories;
+  return comparePosting(
+    expected,
+    { ...job, categories },
+    saved,
+    leverFields,
+    {
+      title: job.text,
+      location: categories.location,
+      "employment type": categories.commitment,
+      team: categories.team,
+      description: job.descriptionPlain,
+      "additional details": job.lists,
+      "salary range": job.salaryRange,
+      workplace: job.workplaceType,
+    },
+    leverLocationDigest(allLocations, categories.location),
+  );
 }
 
 // Enforce the cap on decoded bytes even if the server omits Content-Length.

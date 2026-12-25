@@ -170,6 +170,10 @@ The [job comparison code](../src/server/agent/job-providers.ts) shares ordered f
 
 Greenhouse and Lever retain the original whole-posting digest in `scope.baseline` for older workers. The same version-checked transaction saves `scope.jobFields`, a version tag, that digest and an ordered list of field digests. A missing, malformed or stale snapshot allows only a generic change if the whole digest changed. An unchanged posting initializes or repairs the snapshot silently. Neither digest field is returned by the task list. No posting text, extra provider read or database migration is needed.
 
+For [Lever global and EU](grok-bot-capabilities.md#lever-secondary-locations), the worker removes `allLocations` before computing the original digest. Version 2 of `jobFields` appends a digest of the sorted, distinct location names after trimming and Unicode NFC normalization. The primary remains a separate field. Either change counts once as “location”. Version 1 has no set to compare, so the first complete set initializes silently. An older worker can still compare the whole posting, but writing version 1 resets location tracking until another complete set arrives.
+
+The worker accepts up to 250 nonblank strings of at most 300 characters each, including the primary. If the list is absent, malformed, oversized or missing the primary, the worker still checks other fields. It retains the last complete set digest while the primary is unchanged and resets it when the primary changes without a complete list.
+
 ### Optional renewal total
 
 The [one-time request parser](../src/lib/brief-request.ts) separates a request for weekly renewal estimates from an exclusion and from the existing recurring morning brief command. For an explicit inclusion the [turn handler](../src/server/agent/runtime.ts) requires an authenticated personal web or Expo session without an attachment. It also checks the stored thread scope and rejects linked conversations. Gmail and Calendar require their own explicit selection. No preference, task, worker input or delivery grant records this choice.

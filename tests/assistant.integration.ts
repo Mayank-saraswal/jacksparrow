@@ -9519,3 +9519,60 @@ it.each(["lever.co", "eu.lever.co"])(
     );
   },
 );
+
+it.each(["lever.co", "eu.lever.co"])(
+  "tracks secondary locations on %s across missing data and reconnects without duplicate alerts",
+  async (region) => {
+    const id = randomUUID();
+    const link = "https://jobs." + region + "/Orbit/" + id;
+    const original = { id, text: "Designer", categories: { location: "Pune" } };
+    const { owner, check, account, task, provider, digest } =
+      await legacyPostingWatch(link, original);
+    const posting = (...allLocations: string[]) => ({
+      ...original,
+      categories: { location: "Pune", allLocations },
+    });
+    // Older workers only saw the primary location. The first complete set is a baseline.
+    expect((await check(original)).events).toHaveLength(0);
+    expect((await check(posting("Pune", "Delhi"))).events).toHaveLength(0);
+    expect(
+      (await check(posting(" Delhi ", "Pune", "Delhi"))).events,
+    ).toHaveLength(0);
+    expect((await check(original)).events).toHaveLength(0);
+    await db.$disconnect();
+
+    const added = await check(posting("Delhi", "Pune", "Bengaluru"));
+    expect(added.events).toHaveLength(1);
+    expect(added.events[0]?.message).toContain("Updated location.");
+    expect(added.scope).toMatchObject({ baseline: digest(original) });
+    expect((await check(posting("Pune", "Bengaluru", "Delhi"))).events).toEqual(
+      added.events,
+    );
+    const english = await (
+      await chat("Show me today's brief with job updates")
+    ).text();
+    expect(english).toContain("Updated · location");
+    expect(english).toContain(link);
+
+    // An incomplete list (no primary) must neither announce a removal nor replace evidence.
+    expect((await check(posting("Delhi"))).events).toEqual(added.events);
+    const removed = await check(posting("Pune", "Delhi"));
+    expect(removed.events).toHaveLength(2);
+    const phone = await personalClient(owner);
+    let hindi = "";
+    await phone.chat(
+      { text: "Aaj ka brief job updates ke saath dikhao" },
+      (s) => {
+        hindi = s;
+      },
+    );
+    expect(hindi).toContain("Job mein badlav · location");
+    expect(hindi.split(link)).toHaveLength(2);
+    const shown = (await account.list()).tasks.find((t) => t.id === task.id)!;
+    expect(shown.scope).not.toHaveProperty("jobFields");
+    expect(
+      JSON.stringify([english, hindi, removed.events, removed.scope, shown]),
+    ).not.toMatch(/Pune|Delhi|Bengaluru/);
+    expect(provider).toHaveBeenCalledTimes(8);
+  },
+);

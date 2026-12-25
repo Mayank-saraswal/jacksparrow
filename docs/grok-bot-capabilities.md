@@ -387,7 +387,20 @@ Ask **“Aaj ka brief job updates ke saath dikhao”** in personal chat. For exa
 * Greenhouse stayed silent on reordered JSON with an unchanged legacy digest. After a database reconnect, web chat identified location and description. An identical check added no second event. Neither the posting text nor the internal hashes appeared in the task list.
 * Lever global and EU each preserved one generic alert when the posting had already changed before the first field comparison. The next change named pay and workplace in Expo chat. A label imitating an update supplied no fields. Both brief reads together added zero provider calls.
 
-**Limits and next evaluation.** An old digest alone cannot identify individual changes. If it differs, the worker sends a generic alert and starts the next comparison from the new snapshot. A formatting edit to HTML can count as a content change. Evaluate Lever secondary locations next, including reordered and repeated locations that should stay silent.
+**Limits.** An old digest alone cannot identify individual changes. If it differs, the worker sends a generic alert and starts the next comparison from the new snapshot. A formatting edit to HTML can count as a content change.
+
+### Lever secondary locations
+
+If a posting still lists Pune as its primary location but adds Bengaluru, the watch now reports “Updated location.” Ask **“Aaj ka brief job updates ke saath dikhao”** to see “Job mein badlav · location” and a link to the posting. The link gives the current locations. The watch retains only hashes of the provider’s location data.
+
+**Public sources checked with Firecrawl on 25 December 2026.** The [Lever Postings API](https://github.com/lever/postings-api) documents global and EU endpoints and says the primary `categories.location` also appears in `categories.allLocations`. [Grok Bot’s morning brief](https://docs.grok.com/grok-bot/use-cases) illustrates highlighting changes. Hedwigs compares a set locally without a model call.
+
+**Local evidence.** Both [worker and chat tests](../tests/assistant.integration.ts) initially missed the addition. An initial fix required the optional list and failed five cases. After correcting that, 23 focused integration tests passed on fresh local PostgreSQL with synthetic providers, alongside 84 focused unit tests including [snapshot checks](../src/server/agent/job-providers.test.ts).
+
+* Across eight worker checks per region, adding and then removing one city produced exactly two alerts. Reordering, repeating a city, missing data and an identical check produced none. Each web and Expo brief used the saved result without another provider call, including after a database reconnect.
+* A title change survived an incomplete list. Simultaneous title and location changes named each field once. A new primary was detected even with the same set. A damaged location digest reinitialized silently when the old whole-posting digest still matched.
+
+**Limits and next evaluation.** Comparison starts with the first complete list containing the primary. Alerts identify the field only. Spelling and capitalization differences can still count as changes. Evaluate an opt-in alert for a requested city appearing or disappearing, including ambiguous city names, without inferring a preferred location from memory.
 
 ## Morning briefs and local deadlines
 
