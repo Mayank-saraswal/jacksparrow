@@ -269,6 +269,7 @@ A	src/server/agent/runtime.ts
 A	src/server/agent/summary-reminder.ts
 A	src/server/agent/time-choice.ts
 M	src/server/agent/tools.ts
+A	src/server/agent/upcoming-reminder.ts
 A	src/server/agent/workspace-readers.ts
 M	src/server/api/root.ts
 A	src/server/api/routers/assistant.ts

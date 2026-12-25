@@ -32,3 +32,25 @@ export type ReminderStatusRequest = NonNullable<
 >;
 
 export const reminderStatusPrefix = "Reminder status · ";
+
+// This is an account-wide read. A reference to "that reminder" stays
+// bound to the previous server reply instead.
+export function nextReminderRequest(text: string) {
+  const q = text
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]$/, "")
+    .replace(/[ \t]+/g, " ");
+  if (
+    /^(?:when(?:'s|’s| is)|what(?:'s|’s| is| time is)|(?:please )?show me) my next reminder$/.test(
+      q,
+    )
+  )
+    return { hinglish: false };
+  if (
+    /^(?:mera )?(?:next|agla) reminder (?:kab (?:hai|aayega|ayega)|kya hai|kitne baje hai|dikhao|batao)$/.test(
+      q,
+    )
+  )
+    return { hinglish: true };
+}

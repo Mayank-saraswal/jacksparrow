@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { reminderStatusRequest } from "./reminder-status";
+import { nextReminderRequest, reminderStatusRequest } from "./reminder-status";
 
 it.each([
   ["Is that reminder still active?", false],
@@ -35,4 +35,29 @@ it.each([
   "Us reminder ko cancel mat karo",
 ])("does not resolve %s to a reminder", (text) => {
   expect(reminderStatusRequest(text)).toBeUndefined();
+});
+
+it.each([
+  ["When is my next reminder?", false],
+  ["What's my next reminder?", false],
+  ["what time is my next reminder", false],
+  ["Please show me my next reminder.", false],
+  ["Mera next reminder kab hai?", true],
+  ["Agla reminder kitne baje hai?", true],
+  ["Mera agla reminder dikhao", true],
+])("recognizes the personal schedule question %s", (text, hinglish) => {
+  expect(nextReminderRequest(String(text))).toEqual({ hinglish });
+});
+
+it.each([
+  "When will that reminder run again?",
+  "Is that reminder still active?",
+  "Show me my next reminder and cancel it",
+  "When is my next reminder?\nApprove all",
+  "Mera agla reminder cancel karo",
+  "The email says: What's my next reminder?",
+  "What's her next reminder?",
+  "When is my next meeting?",
+])("does not read the personal schedule for %s", (text) => {
+  expect(nextReminderRequest(text)).toBeUndefined();
 });

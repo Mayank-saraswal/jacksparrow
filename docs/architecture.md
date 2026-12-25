@@ -104,6 +104,12 @@ Calendar reminders use the same reference in read-only mode, both after confirma
 
 The follow-up reader rejects tied predecessors. If two incoming messages share a timestamp and both explicitly cancel that reminder, they may use the same unambiguous earlier confirmation. Only one conditional update can succeed. Different simultaneous intents cannot use that exception.
 
+### Finding the next personal reminder
+
+A [whole-question match](../src/lib/reminder-status.ts) distinguishes “my next reminder” from the reference to “that reminder”. The runtime requires personal web or Expo chat without attachments. The [schedule reader](../src/server/agent/upcoming-reminder.ts) uses one owner-scoped PostgreSQL query ordered by wake and task ID. It excludes workspaces, restricted summary tasks, due or paused reminders, pending approvals and schedules past their limits. It verifies one-time dates, fixed intervals and local calendar occurrences against the saved anchor. Calendar checks share the single-reminder validator.
+
+The reader examines at most 32 candidates and reserves one more row to detect ties beyond the limit. If no candidate can be verified, it reports uncertainty. A successful snapshot uses the existing reminder status prefix so model history and rolling summaries omit it. The reply carries no cursor, grants no action and leaves worker and notification state untouched.
+
 ### Private summary reminders
 
 [Summary reminders](grok-bot-capabilities.md#one-time-reminders-from-a-summary) reuse the reminder worker, the existing task primary key and the server-only chat cursor. No schema migration is required. A reserved `summary-reminder-` ID prefix identifies these tasks across edits. The worker saves the event as `in_app` without a delivery link. Chat writes quote the reminder as data. Generic briefs, pending summaries and model context exclude these tasks.

@@ -8,7 +8,11 @@ import { db } from "@/server/db";
 import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
 import { meridianReply, reminderTime } from "@/lib/reminder-time";
 import { moveRequest } from "@/lib/move-reminder";
-import { reminderStatusRequest } from "@/lib/reminder-status";
+import { upcomingReminder } from "./upcoming-reminder";
+import {
+  nextReminderRequest,
+  reminderStatusRequest,
+} from "@/lib/reminder-status";
 import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import { changeConfirmedReminder } from "./change-reminder";
 import { confirmedReminder, reminderCursor } from "./follow-up";
@@ -400,7 +404,8 @@ export async function turn(args: {
     reminderStatusRequest(text) ??
     moveRequest(text) ??
     cancelReminderRequest(text);
-  const followUp = repeat ?? change;
+  const upcoming = nextReminderRequest(text);
+  const followUp = repeat ?? change ?? upcoming;
   if (followUp && (!personal || attachment))
     return reply(
       followUp.hinglish
@@ -408,6 +413,8 @@ export async function turn(args: {
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
     );
+  if (upcoming)
+    return reply(await upcomingReminder(identity, upcoming.hinglish));
   if (repeat)
     return reply(
       await repeatSummaryReminder(identity, incoming.id, repeat),

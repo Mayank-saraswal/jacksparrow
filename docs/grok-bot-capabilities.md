@@ -242,7 +242,24 @@ Ask **“Woh reminder agli baar kab aayega?”** or **“When will that reminder
 | Weekday edit and cancellation | Reported the revised time at GMT+5:30, then cancellation. Linked channels, another owner and a duplicate in a different conversation had no private reference. |
 | Stop conditions and retries | The final budgeted run showed the series had ended. A due check made no delivery claim. A synthetic retry one minute off schedule produced no invented alert time. |
 
-**Limits and next evaluation.** Use Automations to edit the series. Fixed-interval checks and unrelated chats cannot use this reference. Next, test a separate personal question, “When is my next reminder?”, across multiple schedules with paused, expired and due items excluded from future results.
+**Limits and next evaluation.** Use Automations to edit the series. Fixed-interval checks and unrelated chats cannot use this reference. For a fresh question across schedules, see [next personal reminder](#next-personal-reminder).
+
+## Next personal reminder
+
+Ask **“Mera next reminder kab hai?”** or **“When is my next reminder?”** from a personal web or Expo chat. A previous confirmation is unnecessary. The answer shows the earliest verified future time in the requesting timezone, its offset and up to three quoted labels. To change a schedule, use Automations.
+
+**Research on 25 December 2026.** Firecrawl retrieved [Grok Bot’s routine controls](https://docs.grok.com/grok-bot/skills-routines-and-automations) and [ChatGPT’s scheduled task list](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt). PostgreSQL documents [timezone-aware timestamps](https://www.postgresql.org/docs/current/datatype-datetime.html) and [unique ordering for limited results](https://www.postgresql.org/docs/current/queries-limit.html). The [Hedwigs implementation](../src/server/agent/upcoming-reminder.ts) ranks by instant and stable task ID. It validates calendar schedules in their saved zone before formatting the answer in the requesting zone.
+
+**Local evidence.** All five initial application scenarios failed before implementation. Six new [integration scenarios](../tests/assistant.integration.ts) passed in a focused run of 41 with local PostgreSQL and mock providers. The [language](../src/lib/reminder-status.test.ts) and [calendar](../src/lib/routine.test.ts) suites passed 44 tests together.
+
+| Scenario | Verified result |
+|---|---|
+| Web, then Expo after an edit and database reconnect | The earlier edited reminder took precedence. After the worker ran, the weekday reminder was next. No model or external notification calls. The fired alert remained unread. |
+| Equal times and different zones | A Kolkata schedule displayed at 7:30 AM GMT−5 in New York. The same three of four labels appeared after reconnect. Embedded instructions remained quoted data. |
+| Eligibility | Paused, canceled, due, unapproved, expired and exhausted schedules did not win. A four-hour interval was eligible. A retry one minute after an interval wake was unverified. |
+| Access and recovery | Other owners, workspaces and restricted summary follow-ups were excluded. Linked chats, organization sessions and attachments could not request the personal lookup. A database failure reported uncertainty separately from an empty schedule. |
+
+**Limits and next evaluation.** The bounded scan checks up to 32 candidates. Private summary follow-ups remain available in Activity and their original chat. The answer cannot authorize cancellation or rescheduling. Next, evaluate a personal “What reminders do I have tomorrow?” across local midnight and daylight-saving changes, including recurring reminders whose first upcoming alert is today.
 
 ## Morning briefs and local deadlines
 

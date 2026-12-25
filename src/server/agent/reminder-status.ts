@@ -65,6 +65,24 @@ function completed(delivery: string, hi: boolean) {
   }
 }
 
+// The worker also saves retry times in wakeAt. Both status views verify
+// the next local occurrence, respecting future starts chosen in Automations.
+export function matchesCalendarWake(
+  cadence: Parameters<typeof nextReminder>[0],
+  anchor: string,
+  timeZone: string,
+  wakeAt: Date,
+  now: number,
+) {
+  const slot = nextReminder(
+    cadence,
+    anchor,
+    timeZone,
+    new Date(Math.max(now, Date.parse(anchor) - 1)),
+  );
+  return +slot === +wakeAt;
+}
+
 function describe(task: Snapshot, hi: boolean) {
   const parsed = goalInput.shape.cadence.safeParse(task.cadence ?? undefined);
   if (!parsed.success) return;
@@ -111,17 +129,19 @@ function describe(task: Snapshot, hi: boolean) {
     timeStyle: "short",
   });
   if (cadence) {
-    // The worker also saves retry times in wakeAt. Verify the next local
-    // occurrence, respecting a future start chosen in Automations.
     const anchor = goalInput.shape.at.safeParse(task.anchor);
-    if (!anchor.success || !anchor.data) return;
-    const slot = nextReminder(
-      cadence,
-      anchor.data,
-      task.timeZone,
-      new Date(Math.max(now, Date.parse(anchor.data) - 1)),
-    );
-    if (+slot !== +task.wakeAt) return;
+    if (
+      !anchor.success ||
+      !anchor.data ||
+      !matchesCalendarWake(
+        cadence,
+        anchor.data,
+        task.timeZone,
+        task.wakeAt,
+        now,
+      )
+    )
+      return;
     const offset = new Intl.DateTimeFormat("en-US", {
       timeZone: task.timeZone,
       timeZoneName: "shortOffset",

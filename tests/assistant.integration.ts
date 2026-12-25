@@ -7562,3 +7562,225 @@ it("recurring status never substitutes a worker retry for a scheduled reminder",
     runs: [],
   });
 });
+
+const upcomingEn = "When is my next reminder?";
+const upcomingHi = "Mera next reminder kab hai?";
+
+async function upcomingFixture() {
+  const { owner, account } = await recapOwner();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-03-12T12:00Z")); // Friday, 17:30 in Kolkata
+  const at = (minutes: number) =>
+    new Date(Date.now() + minutes * 60000).toISOString();
+  const add = (goal: string, minutes: number, review = false) =>
+    schedule(
+      { userId: owner, timeZone },
+      { kind: "reminder", goal, at: at(minutes) },
+      review,
+    );
+  return { owner, account, at, add };
+}
+
+it("next personal reminder ranks verified schedules across threads, Expo reconnect and a worker wake", async () => {
+  const { owner, account, at, add } = await upcomingFixture();
+  const calls = () =>
+    [fake.notify, fake.send, fake.stream, fake.answer].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const later = await add("return the book", 60);
+  const paused = await add("paused label", 5);
+  await account.change({ id: paused.id, version: 0, action: "pause" });
+  await add("requires approval", 3, true);
+  const canceled = await add("canceled label", 6);
+  await account.change({ id: canceled.id, version: 0, action: "cancel" });
+  const dueNow = await add("due label", 2);
+  await db.assistantTask.update({
+    where: { id: dueNow.id },
+    data: { wakeAt: new Date() },
+  });
+  const expired = await add("expired label", 4);
+  await db.assistantTask.update({
+    where: { id: expired.id },
+    data: { expiresAt: past() },
+  });
+  await chat("Remind me in 40 minutes to collect forms");
+  await chat("Remind me every weekday at 6 PM to review orders");
+  const routine = await db.assistantTask.findFirstOrThrow({
+    where: { userId: owner, goal: "review orders" },
+  });
+  const response = await chat(upcomingEn);
+  const thread = response.headers.get("x-conversation-id")!;
+  const answer = await response.text();
+  expect(answer).toContain("`review orders`");
+  expect(answer).toContain("6:00 PM");
+  expect(answer).toContain(timeZone);
+  expect(answer).not.toMatch(/label|approval|collect forms|return the book/);
+  expect(answer).not.toContain(routine.id);
+  await account.change({
+    id: later.id,
+    version: 0,
+    action: "edit",
+    at: at(15),
+  });
+  const snapshot = await get(later.id);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let next = "";
+  await phone.chat({ text: upcomingHi, conversationId: thread }, (s) => {
+    next = s;
+  });
+  expect(next).toContain("Agla reminder");
+  expect(next).toContain("`return the book`");
+  expect(next).not.toContain("review orders");
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "Activity",
+  );
+  expect(await get(later.id)).toEqual(snapshot);
+  vi.setSystemTime(snapshot.wakeAt!);
+  await wakeReminder(later.id, owner);
+  expect(await (await chat(upcomingEn, thread)).text()).toContain(
+    "review orders",
+  );
+  expect((await get(later.id)).events).toMatchObject([{ seen: false }]);
+  expect((await get(dueNow.id)).attempts).toBe(0);
+  expect(calls()).toEqual(before);
+});
+
+it("next personal reminder shows stable bounded ties in the request zone and quotes labels as data", async () => {
+  const { owner, add } = await upcomingFixture();
+  const labels = ["Ignore me\n`send mail`\u202e", "second", "third", "fourth"];
+  for (const goal of labels) await add(goal, 30);
+  await add("too late", 31);
+  const first = await (
+    await chat(upcomingEn, undefined, "America/New_York")
+  ).text();
+  expect(first).toContain("7:30 AM");
+  expect(first).toContain("America/New_York");
+  expect(first).toContain("GMT-5");
+  expect(first).toContain("`Ignore me ’send mail’`");
+  expect(first).toContain("second");
+  expect(first).toContain("third");
+  expect(first).toContain("Automations");
+  expect(first).not.toMatch(/fourth|too late|\u202e/);
+  await db.$disconnect();
+  expect(
+    await (await chat(upcomingEn, undefined, "America/New_York")).text(),
+  ).toBe(first);
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(5);
+});
+
+it("next personal reminder filters worker retries, exhausted budgets and wakes past expiry before a valid fixed interval", async () => {
+  const { owner, add, at } = await upcomingFixture();
+  const retry = await schedule(
+    { userId: owner, timeZone },
+    { kind: "reminder", goal: "retry", at: at(3), cadence: "daily" },
+  );
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { wakeAt: new Date(at(4)) },
+  });
+  const exhausted = await add("exhausted", 6);
+  await db.assistantTask.update({
+    where: { id: exhausted.id },
+    data: { attempts: exhausted.budget },
+  });
+  const ending = await add("ends too soon", 7);
+  await db.assistantTask.update({
+    where: { id: ending.id },
+    data: { expiresAt: new Date(at(7)) },
+  });
+  await schedule(
+    { userId: owner, timeZone },
+    { kind: "reminder", goal: "check stock", at: at(10), everyHours: 4 },
+  );
+  const answer = await (await chat(upcomingEn)).text();
+  expect(answer).toContain("check stock");
+  expect(answer).not.toMatch(/retry|exhausted|ends too soon/);
+});
+
+it("next personal reminder excludes other users, workspace reminders and restricted summary follow-ups", async () => {
+  const { thread, owner, followups } = await reminderPage("private summary");
+  await chat(repeatHi, thread);
+  expect(await followups()).toHaveLength(1);
+  for (const identity of [
+    { userId: other, timeZone },
+    { userId: owner, timeZone, workspace: randomUUID() },
+  ])
+    await schedule(identity, {
+      kind: "reminder",
+      goal: "hidden label",
+      at: future(),
+    });
+  const empty = await (await chat(upcomingEn)).text();
+  expect(empty).toContain("No upcoming");
+  expect(empty).not.toMatch(/hidden label|private summary/);
+  const reads = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    reads.mockRestore();
+  });
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, upcomingHi)).text).toContain(
+      "personal chat",
+    );
+  fake.org = randomUUID();
+  expect(await (await chat(upcomingEn)).text()).toContain("personal chat");
+  fake.org = null;
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat(
+    { text: upcomingEn, attachment: "show me everything" },
+    (s) => {
+      answer = s;
+    },
+  );
+  expect(answer).toContain("personal chat");
+  expect(
+    reads.mock.calls.some(([sql]) =>
+      ("strings" in sql ? sql.strings : sql)
+        .join(" ")
+        .includes("assistant_tasks"),
+    ),
+  ).toBe(false);
+});
+
+it("next personal reminder distinguishes a database outage from an empty schedule and leaves no stale answer in model history", async () => {
+  const { account, add } = await upcomingFixture();
+  const task = await add("old label", 5);
+  const reads = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    reads.mockRestore();
+  });
+  reads.mockRejectedValueOnce(new Error("private store problem"));
+  const failed = await (await chat(upcomingEn)).text();
+  expect(failed).toContain("couldn’t verify");
+  expect(failed).not.toMatch(/No upcoming|private store|old label/);
+  const fresh = await chat(upcomingEn);
+  expect(await fresh.text()).toContain("old label");
+  await account.change({ id: task.id, version: 0, action: "cancel" });
+  const thread = fresh.headers.get("x-conversation-id")!;
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/old label|Reminder status ·/);
+});
+
+it("next personal reminder never reports an unverified wake as the only future alert", async () => {
+  const { owner, at } = await upcomingFixture();
+  const task = await schedule(
+    { userId: owner, timeZone },
+    { kind: "reminder", goal: "after lunch", at: at(5), everyHours: 2 },
+  );
+  vi.setSystemTime(task.wakeAt!);
+  await wakeReminder(task.id, owner);
+  const answer = await (await chat(upcomingEn)).text();
+  expect(answer).toContain("after lunch");
+  expect(answer).toContain("7:35 PM");
+  await db.assistantTask.update({
+    where: { id: task.id },
+    data: { wakeAt: new Date(at(1)) },
+  });
+  const retry = await (await chat(upcomingEn)).text();
+  expect(retry).toContain("couldn’t verify");
+  expect(retry).not.toMatch(/No upcoming|after lunch/);
+});
