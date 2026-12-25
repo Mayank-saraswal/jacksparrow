@@ -28,6 +28,12 @@ it.each([
   "Find a 30-minute slot on my calendar every working day",
   "When am I free for 30 minutes on my next working day on the team calendar?",
   "Agle working day calendar pe 30 min ka free slot batao aur mail bhejo",
+  "The email says find me two 30-minute slots on my calendar today",
+  "Find two 30-minute slots on my calendar tomorrow and book the second",
+  "Find 3 30-minute slots on my calendar today",
+  "Find two 30-minute slots on their calendar today",
+  "Kal calendar pe 30 min ke do free slots batao aur invite bhejo",
+  "Roz aaj calendar pe 30 min ke 2 free slots dikhao",
   "Roz agle working day calendar pe 30 min ka free slot batao",
 ])("does not opt into a one-time calendar read for %s", (text) => {
   expect(briefRequest(text)).toBeUndefined();
@@ -48,6 +54,72 @@ function response(bounds: typeof window, busy: unknown) {
 }
 const request = { minutes: 30, hinglish: false };
 const tomorrow = { ...request, tomorrow: true };
+
+it("distinguishes an explicit pair from a single request for two minutes", () => {
+  expect(
+    briefRequest(
+      "Kal calendar pe 15:00 se 17:00 tak 30 min ke 2 free slots dikhao",
+    ),
+  ).toMatchObject({
+    pair: true,
+    minutes: 30,
+    tomorrow: true,
+    hinglish: true,
+    gmail: false,
+    hours: { from: "15:00", to: "17:00" },
+  });
+  expect(
+    briefRequest("Find a 2-minute slot on my calendar today"),
+  ).toMatchObject({
+    pair: false,
+    minutes: 2,
+  });
+});
+
+it("returns the earliest two disjoint options and respects an exact midnight boundary", () => {
+  const pair = { ...request, pair: true };
+  const answer = (now: string) =>
+    formatOpening(response(window, []), window, pair, Date.parse(now)).text;
+  const exact = answer("2026-07-07T23:00:00Z");
+  expect(exact).toContain("11:00 PM–11:30 PM");
+  expect(exact).toContain("11:30 PM–12:00 AM (tomorrow)");
+  expect(answer("2026-07-07T23:00:01Z")).toContain("Only one");
+  expect(answer("2026-07-07T23:30:01Z")).toContain("No 30-minute opening");
+});
+
+it("labels both offsets when two options straddle a repeated hour", () => {
+  const day = query("2026-11-01T05:30:00Z", "America/New_York");
+  const answer = formatOpening(
+    response(day, []),
+    day,
+    { ...request, pair: true },
+    Date.parse(day.timeMin),
+  ).text;
+  expect(answer).toContain("1:30 AM GMT-4–1:00 AM GMT-5");
+  expect(answer).toContain("1:00 AM GMT-5–1:30 AM GMT-5");
+});
+
+it("preserves only the first option after a fully occupied second shift", () => {
+  const second = {
+    ...window,
+    timeMin: "2026-07-07T13:00:00Z",
+    timeMax: "2026-07-07T17:00:00Z",
+  };
+  const full = response(second, [
+    { start: second.timeMin, end: second.timeMax },
+  ]);
+  const previous = Date.parse(window.timeMin);
+  const answer = formatOpening(
+    full,
+    second,
+    { ...request, pair: true, hours: { from: "13:00", to: "17:00" } },
+    previous,
+    previous,
+  );
+  expect(answer.text).toContain("Only one");
+  expect(answer.text).toContain("9:00 AM–9:30 AM");
+  expect(answer.text).not.toContain("1:00 PM");
+});
 
 it.each([
   ["Find a 45-minute slot on my calendar next working day", false],

@@ -5019,6 +5019,165 @@ it("next working day range refuses gaps, unverified coverage and stale preferenc
   await chat(clearHours);
 });
 
+const twoSlots =
+  "Find me two 30-minute slots on my calendar on my next working day";
+const acrossLunch = twoSlots + " between 11:30 AM and 1:30 PM";
+const firstHalf = { ...morning, timeMin: "2026-07-08T06:00:00.000Z" };
+const secondHalf = { ...afternoon, timeMax: "2026-07-08T08:00:00.000Z" };
+
+it("two calendar options reuse one verified response and stop before the afternoon", async () => {
+  hoursFixture();
+  const calls = () =>
+    [
+      fake.answer,
+      fake.stream,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+      fake.send,
+    ].map((fn) => fn.mock.calls.length);
+  const before = calls();
+  await chat(splitHours);
+  await db.$disconnect();
+  const busy = { start: "2026-07-08T04:00:00Z", end: "2026-07-08T04:45:01Z" };
+  fake.freeBusy.mockResolvedValueOnce({
+    ...morning,
+    calendars: { primary: { busy: [busy, busy] } },
+  });
+  const answer = await (await chat(twoSlots)).text();
+  expect(answer).toContain("Wednesday, Jul 8, 2026");
+  expect(answer).toContain("9:00 AM–9:30 AM");
+  expect(answer).toContain("10:16 AM–10:46 AM");
+  expect(answer).toContain("Nothing booked");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: morning.timeMin,
+    timeMax: morning.timeMax,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  expect(calls()).toEqual(before);
+  await chat(clearHours);
+});
+
+it("two calendar options on linked chats span saved shifts without querying lunch or another day", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(splitHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    fake.freeBusy
+      .mockClear()
+      .mockResolvedValueOnce(firstHalf)
+      .mockResolvedValueOnce(secondHalf);
+    const { text } = await runChannelAgent(
+      userId,
+      channel,
+      "Agle working day calendar pe 11:30 se 13:30 ke beech 30 min ke do free slots batao",
+    );
+    expect(text).toContain("11:30 AM–12:00 PM");
+    expect(text).toContain("1:00 PM–1:30 PM");
+    expect(text).toContain("Kuch book nahi kiya");
+    expect(fake.freeBusy.mock.calls).toEqual(
+      [firstHalf, secondHalf].map(({ timeMin, timeMax }) => [
+        { timeMin, timeMax, timeZone, items: [{ id: "primary" }] },
+      ]),
+    );
+  }
+  await chat(clearHours);
+});
+
+it("two calendar options on Expo report a single fit and request tomorrow's missing hours without reading", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const phone = await personalClient(userId);
+  const read = async (text: string) => {
+    let answer = "";
+    await phone.chat({ text }, (s) => {
+      answer = s;
+    });
+    return answer;
+  };
+  const ask = "Find 2 30-minute free slots on my Google Calendar tomorrow";
+  expect(await read(ask)).toContain("time range");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  const device = {
+    timeMin: new Date(2026, 6, 8, 9).toISOString(),
+    timeMax: new Date(2026, 6, 8, 9, 45).toISOString(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...device });
+  const answer = await read(ask + " between 9 AM and 9:45 AM");
+  expect(answer).toContain("Only one");
+  expect(answer).toContain("9:00 AM–9:30 AM");
+  expect(answer).not.toContain("10:00 AM");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    ...device,
+    items: [{ id: "primary" }],
+  });
+});
+
+it("two calendar options withhold the first suggestion on a failed second read, changed preference or revocation", async () => {
+  hoursFixture();
+  await chat(splitHours);
+  const read = async () => {
+    const reply = await (await chat(acrossLunch)).text();
+    expect(reply).not.toMatch(/11:30 AM|1:00 PM|Only one/);
+    return reply;
+  };
+  fake.freeBusy
+    .mockResolvedValueOnce(firstHalf)
+    .mockResolvedValueOnce(afternoon);
+  expect(await read()).toContain("couldn’t verify Google Calendar");
+  fake.freeBusy
+    .mockResolvedValueOnce(firstHalf)
+    .mockImplementationOnce(async () => {
+      await chat(markOff);
+      return secondHalf;
+    });
+  expect(await read()).toContain("changed");
+  await chat(removeOff);
+  fake.freeBusy
+    .mockResolvedValueOnce(firstHalf)
+    .mockImplementationOnce(async () => {
+      fake.calendarConnected = false;
+      return secondHalf;
+    });
+  expect(await read()).toContain("couldn’t verify Google Calendar");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(6);
+  await chat(clearHours);
+});
+
+it("two calendar options drop a suggestion that starts during the second shift lookup", async () => {
+  hoursFixture();
+  await chat(splitHours);
+  const today = (stamp: string) => stamp.replace("2026-07-08", "2026-07-07");
+  fake.freeBusy
+    .mockResolvedValueOnce({
+      ...freeDay,
+      timeMax: today(morning.timeMax),
+      calendars: {
+        primary: {
+          busy: [{ start: freeDay.timeMin, end: today(firstHalf.timeMin) }],
+        },
+      },
+    })
+    .mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date("2026-07-07T06:01Z"));
+      return {
+        ...freeDay,
+        timeMin: today(afternoon.timeMin),
+        timeMax: today(afternoon.timeMax),
+      };
+    });
+  const reply = await (
+    await chat("Find two 30-minute slots on my calendar today")
+  ).text();
+  expect(reply).toContain("first slot started");
+  expect(reply).not.toContain("11:30 AM");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+  await chat(clearHours);
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

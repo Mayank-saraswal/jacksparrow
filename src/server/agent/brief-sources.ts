@@ -78,7 +78,12 @@ export async function briefSources(
 
   async function read(
     name: "calendarBrief" | "gmailBrief",
-    execute: () => Promise<{ text: string; guest?: string; found?: boolean }>,
+    execute: () => Promise<{
+      text: string;
+      guest?: string;
+      found?: boolean;
+      starts?: number[];
+    }>,
     pinnedCalendar = calendarKey,
   ) {
     const allowed = gateTools(
@@ -99,6 +104,7 @@ export async function briefSources(
         text: z.string(),
         guest: z.email().max(254).optional(),
         found: z.boolean().optional(),
+        starts: z.array(z.int()).min(1).max(2).optional(),
       })
       .safeParse(raw);
     return result.success
@@ -107,6 +113,7 @@ export async function briefSources(
           verified: false,
           guest: undefined,
           found: undefined,
+          starts: undefined,
           text: unavailable(
             name === "calendarBrief" ? "Google Calendar" : "Gmail",
           ),
@@ -179,9 +186,10 @@ export async function briefSources(
         : null;
     if (windows.length > 1 && !pin) return [unavailable("Google Calendar")];
 
-    // Read the second shift only after a verified miss on the same account.
-    // Keep raw busy times inside the gate and never query the intervening break.
+    // Only a verified suggestion can carry over to the next shift. Busy
+    // intervals stay inside the gate and the intervening break stays private.
     const midnight = +endOfLocalDay(now, timeZone);
+    let previousStart: number | undefined;
     for (const [index, window] of windows.entries()) {
       const result = await read(
         "calendarBrief",
@@ -192,7 +200,13 @@ export async function briefSources(
             ...window,
             items: [{ id: "primary" }],
           });
-          return formatOpening(raw, window, effective, Date.now());
+          return formatOpening(
+            raw,
+            window,
+            effective,
+            Date.now(),
+            previousStart,
+          );
         },
         pin,
       );
@@ -227,6 +241,19 @@ export async function briefSources(
               ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
               : "The local date changed during the check. Ask again for today or tomorrow.",
         ];
+      if (request.pair && result.found) {
+        if (!result.starts) return [unavailable("Google Calendar")];
+        if (result.starts[0]! < Date.now())
+          return [
+            request.hinglish
+              ? "Check karte waqt pehla slot shuru ho gaya. Dobara poochho."
+              : "The first slot started during the check. Please ask again.",
+          ];
+        if (result.starts.length === 1 && index < windows.length - 1) {
+          previousStart = result.starts[0];
+          continue;
+        }
+      }
       if (result.found || index === windows.length - 1)
         return [prefix + result.text];
     }

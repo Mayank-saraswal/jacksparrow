@@ -4,11 +4,15 @@ const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
 const between = `(?: between (?<from>${clock}) and (?<to>${clock}))?$`;
 const englishDay =
   "(?:(?<day>today|tomorrow)|(?<workday>(?:on )?(?:my |the )?next (?:working day|workday)))";
-const findSlot = new RegExp(
-  String.raw`^find (?:me )?a (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar ` +
-    englishDay +
-    between,
-);
+function findSlots(count: string, noun: string) {
+  return new RegExp(
+    String.raw`^find (?:me )?${count} (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?${noun} (?:on|in) my (?:google )?calendar ` +
+      englishDay +
+      between,
+  );
+}
+const findSlot = findSlots("a", "slot");
+const findPair = findSlots("(?<pair>two|2)", "slots");
 const whenFree = new RegExp(
   String.raw`^when am i free for (?<minutes>\d{1,4}) (?:minutes?|mins?) ` +
     englishDay +
@@ -19,7 +23,7 @@ const hindiSlot = new RegExp(
   "^(?:(?<day>aaj|kal)|(?<workday>(?:agle|next) (?:working day|workday)(?: pe| par)?|agle kaam ke din)) " +
     "(?:mere )?(?:google )?calendar (?:mein|me|pe|par) " +
     `(?:(?<from>${clock}) se (?<to>${clock}) (?:ke beech|tak) )?` +
-    String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu|rahunga|rahungi)|ka free slot (?:ba?tao|dikhao))$`,
+    String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu|rahunga|rahungi)|(?:ka free slot|ke (?<pair>do|2) (?:free )?slots?) (?:ba?tao|dikhao))$`,
 );
 
 export const watchBriefPrefix = "Watch updates · ";
@@ -37,12 +41,14 @@ export function briefRequest(text: string) {
     .replace(/[.!?]$/, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
-  const english = findSlot.exec(request) ?? whenFree.exec(request);
+  const english =
+    findSlot.exec(request) ?? findPair.exec(request) ?? whenFree.exec(request);
   const slot = (english ?? hindiSlot.exec(request))?.groups;
   if (slot)
     return {
       calendar: "availability",
       minutes: Number(slot.minutes),
+      pair: !!slot.pair,
       hinglish: !english,
       nextWorkingDay: !!slot.workday,
       tomorrow: slot.day === "tomorrow" || slot.day === "kal",

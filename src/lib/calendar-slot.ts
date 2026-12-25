@@ -95,6 +95,7 @@ type DayHours = Shift & { workdays?: readonly number[]; second?: Shift };
 type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
+  pair?: boolean;
   tomorrow?: boolean;
   workdayOffset?: number;
   dayOff?: string;
@@ -140,6 +141,7 @@ export function openingWindows(
   {
     minutes,
     hinglish,
+    pair,
     tomorrow,
     workdayOffset,
     hours: requested,
@@ -189,6 +191,12 @@ export function openingWindows(
       return hinglish
         ? "Pehle working hours save karo."
         : "Please save your working hours first.";
+    // A single request can summarize a clear day. For two concrete choices
+    // ask for bounds rather than picking two times at midnight.
+    if (pair && tomorrow)
+      return hinglish
+        ? "Kal ke dono slots kis time ke beech chahiye? Jaise 9 AM se 5 PM."
+        : "What time range should I check for both slots tomorrow? For example, 9 AM to 5 PM.";
     return [window(start, +endOfLocalDay(day, timeZone))];
   }
 
@@ -254,8 +262,17 @@ export function openingWindows(
 export function formatOpening(
   raw: unknown,
   window: CalendarWindow,
-  { minutes, hinglish, tomorrow, workdayOffset, hours, within }: OpeningRequest,
+  {
+    minutes,
+    hinglish,
+    tomorrow,
+    workdayOffset,
+    hours,
+    within,
+    pair,
+  }: OpeningRequest,
   now: number,
+  previousStart?: number,
 ) {
   const intervals = checkedBusyTimes(raw, window);
   const timeMin = Date.parse(window.timeMin),
@@ -263,17 +280,30 @@ export function formatOpening(
   if ((!tomorrow && !hours && now < timeMin) || now >= timeMax)
     throw Error("Calendar window changed");
 
-  // Use elapsed minutes and [start, end) intervals, even across clock changes.
-  // Moving only forward handles nested, overlapping and duplicated blocks.
+  // Keep at most one verified start from an earlier shift. Each choice
+  // consumes its full elapsed duration, including across clock changes.
   const length = minutes * minute;
-  let start = ceilMinute(Math.max(now, timeMin));
+  const starts: number[] = [];
+  if (previousStart !== undefined) {
+    if (!pair || previousStart + length > timeMin)
+      throw Error("Invalid earlier shift");
+    starts.push(previousStart);
+  }
+  const limit = pair ? 2 : 1;
+  let cursor = ceilMinute(Math.max(now, timeMin));
   let freeUntil = timeMax;
-  for (const busy of intervals.sort((a, b) => a.start - b.start)) {
-    if (start + length <= busy.start) {
-      freeUntil = Math.min(timeMax, Math.floor(busy.start / minute) * minute);
-      break;
+  intervals.sort((a, b) => a.start - b.start);
+  // The final gap ends at the query boundary. Never rewind the cursor for
+  // duplicates or nested busy periods.
+  for (let i = 0; i <= intervals.length; i++) {
+    const busy = intervals[i];
+    freeUntil = Math.min(timeMax, busy?.start ?? timeMax);
+    while (starts.length < limit && cursor + length <= freeUntil) {
+      starts.push(cursor);
+      cursor += length;
     }
-    start = Math.max(start, ceilMinute(busy.end));
+    if (!busy || starts.length === limit) break;
+    cursor = Math.max(cursor, ceilMinute(busy.end));
   }
   const { timeZone } = window;
   const displayDate = (at: number) =>
@@ -293,8 +323,8 @@ export function formatOpening(
   else if (tomorrow)
     label = (hinglish ? "Kal" : "Tomorrow") + " · " + displayDate(timeMin);
   const heading = `Primary Google Calendar · ${label} · ${timeZone}\n\n`;
-  const end = start + length;
-  if (end > timeMax) {
+  const start = starts[0];
+  if (start === undefined) {
     const when = within
       ? "in the requested part of your working hours"
       : hours && ("groups" in hours || hours.second)
@@ -326,18 +356,40 @@ export function formatOpening(
   const note = hinglish ? "\n\nKuch book nahi kiya." : "\n\nNothing booked.";
   // With no requested hours, show the full opening at the start of tomorrow
   // instead of suggesting midnight. Only include complete free minutes.
-  if (tomorrow && !hours && start === timeMin) {
-    const until = freeUntil < timeMax ? clock.format(freeUntil) : undefined;
+  if (!pair && tomorrow && !hours && start === timeMin) {
+    const until =
+      freeUntil < timeMax
+        ? clock.format(Math.floor(freeUntil / minute) * minute)
+        : undefined;
     const summary = hinglish
       ? `${until ? until + " tak" : "Poora din"} calendar free hai. ${minutes} min ka slot chun sakte ho.`
       : `Your calendar is clear ${until ? "until " + until : "all day"}. Choose any ${minutes}-minute slot in that time.`;
     return { found: true, text: heading + summary + note };
   }
-  let range = clock.format(start) + "–" + clock.format(end);
-  if (!hours && end === timeMax) {
+  const rangeFor = (at: number) => {
+    const end = at + length;
+    const range = clock.format(at) + "–" + clock.format(end);
+    if (hours || end !== timeMax) return range;
     const next = tomorrow ? displayDate(end) : hinglish ? "kal" : "tomorrow";
-    range += ` (${next})`;
+    return `${range} (${next})`;
+  };
+  if (pair) {
+    const title =
+      starts.length === 2
+        ? hinglish
+          ? `${minutes} min ke do free slots`
+          : `Two ${minutes}-minute openings`
+        : hinglish
+          ? `Sirf ek ${minutes} min ka free slot mila`
+          : `Only one ${minutes}-minute opening fits`;
+    const lines = starts.map((at) => "• " + rangeFor(at)).join("\n");
+    return {
+      found: true,
+      starts,
+      text: heading + title + "\n\n" + lines + note,
+    };
   }
+  const range = rangeFor(start);
   const suggestion = hinglish
     ? `Pehla ${minutes} min ka free slot · ${range}`
     : `First ${minutes}-minute opening · ${range}`;
