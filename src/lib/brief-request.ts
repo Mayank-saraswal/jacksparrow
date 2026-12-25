@@ -1,6 +1,28 @@
 // Keep both endpoints inside the full, anchored intent. Validate clock values
 // separately so ambiguous hours can be clarified before any connector call.
 const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
+const replyRanges = [
+  new RegExp("^between (" + clock + ") and (" + clock + ")$"),
+  new RegExp("^(?:from )?(" + clock + ") to (" + clock + ")$"),
+  new RegExp("^(" + clock + ") se (" + clock + ")(?: tak| ke beech)?$"),
+  new RegExp("^(" + clock + ") ?[–—-] ?(" + clock + ")$"),
+];
+
+// Syntax alone never grants a read. Keep arithmetic like "9-5" out of chat
+// continuations and leave endpoint validation to the calendar window parser.
+export function calendarRangeReply(text: string) {
+  const value = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]$/, "")
+    .replace(/[ \t]+/g, " ");
+  if (/^\d+ ?[–—-] ?\d+$/.test(value)) return;
+  for (const pattern of replyRanges) {
+    const match = pattern.exec(value);
+    if (match) return { from: match[1]!, to: match[2]! };
+  }
+}
+
 const between = `(?: between (?<from>${clock}) and (?<to>${clock}))?$`;
 const englishDay =
   "(?:(?<day>today|tomorrow)|(?<workday>(?:on )?(?:my |the )?next (?:working day|workday)))";

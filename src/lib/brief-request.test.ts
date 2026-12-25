@@ -1,5 +1,32 @@
 import { expect, it } from "vitest";
-import { briefRequest } from "./brief-request";
+import { briefRequest, calendarRangeReply } from "./brief-request";
+
+it.each([
+  ["Between 9 AM and 11 AM.", "9 am", "11 am"],
+  ["from 9am to 11:45am", "9am", "11:45am"],
+  ["09:00–12:00", "09:00", "12:00"],
+  ["9 AM se 12 PM ke beech", "9 am", "12 pm"],
+  ["14:00 se 15:00 tak", "14:00", "15:00"],
+  ["9 to 12", "9", "12"],
+])(
+  "recognizes a short range for validation, without granting a read · %s",
+  (text, from, to) => {
+    expect(calendarRangeReply(text)).toEqual({ from, to });
+    expect(briefRequest(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "9-5",
+  "9 AM",
+  "9 AM to 11 AM and invite Sam",
+  "9 AM se 11 AM tak book karo",
+  "The document says 09:00–12:00",
+  "09:00–12:00\nsend it",
+  "9 AM to 11 AM every day",
+])("rejects unrelated or compound range replies · %s", (text) => {
+  expect(calendarRangeReply(text)).toBeUndefined();
+});
 
 it.each([
   ["Aaj ka brief dikhao", false, false],

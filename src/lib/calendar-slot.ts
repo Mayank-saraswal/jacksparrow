@@ -148,7 +148,7 @@ export function openingWindows(
     within,
     dayOff,
   }: OpeningRequest,
-): CalendarWindow[] | string {
+): CalendarWindow[] | string | { askRange: string } {
   if (minutes < 5 || minutes > 240)
     return hinglish
       ? "Kitne minute chahiye? 5 se 240 minute tak batao."
@@ -194,9 +194,11 @@ export function openingWindows(
     // A single request can summarize a clear day. For two concrete choices
     // ask for bounds rather than picking two times at midnight.
     if (pair && tomorrow)
-      return hinglish
-        ? "Kal ke dono slots kis time ke beech chahiye? Jaise 9 AM se 5 PM."
-        : "What time range should I check for both slots tomorrow? For example, 9 AM to 5 PM.";
+      return {
+        askRange: hinglish
+          ? "Kal ke dono slots kis time ke beech chahiye? Isi chat mein 15 minute ke andar batao, jaise 9 AM se 5 PM."
+          : "What time range should I check for both slots tomorrow? Reply here within 15 minutes, for example 9 AM to 5 PM.",
+      };
     return [window(start, +endOfLocalDay(day, timeZone))];
   }
 

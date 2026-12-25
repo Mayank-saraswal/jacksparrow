@@ -56,6 +56,7 @@ export async function briefSources(
   { userId, workspace, timeZone }: Identity,
   now: Date,
   request: NonNullable<ReturnType<typeof briefRequest>>,
+  rangeAccount?: string,
 ) {
   if (!request.gmail && !request.calendar) return [];
   if (workspace)
@@ -129,7 +130,7 @@ export async function briefSources(
         : "Working hours changed or couldn’t be verified. Ask again or specify a time range.";
     // Only today and tomorrow allow a one-time override. A next-working-day
     // range narrows the saved schedule and must keep its post-read checks.
-    const override = request.hours && !request.nextWorkingDay;
+    const override = request.hours && !request.nextWorkingDay && !rangeAccount;
     const preferences = override
       ? null
       : await savedAvailability(userId).catch(() => undefined);
@@ -165,6 +166,8 @@ export async function briefSources(
       workdayOffset ?? (request.tomorrow ? 1 : 0),
     );
     const dayOff = preferences?.daysOff.includes(date) ? date : undefined;
+    // A short clarification can't override a newly saved shift or day off.
+    if (rangeAccount && (saved || dayOff)) return [changed];
     const effective = {
       ...request,
       hours: saved ?? request.hours,
@@ -180,10 +183,12 @@ export async function briefSources(
     // Ask only for busy intervals. A partial agenda cannot prove an opening.
     const windows = openingWindows(now, timeZone, effective);
     if (typeof windows === "string") return [prefix + windows];
+    if (!Array.isArray(windows)) return windows;
     const pin =
-      windows.length > 1
+      rangeAccount ??
+      (windows.length > 1
         ? await accountKey(userId, "googlecalendar").catch(() => null)
-        : null;
+        : null);
     if (windows.length > 1 && !pin) return [unavailable("Google Calendar")];
 
     // Only a verified suggestion can carry over to the next shift. Busy

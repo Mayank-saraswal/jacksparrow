@@ -18,7 +18,7 @@ import {
 } from "@/lib/reminder-status";
 import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import { changeConfirmedReminder } from "./change-reminder";
-import { confirmedReminder, reminderCursor } from "./follow-up";
+import { confirmedReminder, rangeTag, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, publicRepoFromUrl, parseJobRequest } from "@/lib/goal";
 import {
@@ -44,7 +44,8 @@ import {
   cityChoicesForBrief,
 } from "./city-choices";
 import { briefSources } from "./brief-sources";
-import { briefRequest } from "@/lib/brief-request";
+import { briefRequest, calendarRangeReply } from "@/lib/brief-request";
+import { answerCalendarRange, askCalendarRange } from "./calendar-range";
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
@@ -391,6 +392,14 @@ export async function turn(args: {
     !args.workspace &&
     !workspace &&
     !conversation.title.startsWith("channel:");
+  const calendarChat = personal
+    ? "personal"
+    : !args.workspace &&
+        !workspace &&
+        args.channelLinkId &&
+        (channel === "telegram" || channel === "whatsapp")
+      ? { channel, linkId: args.channelLinkId }
+      : undefined;
   const next =
     personal && existing && !attachment
       ? await summaryContinuation(identity, text)
@@ -404,11 +413,26 @@ export async function turn(args: {
   ) {
     const answer = prefix + (typeof result === "string" ? result : result.text);
     const cursor =
-      personal && !attachment && typeof result !== "string"
+      !attachment &&
+      typeof result !== "string" &&
+      (personal || (calendarChat && result.cursor.startsWith(rangeTag)))
         ? result.cursor
         : undefined;
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
+  }
+  const range = calendarRangeReply(text);
+  if (range) {
+    const result =
+      existing && calendarChat && !attachment
+        ? await answerCalendarRange(identity, calendarChat, incoming.id, range)
+        : undefined;
+    return reply(
+      result ??
+        (/\bse\b/i.test(text)
+          ? "Is time range mein kya karna hai? Din aur duration ke saath dobara batao."
+          : "What would you like me to do with that time range? Please include the day and duration."),
+    );
   }
   const repeat = summaryReminderRequest(text);
   const cityPick = cityChoiceRequest(text);
@@ -530,21 +554,36 @@ export async function turn(args: {
   }
   if (!attachment && todayBrief) {
     const now = new Date();
-    if (
+    const standalone =
       todayBrief.calendar === "meeting" ||
-      todayBrief.calendar === "availability"
-    )
-      return reply(
-        (await briefSources(identity, now, todayBrief)).join("\n\n"),
-      );
+      todayBrief.calendar === "availability";
     // A total replaces individual renewal alerts. A negative choice
     // excludes both, while a plain brief keeps its usual alert list.
-    const brief = await readBrief(
-      identity,
-      now,
-      estimate ? "todayWithoutRenewals" : "today",
-    );
-    if (!brief) return reply("I couldn’t verify access to that workspace.");
+    const brief = standalone
+      ? null
+      : await readBrief(
+          identity,
+          now,
+          estimate ? "todayWithoutRenewals" : "today",
+        );
+    if (!standalone && !brief)
+      return reply("I couldn’t verify access to that workspace.");
+    const sections = await briefSources(identity, now, todayBrief);
+    if (!Array.isArray(sections)) {
+      if (todayBrief.calendar !== "availability" || !calendarChat)
+        return reply(sections.askRange);
+      return reply(
+        await askCalendarRange(
+          identity,
+          calendarChat,
+          incoming.id,
+          now,
+          todayBrief,
+          sections.askRange,
+        ),
+      );
+    }
+    if (!brief) return reply(sections.join("\n\n"));
     const category = estimate ? "reminders" : "alerts";
     const summary = brief.body
       ? "Open reviews and today’s remaining " + category + "\n\n" + brief.body
@@ -553,7 +592,6 @@ export async function turn(args: {
         " today (" +
         timeZone +
         ").";
-    const sections = await briefSources(identity, now, todayBrief);
     if (watches || estimate?.include) {
       // Read after any slow connector work so a dismissal during a fetch is
       // respected. Both prefixes keep the entire snapshot out of later prompts.

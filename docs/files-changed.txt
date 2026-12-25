@@ -247,6 +247,7 @@ A	src/server/agent/binding.ts
 A	src/server/agent/brief-sources.ts
 A	src/server/agent/briefing.ts
 A	src/server/agent/calendar-conflict.ts
+A	src/server/agent/calendar-range.ts
 A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/change-reminder.ts
 A	src/server/agent/city-choices.ts

@@ -4,6 +4,7 @@ import type { Prisma } from "../../../generated/prisma";
 
 export const reminderTag = "reminder:v1:";
 export const cityChoiceTag = "city-choice:v1:";
+export const rangeTag = "calendar-range:v1:";
 
 // The existing assistant-only cursor distinguishes a reminder confirmation
 // from a summary page. Never infer identity from the reply text.
@@ -42,6 +43,7 @@ export async function previousReply(
   const rows = await client.$queryRaw<
     {
       cursor: string | null;
+      id: string;
       content: string;
       expired: boolean;
       earlier: boolean;
@@ -50,7 +52,7 @@ export async function previousReply(
     }[]
   >`
       SELECT CASE WHEN m.role = 'assistant' THEN m.summary_after_id END AS cursor, m.content,
-        m.role, m.created_at::text AS stamp,
+        m.id, m.role, m.created_at::text AS stamp,
         m.created_at <= CURRENT_TIMESTAMP - interval '15 minutes' AS expired,
         m.created_at < incoming.created_at AS earlier
       FROM chat_conversations c
@@ -70,5 +72,9 @@ export async function previousReply(
   const index = duplicate ? 1 : 0;
   const previous = rows[index];
   if (!previous?.earlier || previous.stamp === rows[index + 1]?.stamp) return;
-  return previous;
+  const request = rows[index + 1];
+  return {
+    ...previous,
+    requestId: request?.role === "user" ? request.id : undefined,
+  };
 }

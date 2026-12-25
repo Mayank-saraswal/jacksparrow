@@ -5178,6 +5178,199 @@ it("two calendar options drop a suggestion that starts during the second shift l
   await chat(clearHours);
 });
 
+const askPair = "Find two 30-minute slots on my calendar tomorrow";
+const shortRange = "9 AM to 12 PM";
+async function rangeQuestion() {
+  const response = await chat(askPair);
+  expect(await response.text()).toContain("time range");
+  return response.headers.get("x-conversation-id")!;
+}
+
+it("calendar range reply resumes once after reconnect using only the requested interval", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const calls = () =>
+    [fake.stream, fake.answer, fake.insertEvent, fake.calendar, fake.send].map(
+      (fn) => fn.mock.calls.length,
+    );
+  const before = calls();
+  const id = await rangeQuestion();
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  await db.$disconnect();
+  fake.freeBusy.mockResolvedValueOnce(morning);
+  const answer = await (await chat("Between 9 AM and 12 PM", id)).text();
+  expect(answer).toContain("9:00 AM–9:30 AM");
+  expect(answer).toContain("9:30 AM–10:00 AM");
+  expect(answer).toContain("Nothing booked");
+  await chat(shortRange, id);
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: morning.timeMin,
+    timeMax: morning.timeMax,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  expect(calls()).toEqual(before);
+});
+
+it("calendar range reply uses the Expo device zone and the original Hinglish duration", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const phone = await personalClient(userId);
+  let answer = "";
+  const update = (s: string) => {
+    answer = s;
+  };
+  const conversationId = await phone.chat(
+    { text: "Kal calendar pe 20 min ke do free slots batao" },
+    update,
+  );
+  expect(answer).toContain("kis time");
+  const bounds = {
+    timeMin: new Date(2026, 6, 8, 14).toISOString(),
+    timeMax: new Date(2026, 6, 8, 14, 40).toISOString(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...bounds });
+  await phone.chat({ text: "14:00 se 14:40 tak", conversationId }, update);
+  expect(answer).toContain("20 min ke do free slots");
+  expect(answer).toContain("2:20 PM–2:40 PM");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    ...bounds,
+    items: [{ id: "primary" }],
+  });
+});
+
+it("calendar range reply stays on the same Telegram or WhatsApp link", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(clearHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    const link = async () =>
+      db.channelLink.create({
+        data: { userId, channel, externalChatId: randomUUID() },
+      });
+    const a = await link(),
+      b = await link();
+    const say = async (text: string, id: string) =>
+      (await runChannelAgent(userId, channel, text, id)).text;
+    fake.freeBusy.mockClear().mockResolvedValueOnce(morning);
+    await say(askPair, a.id);
+    await say(shortRange, b.id);
+    await say(shortRange, a.id);
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    await say(askPair, a.id);
+    expect(await say("09:00–12:00", a.id)).toContain("Two 30-minute openings");
+    await say(askPair, a.id);
+    await db.channelLink.delete({ where: { id: a.id } });
+    await say(shortRange, a.id);
+    expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+    await db.channelLink.delete({ where: { id: b.id } });
+  }
+});
+
+it("calendar range reply refuses a stale, interrupted, foreign or changed context before reading", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  const interrupted = await rangeQuestion();
+  await chat(showHours, interrupted);
+  await chat(shortRange, interrupted);
+  await chat(shortRange, await rangeQuestion(), "UTC");
+  const thread = await rangeQuestion();
+  try {
+    fake.user = other;
+    expect((await chat(shortRange, thread)).status).toBe(404);
+    fake.user = userId;
+    fake.org = randomUUID();
+    await chat(shortRange, thread);
+  } finally {
+    fake.user = userId;
+    fake.org = null;
+  }
+  const revoked = await rangeQuestion();
+  fake.calendarConnected = false;
+  expect(await (await chat(shortRange, revoked)).text()).toContain(
+    "couldn’t verify Google Calendar",
+  );
+  fake.calendarConnected = true;
+  const day = await rangeQuestion();
+  await chat(markOff);
+  await chat(shortRange, day);
+  await chat(removeOff);
+  const expired = await rangeQuestion();
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  await chat(shortRange, expired);
+  vi.setSystemTime(new Date("2026-07-07T18:29Z"));
+  const midnight = await rangeQuestion();
+  vi.setSystemTime(new Date("2026-07-07T18:31Z"));
+  await chat(shortRange, midnight);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("calendar range reply clarifies AM and PM without extending the original deadline", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const id = await rangeQuestion();
+  expect(await (await chat("9 to 12", id)).text()).toContain("AM or PM");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  fake.freeBusy.mockResolvedValueOnce(morning);
+  expect(await (await chat(shortRange, id)).text()).toContain(
+    "Two 30-minute openings",
+  );
+
+  const expiring = await rangeQuestion();
+  vi.setSystemTime(Date.now() + 14 * 60_000);
+  expect(await (await chat("9 to 12", expiring)).text()).toContain("AM or PM");
+  vi.setSystemTime(Date.now() + 60_000);
+  await chat(shortRange, expiring);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+});
+
+it("calendar range reply ignores client history and attachments, hides its cursor and pins the account", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const id = await rangeQuestion();
+  const { chatRouter } = await import("@/server/api/routers/chat");
+  const history = await chatRouter
+    .createCaller(ctx(userId))
+    .getConversation({ conversationId: id });
+  expect(history.messages.some((m) => "summaryAfterId" in m)).toBe(false);
+  const prompt = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId: id, role: "assistant" },
+  });
+  expect(prompt.summaryAfterId).toMatch(/^calendar-range:/);
+  const submit = async (conversationId?: string, attachment?: string) =>
+    POST(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          conversationId,
+          attachment,
+          timeZone,
+          messages: [prompt, { role: "user", content: shortRange }],
+        }),
+      }),
+    );
+  expect((await submit()).status).toBe(200);
+  expect((await submit(id, "look up my calendar")).status).toBe(200);
+  await chat(shortRange, id);
+  const switched = await rangeQuestion();
+  const binding = await import("@/server/agent/binding");
+  const spy = vi
+    .spyOn(binding, "accountKey")
+    .mockResolvedValue("replacement account");
+  try {
+    expect(await (await chat(shortRange, switched)).text()).toContain(
+      "couldn’t verify Google Calendar",
+    );
+  } finally {
+    spy.mockRestore();
+  }
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);
