@@ -259,7 +259,24 @@ Ask **“Mera next reminder kab hai?”** or **“When is my next reminder?”**
 | Eligibility | Paused, canceled, due, unapproved, expired and exhausted schedules did not win. A four-hour interval was eligible. A retry one minute after an interval wake was unverified. |
 | Access and recovery | Other owners, workspaces and restricted summary follow-ups were excluded. Linked chats, organization sessions and attachments could not request the personal lookup. A database failure reported uncertainty separately from an empty schedule. |
 
-**Limits and next evaluation.** The bounded scan checks up to 32 candidates. Private summary follow-ups remain available in Activity and their original chat. The answer cannot authorize cancellation or rescheduling. Next, evaluate a personal “What reminders do I have tomorrow?” across local midnight and daylight-saving changes, including recurring reminders whose first upcoming alert is today.
+**Limits and next evaluation.** The bounded scan checks up to 32 candidates. Private summary follow-ups remain available in Activity and their original chat. The answer cannot authorize cancellation or rescheduling. See [tomorrow’s list](#tomorrows-personal-reminders) for the next-day evaluation.
+
+## Tomorrow's personal reminders
+
+Ask **“Kal mere kaun-kaun se reminders hain?”** or **“What reminders do I have tomorrow?”** from personal web or Expo chat. Hedwigs lists scheduled occurrences by time, including repeats that still have an alert today. The answer names the date and requesting timezone. On days with a clock change it includes the GMT offset for each time. A question about reminders missed yesterday still uses the unread recap.
+
+**Research on 25 December 2026.** Firecrawl retrieved [Grok Bot’s routine controls](https://docs.grok.com/grok-bot/skills-routines-and-automations) and [ChatGPT’s scheduled task list](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt). [PostgreSQL date and time guidance](https://www.postgresql.org/docs/current/functions-datetime.html) explains how one local day can differ from 24 elapsed hours. [RFC 5545 §3.3.10](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.10) skips recurrence instances at nonexistent local times. The [Hedwigs implementation](../src/server/agent/upcoming-reminder.ts) reuses the worker’s calendar rules and the existing private chat policy.
+
+**Local verification.** Five initial [application tests](../tests/assistant.integration.ts) failed before implementation. Another test caught a false empty list when the worker was verifying an earlier run. After the fix, eight new cases passed in a focused suite of 37 with fresh PostgreSQL and mocked providers. The [language tests](../src/lib/reminder-status.test.ts), unread recap, calendar and recurrence suites passed 93 tests together.
+
+| Scenario | Observed result |
+|---|---|
+| Kolkata midnight and Friday evening | Included the start of Saturday and its last minute, excluded Sunday midnight and a weekday-only routine. The preview stayed identical after reconnect and Friday’s worker wake. |
+| New York clock changes | A missing 2:30 AM was skipped on the 23-hour day. The 25-hour day showed two hourly alerts at 1:30 AM with distinct offsets and one daily alert at that hour. |
+| Schedule state | Pause, cancellation, pending approval, expiry and remaining attempts constrained the list. An in-flight run or retry produced uncertainty. Database failure and an empty day had different answers. |
+| Scope and side effects | Expo showed the owner’s reminder. Linked chats, other accounts, workspaces, attachments and private summary follow-ups stayed out. Quoted text and a later cancellation request could not change a listed task. |
+
+**Limits and next evaluation.** This is a read-only forecast. Subsequent edits or worker delays can change actual delivery. The reader inspects up to 32 schedules and displays up to six occurrences. Next, evaluate “Which reminders are left today?” separately from missed alerts and overdue checks, including the final minute before midnight.
 
 ## Morning briefs and local deadlines
 

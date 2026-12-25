@@ -54,3 +54,28 @@ export function nextReminderRequest(text: string) {
   )
     return { hinglish: true };
 }
+
+// "Kal" means tomorrow here. Explicitly missed reminders go to recapRequest.
+export function tomorrowReminderRequest(text: string) {
+  const q = text
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]$/, "")
+    .replace(/[ \t]+/g, " ");
+  if (
+    /^(?:what|which) reminders (?:do i have|have i got|are scheduled) (?:for )?tomorrow$/.test(
+      q,
+    ) ||
+    /^(?:please )?(?:show|list)(?: me)? (?:my )?(?:reminders (?:for )?tomorrow|tomorrow['’]s reminders)$/.test(
+      q,
+    )
+  )
+    return { hinglish: false };
+  if (
+    /^(?:kal (?:mere )?|mere kal |kal ke )(?:kaun(?:[- ]kaun)? ?se |kya kya )?reminders? (?:hai|hain|hen|aayenge)$/.test(
+      q,
+    ) ||
+    /^(?:mere )?kal ke (?:mere )?reminders? (?:dikhao|batao)$/.test(q)
+  )
+    return { hinglish: true };
+}

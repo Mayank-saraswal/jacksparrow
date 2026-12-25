@@ -110,6 +110,12 @@ A [whole-question match](../src/lib/reminder-status.ts) distinguishes “my next
 
 The reader examines at most 32 candidates and reserves one more row to detect ties beyond the limit. If no candidate can be verified, it reports uncertainty. A successful snapshot uses the existing reminder status prefix so model history and rolling summaries omit it. The reply carries no cursor, grants no action and leaves worker and notification state untouched.
 
+### Tomorrow’s personal reminders
+
+The [reminder reader](../src/server/agent/upcoming-reminder.ts) uses two successive [local day boundaries](../src/lib/calendar-brief.ts) in the requesting timezone. Its owner-scoped query excludes one-time reminders outside that range but keeps repeating schedules with a wake earlier today. For each verified schedule it advances the saved wake in memory, counting intervening attempts and stopping at expiry, the attempt limit or the end of the requested day. Calendar routines use the worker’s recurrence helper in the schedule’s own zone. Fixed intervals advance in elapsed hours.
+
+The preview examines up to 32 schedules. It sorts by instant and shows six entries. In-flight repeats, unverified wakes or an incomplete scan produce an explicit warning. Labels use the existing quoted Activity format. As with the next-reminder question, this read grants no permission to change a task and never dispatches work.
+
 ### Private summary reminders
 
 [Summary reminders](grok-bot-capabilities.md#one-time-reminders-from-a-summary) reuse the reminder worker, the existing task primary key and the server-only chat cursor. No schema migration is required. A reserved `summary-reminder-` ID prefix identifies these tasks across edits. The worker saves the event as `in_app` without a delivery link. Chat writes quote the reminder as data. Generic briefs, pending summaries and model context exclude these tasks.
