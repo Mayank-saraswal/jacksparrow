@@ -4242,6 +4242,160 @@ it("custom working hours stop before the second shift when a day edit removes th
   await chat(clearHours);
 });
 
+const shortFriday = "09:00–17:00 Mon–Thu / 09:00–13:00 Fri";
+
+it("per-day working hours narrow Friday after reconnect and skip the weekend across personal channels", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  const calls = () =>
+    [
+      fake.stream,
+      fake.answer,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+      fake.send,
+    ].map((fn) => fn.mock.calls.length);
+  const before = calls();
+  let reply = "";
+  const phone = await personalClient(userId);
+  await phone.chat(
+    {
+      text: "Mere working hours Somvar se Guruvaar 9 AM se 5 PM tak aur Shukravar 9 AM se 1 PM tak set karo",
+    },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain(shortFriday);
+  await db.$disconnect();
+  expect(await (await chat(showHours)).text()).toContain(shortFriday);
+  expect(await (await chat(tomorrowSlot)).text()).toContain("9:00 AM–9:30 AM");
+  expect(fake.freeBusy).toHaveBeenCalledWith({
+    timeMin: savedDay.timeMin,
+    timeMax: savedDay.timeMax,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  // The same instant is Thursday in Kolkata and Wednesday in Los Angeles.
+  vi.setSystemTime(new Date("2026-07-09T01:00Z"));
+  const friday = {
+    timeMin: "2026-07-10T03:30:00.000Z",
+    timeMax: "2026-07-10T07:30:00.000Z",
+  };
+  const thursday = {
+    timeMin: "2026-07-09T16:00:00.000Z",
+    timeMax: "2026-07-10T00:00:00.000Z",
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...thursday });
+  expect(
+    await (await chat(tomorrowSlot, undefined, "America/Los_Angeles")).text(),
+  ).toContain("9:00 AM–9:30 AM");
+  expect(fake.freeBusy).toHaveBeenLastCalledWith({
+    ...thursday,
+    timeZone: "America/Los_Angeles",
+    items: [{ id: "primary" }],
+  });
+  for (const channel of ["telegram", "whatsapp"]) {
+    fake.freeBusy.mockResolvedValueOnce({
+      ...freeDay,
+      ...friday,
+      calendars: {
+        primary: {
+          busy: [{ start: friday.timeMin, end: "2026-07-10T07:15:00Z" }],
+        },
+      },
+    });
+    const answer = await runChannelAgent(
+      userId,
+      channel,
+      "Kal calendar pe 30 min ka free slot batao",
+    );
+    expect(answer.text).toContain("nahi mila");
+    expect(fake.freeBusy).toHaveBeenLastCalledWith({
+      ...friday,
+      timeZone,
+      items: [{ id: "primary" }],
+    });
+  }
+  vi.setSystemTime(new Date("2026-07-10T08:00Z"));
+  expect(await (await chat(slotPrompt)).text()).toContain("passed");
+  expect(await (await chat(tomorrowSlot)).text()).toContain("Saturday");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(4);
+  const override = {
+    timeMin: "2026-07-10T09:30:00.000Z",
+    timeMax: "2026-07-10T10:30:00.000Z",
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...override });
+  expect(
+    await (await chat(slotPrompt + " between 3 PM and 4 PM")).text(),
+  ).toContain("3:00 PM–3:30 PM");
+  expect(await (await chat(slotPrompt)).text()).toContain("passed");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(5);
+  expect(calls()).toEqual(before);
+  await chat(clearHours);
+});
+
+it("per-day working hours edit only a saved day and reject ambiguous or overlapping replacements", async () => {
+  hoursFixture();
+  const change = "Set my Friday working hours to 9 AM to 1 PM";
+  await chat(clearHours);
+  expect(await (await chat(change)).text()).toContain("full");
+  await chat(saveHours + " on weekdays");
+  expect(await (await chat(change)).text()).toContain(shortFriday);
+  expect(
+    await (
+      await chat("Mere Saturday ke working hours 9 AM se 1 PM set karo")
+    ).text(),
+  ).toContain("poora");
+  expect(await (await chat(saveHours)).text()).toContain("day");
+  await chat(
+    "Set my working hours to Mon–Fri 09:00–17:00 and Friday 09:00–13:00",
+  );
+  const row = (await api.memories()).find((m) => m.scope === "calendar-hours")!;
+  const edit = (text: string) =>
+    api.remember({ id: row.id, kind: "preference", text });
+  await expect(edit("10:00–17:00")).rejects.toThrow();
+  await expect(
+    edit("Tue–Sat 09:00–17:00 / Mon, Wed 09:00–13:00"),
+  ).rejects.toThrow();
+  expect(await (await chat(showHours)).text()).toContain(shortFriday);
+  expect(
+    await (
+      await chat("Mere Shukravar ke working hours 10 AM se 2 PM set karo")
+    ).text(),
+  ).toContain("09:00–17:00 Mon–Thu / 10:00–14:00 Fri");
+  expect((await edit("09:00–17:00 Mon–Thu / 11:00–14:00 Fri")).text).toBe(
+    "Working hours 09:00–17:00 Mon–Thu / 11:00–14:00 Fri",
+  );
+  expect(await (await chat(saveHours + " on weekdays")).text()).toContain(
+    "09:00–17:00 Mon–Fri",
+  );
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  await chat(clearHours);
+});
+
+it("per-day working hours discard stale split shifts after a single-day correction", async () => {
+  hoursFixture();
+  const schedule =
+    "Set my working hours to Monday and Friday 10 AM to 4 PM, Tuesday to Thursday 9 AM to 12 PM and 1 PM to 5 PM";
+  expect(await (await chat(schedule)).text()).toContain(
+    "09:00–12:00, 13:00–17:00 Tue–Thu",
+  );
+  fake.freeBusy
+    .mockResolvedValueOnce(shortMorning)
+    .mockResolvedValueOnce(afternoon);
+  expect(await (await chat(tomorrowSlot)).text()).toContain("1:00 PM–1:30 PM");
+  fake.freeBusy.mockImplementationOnce(async () => {
+    await chat("Set my Wednesday working hours to 9 AM to 12 PM");
+    return shortMorning;
+  });
+  expect(await (await chat(tomorrowSlot)).text()).toContain("changed");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+  expect(await (await chat(showHours)).text()).toContain("09:00–12:00 Wed");
+  await chat(clearHours);
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

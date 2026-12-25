@@ -340,9 +340,13 @@ export const assistantRouter = createTRPCRouter({
             throw Error(
               "Use hours like 09:00–17:00 Mon–Fri or 09:00–17:00 daily.",
             );
+          const updated = withSavedDays(hours, current.text);
+          if (!updated)
+            throw Error(
+              "Include each day's hours, like Mon–Thu 09:00–17:00 and Fri 09:00–13:00.",
+            );
           data.kind = "preference";
-          data.text =
-            "Working hours " + withSavedDays(hours, current.text).label;
+          data.text = "Working hours " + updated.label;
         }
         return ctx.db.assistantMemory.update({
           where: {

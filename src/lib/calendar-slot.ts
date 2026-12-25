@@ -91,11 +91,12 @@ export function checkedBusyTimes(raw: unknown, window: CalendarWindow) {
 }
 
 type Shift = { from: string; to: string };
+type DayHours = Shift & { workdays?: readonly number[]; second?: Shift };
 type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
   tomorrow?: boolean;
-  hours?: Shift & { workdays?: readonly number[]; second?: Shift };
+  hours?: DayHours | { groups: DayHours[] };
 };
 
 // This key represents a civil date, never the instant of local midnight.
@@ -107,7 +108,7 @@ function dateKey(at: Date, timeZone: string, days = 0) {
 export function openingWindows(
   now: Date,
   timeZone: string,
-  { minutes, hinglish, tomorrow, hours }: OpeningRequest,
+  { minutes, hinglish, tomorrow, hours: requested }: OpeningRequest,
 ): CalendarWindow[] | string {
   if (minutes < 5 || minutes > 240)
     return hinglish
@@ -123,7 +124,12 @@ export function openingWindows(
   // dateKey already represents the requested local date, even when the
   // corresponding UTC instant falls on a different day of the week.
   const weekday = new Date(date).getUTCDay();
-  if (hours?.workdays && !hours.workdays.includes(weekday)) {
+  const hours =
+    requested &&
+    ("groups" in requested ? requested.groups : [requested]).find(
+      (g) => !g.workdays || g.workdays.includes(weekday),
+    );
+  if (requested && !hours) {
     const name = dayNames[weekday]!;
     return hinglish
       ? `${name} ko working hours nahi hain. Calendar check nahi kiya. Sirf is baar ke liye time range ke saath dobara poochho.`
@@ -214,13 +220,14 @@ export function formatOpening(
   const heading = `Primary Google Calendar · ${label} · ${timeZone}\n\n`;
   const end = start + length;
   if (end > timeMax) {
-    const when = hours?.second
-      ? "during your working hours"
-      : hours
-        ? "in that window"
-        : tomorrow
-          ? "tomorrow"
-          : "left today";
+    const when =
+      hours && ("groups" in hours || hours.second)
+        ? "during your working hours"
+        : hours
+          ? "in that window"
+          : tomorrow
+            ? "tomorrow"
+            : "left today";
     const kab = hours
       ? "is beech nahi mila"
       : tomorrow
