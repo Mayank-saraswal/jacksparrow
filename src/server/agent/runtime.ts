@@ -6,7 +6,10 @@ import { registry } from "./policy";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { db } from "@/server/db";
 import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
-import { reminderTime } from "@/lib/reminder-time";
+import { meridianReply, reminderTime } from "@/lib/reminder-time";
+import { moveRequest } from "@/lib/move-reminder";
+import { moveReminder } from "./move-reminder";
+import { confirmedReminder } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, publicRepoFromUrl, parseJobRequest } from "@/lib/goal";
 import {
@@ -378,23 +381,37 @@ export async function turn(args: {
   const incoming = await db.chatMessage.create({
     data: { conversationId, role: "user", content: text },
   });
-  async function reply(answer: string, summaryAfterId?: string) {
-    await saveAnswer(identity, answer, summaryAfterId);
+  async function reply(
+    result: string | { text: string; cursor: string },
+    prefix = "",
+  ) {
+    const answer = prefix + (typeof result === "string" ? result : result.text);
+    const cursor =
+      personal && !attachment && typeof result !== "string"
+        ? result.cursor
+        : undefined;
+    await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
   }
   const repeat = summaryReminderRequest(text);
-  if (repeat) {
-    if (!personal || attachment)
-      return reply(
-        quietPrefix +
-          (repeat.hinglish
-            ? "Bina attachment ke Hedwigs mein personal chat kholo."
-            : "Use a personal chat in Hedwigs without an attachment."),
-      );
+  const move = moveRequest(text);
+  const followUp = repeat ?? move;
+  if (followUp && (!personal || attachment))
     return reply(
-      quietPrefix +
-        (await repeatSummaryReminder(identity, incoming.id, repeat)),
+      followUp.hinglish
+        ? "Bina attachment ke Hedwigs mein personal chat kholo."
+        : "Use a personal chat in Hedwigs without an attachment.",
+      repeat ? quietPrefix : "",
     );
+  if (repeat)
+    return reply(
+      await repeatSummaryReminder(identity, incoming.id, repeat),
+      quietPrefix,
+    );
+  const choice = meridianReply(text);
+  if (personal && !attachment && (move || choice)) {
+    const moved = await moveReminder(identity, incoming.id, move, choice);
+    if (moved) return reply(moved);
   }
   if (existing && !attachment) {
     const resolution =
@@ -418,9 +435,7 @@ export async function turn(args: {
         );
       if (check.action === "details") {
         const page = await latestSummary(identity, check, next);
-        return typeof page === "string"
-          ? reply(quietPrefix + page)
-          : reply(quietPrefix + page.text, page.cursor);
+        return reply(page, quietPrefix);
       }
       return reply(await quietHours(identity, check, prefs));
     }
@@ -578,12 +593,12 @@ export async function turn(args: {
       timed.at.getTime() >= Date.now() + 366 * 86400000
     )
       return reply("What future time within the next year should I use?");
-    await schedule(identity, {
+    const task = await schedule(identity, {
       kind: "reminder",
       goal: timed.goal,
       at: timed.at.toISOString(),
     });
-    return reply(confirmation(timed.at, timeZone));
+    return reply(confirmedReminder(confirmation(timed.at, timeZone), task));
   }
   if (!attachment && /^remind me tomorrow morning at\b/i.test(text))
     return reply(
@@ -621,12 +636,12 @@ export async function turn(args: {
       return reply("What future time within the next year should I use?");
     if (reminder[3]?.length && reminder[3].length > 300)
       return reply("What short label should I use for this reminder?");
-    await schedule(identity, {
+    const task = await schedule(identity, {
       kind: "reminder",
       goal: (reminder[3] ?? "Your reminder").slice(0, 300),
       at: at.toISOString(),
     });
-    return reply(confirmation(at, timeZone));
+    return reply(confirmedReminder(confirmation(at, timeZone), task));
   }
   const remember = rememberCommand.exec(text);
   if (remember && !attachment) {

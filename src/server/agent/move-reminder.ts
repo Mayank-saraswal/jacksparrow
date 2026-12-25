@@ -1,0 +1,168 @@
+import "server-only";
+import { z } from "zod";
+import { moveTime, type MoveRequest } from "@/lib/move-reminder";
+import { db } from "@/server/db";
+import { previousReply, reminderTag } from "./follow-up";
+import type { Identity } from "./goals";
+import { quietPrefix, summaryReminderPrefix } from "./quiet-hours";
+
+const binding = z.object({
+  id: z.string().min(1),
+  version: z.number().int().nonnegative(),
+  until: z.number().int(),
+  options: z
+    .object({
+      am: z.string().datetime(),
+      pm: z.string().datetime(),
+      hinglish: z.boolean(),
+    })
+    .optional(),
+});
+
+function readBinding(cursor?: string | null) {
+  if (!cursor?.startsWith(reminderTag)) return;
+  try {
+    return binding.parse(JSON.parse(cursor.slice(reminderTag.length)));
+  } catch {
+    return;
+  }
+}
+
+export async function moveReminder(
+  { userId, conversationId, workspace }: Identity,
+  incomingId: string,
+  request: MoveRequest | undefined,
+  choice: "am" | "pm" | undefined,
+) {
+  if (!conversationId || workspace || (!request && !choice)) return;
+  const previous = await previousReply(db, userId, conversationId, incomingId);
+  const ref = readBinding(previous?.cursor);
+  if (!request && !ref) return; // A separate new reminder may be waiting for AM/PM.
+  const hi = request?.hinglish ?? ref?.options?.hinglish;
+  const stale = hi
+    ? "Kaunsa reminder badalna hai, ye confirm nahi ho paya. Activity mein check karo."
+    : "I couldn’t verify that reminder. Check Activity for its current status.";
+  if (!ref || !previous) return stale;
+  const now = new Date();
+  if (previous.expired || ref.until <= now.getTime())
+    return hi
+      ? "15 minute ho gaye. Activity se reminder ka time badlo."
+      : "The 15-minute window expired. Open Activity to change the reminder.";
+
+  const where = {
+    id: ref.id,
+    version: ref.version,
+    userId,
+    conversationId,
+    workspace: null,
+    kind: "reminder",
+    state: "waiting_for_event" as const,
+    paused: false,
+    wakeAt: { gt: now },
+    expiresAt: { gt: now },
+  };
+  const task = await db.assistantTask.findFirst({
+    where,
+    select: { scope: true, wakeAt: true, timeZone: true, expiresAt: true },
+  });
+  if (!task?.wakeAt) return stale;
+  const scope = task.scope;
+  if (
+    !scope ||
+    typeof scope !== "object" ||
+    Array.isArray(scope) ||
+    scope.kind !== "reminder" ||
+    scope.source !== "clock" ||
+    scope.cadence ||
+    scope.everyHours ||
+    scope.stop !== "first delivery"
+  )
+    return stale;
+  const privateTask = ref.id.startsWith(summaryReminderPrefix);
+  const prefix = privateTask ? quietPrefix : "";
+  const { id, version, until } = ref;
+  // Follow-up questions keep the original deadline and version. The old
+  // reminder stays live until an unambiguous change wins the update.
+  function retry(text: string, options?: z.infer<typeof binding>["options"]) {
+    return {
+      text: prefix + text,
+      cursor: reminderTag + JSON.stringify({ id, version, until, options }),
+    };
+  }
+  const zone = task.timeZone;
+  const format = (at: Date) =>
+    at.toLocaleString("en-US", {
+      timeZone: zone,
+      dateStyle: "medium",
+      timeStyle: "short",
+    }) +
+    " (" +
+    zone +
+    ")";
+  const result = request
+    ? moveTime(request, task.wakeAt, zone, now)
+    : choice && ref.options
+      ? { at: new Date(ref.options[choice]) }
+      : undefined;
+  if (result && "options" in result) {
+    const am = format(new Date(result.options.am));
+    const pm = format(new Date(result.options.pm));
+    return retry(
+      hi
+        ? am + " ya " + pm + "? AM ya PM likho. Abhi time nahi badla."
+        : am +
+            " or " +
+            pm +
+            "? Reply AM or PM. The original time is still active.",
+      { ...result.options, hinglish: !!hi },
+    );
+  }
+  if (result && "question" in result && !hi)
+    return retry("Time unchanged. " + result.question);
+  if (
+    !result ||
+    !("at" in result) ||
+    result.at <= now ||
+    result.at >= task.expiresAt
+  )
+    return retry(
+      hi
+        ? "Time nahi badla. Kaunsa din aur time rakhu? Jaise “Wahi reminder kal shaam 6 baje kar do”."
+        : "Time unchanged. Give a valid future time before expiry, like “Move that reminder to tomorrow at 6 PM”.",
+    );
+  const at = result.at;
+  if (at.getTime() === task.wakeAt.getTime())
+    return retry(
+      hi
+        ? "Reminder pehle se " + format(at) + " par hai."
+        : "Already scheduled for " + format(at) + ".",
+    );
+
+  const checkedAt = new Date();
+  if (checkedAt.getTime() >= ref.until || at <= checkedAt) return stale;
+  const { count } = await db.assistantTask.updateMany({
+    where: {
+      ...where,
+      wakeAt: { equals: task.wakeAt, gt: checkedAt },
+      expiresAt: { gt: at },
+    },
+    data: {
+      wakeAt: at,
+      version: { increment: 1 },
+      scope: { ...scope, at: at.toISOString() },
+    },
+  });
+  if (!count) return stale;
+  const moved = hi
+    ? "Reminder ka naya time " + format(at) + " hai."
+    : "Reminder moved to " + format(at) + ".";
+  return (
+    prefix +
+    moved +
+    (privateTask
+      ? hi
+        ? " Sirf Activity aur is chat mein."
+        : " In Activity and this chat only."
+      : "")
+  );
+}

@@ -168,7 +168,27 @@ Immediately after a quiet hours summary page in personal web or Expo chat, say *
 | Other user, organization, linked chat, attachment, forged history or topic change | No follow-up was created. A private reminder was absent from generic pending lists, briefs and subsequent model context. |
 | Old cursor | Pagination still worked. Missing positions required an explicit label and time. |
 
-**Limits and next evaluation.** This shortcut lasts 15 minutes and covers the immediately preceding page. Real device delivery latency and arbitrary paraphrases remain unmeasured. Next, evaluate “Move that reminder to 6 PM” with a fresh task version, an explicit local date when ambiguous and no replay after cancellation.
+**Limits and next evaluation.** This shortcut lasts 15 minutes and covers the immediately preceding page. Real device delivery latency and arbitrary paraphrases remain unmeasured. A [time change in the same conversation](#moving-a-confirmed-reminder) now covers an immediate correction.
+
+## Moving a confirmed reminder
+
+Reply **“Wahi reminder shaam 6 baje kar do”** or **“Move that reminder to 6 PM”** right after a one-time reminder confirmation in personal web or Expo chat. The date and time zone stay as confirmed. To change the day as well, use “Us reminder ko kal subah 7:15 baje kar do” or “Reschedule that reminder for tomorrow at 7:15 AM”. The response includes the resulting date, time and zone. If the hour is ambiguous, the original schedule stays live while Hedwigs asks for AM or PM. A reply such as “shaam” resolves that question.
+
+**Research on 25 December 2026.** Firecrawl retrieved the public [Grok Bot routine controls](https://docs.grok.com/grok-bot/skills-routines-and-automations) and [ChatGPT scheduled task controls](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt). These describe editing schedules in context. They do not establish a shared implementation or performance score. [Prisma 6 optimistic concurrency](https://www.prisma.io/docs/orm/v6/prisma-client/queries/transactions#optimistic-concurrency-control), [PostgreSQL update conditions](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) and [local clock ambiguity](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/ZonedDateTime#ambiguity_and_gaps_from_local_time_to_utc_time) informed the version check and the choice to reuse our existing clock conversion.
+
+**Rules.** The [whole request](../src/lib/move-reminder.ts) must immediately follow a confirmation or its clarification in the same private conversation. The [server](../src/server/agent/move-reminder.ts) binds that reply to one task ID and version for 15 minutes. A clarification keeps the original deadline. The update requires the same waiting, unpaused one-time reminder and original future wake. It changes the wake, stored time and version together. Expiry, goal and delivery settings stay unchanged. Summary follow-ups remain in-app only.
+
+**Local verification.** Nine [application cases](../tests/assistant.integration.ts) initially reached the mock model. All 12 move cases then passed alongside 13 related regressions with a fresh local PostgreSQL database. The [clock and intent tests](../src/lib/move-reminder.test.ts) passed 16 cases including a year boundary, skipped and repeated New York times, conflicting day parts and quoted instructions.
+
+| Scenario | Observed result |
+|---|---|
+| Web creation, Expo correction, database reconnect | A Kolkata reminder moved from 9 AM to 6 PM. Replaying the request left one task. The old wake was skipped. Two workers at the new time recorded one notice. |
+| Ambiguous new hour | “Shaam” after reconnect chose 6 PM on the original date. A reply at the 15-minute boundary changed nothing. A past time required a fresh choice. |
+| Competing updates | A tRPC edit between the chat read and write won. An earlier edit, cancellation, pause or elapsed wake also blocked the change. |
+| Quiet hours follow-up | Only the selected follow-up moved. The original event remained unread, the new event stayed in-app and later model context excluded its label. |
+| Access and context | A different user, topic change, attachment, linked channel, organization and invented transcript could not move a task. A routine and a similarly named reminder in a different chat were unchanged. The history API returned no cursor. |
+
+**Next evaluation.** These tests use synthetic accounts and mocked providers. Test a scoped “Cancel that reminder” after confirmation or a time change, including a competing worker claim and repeated cancellation. Recurring edits and arbitrary natural language dates remain outside this shortcut.
 
 ## Morning briefs and local deadlines
 

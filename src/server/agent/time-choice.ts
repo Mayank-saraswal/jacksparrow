@@ -1,4 +1,6 @@
 import "server-only";
+import { meridianReply } from "@/lib/reminder-time";
+import { confirmedReminder } from "./follow-up";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { day, type Identity } from "./goals";
@@ -74,16 +76,14 @@ export async function askMeridian(
   );
 }
 export async function chooseMeridian(identity: Identity, text: string) {
-  const answer = /^(am|pm|subah|shaam|sham|raat)[.!]?$/i.exec(text);
+  const answer = meridianReply(text);
   if (!answer || !identity.conversationId) return;
   const where = { ...pending(identity), expiresAt: { gt: new Date() } };
   const task = await db.assistantTask.findFirst({ where });
   if (!task)
     return "There isn’t a pending time question here. Please repeat the reminder with its time.";
   const { options } = z.object({ options: optionsSchema }).parse(task.scope);
-  const at = new Date(
-    /^(am|subah)$/i.test(answer[1]!) ? options.am : options.pm,
-  );
+  const at = new Date(options[answer]);
   if (at.getTime() <= Date.now())
     return "That time has passed. Please give a future reminder time.";
   const { count } = await db.assistantTask.updateMany({
@@ -107,6 +107,9 @@ export async function chooseMeridian(identity: Identity, text: string) {
     },
   });
   return count
-    ? confirmation(at, task.timeZone)
+    ? confirmedReminder(confirmation(at, task.timeZone), {
+        id: task.id,
+        version: task.version + 1,
+      })
     : "That reminder has changed. Check Activity.";
 }

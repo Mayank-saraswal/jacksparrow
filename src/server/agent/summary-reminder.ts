@@ -5,6 +5,7 @@ import { goalInput } from "@/lib/goal";
 import type { SummaryReminder } from "@/lib/summary-reminder";
 import { db } from "@/server/db";
 import { day, type Identity } from "./goals";
+import { confirmedReminder, previousReply } from "./follow-up";
 import { summaryPage } from "./latest-summary";
 import { quietPrefix, summaryReminderPrefix } from "./quiet-hours";
 
@@ -28,30 +29,13 @@ export async function repeatSummaryReminder(
 
   return db
     .$transaction(async (tx) => {
-      // Never search past an intervening turn or trust client history. If
-      // another turn arrived first, ask for an explicit label instead.
-      const [previous] = await tx.$queryRaw<
-        {
-          cursor: string | null;
-          content: string;
-          expired: boolean;
-          earlier: boolean;
-        }[]
-      >`
-      SELECT m.summary_after_id AS cursor, m.content,
-        m.created_at <= CURRENT_TIMESTAMP - interval '15 minutes' AS expired,
-        m.created_at < incoming.created_at AS earlier
-      FROM chat_conversations c
-      JOIN chat_messages incoming ON incoming.conversation_id=c.id
-      JOIN chat_messages m ON m.conversation_id=c.id AND m.id <> incoming.id
-      WHERE c.id=${conversationId} AND c.user_id=${userId} AND c.workspace IS NULL
-        AND incoming.id=${incomingId} AND incoming.role='user'
-      ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
-      if (
-        !previous?.earlier ||
-        !previous.cursor ||
-        !previous.content.startsWith(quietPrefix)
-      )
+      const previous = await previousReply(
+        tx,
+        userId,
+        conversationId,
+        incomingId,
+      );
+      if (!previous?.cursor || !previous.content.startsWith(quietPrefix))
         return clarify;
       if (previous.expired)
         return hi
@@ -120,16 +104,17 @@ export async function repeatSummaryReminder(
         timeZone +
         ")";
       const label = activityLabel(spec.data.goal);
-      return hi
+      const text = hi
         ? label +
-            " · " +
-            when +
-            " par sirf Hedwigs Activity aur is chat mein yaad dilaunga."
+          " · " +
+          when +
+          " par sirf Hedwigs Activity aur is chat mein yaad dilaunga."
         : "I’ll remind you about " +
-            label +
-            " on " +
-            when +
-            " in Hedwigs Activity and this chat only.";
+          label +
+          " on " +
+          when +
+          " in Hedwigs Activity and this chat only.";
+      return confirmedReminder(text, { id: taskId, version: 0 });
     })
     .catch(() => unavailable);
 }

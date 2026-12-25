@@ -7,6 +7,11 @@ const hindi =
 const relative =
   /^(?:mujhe )?(\d{1,4}) (minute|minutes|min|ghant[ae]|hours?|din) (?:ke )?baad (?:yaad dila(?:na|o| dena)|remind kar(?:na|o| dena))(?: (?:ki )?(.+))?$/i;
 
+export function meridianReply(text: string) {
+  if (/^(am|subah)[.!]?$/i.test(text)) return "am";
+  if (/^(pm|shaam|sham|raat)[.!]?$/i.test(text)) return "pm";
+}
+
 type Result =
   | { goal: string; at: Date }
   | { goal: string; options: { am: string; pm: string } }
@@ -15,6 +20,7 @@ export function reminderTime(
   text: string,
   timeZone: string,
   now = new Date(),
+  calendarDate = now,
 ): Result | undefined {
   const offset = relative.exec(text);
   if (offset) {
@@ -57,7 +63,7 @@ export function reminderTime(
         "The time and part of day conflict. What exact time should I use?",
     };
   const meridian = tag?.toLowerCase() ?? inferred;
-  const p = localParts(now, timeZone);
+  const p = localParts(calendarDate, timeZone);
   const next = /kal|tomorrow/i.test(day!) ? 1 : 0;
   function convert(hour: number) {
     const wall = new Date(Date.UTC(p.year, p.month - 1, p.day + next, hour, m));
