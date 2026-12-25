@@ -13,12 +13,44 @@ function normalizeFollowUp(text: string) {
 export type CalendarReplacement = {
   hinglish: boolean;
   direction?: "earlier" | "later";
+  cutoff?: { side: "before" | "after"; time: string };
 };
+
+const englishCutoff = new RegExp(
+  "^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement|a) (?:free )?slot (before|after) (" +
+    clock +
+    ")$",
+);
+const hindiCutoff = new RegExp(
+  "^(" +
+    clock +
+    ")(?: baje)? (ke baad|se pehle|se pahle) (?:(?:koi|ek) (?:aur )?)?(?:free )?slot (?:batao|dikhao|dhundo)$",
+);
+
+// A clock alone can answer a server-issued time question. Bare numbers
+// remain available to other follow-ups, including numbered selections.
+const cutoffAnswer = /^(?:\d{1,2}(?::\d{2})? ?[ap]m|\d{2}:\d{2}|[ap]m)$/;
+export function calendarCutoffReply(text: string) {
+  const value = normalizeFollowUp(text);
+  if (cutoffAnswer.test(value)) return { clockReply: value };
+}
 
 export function calendarReplacementRequest(
   text: string,
 ): CalendarReplacement | undefined {
   const value = normalizeFollowUp(text);
+  const en = englishCutoff.exec(value);
+  if (en)
+    return {
+      hinglish: false,
+      cutoff: { side: en[1] === "before" ? "before" : "after", time: en[2]! },
+    };
+  const hi = hindiCutoff.exec(value);
+  if (hi)
+    return {
+      hinglish: true,
+      cutoff: { side: hi[2] === "ke baad" ? "after" : "before", time: hi[1]! },
+    };
   const english =
     /^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement|a later|an earlier) (?:free )?slot(?: in the same window)?$/.test(
       value,

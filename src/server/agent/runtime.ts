@@ -46,6 +46,7 @@ import {
 import { briefSources } from "./brief-sources";
 import {
   briefRequest,
+  calendarCutoffReply,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
@@ -432,7 +433,11 @@ export async function turn(args: {
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
   }
-  const replacement = calendarReplacementRequest(text);
+  const replacement =
+    calendarReplacementRequest(text) ??
+    (existing && calendarChat && !attachment
+      ? calendarCutoffReply(text)
+      : undefined);
   if (replacement) {
     const answer =
       existing && calendarChat && !attachment
@@ -443,12 +448,14 @@ export async function turn(args: {
             replacement,
           )
         : undefined;
-    return reply(
-      answer ??
-        (replacement.hinglish
-          ? "Pichhli range verify nahi hui. Din, time range aur duration ke saath naye slots poochho."
-          : "I can’t verify the earlier window. Ask for fresh slots with the day, time range and duration."),
-    );
+    // A standalone "AM" or "PM" might belong to a reminder instead.
+    if (answer !== null)
+      return reply(
+        answer ??
+          ("hinglish" in replacement && replacement.hinglish
+            ? "Pichhli range verify nahi hui. Din, time range aur duration ke saath naye slots poochho."
+            : "I can’t verify the earlier window. Ask for fresh slots with the day, time range and duration."),
+      );
   }
   const option = calendarOptionRequest(text);
   if (option) {

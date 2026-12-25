@@ -226,6 +226,8 @@ For [a replacement](grok-bot-capabilities.md#replacing-a-busy-calendar-option), 
 
 For [earlier or later alternatives](grok-bot-capabilities.md#earlier-or-later-calendar-options), the conflict prompt records which displayed slot failed the recheck. The server derives the cutoff from that slot and the original duration. It applies the cutoff before issuing any availability request. Older prompts without a selected slot can still answer an unrestricted “Find another slot” within the original windows. They cannot support a directional request.
 
+For [an explicit clock cutoff](grok-bot-capabilities.md#calendar-replacements-with-a-clock-cutoff), the handler resolves the local time on the original civil date and clips the search before any FreeBusy call. One clarification may retain the requested side and clock text in the private cursor. It keeps the original expiry, account and chat link. Only this pending question can consume a clock as a calendar answer. An unrelated reminder can still accept AM or PM.
+
 ### Optional Gmail context for daily briefs
 
 The [one-time request parser](../src/lib/brief-request.ts) recognizes explicit English and Hinglish source lists. [Personal brief sources](../src/server/agent/brief-sources.ts) run independently under the policy gateway. Gmail and Calendar access is checked before and after each read. An unverifiable result leaves the other sections intact. Scheduled checks do not inherit these grants.

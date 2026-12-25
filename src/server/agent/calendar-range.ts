@@ -5,6 +5,7 @@ import type { CalendarReplacement } from "@/lib/brief-request";
 import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import {
   type CalendarWindow,
+  calendarCutoff,
   calendarDate,
   clockMinutes,
   findOpenings,
@@ -46,6 +47,12 @@ const calendarTurn = z.strictObject({
   // A legacy conflict can still offer any alternative, but has no anchor
   // for a request that specifically asks for an earlier or later time.
   conflictIndex: z.int().min(0).max(1).optional(),
+  pendingCutoff: z
+    .strictObject({
+      side: z.enum(["before", "after"]),
+      time: z.string().max(8),
+    })
+    .optional(),
 });
 
 async function active(userId: string, scope: Scope) {
@@ -113,7 +120,9 @@ async function previousCalendarTurn(
 ) {
   const { userId, conversationId, timeZone } = identity;
   const last = await previousReply(db, userId, conversationId, incomingId);
-  if (!last?.cursor?.startsWith(rangeTag)) return;
+  // Only an unrelated turn can pass a short clock reply to another handler.
+  // An expired or invalid calendar cursor must fail closed instead.
+  if (!last?.cursor?.startsWith(rangeTag)) return null;
   let state: z.infer<typeof calendarTurn>;
   try {
     state = calendarTurn.parse(JSON.parse(last.cursor.slice(rangeTag.length)));
@@ -273,20 +282,21 @@ function remainingWindows(
   prefs: Awaited<ReturnType<typeof savedAvailability>>,
   now: number,
   direction: CalendarReplacement["direction"],
+  cutoff?: { side: "before" | "after"; at: number },
 ) {
   const { bounds, starts, date, timeZone, minutes } = state;
   if (!bounds || !starts || prefs.daysOff.includes(date)) return;
   const duration = minutes * 60_000;
   // Clip before spending the two-read budget. A reopened gap between the
   // options can be later than the first choice but earlier than the second.
-  let from = now,
-    through = Infinity;
+  let from = cutoff?.side === "after" ? Math.max(now, cutoff.at) : now,
+    through = cutoff?.side === "before" ? cutoff.at : Infinity;
   if (direction) {
     if (state.conflictIndex === undefined) return;
     const selected = starts[state.conflictIndex];
     if (selected === undefined) return;
-    if (direction === "later") from = Math.max(now, selected + duration);
-    else through = selected;
+    if (direction === "later") from = Math.max(from, selected + duration);
+    else through = Math.min(through, selected);
   }
   const day = (at: number) => calendarDate(new Date(at), timeZone);
   if (
@@ -376,15 +386,54 @@ export async function replaceCalendarOption(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  { hinglish, direction }: CalendarReplacement,
+  input: CalendarReplacement | { clockReply: string },
 ) {
   const state = await previousCalendarTurn(identity, scope, incomingId);
+  // Only this question consumes a bare clock. Otherwise leave it to the
+  // existing reminder and chat handlers. Keep the original expiry.
+  if ("clockReply" in input) {
+    if (state === null) return null;
+    if (!state?.replacement || !state.pendingCutoff) return;
+    const { side, time } = state.pendingCutoff;
+    const value = input.clockReply;
+    input = {
+      hinglish: state.hinglish,
+      cutoff: { side, time: /^(am|pm)$/.test(value) ? time + value : value },
+    };
+  }
   if (!state?.replacement) return;
+  if (state.pendingCutoff && !input.cutoff) return;
+  const { hinglish, direction, cutoff } = input;
   const { userId, timeZone } = identity;
   const { minutes, date, account } = state;
+  let limit;
+  if (cutoff) {
+    const at = calendarCutoff(date, timeZone, cutoff.time);
+    if (typeof at !== "number") {
+      const question =
+        at === "clock-change"
+          ? hinglish
+            ? "Clock change se ye time skip ya repeat hota hai. Doosra time batao."
+            : "That time is skipped or repeated by a clock change. Please choose another time."
+          : hinglish
+            ? "AM ya PM? Pura time batao, jaise 2 PM ya 14:00."
+            : "AM or PM? Give the full time, for example 2 PM or 14:00.";
+      if (state.pendingCutoff)
+        return hinglish
+          ? "Time verify nahi hua. Naye slots poochho."
+          : "I can’t verify that time. Please ask for fresh slots.";
+      return prompt(question, {
+        ...state,
+        hinglish,
+        pendingCutoff: cutoff,
+        requestId: incomingId,
+      });
+    }
+    limit = { side: cutoff.side, at };
+  }
   const prefs = await savedAvailability(userId).catch(() => null);
   if (!prefs) return;
-  const windows = remainingWindows(state, prefs, Date.now(), direction);
+  const windows = remainingWindows(state, prefs, Date.now(), direction, limit);
   if (!windows) return;
   const title = "Primary Google Calendar · " + date + " · " + timeZone + "\n\n";
   // Splitting at two previously shown slots can create more fragments

@@ -70,6 +70,17 @@ function localClock(date: number, timeZone: string) {
   };
 }
 
+// The cursor stores a validated ISO civil date, which may be several days
+// after the chat. Only resolve a clock that occurs exactly once on that date.
+export function calendarCutoff(date: string, timeZone: string, text: string) {
+  const minutes = clockMinutes(text);
+  if (minutes === undefined) return "invalid";
+  return (
+    localClock(Date.parse(date + "T00:00:00Z"), timeZone)(minutes) ??
+    "clock-change"
+  );
+}
+
 // Google also allows wall-clock datetimes with a separate time zone.
 // Only accept a single, unambiguous instant for either endpoint.
 export function eventInstant(value: string, timeZone?: string) {

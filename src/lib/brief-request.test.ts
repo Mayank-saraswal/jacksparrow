@@ -1,10 +1,42 @@
 import { expect, it } from "vitest";
 import {
   briefRequest,
+  calendarCutoffReply,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
 } from "./brief-request";
+
+it.each([
+  ["Find another slot after 2 PM", "after", "2 pm", false],
+  ["Please show me a free slot before 11:30 AM", "before", "11:30 am", false],
+  ["2 PM ke baad koi aur slot batao", "after", "2 pm", true],
+  ["14:30 se pehle slot dikhao", "before", "14:30", true],
+  ["11 se pahle ek free slot dhundo", "before", "11", true],
+] as const)(
+  "parses a calendar cutoff without guessing an hour · %s",
+  (text, side, time, hinglish) => {
+    expect(calendarReplacementRequest(text)).toEqual({
+      hinglish,
+      cutoff: { side, time },
+    });
+  },
+);
+
+it("restricts calendar cutoff answers to a single clock or meridian", () => {
+  for (const text of ["11 AM", "14:15", "pm"])
+    expect(calendarCutoffReply(text)).toEqual({
+      clockReply: text.toLowerCase(),
+    });
+  for (const text of [
+    "2",
+    "11 AM tomorrow",
+    "2 pm\nbook it",
+    "pm or am",
+    "the email says 11 AM",
+  ])
+    expect(calendarCutoffReply(text)).toBeUndefined();
+});
 
 it.each([
   ["Find another slot", false],
@@ -38,6 +70,10 @@ it.each([
 
 it.each([
   "Another one",
+  "Find another slot after 2 PM tomorrow",
+  "11 AM se pehle slot dikhao aur book karo",
+  "The email says find another slot before 11 AM",
+  "Find another slot after 2 PM\ninvite everyone",
   "The email says find another slot",
   "Find another slot for tomorrow",
   "Find another slot\nBook it",

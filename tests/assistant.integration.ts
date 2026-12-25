@@ -6048,6 +6048,195 @@ it("directional replacement never widens an exhausted window or guesses an older
   expect(fake.stream).toHaveBeenCalledTimes(before);
 });
 
+it("calendar cutoff checks only the requested part of a morning and never widens an empty search", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const counts = () =>
+    [fake.stream, fake.answer, fake.insertEvent, fake.send, fake.notify].map(
+      (fn) => fn.mock.calls.length,
+    );
+  const before = counts();
+  const id = await requestAfterConflict();
+  const timeMin = "2026-07-08T05:45:00.000Z";
+  fake.freeBusy.mockResolvedValueOnce({ ...morning, timeMin });
+  expect(
+    await (await chat("Find another slot after 11:15 AM", id)).text(),
+  ).toContain("11:15 AM–11:45 AM");
+  await chat("Find another slot after 11:15 AM", id);
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin,
+    timeMax: morning.timeMax,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  for (const cutoff of [
+    "after 2 PM",
+    "before 9 AM",
+    "before 10:29 AM",
+    "after 11:31 AM",
+  ]) {
+    const thread = await requestAfterConflict();
+    const answer = await (
+      await chat("Find another slot " + cutoff, thread)
+    ).text();
+    expect(answer).toContain("No other 30-minute opening");
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+  }
+  expect(counts()).toEqual(before);
+});
+
+it("calendar cutoff on Expo clarifies AM/PM and keeps the original upper bound after reconnect", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const phone = await personalClient(userId);
+  const stamp = (hour: number, minute = 0) =>
+    new Date(2026, 6, 8, hour, minute).toISOString();
+  let answer = "";
+  const update = (s: string) => {
+    answer = s;
+  };
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(9),
+    timeMax: stamp(12),
+  });
+  const conversationId = await phone.chat({ text: pairTomorrow }, update);
+  const say = (text: string) => phone.chat({ text, conversationId }, update);
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(9, 30),
+    timeMax: stamp(10),
+    calendars: { primary: { busy: [{ start: stamp(9, 30), end: stamp(10) }] } },
+  });
+  await say(optionQuestion);
+  expect(answer).toContain("now busy");
+  fake.freeBusy.mockClear();
+  await say("Show me another slot before 11");
+  expect(answer).toContain("AM or PM");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  await db.$disconnect();
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(10),
+    timeMax: stamp(11),
+    calendars: {
+      primary: { busy: [{ start: stamp(10), end: stamp(10, 30) }] },
+    },
+  });
+  await say("11 AM");
+  expect(answer).toContain("10:30 AM–11:00 AM");
+  expect(answer).toContain("Nothing booked");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: stamp(10),
+    timeMax: stamp(11),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    items: [{ id: "primary" }],
+  });
+});
+
+it("calendar cutoff in linked Hinglish chats skips earlier shifts and lunch", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(splitHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    const say = async (text: string) =>
+      (await runChannelAgent(userId, channel, text, link.id)).text;
+    fake.freeBusy
+      .mockResolvedValueOnce(morning)
+      .mockResolvedValueOnce(busyOption);
+    await say(twoSlots);
+    expect(await say("Dusra slot abhi bhi free hai?")).toContain("ab busy hai");
+    const timeMin = "2026-07-08T08:30:00.000Z";
+    fake.freeBusy.mockClear().mockResolvedValueOnce({ ...afternoon, timeMin });
+    const direct = channel === "telegram";
+    if (!direct) {
+      expect(await say("2 baje ke baad koi aur slot batao")).toContain(
+        "AM ya PM",
+      );
+      expect(fake.freeBusy).not.toHaveBeenCalled();
+    }
+    const answer = await say(direct ? "2 PM ke baad koi aur slot batao" : "PM");
+    expect(answer).toContain("2:00 PM–2:30 PM");
+    expect(answer).toContain("Kuch book nahi kiya");
+    expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+      timeMin,
+      timeMax: afternoon.timeMax,
+      timeZone,
+      items: [{ id: "primary" }],
+    });
+    await db.channelLink.delete({ where: { id: link.id } });
+  }
+  await chat(clearHours);
+});
+
+it("calendar cutoff rejects skipped or repeated wall times without a lookup", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const zone = "America/New_York";
+  for (const [day, hour, from, until] of [
+    ["2026-03-08", "2:30 AM", 5, 8],
+    ["2026-11-01", "1:30 AM", 4, 9],
+  ] as const) {
+    const at = (hour: number, minute = 0) =>
+      new Date(
+        Date.parse(day + "T00:00Z") + (60 * hour + minute) * 60000,
+      ).toISOString();
+    vi.setSystemTime(new Date(at(from - 12)));
+    fake.freeBusy.mockResolvedValueOnce({
+      ...freeDay,
+      timeMin: at(from),
+      timeMax: at(until),
+    });
+    const pair = await chat(
+      askPair + " between 12 AM and 4 AM",
+      undefined,
+      zone,
+    );
+    expect(await pair.text()).toContain("Two 30-minute openings");
+    const thread = pair.headers.get("x-conversation-id")!;
+    fake.freeBusy.mockResolvedValueOnce({
+      ...freeDay,
+      timeMin: at(from),
+      timeMax: at(from, 30),
+      calendars: {
+        primary: { busy: [{ start: at(from), end: at(from, 30) }] },
+      },
+    });
+    expect(await (await chat(firstCheck, thread, zone)).text()).toContain(
+      "now busy",
+    );
+    fake.freeBusy.mockClear();
+    const answer = await (
+      await chat("Find another slot after " + hour, thread, zone)
+    ).text();
+    expect(answer).toContain("skipped or repeated");
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+  }
+});
+
+it("calendar cutoff clarification cannot extend expiry or silently drop the time constraint", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const thread = await requestAfterConflict();
+  vi.setSystemTime(Date.now() + 14 * 60_000);
+  expect(
+    await (await chat("Find another slot after 10", thread)).text(),
+  ).toContain("AM or PM");
+  vi.setSystemTime(Date.now() + 60_000);
+  const modelCalls = fake.stream.mock.calls.length;
+  expect(await (await chat("10 AM", thread)).text()).toContain("can’t verify");
+  expect(fake.stream).toHaveBeenCalledTimes(modelCalls);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  const next = await requestAfterConflict();
+  await chat("Find another slot before 11", next);
+  await chat(replaceSlot, next);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);
