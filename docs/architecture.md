@@ -160,6 +160,12 @@ The [scheduled mail router](../src/server/api/routers/scheduling.ts) handles `sc
 
 The [briefing reader](../src/server/agent/briefing.ts) rechecks workspace membership, reserves space for each nonempty category, then fills six places in deadline order. It labels dates and reports overflow. The worker fingerprints the selected records, overflow status and time zone. Empty and unchanged summaries stay silent. No model, inbox or third-party call is needed. Pause, expiry and task version guards apply.
 
+### Optional watch updates
+
+An explicit personal [brief request](../src/lib/brief-request.ts) selects job updates, GitHub releases or both for one turn. After any requested connector reads, the [watch reader](../src/server/agent/watch-brief.ts) queries only the requested categories. The owner, personal workspace, lifecycle and expiry filters apply to the task. A lateral query picks the latest saved worker change per watch before filtering for unread events within seven days. Each category returns three items plus an overflow check. This uses the existing task and event indexes and requires no migration.
+
+Source links derive from the validated board and posting ID or repository and matching worker receipt. Only simple numeric versions go into direct release links. The [context builder](../src/server/agent/context.ts) omits these snapshots from both later prompts and rolling summaries. The read leaves delivery, dismissal and scheduled briefs unchanged.
+
 ### Optional renewal total
 
 The [one-time request parser](../src/lib/brief-request.ts) separates a request for weekly renewal estimates from an exclusion and from the existing recurring morning brief command. For an explicit inclusion the [turn handler](../src/server/agent/runtime.ts) requires an authenticated personal web or Expo session without an attachment. It also checks the stored thread scope and rejects linked conversations. Gmail and Calendar require their own explicit selection. No preference, task, worker input or delivery grant records this choice.

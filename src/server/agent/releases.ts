@@ -47,22 +47,17 @@ export async function checkRelease(repository: string, baseline?: string) {
     (baseline === stamp || Number(baseline.split("/")[0]) >= time)
   )
     return { baseline, message: null };
-  const url =
-    "https://github.com/" +
-    repo +
-    "/releases/tag/" +
-    encodeURIComponent(latest.tag_name);
-  const label = latest.tag_name.replace(/[^a-zA-Z0-9.+_-]/g, " ");
   return {
     baseline: stamp,
-    message: baseline
-      ? "New release · " +
-        repo +
-        " · " +
-        label +
-        "\n\n[View release](" +
-        url +
-        ")"
-      : null,
+    message: baseline ? releaseMessage(repo, latest.tag_name) : null,
   };
+}
+
+export function releaseMessage(repo: string, tag: string) {
+  const url =
+    "https://github.com/" + repo + "/releases/tag/" + encodeURIComponent(tag);
+  const label = tag.replace(/[^a-zA-Z0-9.+_-]/g, " ");
+  return (
+    "New release · " + repo + " · " + label + "\n\n[View release](" + url + ")"
+  );
 }

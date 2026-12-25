@@ -1,5 +1,6 @@
 import "server-only";
 import { renewalPrefix } from "@/lib/renewal-agenda";
+import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import { searchMemories } from "@/server/memory/mem0";
@@ -21,6 +22,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
         (content.startsWith(recapPrefix) ||
           content.startsWith(quietPrefix) ||
           content.startsWith(renewalPrefix) ||
+          content.startsWith(watchBriefPrefix) ||
           content.startsWith(reminderStatusPrefix))
       )
         return [];

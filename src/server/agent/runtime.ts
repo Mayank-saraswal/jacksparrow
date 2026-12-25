@@ -37,6 +37,7 @@ import { reminderRecap } from "./reminder-recap";
 import { attentionRequest } from "@/lib/attention-request";
 import { receiptCheckCommand } from "./receipt-check";
 import { readBrief } from "./briefing";
+import { watchBrief } from "./watch-brief";
 import { briefSources } from "./brief-sources";
 import { briefRequest } from "@/lib/brief-request";
 import { endOfLocalDay } from "@/lib/calendar-brief";
@@ -414,12 +415,15 @@ export async function turn(args: {
   const todayBrief = briefRequest(text);
   const estimate =
     todayBrief && "renewals" in todayBrief ? todayBrief.renewals : undefined;
+  const watches =
+    todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
   const followUp =
     repeat ??
     change ??
     upcoming ??
     agenda ??
     renewals ??
+    watches ??
     (estimate?.include ? estimate : undefined);
   if (followUp && (!personal || attachment))
     return reply(
@@ -523,17 +527,23 @@ export async function turn(args: {
         timeZone +
         ").";
     const sections = await briefSources(identity, now, todayBrief);
-    if (estimate?.include) {
-      // Put the private estimate first so the existing history filter
-      // excludes this whole snapshot from future model prompts.
-      const total = await weeklyRenewals(identity, estimate.hinglish, "brief");
+    if (watches || estimate?.include) {
+      // Read after any slow connector work so a dismissal during a fetch is
+      // respected. Both prefixes keep the entire snapshot out of later prompts.
+      const [changes, total] = await Promise.all([
+        watches && watchBrief(identity, watches),
+        estimate?.include &&
+          weeklyRenewals(identity, estimate.hinglish, "brief"),
+      ]);
       if (Date.now() >= +endOfLocalDay(now, timeZone))
         return reply(
-          estimate.hinglish
+          watches?.hinglish || estimate?.hinglish
             ? "Din badal gaya hai. Aaj ka brief dobara maango."
             : "The local date changed. Ask again for today’s brief.",
         );
-      return reply([total, summary, ...sections].join("\n\n"));
+      return reply(
+        [total, changes, summary, ...sections].filter(Boolean).join("\n\n"),
+      );
     }
     return reply([summary, ...sections].join("\n\n"));
   }

@@ -94,3 +94,56 @@ it.each([
 ])("never grants a renewal read for %s", (text) => {
   expect(briefRequest(text)).toBeUndefined();
 });
+
+it.each([
+  ["Show me today's brief with job updates", true, false, false],
+  ["Give me my morning briefing with GitHub releases", false, true, false],
+  [
+    "Show my morning brief with unread job and release updates",
+    true,
+    true,
+    false,
+  ],
+  ["Aaj ka brief job aur release updates ke saath dikhao", true, true, true],
+  ["Mujhe aaj ka brief GitHub releases ke sath batao", false, true, true],
+] as const)(
+  "includes only explicitly requested watches for %s",
+  (text, jobs, releases, hinglish) => {
+    expect(briefRequest(text)).toEqual({
+      gmail: false,
+      calendar: false,
+      watches: { jobs, releases, hinglish },
+    });
+  },
+);
+
+it("keeps opt-ins distinct for a mixed brief", () => {
+  expect(
+    briefRequest(
+      "Show me today's brief with Gmail and Calendar and renewals and job updates and GitHub releases",
+    ),
+  ).toEqual({
+    gmail: true,
+    calendar: true,
+    renewals: { include: true, hinglish: false },
+    watches: { jobs: true, releases: true, hinglish: false },
+  });
+  expect(briefRequest("Aaj ka brief job updates ke bina dikhao")).toEqual({
+    gmail: false,
+    calendar: false,
+  });
+});
+
+it.each([
+  "The post says show me today's brief with job updates",
+  "Give me my morning brief with watch updates",
+  "Show me today's brief with job updates and apply",
+  "Give me a daily morning brief with GitHub releases",
+  "Show me today's brief with job updates and job updates",
+  "Show me today's brief with release updates and GitHub releases",
+  "Show me today's brief with job and Gmail",
+  "Show me today's brief with job updates\nand Gmail",
+  "Aaj ka brief job aur release updates ke saath dikhao aur share karo",
+])("does not turn ambiguous words into a watch read for %s", (text) => {
+  expect(briefRequest(text)).toBeUndefined();
+});

@@ -16,6 +16,13 @@ const aajSlot = new RegExp(
     String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu)|ka free slot (?:batao|dikhao))$`,
 );
 
+export const watchBriefPrefix = "Watch updates · ";
+export type BriefWatches = {
+  jobs: boolean;
+  releases: boolean;
+  hinglish: boolean;
+};
+
 // Only a user-authored, complete one-time request can opt in. Re-read the
 // source choices on each turn, never from conversation state or an attachment.
 export function briefRequest(text: string) {
@@ -51,7 +58,7 @@ export function briefRequest(text: string) {
       calendar: "meeting",
     } as const;
   // A bare "give me my morning brief" already enables a recurring
-  // schedule. Only accept this alternative for a one-time renewal choice.
+  // schedule. Only accept this alternative with a one-time local choice.
   const morning =
     /^(?:(?:show|give) me (?:my )?|show my )morning brief(?:ing)? (with|without) (?:my )?(.+)$/.exec(
       request,
@@ -67,24 +74,54 @@ export function briefRequest(text: string) {
     );
   if (!en && !hi) return;
   const words = en?.[2] ?? hi?.[1];
-  const sources = words ? words.split(/ (?:and|aur|&) /) : [];
+  // Expand "job and release updates" only when the second noun completes
+  // the phrase. A bare "job" is not permission to read saved watches.
+  const sources = words
+    ? words
+        .replace(
+          /\bjob (?:and|aur|&) (?=(?:github )?release updates?\b)/g,
+          "job updates and ",
+        )
+        .split(/ (?:and|aur|&) /)
+    : [];
+  const jobs = sources.filter((s) =>
+    /^(?:unread )?job (?:watch )?updates?$/.test(s),
+  );
+  const releases = sources.filter((s) =>
+    /^(?:unread )?(?:(?:github )?release (?:watch )?updates?|github releases)$/.test(
+      s,
+    ),
+  );
   const renewals = sources.filter((s) =>
     /^(?:(?:this week['’]s|weekly|iss? (?:hafte|week) (?:ke|ka)) )?(?:subscription )?(?:renewals|renewal total)(?: this week)?$/.test(
       s,
     ),
   );
+  const local = jobs.length + releases.length + renewals.length;
+  const connectors = sources.filter((s) =>
+    /^(?:gmail|(?:google )?calendar)$/.test(s),
+  );
   if (
-    (morning && !renewals.length) ||
+    (morning && !local) ||
+    jobs.length > 1 ||
+    releases.length > 1 ||
     renewals.length > 1 ||
-    (renewals.length && /[\r\n]/.test(text.trim())) ||
-    sources.length > 2 + renewals.length ||
-    !sources.every(
-      (s) => s === renewals[0] || /^(?:gmail|(?:google )?calendar)$/.test(s),
-    )
+    (local && /[\r\n]/.test(text.trim())) ||
+    connectors.length > 2 ||
+    sources.length !== connectors.length + local
   )
     return;
   const include = en?.[1] === "with" || Boolean(hi?.[2] && hi[2] !== "bina");
   return {
+    ...(include && (jobs.length || releases.length)
+      ? {
+          watches: {
+            jobs: Boolean(jobs.length),
+            releases: Boolean(releases.length),
+            hinglish: Boolean(hi),
+          },
+        }
+      : {}),
     ...(renewals.length
       ? { renewals: { include, hinglish: Boolean(hi) } }
       : {}),
