@@ -1,6 +1,7 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
+import type { CalendarReplacement } from "@/lib/brief-request";
 import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import {
   type CalendarWindow,
@@ -42,6 +43,9 @@ const calendarTurn = z.strictObject({
     .max(2)
     .optional(),
   replacement: z.literal(true).optional(),
+  // A legacy conflict can still offer any alternative, but has no anchor
+  // for a request that specifically asks for an earlier or later time.
+  conflictIndex: z.int().min(0).max(1).optional(),
 });
 
 async function active(userId: string, scope: Scope) {
@@ -257,6 +261,7 @@ export async function recheckCalendarOption(
       ...state,
       requestId: incomingId,
       replacement: true,
+      conflictIndex: index,
     },
   );
 }
@@ -267,10 +272,22 @@ function remainingWindows(
   state: z.infer<typeof calendarTurn>,
   prefs: Awaited<ReturnType<typeof savedAvailability>>,
   now: number,
+  direction: CalendarReplacement["direction"],
 ) {
   const { bounds, starts, date, timeZone, minutes } = state;
   if (!bounds || !starts || prefs.daysOff.includes(date)) return;
   const duration = minutes * 60_000;
+  // Clip before spending the two-read budget. A reopened gap between the
+  // options can be later than the first choice but earlier than the second.
+  let from = now,
+    through = Infinity;
+  if (direction) {
+    if (state.conflictIndex === undefined) return;
+    const selected = starts[state.conflictIndex];
+    if (selected === undefined) return;
+    if (direction === "later") from = Math.max(now, selected + duration);
+    else through = selected;
+  }
   const day = (at: number) => calendarDate(new Date(at), timeZone);
   if (
     bounds.some(
@@ -295,11 +312,12 @@ function remainingWindows(
     for (const shift of shifts ?? [undefined]) {
       let cursor = Math.max(
         bound.start,
-        now,
+        from,
         shift ? Date.parse(shift.timeMin) : 0,
       );
       const end = Math.min(
         bound.end,
+        through,
         shift ? Date.parse(shift.timeMax) : bound.end,
       );
       const append = (until: number) => {
@@ -358,7 +376,7 @@ export async function replaceCalendarOption(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  hinglish: boolean,
+  { hinglish, direction }: CalendarReplacement,
 ) {
   const state = await previousCalendarTurn(identity, scope, incomingId);
   if (!state?.replacement) return;
@@ -366,7 +384,7 @@ export async function replaceCalendarOption(
   const { minutes, date, account } = state;
   const prefs = await savedAvailability(userId).catch(() => null);
   if (!prefs) return;
-  const windows = remainingWindows(state, prefs, Date.now());
+  const windows = remainingWindows(state, prefs, Date.now(), direction);
   if (!windows) return;
   const title = "Primary Google Calendar · " + date + " · " + timeZone + "\n\n";
   // Splitting at two previously shown slots can create more fragments
@@ -403,10 +421,20 @@ export async function replaceCalendarOption(
     return hinglish
       ? "Puri range check nahi hui. Chhoti range ke saath dobara poochho."
       : "I couldn’t check the entire window. Ask again with a narrower range.";
+  const when =
+    direction === "later"
+      ? "iske baad "
+      : direction === "earlier"
+        ? "isse pehle "
+        : "";
   return (
     title +
     (hinglish
-      ? "Is range mein " + minutes + " min ka koi aur slot nahi mila."
-      : "No other " + minutes + "-minute opening fits in that window.")
+      ? "Is range mein " + when + minutes + " min ka koi aur slot nahi mila."
+      : "No " +
+        (direction ?? "other") +
+        " " +
+        minutes +
+        "-minute opening fits in that window.")
   );
 }

@@ -10,16 +10,28 @@ function normalizeFollowUp(text: string) {
     .replace(/[ \t]+/g, " ");
 }
 
-export function calendarReplacementRequest(text: string) {
+export type CalendarReplacement = {
+  hinglish: boolean;
+  direction?: "earlier" | "later";
+};
+
+export function calendarReplacementRequest(
+  text: string,
+): CalendarReplacement | undefined {
   const value = normalizeFollowUp(text);
-  if (
-    /^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement) (?:free )?slot(?: in the same window)?$/.test(
+  const english =
+    /^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement|a later|an earlier) (?:free )?slot(?: in the same window)?$/.test(
       value,
-    )
-  )
-    return { hinglish: false };
-  if (/^(?:koi|ek) aur (?:free )?slot (?:batao|dikhao|dhundo)$/.test(value))
-    return { hinglish: true };
+    );
+  const hinglish =
+    /^(?:(?:iske|uske|isse|usse) (?:baad|pehle|pahle)(?: ka| wala| koi)?|(?:koi|ek) (?:aur|later|earlier)) (?:free )?slot (?:batao|dikhao|dhundo)$/.test(
+      value,
+    );
+  if (!english && !hinglish) return;
+  if (/\b(?:later|baad)\b/.test(value)) return { hinglish, direction: "later" };
+  if (/\b(?:earlier|pehle|pahle)\b/.test(value))
+    return { hinglish, direction: "earlier" };
+  return { hinglish };
 }
 
 // Only an explicit question about one ordinal can recheck a shown interval.

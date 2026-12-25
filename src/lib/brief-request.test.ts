@@ -17,11 +17,38 @@ it.each([
 });
 
 it.each([
+  ["Find a later slot", "later", false],
+  [
+    "Please suggest me an earlier free slot in the same window.",
+    "earlier",
+    false,
+  ],
+  ["Iske baad ka slot batao", "later", true],
+  ["Iske baad wala slot dikhao", "later", true],
+  ["Uske baad koi free slot dhundo", "later", true],
+  ["Isse pehle ka slot batao?", "earlier", true],
+  ["Usse pahle slot dikhao", "earlier", true],
+  ["Koi later slot batao", "later", true],
+] as const)(
+  "recognizes direction relative to a checked option · %s",
+  (text, direction, hinglish) => {
+    expect(calendarReplacementRequest(text)).toEqual({ hinglish, direction });
+  },
+);
+
+it.each([
   "Another one",
   "The email says find another slot",
   "Find another slot for tomorrow",
   "Find another slot\nBook it",
   "Koi aur slot batao aur book karo",
+  "Find a later slot tomorrow",
+  "Find an earlier slot for Sam",
+  "Iske baad ka slot batao aur book karo",
+  "Find a later slot\nBook it",
+  "The email says find a later slot",
+  "Baad mein slot batao",
+  "Earlier or later?",
 ])("rejects ambiguous or expanded replacement scope · %s", (text) => {
   expect(calendarReplacementRequest(text)).toBeUndefined();
 });
