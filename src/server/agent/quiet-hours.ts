@@ -5,6 +5,12 @@ import type { UserPreference } from "../../../generated/prisma";
 import type { Identity } from "./goals";
 
 export const quietPrefix = "Quiet hours · ";
+// Private summary follow-ups stay out of generic briefs, linked channels
+// and model prompts. Only the server can assign this task ID namespace.
+export const summaryReminderPrefix = "summary-reminder-";
+export const excludeSummaryReminders = {
+  NOT: { id: { startsWith: summaryReminderPrefix } },
+};
 
 function clock(minutes: number) {
   return (

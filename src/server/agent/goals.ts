@@ -1,4 +1,6 @@
 import "server-only";
+import { activityLabel } from "@/lib/activity-label";
+import { quietPrefix, summaryReminderPrefix } from "./quiet-hours";
 import { isIncomingGmail } from "@/server/mail/gmail-reply";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
@@ -483,6 +485,7 @@ export function settle(
       },
     });
     if (!count) return 0;
+    const privateReminder = task.id.startsWith(summaryReminderPrefix);
     if (message) {
       // Pin the delivery mode at creation. Serialize with preference changes
       // so an opt-out can retire every held item in its transaction.
@@ -494,7 +497,7 @@ export function settle(
           quiet_summary IS NOT NULL AND public.hedwigs_quiet_at(
             ${createdAt}::timestamptz, quiet_zone, quiet_start, quiet_end
           ) IS TRUE AS grouped
-        FROM user_preferences WHERE user_id = ${task.userId} FOR SHARE`;
+        FROM user_preferences WHERE user_id = ${task.userId} AND NOT ${privateReminder} FOR SHARE`;
       await tx.assistantEvent.create({
         data: {
           taskId: task.id,
@@ -524,7 +527,14 @@ export function settle(
           where: { id: conv.id },
           data: {
             updatedAt: new Date(),
-            messages: { create: { role: "assistant", content: message } },
+            messages: {
+              create: {
+                role: "assistant",
+                content: privateReminder
+                  ? quietPrefix + activityLabel(message)
+                  : message,
+              },
+            },
           },
         });
     }

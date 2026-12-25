@@ -1,4 +1,5 @@
 import "server-only";
+import { excludeSummaryReminders } from "./quiet-hours";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
 import type { AttentionRequest } from "@/lib/attention-request";
@@ -79,7 +80,13 @@ export async function attention(
     return mailSummary(userId, timeZone, request);
   }
   const now = new Date();
-  const open = { userId, workspace, paused: false, expiresAt: { gt: now } };
+  const open = {
+    ...excludeSummaryReminders,
+    userId,
+    workspace,
+    paused: false,
+    expiresAt: { gt: now },
+  };
   const [reviews, due, running, mail] = await Promise.all([
     db.assistantTask.findMany({
       where: {

@@ -5,7 +5,7 @@ import { personalRecall, isContextMessage, omitMemory } from "./recall";
 import type { Identity } from "./goals";
 import { mailReviewPrefix } from "./attention";
 import { recapPrefix } from "./reminder-recap";
-import { quietPrefix } from "./quiet-hours";
+import { quietPrefix, excludeSummaryReminders } from "./quiet-hours";
 
 // Keep the full answer in the transcript. The first paragraph is a volatile
 // mail snapshot. Keep any other task sections in both forms of model context.
@@ -38,6 +38,7 @@ export async function contextFor(identity: Identity, query: string) {
     omitMemory.test(query) ? [] : personalRecall(userId, query),
     db.assistantTask.findMany({
       where: {
+        ...excludeSummaryReminders,
         userId,
         workspace,
         state: {

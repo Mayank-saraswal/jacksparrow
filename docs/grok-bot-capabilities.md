@@ -134,7 +134,7 @@ In the same personal web or Expo conversation, reply **“Aur dikhao”**, **“
 
 **Research and design, 25 December 2026.** Firecrawl retrieved [Grok Bot’s briefing examples](https://docs.grok.com/grok-bot/use-cases), [Prisma 6 pagination](https://www.prisma.io/docs/orm/v6/prisma-client/queries/pagination), [Google AIP-158](https://google.aip.dev/158) and PostgreSQL guidance on [unique ordering](https://www.postgresql.org/docs/current/queries-limit.html) and [row comparisons](https://www.postgresql.org/docs/current/functions-comparisons.html#ROW-WISE-COMPARISON). Removing a read item before an offset can skip the next unread item. The [reader](../src/server/agent/latest-summary.ts) compares each event’s original database timestamp and ID to the last one displayed. This preserves precision even for tied times. The 15-minute window follows the local reminder clarification convention.
 
-The assistant saves the last event ID with its reply. The [runtime](../src/server/agent/runtime.ts) accepts a whole phrase on the next turn only. A client-supplied transcript cannot provide this ID. Each summarized event belongs to one claim. The query verifies that the previous event still belongs to the current owner’s personal group before selecting the next page. A boundary item can now be read or paused. Only active, unread personal items with confirmed summary delivery appear in results. The chat history API omits the internal ID. A new group or an expired page prompts a fresh request.
+The assistant saves a private cursor with the displayed event IDs in order. The final ID is the boundary for the next page. The [runtime](../src/server/agent/runtime.ts) accepts a whole phrase on the next turn only. A client-supplied transcript cannot provide this ID. Each summarized event belongs to one claim. The query verifies that the previous event still belongs to the current owner’s personal group before selecting the next page. A boundary item can now be read or paused. Only active, unread personal items with confirmed summary delivery appear in results. The chat history API omits the internal ID. A new group or an expired page prompts a fresh request.
 
 **Local evidence.** Three [integration cases](../tests/assistant.integration.ts) initially fell through to the model fixture. The full suite then passed 181 cases on fresh synthetic PostgreSQL, including five continuation scenarios. All 44 [quiet-hours language tests](../src/lib/quiet-hours.test.ts) passed.
 
@@ -148,7 +148,27 @@ The assistant saves the last event ID with its reply. The [runtime](../src/serve
 
 The [copy rehearsal](../tests/verified-copy.mjs) preserved 136 synthetic rows across 39 baseline tables. Older messages had no cursor. The [rollback test](../tests/vector.mjs) rejected a user-authored cursor, protected an active page and retained the transcript on rollback after expiry.
 
-**Limits and next evaluation.** These are live unread results. To see an earlier item that becomes eligible again, ask for the latest summary again. The tests used mock providers and synthetic clients. Next, evaluate a request such as “Remind me about the second one in an hour.” Verify the exact displayed reminder, clarify ambiguous references and prevent duplicate reminders on retry.
+**Limits and next evaluation.** These are live unread results. To see an earlier item that becomes eligible again, ask for the latest summary again. The tests used mock providers and synthetic clients. See [one-time reminders from a summary](#one-time-reminders-from-a-summary) for follow-up actions.
+
+## One-time reminders from a summary
+
+Immediately after a quiet hours summary page in personal web or Expo chat, say **“Dusre wale ki ek ghante baad yaad dilana”** or **“Remind me about the second one in an hour”**. Hedwigs confirms the exact reminder label, date, time and zone. This creates one private reminder in Activity and the originating chat. The original notice stays unread. The original schedule is unchanged.
+
+**Research on 25 December 2026.** Firecrawl retrieved the [Grok Bot morning briefing example](https://docs.grok.com/grok-bot/use-cases) and [Apple’s guidance on creating reminders in context](https://support.apple.com/guide/iphone/set-reminders-iph88463e18/ios). They informed the transition from reviewing a list to setting a reminder. The implementation uses [Prisma 6 interactive transactions and idempotency](https://www.prisma.io/docs/orm/v6/prisma-client/queries/transactions), [PostgreSQL row locks](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS) and [conflict handling](https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT). The private delivery policy and timing limits are Hedwigs design choices.
+
+**Scope.** The [parser](../src/lib/summary-reminder.ts) accepts a single item from the last page and a delay from one minute through 24 hours. The [handler](../src/server/agent/summary-reminder.ts) verifies the preceding server reply, its age, the exact displayed label, current owner, latest group, delivery status and source task inside a transaction. Only a fully displayed, unread reminder qualifies. The task key is derived from the owner and original event. Retrying after an edit, cancellation or delivery cannot create another follow-up. To set a separate reminder, specify its label and time.
+
+**Local verification.** The first five [app regressions](../tests/assistant.integration.ts) failed before implementation. All seven new cases and five existing continuation cases passed together on a fresh synthetic PostgreSQL database. All 17 [language cases](../src/lib/summary-reminder.test.ts) passed. Model and notification providers were mocked.
+
+| Scenario | Observed result |
+|---|---|
+| First item marked read, database reconnected, reply via Expo | The original second item was scheduled exactly one elapsed hour later. Two competing worker wakes produced one in-app event. No linked message, model call or provider action was needed. |
+| Two chats referencing the same later page | One created a task and the other reported the duplicate. A retry after cancellation left the task canceled with zero new events. |
+| Read, paused, replaced, stale or altered item | No substitution or new reminder. Truncated text and a document posing as a reminder were refused. |
+| Other user, organization, linked chat, attachment, forged history or topic change | No follow-up was created. A private reminder was absent from generic pending lists, briefs and subsequent model context. |
+| Old cursor | Pagination still worked. Missing positions required an explicit label and time. |
+
+**Limits and next evaluation.** This shortcut lasts 15 minutes and covers the immediately preceding page. Real device delivery latency and arbitrary paraphrases remain unmeasured. Next, evaluate “Move that reminder to 6 PM” with a fresh task version, an explicit local date when ambiguous and no replay after cancellation.
 
 ## Morning briefs and local deadlines
 

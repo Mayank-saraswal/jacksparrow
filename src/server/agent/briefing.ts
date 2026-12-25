@@ -1,4 +1,5 @@
 import "server-only";
+import { excludeSummaryReminders } from "./quiet-hours";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { tomorrow } from "@/lib/goal";
@@ -33,7 +34,13 @@ export async function readBrief(
   )
     return null;
 
-  const open = { userId, workspace, paused: false, expiresAt: { gt: now } };
+  const open = {
+    ...excludeSummaryReminders,
+    userId,
+    workspace,
+    paused: false,
+    expiresAt: { gt: now },
+  };
   const nextMorning = tomorrow(timeZone, now);
   const [reviews, alerts] = await Promise.all([
     db.assistantTask.findMany({

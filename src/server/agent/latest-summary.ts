@@ -1,10 +1,24 @@
 import "server-only";
+import { z } from "zod";
 import { activityLabel } from "@/lib/activity-label";
 import { summaryMoreRequest, type QuietRequest } from "@/lib/quiet-hours";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
 
 const limit = 6;
+const pageIds = z.array(z.string().min(1)).min(1).max(limit);
+
+// The server-only TEXT cursor used to store just the last ID. Old pages
+// still allow pagination but cannot establish which item was second.
+export function summaryPage(cursor: string) {
+  if (!cursor.startsWith("v1:")) return { afterId: cursor };
+  try {
+    const ids = pageIds.parse(JSON.parse(cursor.slice(3)));
+    return { afterId: ids.at(-1)!, ids };
+  } catch {
+    return undefined;
+  }
+}
 
 type Boundary = { afterId: string; expired: boolean };
 
@@ -24,8 +38,10 @@ export async function summaryContinuation(
     FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
     WHERE c.id=${conversationId} AND c.user_id=${userId} AND c.workspace IS NULL
     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
-  if (previous?.afterId)
-    return { request, afterId: previous.afterId, expired: previous.expired };
+  if (!previous?.afterId) return;
+  const page = summaryPage(previous.afterId);
+  if (page)
+    return { request, afterId: page.afterId, expired: previous.expired };
 }
 
 export async function latestSummary(
@@ -47,7 +63,7 @@ export async function latestSummary(
       remaining: number;
       entries: string[];
       sameGroup: boolean;
-      lastId: string | null;
+      ids: string[];
     }[]
   >`
     WITH members AS (
@@ -69,7 +85,7 @@ export async function latestSummary(
     )
     SELECT r.claimed_at AS "claimedAt",
       EXISTS(SELECT 1 FROM boundary) AS "sameGroup",
-      (SELECT id FROM page ORDER BY "createdAt", id LIMIT 1) AS "lastId",
+      ARRAY(SELECT id FROM page ORDER BY "createdAt" DESC, id DESC) AS ids,
       EXISTS(SELECT 1 FROM members WHERE delivery = 'uncertain') AS uncertain,
       (SELECT count(*)::int FROM unread) AS remaining,
       ARRAY(
@@ -150,6 +166,6 @@ export async function latestSummary(
     : status;
   return {
     text: [title, heading, lines.join("\n")].join("\n\n"),
-    afterId: latest.lastId ?? undefined,
+    cursor: "v1:" + JSON.stringify(latest.ids),
   };
 }

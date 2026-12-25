@@ -15,6 +15,8 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
+import { summaryReminderRequest } from "@/lib/summary-reminder";
+import { repeatSummaryReminder } from "./summary-reminder";
 import { quietRequest } from "@/lib/quiet-hours";
 import { quietHours, quietPrefix } from "./quiet-hours";
 import { latestSummary, summaryContinuation } from "./latest-summary";
@@ -380,6 +382,20 @@ export async function turn(args: {
     await saveAnswer(identity, answer, summaryAfterId);
     return { conversationId, drafts, response: new Response(answer) };
   }
+  const repeat = summaryReminderRequest(text);
+  if (repeat) {
+    if (!personal || attachment)
+      return reply(
+        quietPrefix +
+          (repeat.hinglish
+            ? "Bina attachment ke Hedwigs mein personal chat kholo."
+            : "Use a personal chat in Hedwigs without an attachment."),
+      );
+    return reply(
+      quietPrefix +
+        (await repeatSummaryReminder(identity, incoming.id, repeat)),
+    );
+  }
   if (existing && !attachment) {
     const resolution =
       (await chooseMeridian(identity, text)) ??
@@ -404,7 +420,7 @@ export async function turn(args: {
         const page = await latestSummary(identity, check, next);
         return typeof page === "string"
           ? reply(quietPrefix + page)
-          : reply(quietPrefix + page.text, page.afterId);
+          : reply(quietPrefix + page.text, page.cursor);
       }
       return reply(await quietHours(identity, check, prefs));
     }

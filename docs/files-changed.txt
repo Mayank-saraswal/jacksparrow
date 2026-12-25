@@ -228,6 +228,8 @@ A	src/lib/reminder-time.test.ts
 A	src/lib/reminder-time.ts
 A	src/lib/routine.test.ts
 A	src/lib/routine.ts
+A	src/lib/summary-reminder.test.ts
+A	src/lib/summary-reminder.ts
 D	src/lib/supabase.ts
 M	src/middleware.ts
 A	src/server/agent/approval.ts
@@ -255,6 +257,7 @@ A	src/server/agent/releases.ts
 A	src/server/agent/reminder-recap.ts
 A	src/server/agent/report-plan.ts
 A	src/server/agent/runtime.ts
+A	src/server/agent/summary-reminder.ts
 A	src/server/agent/time-choice.ts
 M	src/server/agent/tools.ts
 A	src/server/agent/workspace-readers.ts
