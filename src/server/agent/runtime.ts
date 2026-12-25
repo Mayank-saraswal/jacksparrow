@@ -44,8 +44,17 @@ import {
   cityChoicesForBrief,
 } from "./city-choices";
 import { briefSources } from "./brief-sources";
-import { briefRequest, calendarRangeReply } from "@/lib/brief-request";
-import { answerCalendarRange, askCalendarRange } from "./calendar-range";
+import {
+  briefRequest,
+  calendarOptionRequest,
+  calendarRangeReply,
+} from "@/lib/brief-request";
+import {
+  answerCalendarRange,
+  askCalendarRange,
+  calendarOptions,
+  recheckCalendarOption,
+} from "./calendar-range";
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
@@ -421,6 +430,24 @@ export async function turn(args: {
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
   }
+  const option = calendarOptionRequest(text);
+  if (option) {
+    const answer =
+      existing && calendarChat && !attachment
+        ? await recheckCalendarOption(
+            identity,
+            calendarChat,
+            incoming.id,
+            option,
+          )
+        : undefined;
+    return reply(
+      answer ??
+        (option.hinglish
+          ? "Pichhla slot confirm nahi hua. Din aur duration ke saath naye calendar slots poochho."
+          : "I can’t confirm that earlier slot. Ask for fresh calendar options with the day and duration."),
+    );
+  }
   const range = calendarRangeReply(text);
   if (range) {
     const result =
@@ -570,6 +597,18 @@ export async function turn(args: {
       return reply("I couldn’t verify access to that workspace.");
     const sections = await briefSources(identity, now, todayBrief);
     if (!Array.isArray(sections)) {
+      if ("starts" in sections)
+        return reply(
+          calendarChat
+            ? calendarOptions(
+                sections,
+                calendarChat,
+                incoming.id,
+                now,
+                timeZone,
+              )
+            : sections.text,
+        );
       if (todayBrief.calendar !== "availability" || !calendarChat)
         return reply(sections.askRange);
       return reply(

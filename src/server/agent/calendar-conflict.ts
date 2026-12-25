@@ -24,15 +24,38 @@ export async function bookingBlocker(
       return null;
     const start = eventInstant(event.start, event.timeZone);
     const end = eventInstant(event.end, event.timeZone);
-    if (end <= start) return unverified;
-    if (start <= Date.now()) return elapsed;
+    // actionBinding stores the Calendar key first, followed by Zoom if used.
+    const result = await checkPrimaryInterval(
+      userId,
+      binding.split(";")[0]!,
+      start,
+      end,
+    );
+    if (result === "busy")
+      return "Your primary Google Calendar is busy at that time. Nothing booked. Choose a different slot.";
+    if (result === "elapsed") return elapsed;
+    return result === "free" ? null : unverified;
+  } catch {
+    return unverified;
+  }
+}
+
+// A read-only snapshot for one exact interval. The approval worker must
+// always perform its own check, even after a successful chat recheck.
+export async function checkPrimaryInterval(
+  userId: string,
+  googlecalendar: string,
+  start: number,
+  end: number,
+) {
+  try {
+    if (end <= start) return "unverified";
+    if (start <= Date.now()) return "elapsed";
     const window = {
       timeMin: new Date(start).toISOString(),
       timeMax: new Date(end).toISOString(),
       timeZone: "UTC",
     };
-    // actionBinding stores the Calendar key first, followed by Zoom if used.
-    const googlecalendar = binding.split(";")[0]!;
     const tools = gateTools(
       {
         calendarConflict: tool({
@@ -61,11 +84,9 @@ export async function bookingBlocker(
       {},
       { toolCallId: "calendarConflict", messages: [] },
     );
-    if (result === "busy")
-      return "Your primary Google Calendar is busy at that time. Nothing booked. Choose a different slot.";
-    if (result !== "free") return unverified;
-    return start <= Date.now() ? elapsed : null;
+    if (result !== "busy" && result !== "free") return "unverified";
+    return start <= Date.now() ? "elapsed" : result;
   } catch {
-    return unverified;
+    return "unverified";
   }
 }

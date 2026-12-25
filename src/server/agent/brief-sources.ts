@@ -184,12 +184,14 @@ export async function briefSources(
     const windows = openingWindows(now, timeZone, effective);
     if (typeof windows === "string") return [prefix + windows];
     if (!Array.isArray(windows)) return windows;
+    // Pin even one read when returning options for a later exact recheck.
+    const needsPin = windows.length > 1 || request.pair;
     const pin =
       rangeAccount ??
-      (windows.length > 1
+      (needsPin
         ? await accountKey(userId, "googlecalendar").catch(() => null)
         : null);
-    if (windows.length > 1 && !pin) return [unavailable("Google Calendar")];
+    if (needsPin && !pin) return [unavailable("Google Calendar")];
 
     // Only a verified suggestion can carry over to the next shift. Busy
     // intervals stay inside the gate and the intervening break stays private.
@@ -247,7 +249,7 @@ export async function briefSources(
               : "The local date changed during the check. Ask again for today or tomorrow.",
         ];
       if (request.pair && result.found) {
-        if (!result.starts) return [unavailable("Google Calendar")];
+        if (!result.starts || !pin) return [unavailable("Google Calendar")];
         if (result.starts[0]! < Date.now())
           return [
             request.hinglish
@@ -258,6 +260,14 @@ export async function briefSources(
           previousStart = result.starts[0];
           continue;
         }
+        return {
+          text: prefix + result.text,
+          starts: result.starts,
+          minutes: request.minutes,
+          hinglish: request.hinglish,
+          account: pin,
+          date,
+        };
       }
       if (result.found || index === windows.length - 1)
         return [prefix + result.text];

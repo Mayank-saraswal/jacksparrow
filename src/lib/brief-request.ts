@@ -1,6 +1,30 @@
 // Keep both endpoints inside the full, anchored intent. Validate clock values
 // separately so ambiguous hours can be clarified before any connector call.
 const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
+
+// Only an explicit question about one ordinal can recheck a shown interval.
+export function calendarOptionRequest(text: string) {
+  const value = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]$/, "")
+    .replace(/[ \t]+/g, " ");
+  const english =
+    /^is (?:(?:the|my) )?(first|second|1st|2nd) (?:one|slot|option) still (?:free|available)$/.exec(
+      value,
+    );
+  const hi =
+    /^(?:kya )?(pehla|pahla|dusra|doosra|first|second) (?:slot|option|wala) abhi bhi (?:free|available) hai$/.exec(
+      value,
+    );
+  const ordinal = (english ?? hi)?.[1];
+  if (ordinal)
+    return {
+      index: /^(?:first|1st|pehla|pahla)$/.test(ordinal) ? 0 : 1,
+      hinglish: !!hi,
+    };
+}
+
 const replyRanges = [
   new RegExp("^between (" + clock + ") and (" + clock + ")$"),
   new RegExp("^(?:from )?(" + clock + ") to (" + clock + ")$"),

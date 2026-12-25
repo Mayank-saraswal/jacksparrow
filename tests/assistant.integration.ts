@@ -5371,6 +5371,235 @@ it("calendar range reply ignores client history and attachments, hides its curso
   expect(fake.freeBusy).not.toHaveBeenCalled();
 });
 
+const optionQuestion = "Is the second one still free?";
+const pairTomorrow = askPair + " between 9 AM and 12 PM";
+const optionTwo = {
+  ...freeDay,
+  timeMin: "2026-07-08T04:00:00.000Z",
+  timeMax: "2026-07-08T04:30:00.000Z",
+};
+async function showPair() {
+  fake.freeBusy.mockResolvedValueOnce(morning);
+  const response = await chat(pairTomorrow);
+  expect(await response.text()).toContain("9:30 AM–10:00 AM");
+  return response.headers.get("x-conversation-id")!;
+}
+
+it("calendar option recheck finds a new conflict after reconnect and reads only the second interval once", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const calls = () =>
+    [
+      fake.answer,
+      fake.stream,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+      fake.send,
+    ].map((fn) => fn.mock.calls.length);
+  const before = calls();
+  const id = await showPair();
+  await db.$disconnect();
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...optionTwo,
+    calendars: {
+      primary: {
+        busy: [{ start: "2026-07-08T04:29:59Z", end: "2026-07-08T05:00:00Z" }],
+      },
+    },
+  });
+  const answer = await (await chat(optionQuestion, id)).text();
+  expect(answer).toContain("9:30 AM–10:00 AM");
+  expect(answer).toContain("now busy");
+  expect(answer).toContain("Nothing booked");
+  await chat(optionQuestion, id);
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: optionTwo.timeMin,
+    timeMax: optionTwo.timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  });
+  expect(calls()).toEqual(before);
+});
+
+it("calendar option recheck on Expo follows a range clarification and accepts touching busy boundaries", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const phone = await personalClient(userId);
+  let answer = "";
+  const update = (s: string) => {
+    answer = s;
+  };
+  const conversationId = await phone.chat({ text: askPair }, update);
+  const start = new Date(2026, 6, 8, 9).toISOString();
+  const end = new Date(2026, 6, 8, 9, 30).toISOString();
+  const max = new Date(2026, 6, 8, 12).toISOString();
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: start,
+    timeMax: max,
+  });
+  await phone.chat({ text: shortRange, conversationId }, update);
+  expect(answer).toContain("Two 30-minute openings");
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: start,
+    timeMax: end,
+    calendars: {
+      primary: {
+        busy: [
+          { start: new Date(2026, 6, 8, 8).toISOString(), end: start },
+          { start: end, end: max },
+        ],
+      },
+    },
+  });
+  await phone.chat(
+    { text: "Is the first slot still free?", conversationId },
+    update,
+  );
+  expect(answer).toContain("still free");
+  expect(answer).toContain("9:00 AM–9:30 AM");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: start,
+    timeMax: end,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  });
+});
+
+it("calendar option recheck on linked chats keeps the second shift and refuses a different link", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(splitHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    const ask = "Dusra slot abhi bhi free hai?";
+    const say = async (text: string, id = link.id) =>
+      (await runChannelAgent(userId, channel, text, id)).text;
+    const offer = async () => {
+      fake.freeBusy
+        .mockResolvedValueOnce(firstHalf)
+        .mockResolvedValueOnce(secondHalf);
+      expect(await say(acrossLunch)).toContain("1:00 PM–1:30 PM");
+      fake.freeBusy.mockClear();
+    };
+    await offer();
+    await say(ask, randomUUID());
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    await offer();
+    fake.freeBusy.mockResolvedValueOnce(secondHalf);
+    const answer = await say(ask);
+    expect(answer).toContain("abhi bhi free hai");
+    expect(answer).toContain("Kuch book nahi kiya");
+    expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+      timeMin: secondHalf.timeMin,
+      timeMax: secondHalf.timeMax,
+      timeZone: "UTC",
+      items: [{ id: "primary" }],
+    });
+    await db.channelLink.delete({ where: { id: link.id } });
+  }
+  await chat(clearHours);
+});
+
+it("calendar option recheck refuses stale context, new days off, other users, changed zones and missing options", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  const id = await showPair();
+  try {
+    fake.user = other;
+    expect((await chat(optionQuestion, id)).status).toBe(404);
+    fake.user = userId;
+    fake.org = randomUUID();
+    await chat(optionQuestion, id);
+  } finally {
+    fake.org = null;
+    fake.user = userId;
+  }
+  await chat(optionQuestion, await showPair(), "UTC");
+  const interrupted = await showPair();
+  await chat(showHours, interrupted);
+  await chat(optionQuestion, interrupted);
+  const holiday = await showPair();
+  await chat(markOff);
+  await chat(optionQuestion, holiday);
+  await chat(removeOff);
+  const expired = await showPair();
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  await chat(optionQuestion, expired);
+  fake.freeBusy.mockResolvedValueOnce({
+    ...morning,
+    timeMax: optionTwo.timeMin,
+  });
+  const one = await chat(askPair + " between 9 AM and 9:30 AM");
+  expect(await one.text()).toContain("Only one");
+  await chat(optionQuestion, one.headers.get("x-conversation-id")!);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(6);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("calendar option recheck refuses a switched account and withholds incomplete or revoked reads", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const switched = await showPair();
+  const binding = await import("@/server/agent/binding");
+  const spy = vi
+    .spyOn(binding, "accountKey")
+    .mockResolvedValue("different account");
+  try {
+    expect(await (await chat(optionQuestion, switched)).text()).toContain(
+      "couldn’t verify",
+    );
+    expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
+  for (const mode of ["wrong-window", "disconnected", "day-off"]) {
+    const id = await showPair();
+    fake.freeBusy.mockClear().mockImplementationOnce(async () => {
+      if (mode === "disconnected") fake.calendarConnected = false;
+      if (mode === "day-off") await chat(markOff);
+      return mode === "wrong-window" ? morning : optionTwo;
+    });
+    const answer = await (await chat(optionQuestion, id)).text();
+    expect(answer).not.toMatch(/still free|now busy|9:30 AM/);
+    expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+    fake.calendarConnected = true;
+  }
+  await chat(removeOff);
+});
+
+it("calendar option recheck stops at midnight and discards a result that arrives after the selected start", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date("2026-07-07T18:29Z"));
+  const midnight = await showPair();
+  vi.setSystemTime(new Date("2026-07-07T18:30Z"));
+  await chat(optionQuestion, midnight);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(new Date("2026-07-08T03:29Z"));
+  fake.freeBusy.mockResolvedValueOnce(morning);
+  const response = await chat(pairTomorrow.replace("tomorrow", "today"));
+  expect(await response.text()).toContain("9:00 AM–9:30 AM");
+  fake.freeBusy.mockClear().mockImplementationOnce(async () => {
+    vi.setSystemTime(new Date(morning.timeMin));
+    return { ...morning, timeMax: optionTwo.timeMin };
+  });
+  const answer = await (
+    await chat(
+      "Is the first slot still free?",
+      response.headers.get("x-conversation-id")!,
+    )
+  ).text();
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  expect(answer).not.toMatch(/still free|now busy|9:00 AM/);
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

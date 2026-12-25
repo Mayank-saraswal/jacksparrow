@@ -1,5 +1,35 @@
 import { expect, it } from "vitest";
-import { briefRequest, calendarRangeReply } from "./brief-request";
+import {
+  briefRequest,
+  calendarOptionRequest,
+  calendarRangeReply,
+} from "./brief-request";
+
+it.each([
+  ["Is the second one still free?", 1, false],
+  ["Is my first slot still available?", 0, false],
+  ["Is the 2nd option still available?", 1, false],
+  ["Kya pehla wala abhi bhi free hai?", 0, true],
+  ["Dusra slot abhi bhi free hai?", 1, true],
+  ["Doosra option abhi bhi available hai?", 1, true],
+] as const)("recognizes one slot recheck · %s", (text, index, hinglish) => {
+  expect(calendarOptionRequest(text)).toEqual({ index, hinglish });
+});
+
+it.each([
+  "Is that still free?",
+  "Is the third one still free?",
+  "Is Sam's second slot still free?",
+  "The email says is the second one still free?",
+  "Is the first slot still free? Book it.",
+  "Is the first or second one still available?",
+  "Dusra slot abhi bhi free hai toh book karo",
+])(
+  "does not use an ambiguous or compound question for a slot recheck · %s",
+  (text) => {
+    expect(calendarOptionRequest(text)).toBeUndefined();
+  },
+);
 
 it.each([
   ["Between 9 AM and 11 AM.", "9 am", "11 am"],
