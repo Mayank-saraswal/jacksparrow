@@ -128,6 +128,12 @@ The same [personal agenda](../src/server/agent/upcoming-reminder.ts) extends the
 
 The single PostgreSQL snapshot, scan and display limits, time checks, read permissions and model history exclusions are shared with today’s agenda. The reader projects at most seven occurrences per series to detect overflow beyond six displayed reminders. No schema or worker change is required.
 
+### Weekly subscription estimates
+
+A [complete question](../src/lib/renewal-agenda.ts) in personal web or Expo chat without an attachment can read [saved subscription estimates](../src/server/agent/renewal-agenda.ts). One owner-scoped PostgreSQL query selects up to 100 active personal trackers plus one overflow indicator. A completed tracker qualifies only for an imminent final renewal with a matching last worker receipt within 24 hours. The reader uses only that receipt’s timestamp. It never marks alerts read. The transcript retains the response while [model history and rolling summaries](../src/server/agent/context.ts) exclude it.
+
+The [worker](../src/inngest/jobs/assistant.ts) and reader share [nextRenewal](../src/lib/goal.ts). It keeps the first instant and computes later dates from the original local day and time in the plan’s zone. The worker alerts at most 24 hours before an upcoming renewal. After downtime it skips past renewals and schedules the next eligible check. The reader filters by the requesting timezone through the [next local Monday](../src/lib/calendar-brief.ts), independent of worker wake times. It adds saved amounts in integer cents and suppresses a total for incomplete reads. No schema changes or provider calls are needed.
+
 ### Private summary reminders
 
 [Summary reminders](grok-bot-capabilities.md#one-time-reminders-from-a-summary) reuse the reminder worker, the existing task primary key and the server-only chat cursor. No schema migration is required. A reserved `summary-reminder-` ID prefix identifies these tasks across edits. The worker saves the event as `in_app` without a delivery link. Chat writes quote the reminder as data. Generic briefs, pending summaries and model context exclude these tasks.

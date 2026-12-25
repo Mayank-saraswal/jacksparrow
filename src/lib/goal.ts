@@ -247,6 +247,21 @@ export function renewal(
     timeZone,
   );
 }
+// Keep the exact first instant. For later months use the original local
+// day and time, so a short February never changes the March anchor.
+export function nextRenewal(anchor: string, timeZone: string, now: Date) {
+  const first = new Date(anchor);
+  if (first > now) return first;
+  const start = localParts(first, timeZone);
+  const current = localParts(now, timeZone);
+  const sameMonth =
+    start.year === current.year && start.month === current.month;
+  const at = sameMonth
+    ? first
+    : renewal(current.year, current.month - 1, anchor, timeZone);
+  return at > now ? at : renewal(current.year, current.month, anchor, timeZone);
+}
+
 export function tomorrow(timeZone: string, now = new Date()) {
   const p = localParts(now, timeZone);
   return wallTime(

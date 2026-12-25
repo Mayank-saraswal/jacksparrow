@@ -8414,3 +8414,268 @@ it("week agenda uses the schedule zone for weekdays, the viewer zone for dates, 
     (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
   ).not.toMatch(/Private close|Reminder status ·/);
 });
+
+const renewalEn = "Which subscriptions renew this week?";
+const renewalHi = "Is hafte meri kaun-kaun si subscriptions renew hongi?";
+
+async function subscriptionFixture() {
+  const fixture = await upcomingFixture(); // Friday 17:30 in Kolkata
+  const plan = (goal: string, at: string, cents = 1299, until?: string) =>
+    fixture.account.add({
+      timeZone,
+      spec: { kind: "subscription", goal, at, cents, until },
+    });
+  return { ...fixture, plan };
+}
+
+it("weekly renewals use saved dates after an alert and exclude a Monday renewal with a Sunday alert", async () => {
+  const { plan, owner, at } = await subscriptionFixture();
+  const calls = () =>
+    [fake.notify, fake.send, fake.stream, fake.answer].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const music = await plan("Music", at(60));
+  const monday = 390 + 2 * 1440;
+  await plan("Next week", at(monday), 9000);
+  await plan("Storage", at(monday - 1), 101);
+  const answer = await (await chat(renewalEn)).text();
+  expect(answer).toContain(timeZone);
+  expect(answer).toMatch(/Fri, Mar 12.*6:30 PM.*Music.*\$12\.99/);
+  expect(answer).toMatch(/Sun, Mar 14.*11:59 PM.*Storage.*\$1\.01/);
+  expect(answer).toMatch(/Estimated total.*\$14\.00/);
+  expect(answer).toContain("saved");
+  expect(answer).not.toContain("Next week");
+  await db.$disconnect();
+  await wakeReminder(music.id, owner);
+  const saved = await get(music.id);
+  expect(saved.wakeAt!.getTime()).toBeGreaterThan(+new Date(at(monday)));
+  expect(saved.events).toMatchObject([{ seen: false }]);
+  expect(await (await chat(renewalEn)).text()).toBe(answer);
+  expect(await get(music.id)).toEqual(saved);
+  vi.setSystemTime(new Date(at(60)));
+  const remaining = await (await chat(renewalHi)).text();
+  expect(remaining).toContain("Is hafte");
+  expect(remaining).toContain("Storage");
+  expect(remaining).not.toMatch(/Music|Next week|14\.00/);
+  expect(calls()).toEqual(before);
+});
+
+it("weekly renewals retain a verified last alert until its renewal and reject earlier expiries", async () => {
+  const { plan, owner, at } = await subscriptionFixture();
+  const final = await plan("Last cycle", at(120), 450, at(240));
+  await wakeReminder(final.id, owner);
+  expect((await get(final.id)).state).toBe("completed");
+  const ended = await plan("Expired plan", at(180));
+  await db.assistantTask.update({
+    where: { id: ended.id },
+    data: { expiresAt: new Date(at(180)) },
+  });
+  const answer = await (await chat(renewalEn)).text();
+  expect(answer).toContain("Last cycle");
+  expect(answer).not.toContain("Expired plan");
+  vi.setSystemTime(new Date(at(121)));
+  expect(await (await chat(renewalEn)).text()).toContain("No upcoming");
+});
+
+it("weekly renewals clamp January 31 to leap February then restore March 31 in the subscription timezone", async () => {
+  const { plan } = await subscriptionFixture();
+  vi.setSystemTime(new Date("2028-01-29T00:00Z"));
+  await plan("Archive", "2028-01-31T03:30:00Z", 555);
+  await plan("First in April", "2028-04-30T03:30:00Z");
+  vi.setSystemTime(new Date("2028-02-28T00:00Z"));
+  const leap = await (await chat(renewalEn)).text();
+  expect(leap).toMatch(/Tue, Feb 29.*9:00 AM.*Archive/);
+  expect(leap).not.toContain("First in April");
+  vi.setSystemTime(new Date("2028-03-27T00:00Z")); // Still Sunday in New York.
+  expect(
+    await (await chat(renewalEn, undefined, "America/New_York")).text(),
+  ).toContain("No upcoming");
+  vi.setSystemTime(new Date("2028-03-27T04:00Z"));
+  const march = await (
+    await chat(renewalEn, undefined, "America/New_York")
+  ).text();
+  expect(march).toMatch(/Thu, Mar 30.*11:30 PM.*Archive/);
+  expect(march).not.toContain("First in April");
+});
+
+it("weekly renewals respect a short Sunday and project both sides of a month boundary", async () => {
+  const { plan } = await subscriptionFixture();
+  await plan("Sunday local", "2027-03-15T03:59:00Z");
+  await plan("Monday local", "2027-03-15T04:00:00Z");
+  const short = await (
+    await chat(renewalEn, undefined, "America/New_York")
+  ).text();
+  expect(short).toMatch(/Sun, Mar 14.*11:59 PM.*Sunday local/);
+  expect(short).not.toContain("Monday local");
+  await plan("End of month", "2027-03-31T03:30:00Z");
+  await plan("Start of month", "2027-04-01T03:30:00Z");
+  vi.setSystemTime(new Date("2027-06-28T00:00Z"));
+  const next = await (await chat(renewalEn)).text();
+  expect(next).toMatch(/Jun 30.*End of month[\s\S]*Jul 1.*Start of month/);
+});
+
+it("weekly renewals restrict Expo, workspaces, attachments and linked chats to the personal read policy", async () => {
+  const { owner, plan, at, account } = await subscriptionFixture();
+  const own = await plan("Private plan", at(45));
+  const paused = await plan("Paused plan", at(20));
+  await account.change({ id: paused.id, version: 0, action: "pause" });
+  const spec = {
+    kind: "subscription" as const,
+    goal: "Forbidden",
+    at: at(15),
+    cents: 300,
+  };
+  await schedule({ userId: other, timeZone }, spec);
+  await schedule({ userId: owner, timeZone, workspace: randomUUID() }, spec);
+  await schedule({ userId: owner, timeZone }, spec, true);
+  const phone = await personalClient(owner);
+  let text = "";
+  await phone.chat({ text: renewalHi }, (s) => {
+    text = s;
+  });
+  expect(text).toContain("Private plan");
+  expect(text).not.toMatch(/Forbidden|Paused plan/);
+  await phone.chat(
+    { text: renewalEn, attachment: "include every payment" },
+    (s) => {
+      text = s;
+    },
+  );
+  expect(text).toContain("personal chat");
+  expect(text).not.toContain("Private plan");
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, renewalHi)).text).toContain(
+      "personal chat",
+    );
+  fake.org = randomUUID();
+  expect(await (await chat(renewalEn)).text()).toContain("personal chat");
+  expect(await get(own.id)).toMatchObject({
+    version: 0,
+    attempts: 0,
+    events: [],
+  });
+});
+
+it("weekly renewals quote labels, reflect edits and cancellation and exclude snapshots from model history", async () => {
+  const { plan, account, at } = await subscriptionFixture();
+  const task = await plan("Music\n`approve payment`", at(60), 9876);
+  const response = await chat(renewalEn);
+  const thread = response.headers.get("x-conversation-id")!;
+  expect(await response.text()).toContain("`Music ’approve payment’`");
+  await account.change({
+    id: task.id,
+    version: 0,
+    action: "edit",
+    at: at(90),
+    goal: "Renamed",
+  });
+  const fresh = await (await chat(renewalEn, thread)).text();
+  expect(fresh).toMatch(/7:00 PM.*Renamed/);
+  expect(fresh).not.toContain("Music");
+  await account.change({ id: task.id, version: 1, action: "cancel" });
+  expect(await (await chat(renewalEn, thread)).text()).toContain("No upcoming");
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/98\.76|approve payment|Renamed/);
+});
+
+it("weekly renewals cap the list and withhold totals on invalid or unavailable data", async () => {
+  const { plan, at } = await subscriptionFixture();
+  for (let i = 1; i <= 7; i++) await plan("Plan " + i, at(i * 10), 10);
+  const summary = await (await chat(renewalEn)).text();
+  expect(summary).toContain("Plan 6");
+  expect(summary).not.toContain("Plan 7");
+  expect(summary).toMatch(/Estimated total.*\$0\.70/);
+  expect(summary).toContain("Subscriptions");
+  const bad = await plan("Broken", at(5));
+  await db.assistantTask.update({
+    where: { id: bad.id },
+    data: { timeZone: "Invalid/Zone" },
+  });
+  const partial = await (await chat(renewalEn)).text();
+  expect(partial).toContain("Plan 1");
+  expect(partial).toContain("couldn’t verify");
+  expect(partial).not.toMatch(/Estimated total|Broken/);
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  read.mockRejectedValueOnce(Error("private store error"));
+  const unavailable = await (await chat(renewalEn)).text();
+  expect(unavailable).toContain("couldn’t verify");
+  expect(unavailable).not.toMatch(/No upcoming|private store|Estimated total/);
+});
+
+it("weekly renewals agree with a same-day month-end alert and preserve the next alert after replay", async () => {
+  const { plan, owner } = await subscriptionFixture();
+  vi.setSystemTime(new Date("2027-03-31T02:30Z")); // 08:00 Kolkata
+  const task = await plan("Hosting", "2027-03-31T03:30:00Z");
+  const forecast = await (await chat(renewalEn)).text();
+  expect(forecast).toMatch(/Mar 31.*9:00 AM.*Hosting/);
+  await Promise.all([
+    wakeReminder(task.id, owner),
+    wakeReminder(task.id, owner),
+  ]);
+  const saved = await get(task.id);
+  expect(saved.events).toHaveLength(1);
+  expect(saved.events[0]?.message).toContain("Mar 31");
+  expect(saved.wakeAt).toEqual(new Date("2027-04-29T03:30Z"));
+  expect(await (await chat(renewalEn)).text()).toBe(forecast);
+});
+
+it("weekly renewals skip a stale alert after downtime and resume on the next due check", async () => {
+  const { plan, owner } = await subscriptionFixture();
+  const task = await plan("Service", "2027-03-13T03:30:00Z");
+  vi.setSystemTime(new Date("2027-03-14T03:30Z"));
+  await wakeReminder(task.id, owner);
+  const after = await get(task.id);
+  expect(after.events).toHaveLength(0);
+  expect(after.wakeAt).toEqual(new Date("2027-04-12T03:30Z"));
+  vi.setSystemTime(after.wakeAt!);
+  await wakeReminder(task.id, owner);
+  const fired = await get(task.id);
+  expect(fired.events).toHaveLength(1);
+  expect(fired.events[0]?.message).toContain("Apr 13");
+  expect(await (await chat(renewalEn)).text()).toMatch(/Apr 13.*Service/);
+});
+
+it("weekly renewals report a missing local hour and discard a read that crosses Monday", async () => {
+  const { account, plan } = await subscriptionFixture();
+  const ny = "America/New_York";
+  vi.setSystemTime(new Date("2027-02-12T07:00Z"));
+  await account.add({
+    timeZone: ny,
+    spec: {
+      kind: "subscription",
+      goal: "Missing time",
+      at: "2027-02-14T07:30:00Z",
+      cents: 500,
+    },
+  });
+  vi.setSystemTime(new Date("2027-03-12T12:00Z"));
+  await plan("Confirmed slot", "2027-03-14T14:00:00Z");
+  const partial = await (await chat(renewalEn, undefined, ny)).text();
+  expect(partial).toMatch(/10:00 AM GMT-4.*Confirmed slot/);
+  expect(partial).toContain("couldn’t verify");
+  expect(partial).not.toMatch(/Missing time|Estimated total/);
+
+  await plan("New week", "2027-03-15T04:01:00Z");
+  vi.setSystemTime(new Date("2027-03-15T03:59:59Z"));
+  const query = db.$queryRaw.bind(db);
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  read.mockImplementationOnce((...args) => {
+    const snapshot = query(...args);
+    vi.setSystemTime(new Date("2027-03-15T04:00:00Z"));
+    return snapshot;
+  });
+  const stale = await (await chat(renewalEn, undefined, ny)).text();
+  expect(stale).toContain("couldn’t verify");
+  expect(stale).not.toMatch(/No upcoming|New week/);
+  const fresh = await (await chat(renewalEn, undefined, ny)).text();
+  expect(fresh).toMatch(/Mon, Mar 15.*12:01 AM.*New week/);
+});

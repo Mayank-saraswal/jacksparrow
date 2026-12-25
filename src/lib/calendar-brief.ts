@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { localParts } from "./goal";
 
 // Find the first second on the next local date. Some days have 23 or 25
 // hours, and a time zone transition can skip the wall clock's midnight.
@@ -13,6 +14,21 @@ export function endOfLocalDay(now: Date, timeZone: string) {
     else hi = mid;
   }
   return new Date(hi * 1000);
+}
+
+// Compare local calendar dates. The next Monday can be less or more
+// than a whole number of 24-hour intervals away.
+export function endOfLocalWeek(now: Date, tomorrow: Date, timeZone: string) {
+  const localDate = (instant: Date) => {
+    const { year, month, day } = localParts(instant, timeZone);
+    return new Date(Date.UTC(year, month - 1, day));
+  };
+  const monday = localDate(now);
+  monday.setUTCDate(monday.getUTCDate() + 8 - (monday.getUTCDay() || 7));
+  let end = tomorrow;
+  for (let days = 1; days < 7 && localDate(end) < monday; days++)
+    end = endOfLocalDay(end, timeZone);
+  return end;
 }
 
 export function calendarClock(timeZone: string, from: number, through: number) {

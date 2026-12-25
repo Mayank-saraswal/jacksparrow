@@ -1,9 +1,13 @@
 import "server-only";
 import { Prisma } from "../../../generated/prisma";
-import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
+import {
+  calendarClock,
+  endOfLocalDay,
+  endOfLocalWeek,
+} from "@/lib/calendar-brief";
 import { nextReminder } from "@/lib/routine";
 import { activityLabel } from "@/lib/activity-label";
-import { goalInput, localParts, zone } from "@/lib/goal";
+import { goalInput, zone } from "@/lib/goal";
 import { recapWindow } from "@/lib/reminder-recap";
 import {
   reminderStatusPrefix,
@@ -161,21 +165,6 @@ export async function upcomingReminder(
   return header + "\n\n" + lines.join("\n");
 }
 
-// Compare local calendar dates. The next Monday can be less or more
-// than a whole number of 24-hour intervals away.
-function weekEnd(now: Date, tomorrow: Date, timeZone: string) {
-  const localDate = (instant: Date) => {
-    const { year, month, day } = localParts(instant, timeZone);
-    return new Date(Date.UTC(year, month - 1, day));
-  };
-  const monday = localDate(now);
-  monday.setUTCDate(monday.getUTCDate() + 8 - (monday.getUTCDay() || 7));
-  let end = tomorrow;
-  for (let days = 1; days < 7 && localDate(end) < monday; days++)
-    end = endOfLocalDay(end, timeZone);
-  return end;
-}
-
 const labels = {
   today: ["Today", "Aaj"],
   tomorrow: ["Tomorrow", "Kal"],
@@ -194,7 +183,7 @@ export async function reminderAgenda(
     ? recapWindow("today", now, timeZone).gte
     : boundary;
   const end = weekly
-    ? weekEnd(now, boundary, timeZone)
+    ? endOfLocalWeek(now, boundary, timeZone)
     : includesToday
       ? boundary
       : endOfLocalDay(start, timeZone);

@@ -22,7 +22,7 @@ import { report } from "@/server/agent/runtime";
 import { day, settle, wakeReport } from "@/server/agent/goals";
 import { readBrief } from "@/server/agent/briefing";
 import { reminderWindow } from "@/lib/routine";
-import { goalInput, jobLink, localParts, renewal } from "@/lib/goal";
+import { goalInput, jobLink, nextRenewal } from "@/lib/goal";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
 function due(now: Date): Prisma.AssistantTaskWhereInput {
@@ -313,25 +313,25 @@ export async function runDue(id: string, userId: string) {
         baseline = update.baseline;
         if (!update.closed) wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "subscription") {
-        // Look one day ahead, including a month or year boundary.
-        const p = localParts(new Date(now.getTime() + day), task.timeZone);
-        const date = renewal(p.year, p.month - 1, scope.at!, task.timeZone);
-        wakeAt = new Date(
-          renewal(p.year, p.month, scope.at!, task.timeZone).getTime() - day,
-        );
-        if (date >= task.expiresAt) wakeAt = null;
-        result =
-          date >= task.expiresAt
-            ? null
-            : task.goal +
-              " · renewal " +
-              date.toLocaleDateString("en-US", {
-                timeZone: task.timeZone,
-                month: "short",
-                day: "numeric",
-              }) +
-              " · $" +
-              (scope.cents! / 100).toFixed(2);
+        // A late wake may already be past the renewal. Recompute from the
+        // saved anchor, and only alert within the upcoming 24-hour window.
+        const date = nextRenewal(scope.at!, task.timeZone, now);
+        const dueSoon = date < task.expiresAt && +date - +now <= day;
+        const next = dueSoon
+          ? nextRenewal(scope.at!, task.timeZone, date)
+          : date;
+        if (next < task.expiresAt) wakeAt = new Date(+next - day);
+        result = dueSoon
+          ? task.goal +
+            " · renewal " +
+            date.toLocaleDateString("en-US", {
+              timeZone: task.timeZone,
+              month: "short",
+              day: "numeric",
+            }) +
+            " · $" +
+            (scope.cents! / 100).toFixed(2)
+          : null;
       } else if (task.kind === "reminder") {
         result = "Reminder · " + task.goal;
         if (scope.cadence && scope.at) {

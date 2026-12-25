@@ -232,6 +232,8 @@ A	src/lib/reminder-status.test.ts
 A	src/lib/reminder-status.ts
 A	src/lib/reminder-time.test.ts
 A	src/lib/reminder-time.ts
+A	src/lib/renewal-agenda.test.ts
+A	src/lib/renewal-agenda.ts
 A	src/lib/routine.test.ts
 A	src/lib/routine.ts
 A	src/lib/summary-reminder.test.ts
@@ -264,6 +266,7 @@ A	src/server/agent/receipt-check.ts
 A	src/server/agent/releases.ts
 A	src/server/agent/reminder-recap.ts
 A	src/server/agent/reminder-status.ts
+A	src/server/agent/renewal-agenda.ts
 A	src/server/agent/report-plan.ts
 A	src/server/agent/runtime.ts
 A	src/server/agent/summary-reminder.ts

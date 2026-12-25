@@ -56,6 +56,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 | “Kal subah yaad dilana ki chai lana” | Set a 9 am local reminder. “Kya pending hai?” lists upcoming alerts, reviews and current work. |
 | “Find the launch plan in Google Drive and summarize the Google Doc” | With both grants, look up files by name and read plain text from the selected result. For a spreadsheet, provide its Google Sheets link, tab and range. |
 | Watch a Google Doc in Automations | Choose a document link and optional phrase. The daily monitor sends one phrase alert and stops, or alerts on changed text if no phrase was entered. [Desktop](screens/desktop-document-watch.png) · [Mobile](screens/mobile-document-watch.png) |
+| “Is hafte meri kaun-kaun si subscriptions renew hongi?” or “Which subscriptions renew this week?” | [See remaining renewals](grok-bot-capabilities.md#weekly-subscription-estimates) through Sunday in personal web or Expo chat. Estimates use saved monthly USD amounts. No billing account is accessed. |
 | Subscriptions | Add a service, USD amount and next renewal. Flip pages, inspect a date and sort by date or amount. The reference totals are fixture data. This feature never makes payments. |
 
 ## Evidence
