@@ -4779,7 +4779,7 @@ it("next working day asks before reading without hours, beyond the horizon or ou
   expect(await initial.text()).toContain("Tue");
   expect(
     await (await chat(nextWorkSlot + " between 8 AM and 9 AM")).text(),
-  ).toContain("without a time range");
+  ).toContain("within your working hours");
   fake.org = randomUUID();
   try {
     expect(await (await chat(nextWorkSlot, thread)).text()).toContain(
@@ -4873,6 +4873,149 @@ it("next working day stops after a full day or a stale shift when an earlier dat
     timeZone,
     items: [{ id: "primary" }],
   });
+  await chat(clearHours);
+});
+
+const workdayRange = nextWorkSlot + " between 11:30 AM and 1:30 PM";
+const hinglishRange =
+  "Agle working day calendar pe 11:30 se 13:30 ke beech 30 min ka free slot batao";
+
+it("next working day range skips vacation and lunch, stops on an exact fit and preserves saved shifts", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  const calls = () =>
+    [
+      fake.answer,
+      fake.stream,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+      fake.send,
+    ].map((f) => f.mock.calls.length);
+  const before = calls();
+  await chat(splitHours);
+  await chat(markOff);
+  const saved = await (await chat(showHours)).text();
+  await db.$disconnect();
+  const first = {
+    timeMin: "2026-07-09T06:00:00.000Z",
+    timeMax: "2026-07-09T06:30:00.000Z",
+  };
+  const second = {
+    timeMin: "2026-07-09T07:30:00.000Z",
+    timeMax: "2026-07-09T08:00:00.000Z",
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...first });
+  const web = await (await chat(workdayRange)).text();
+  expect(web).toContain("Thursday, Jul 9, 2026");
+  expect(web).toContain("11:30 AM–12:00 PM");
+  const items = [{ id: "primary" }];
+  const am = { ...first, timeZone, items };
+  const pm = { ...second, timeZone, items };
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith(am);
+  for (const channel of ["telegram", "whatsapp"]) {
+    fake.freeBusy
+      .mockClear()
+      .mockResolvedValueOnce({
+        ...freeDay,
+        ...first,
+        calendars: {
+          primary: { busy: [{ start: first.timeMin, end: first.timeMax }] },
+        },
+      })
+      .mockResolvedValueOnce({ ...freeDay, ...second });
+    const answer = await runChannelAgent(userId, channel, hinglishRange);
+    expect(answer.text).toContain("1:00 PM–1:30 PM");
+    expect(answer.text).toContain("Kuch book nahi kiya");
+    expect(fake.freeBusy.mock.calls).toEqual([[am], [pm]]);
+  }
+  expect(await (await chat(showHours)).text()).toEqual(saved);
+  expect(await (await chat(daysOff)).text()).toContain("2026-07-08");
+  expect(calls()).toEqual(before);
+  await chat(removeOff);
+  await chat(clearHours);
+});
+
+it("next working day range on Expo uses device time and skips a short first shift", async () => {
+  hoursFixture();
+  await chat(splitHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const device = {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeMin: new Date(2026, 6, 8, 13).toISOString(),
+    timeMax: new Date(2026, 6, 8, 13, 45).toISOString(),
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...device });
+  const phone = await personalClient(userId);
+  let reply = "";
+  await phone.chat(
+    {
+      text: "Agle kaam ke din mere calendar mein 11:45 AM se 1:45 PM tak 30 min kab free hoon?",
+    },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("Wednesday, Jul 8, 2026");
+  expect(reply).toContain("1:00 PM–1:30 PM");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    ...device,
+    items: [{ id: "primary" }],
+  });
+  await chat(clearHours);
+});
+
+it("next working day range refuses gaps, unverified coverage and stale preferences before continuing", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const read = async (text = workdayRange) => (await chat(text)).text();
+  expect(await read()).toContain("What are your working hours?");
+  await chat(splitHours);
+  expect(await read(nextWorkSlot + " between 12 PM and 1 PM")).toContain(
+    "within your working hours",
+  );
+  expect(
+    await read(
+      hinglishRange.replace("11:30", "11:45").replace("13:30", "13:15"),
+    ),
+  ).toContain("Calendar check nahi kiya");
+  expect(await read(nextWorkSlot + " between 9 and 11")).toContain("AM or PM");
+  expect(await read(nextWorkSlot + " between 3 PM and 10 AM")).toContain(
+    "end after",
+  );
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  fake.freeBusy.mockResolvedValueOnce(morning);
+  expect(await read()).toContain("couldn’t verify Google Calendar");
+  const first = { ...morning, timeMin: "2026-07-08T06:00:00.000Z" };
+  const busy = {
+    ...first,
+    calendars: {
+      primary: { busy: [{ start: first.timeMin, end: first.timeMax }] },
+    },
+  };
+  const second = { ...afternoon, timeMax: "2026-07-08T08:00:00.000Z" };
+  fake.freeBusy.mockResolvedValueOnce(busy).mockResolvedValueOnce({
+    ...second,
+    calendars: {
+      primary: { busy: [{ start: second.timeMin, end: second.timeMax }] },
+    },
+  });
+  expect(await read()).toContain("in the requested part of your working hours");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+  fake.freeBusy.mockClear();
+  fake.freeBusy.mockImplementationOnce(async () => {
+    await chat(markOff);
+    return busy;
+  });
+  expect(await read()).toContain("changed");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  await chat(removeOff);
+  fake.freeBusy.mockImplementationOnce(async () => {
+    fake.calendarConnected = false;
+    return busy;
+  });
+  expect(await read()).toContain("couldn’t verify Google Calendar");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(2);
   await chat(clearHours);
 });
 

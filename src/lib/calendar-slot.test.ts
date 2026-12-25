@@ -110,6 +110,76 @@ it("blocks the whole next working day for a repeated shift endpoint after a brea
   ).toContain("skipped or repeated");
 });
 
+it.each([
+  ["2026-03-07T15:00Z", "02:15", "11:00"],
+  ["2026-10-31T15:00Z", "01:30", "11:00"],
+])(
+  "rejects an ambiguous workday range even outside the saved shift after %s",
+  (at, from, to) => {
+    expect(
+      openingWindows(new Date(at), "America/New_York", {
+        ...request,
+        workdayOffset: 1,
+        hours: { from: "09:00", to: "17:00" },
+        within: { from, to },
+      }),
+    ).toContain("skipped or repeated");
+  },
+);
+
+it("clips workday bounds using elapsed time across spring forward", () => {
+  const slot = (minutes: number) =>
+    openingWindows(new Date("2026-03-07T15:00Z"), "America/New_York", {
+      ...request,
+      minutes,
+      workdayOffset: 1,
+      hours: { from: "01:30", to: "05:00" },
+      within: { from: "01:00", to: "03:30" },
+    });
+  expect(slot(60)).toEqual([
+    {
+      timeMin: "2026-03-08T06:30:00.000Z",
+      timeMax: "2026-03-08T07:30:00.000Z",
+      timeZone: "America/New_York",
+    },
+  ]);
+  expect(slot(61)).toContain("didn’t check");
+});
+
+it("limits a wide request to the selected day's shifts and never joins across a break", () => {
+  const slot = (from: string, to: string) =>
+    openingWindows(new Date("2026-07-07T19:30Z"), "Asia/Kathmandu", {
+      ...request,
+      workdayOffset: 1,
+      hours: {
+        groups: [
+          { workdays: [3], from: "09:00", to: "17:00" },
+          {
+            workdays: [4],
+            from: "10:00",
+            to: "12:00",
+            second: { from: "13:00", to: "16:00" },
+          },
+        ],
+      },
+      within: { from, to },
+    });
+  expect(slot("08:00", "18:00")).toEqual([
+    {
+      timeMin: "2026-07-09T04:15:00.000Z",
+      timeMax: "2026-07-09T06:15:00.000Z",
+      timeZone: "Asia/Kathmandu",
+    },
+    {
+      timeMin: "2026-07-09T07:15:00.000Z",
+      timeMax: "2026-07-09T10:15:00.000Z",
+      timeZone: "Asia/Kathmandu",
+    },
+  ]);
+  expect(slot("11:45", "13:15")).toContain("didn’t check");
+  expect(slot("16:00", "18:00")).toContain("didn’t check");
+});
+
 it.each(["kab free rahunga", "kab free rahungi", "ka free slot btao"])(
   "recognizes Hinglish future requests ending in %s",
   (phrase) => {

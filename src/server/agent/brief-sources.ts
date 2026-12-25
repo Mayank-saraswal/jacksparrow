@@ -113,14 +113,6 @@ export async function briefSources(
         };
   }
   if (request.calendar === "availability") {
-    // A time override is only for a named day. Never silently widen a
-    // next-working-day request to a window outside the saved shifts.
-    if (request.nextWorkingDay && request.hours)
-      return [
-        request.hinglish
-          ? "Agle working day ke liye saved shifts check kar sakta hoon. Bina time range ke dobara poochho."
-          : "I can check your saved shifts on the next working day. Ask again without a time range.",
-      ];
     const changed = request.nextWorkingDay
       ? request.hinglish
         ? "Working hours ya chhuttiyan badal gayi hain ya verify nahi hui. Dobara poochho."
@@ -128,7 +120,10 @@ export async function briefSources(
       : request.hinglish
         ? "Working hours badal gaye ya verify nahi hue. Dobara poochho ya time range batao."
         : "Working hours changed or couldn’t be verified. Ask again or specify a time range.";
-    const preferences = request.hours
+    // Only today and tomorrow allow a one-time override. A next-working-day
+    // range narrows the saved schedule and must keep its post-read checks.
+    const override = request.hours && !request.nextWorkingDay;
+    const preferences = override
       ? null
       : await savedAvailability(userId).catch(() => undefined);
     if (preferences === undefined) return [changed];
@@ -166,6 +161,7 @@ export async function briefSources(
     const effective = {
       ...request,
       hours: saved ?? request.hours,
+      within: request.nextWorkingDay ? request.hours : undefined,
       dayOff,
       workdayOffset,
     };
@@ -202,7 +198,7 @@ export async function briefSources(
       );
       if (!result.verified || result.found === undefined)
         return [unavailable("Google Calendar")];
-      if (!request.hours) {
+      if (preferences) {
         const current = await savedAvailability(userId).catch(() => undefined);
         if (
           current === undefined ||

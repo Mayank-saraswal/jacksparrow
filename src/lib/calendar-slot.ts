@@ -99,6 +99,7 @@ type OpeningRequest = {
   workdayOffset?: number;
   dayOff?: string;
   hours?: DayHours | { groups: DayHours[] };
+  within?: Shift;
 };
 
 // This key represents a civil date, never the instant of local midnight.
@@ -142,6 +143,7 @@ export function openingWindows(
     tomorrow,
     workdayOffset,
     hours: requested,
+    within,
     dayOff,
   }: OpeningRequest,
 ): CalendarWindow[] | string {
@@ -182,14 +184,18 @@ export function openingWindows(
     timeMax: new Date(upper).toISOString(),
     timeZone,
   });
-  if (!hours) return [window(start, +endOfLocalDay(day, timeZone))];
+  if (!hours) {
+    if (within || workdayOffset)
+      return hinglish
+        ? "Pehle working hours save karo."
+        : "Please save your working hours first.";
+    return [window(start, +endOfLocalDay(day, timeZone))];
+  }
 
   // Validate every endpoint before accessing the provider. Exclude breaks
   // from the read itself, even if neither shift can fit the whole meeting.
   const resolve = localClock(date, timeZone);
-  const windows: CalendarWindow[] = [];
-  let lastEnd = Number.NEGATIVE_INFINITY;
-  for (const shift of hours.second ? [hours, hours.second] : [hours]) {
+  function bounds(shift: Shift) {
     const from = clockMinutes(shift.from),
       to = clockMinutes(shift.to);
     if (from === undefined || to === undefined)
@@ -206,15 +212,36 @@ export function openingWindows(
       return hinglish
         ? "Clock change ki wajah se time skip ya repeat hota hai. Doosra time batao."
         : "One of those times is skipped or repeated by a clock change. Please choose another time.";
+    return { lower, upper };
+  }
+
+  // Resolve both the requested range and every saved shift before clipping.
+  // A skipped or repeated endpoint must not disappear behind an intersection.
+  const range = within && bounds(within);
+  if (typeof range === "string") return range;
+  const windows: CalendarWindow[] = [];
+  let lastEnd = Number.NEGATIVE_INFINITY;
+  for (const shift of hours.second ? [hours, hours.second] : [hours]) {
+    const interval = bounds(shift);
+    if (typeof interval === "string") return interval;
+    const { lower, upper } = interval;
     if (lower <= lastEnd || upper <= lower)
       return hinglish
         ? "Dono shifts ke beech gap rakho."
         : "Choose two shifts with a gap between them.";
     lastEnd = upper;
-    if (Math.max(lower, ceilMinute(+now)) + minutes * minute <= upper)
-      windows.push(window(lower, upper));
+    const from = range ? Math.max(lower, range.lower) : lower;
+    const to = range ? Math.min(upper, range.upper) : upper;
+    if (Math.max(from, ceilMinute(+now)) + minutes * minute <= to)
+      windows.push(window(from, to));
   }
   if (windows.length) return windows;
+  if (range) {
+    const dayLabel = new Date(date).toISOString().slice(0, 10);
+    return hinglish
+      ? `${dayLabel} ko is range mein working hours ke andar lagataar ${minutes} min nahi hain. Calendar check nahi kiya.`
+      : `On ${dayLabel}, that range has no continuous ${minutes}-minute stretch within your working hours. I didn’t check your calendar.`;
+  }
   if (lastEnd <= +now)
     return hinglish
       ? "Ye time nikal gaya hai. Aaj ka koi aur time batao."
@@ -227,7 +254,7 @@ export function openingWindows(
 export function formatOpening(
   raw: unknown,
   window: CalendarWindow,
-  { minutes, hinglish, tomorrow, workdayOffset, hours }: OpeningRequest,
+  { minutes, hinglish, tomorrow, workdayOffset, hours, within }: OpeningRequest,
   now: number,
 ) {
   const intervals = checkedBusyTimes(raw, window);
@@ -268,19 +295,22 @@ export function formatOpening(
   const heading = `Primary Google Calendar · ${label} · ${timeZone}\n\n`;
   const end = start + length;
   if (end > timeMax) {
-    const when =
-      hours && ("groups" in hours || hours.second)
+    const when = within
+      ? "in the requested part of your working hours"
+      : hours && ("groups" in hours || hours.second)
         ? "during your working hours"
         : hours
           ? "in that window"
           : tomorrow
             ? "tomorrow"
             : "left today";
-    const kab = hours
-      ? "is beech nahi mila"
-      : tomorrow
-        ? "kal nahi mila"
-        : "aaj nahi bacha";
+    const kab = within
+      ? "is range mein working hours ke andar nahi mila"
+      : hours
+        ? "is beech nahi mila"
+        : tomorrow
+          ? "kal nahi mila"
+          : "aaj nahi bacha";
     return {
       found: false,
       text:
