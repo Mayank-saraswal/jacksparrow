@@ -12,6 +12,7 @@ import { cachedGuestMail, cachedGmailPriorities } from "@/inngest/jobs/insight";
 import { getTenant } from "@/server/corsair";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
+import { hoursPrefix, savedHours } from "./working-hours";
 import type { Identity } from "./goals";
 
 function mailLink(timeZone: string, threadId: string, timestamp: Date) {
@@ -100,9 +101,22 @@ export async function briefSources(
         };
   }
   if (request.calendar === "availability") {
+    // Only an explicit availability request reaches this path. A supplied
+    // range wins for this turn and never reads or changes the preference.
+    const changed = request.hinglish
+      ? "Working hours badal gaye ya verify nahi hue. Dobara poochho ya time range batao."
+      : "Working hours changed or couldn’t be verified. Ask again or specify a time range.";
+    const saved = request.hours
+      ? null
+      : await savedHours(userId).catch(() => undefined);
+    if (saved === undefined) return [changed];
+    const effective = saved ? { ...request, hours: saved } : request;
+    const prefix = saved
+      ? hoursPrefix + saved.label + " · " + timeZone + "\n\n"
+      : "";
     // Ask only for busy intervals. A partial agenda cannot prove an opening.
-    const window = openingWindow(now, timeZone, request);
-    if (typeof window === "string") return [window];
+    const window = openingWindow(now, timeZone, effective);
+    if (typeof window === "string") return [prefix + window];
     const result = await read("calendarBrief", async () => {
       const raw = await getTenant(
         userId,
@@ -111,9 +125,18 @@ export async function briefSources(
         items: [{ id: "primary" }],
       });
       return {
-        text: formatOpening(raw, window, request, Date.now()),
+        text: formatOpening(raw, window, effective, Date.now()),
       };
     });
+    if (result.verified && !request.hours) {
+      const current = await savedHours(userId).catch(() => undefined);
+      if (
+        current === undefined ||
+        current?.id !== saved?.id ||
+        current?.label !== saved?.label
+      )
+        return [changed];
+    }
     // "Tomorrow" must still refer to the day the user asked about, even
     // when midnight falls during the final connector permission check.
     if (Date.now() >= +endOfLocalDay(now, timeZone))
@@ -122,7 +145,7 @@ export async function briefSources(
           ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
           : "The local date changed during the check. Ask again for today or tomorrow.",
       ];
-    return [result.text];
+    return [result.verified ? prefix + result.text : result.text];
   }
   const calendar = () =>
     read("calendarBrief", async () => {

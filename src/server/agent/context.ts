@@ -9,6 +9,7 @@ import type { Identity } from "./goals";
 import { mailReviewPrefix } from "./attention";
 import { recapPrefix } from "./reminder-recap";
 import { quietPrefix, excludeSummaryReminders } from "./quiet-hours";
+import { hoursPrefix, workingHoursRequest } from "./working-hours";
 
 // Keep the full answer in the transcript. The first paragraph is a volatile
 // mail snapshot. Keep any other task sections in both forms of model context.
@@ -16,10 +17,12 @@ function modelHistory(messages: { role: string; content: string }[]) {
   return messages
     .filter(isContextMessage)
     .flatMap(({ role, content }) => {
+      if (role === "user" && workingHoursRequest(content)) return [];
       // Delivery preferences and unread items can change in another session.
       if (
         role === "assistant" &&
-        (content.startsWith(recapPrefix) ||
+        (content.startsWith(hoursPrefix) ||
+          content.startsWith(recapPrefix) ||
           content.startsWith(quietPrefix) ||
           content.startsWith(renewalPrefix) ||
           content.startsWith(watchBriefPrefix) ||

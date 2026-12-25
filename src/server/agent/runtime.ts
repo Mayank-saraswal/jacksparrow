@@ -47,6 +47,7 @@ import { briefSources } from "./brief-sources";
 import { briefRequest } from "@/lib/brief-request";
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
+import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
 import { contextFor, saveAnswer } from "./context";
 import {
   restrictsAccess,
@@ -419,11 +420,13 @@ export async function turn(args: {
   const agenda = reminderAgendaRequest(text);
   const renewals = renewalRequest(text);
   const todayBrief = briefRequest(text);
+  const hours = workingHoursRequest(text);
   const estimate =
     todayBrief && "renewals" in todayBrief ? todayBrief.renewals : undefined;
   const watches =
     todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
   const followUp =
+    hours ??
     cityPick ??
     repeat ??
     change ??
@@ -438,6 +441,19 @@ export async function turn(args: {
         ? "Bina attachment ke Hedwigs mein personal chat kholo."
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
+    );
+  if (hours)
+    return reply(await manageHours(userId, incoming.id, hours), hoursPrefix);
+  // A missing membership or resuming a personal thread from an organization
+  // must not reveal the user's availability or saved hours.
+  if (
+    todayBrief?.calendar === "availability" &&
+    (attachment || (channel === "web" && !personal))
+  )
+    return reply(
+      todayBrief.hinglish
+        ? "Bina attachment ke Hedwigs mein personal chat kholo."
+        : "Use a personal chat in Hedwigs without an attachment.",
     );
   if (cityPick) return reply(await chooseCity(identity, incoming.id, cityPick));
   if (renewals) return reply(await weeklyRenewals(identity, renewals.hinglish));

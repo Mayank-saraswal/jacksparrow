@@ -11,6 +11,7 @@ import { nextReminder } from "@/lib/routine";
 import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
+import { hoursScope, parseHours } from "@/server/agent/working-hours";
 
 const text = z.string().trim().min(1).max(500);
 export const assistantRouter = createTRPCRouter({
@@ -301,7 +302,10 @@ export const assistantRouter = createTRPCRouter({
     }),
   memories: user.query(({ ctx }) =>
     ctx.db.assistantMemory.findMany({
-      where: { userId: ctx.userId },
+      where: {
+        userId: ctx.userId,
+        ...(ctx.orgId && { scope: { not: hoursScope } }),
+      },
       orderBy: { updatedAt: "desc" },
     }),
   ),
@@ -316,11 +320,26 @@ export const assistantRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.userId;
       const data = { text: input.text, kind: input.kind, source: "settings" };
-      if (input.id)
+      if (input.id) {
+        const { scope } = await ctx.db.assistantMemory.findUniqueOrThrow({
+          where: {
+            id: input.id,
+            userId,
+            ...(ctx.orgId && { scope: { not: hoursScope } }),
+          },
+          select: { scope: true },
+        });
+        if (scope === hoursScope) {
+          const hours = parseHours(input.text);
+          if (!hours) throw Error("Use working hours like 09:00–17:00.");
+          data.kind = "preference";
+          data.text = "Working hours " + hours.label;
+        }
         return ctx.db.assistantMemory.update({
-          where: { id: input.id, userId },
+          where: { id: input.id, userId, scope },
           data,
         });
+      }
       await ctx.db.user.upsert({
         where: { id: userId },
         create: { id: userId },
@@ -330,7 +349,11 @@ export const assistantRouter = createTRPCRouter({
     }),
   forget: user.input(z.string()).mutation(({ ctx, input }) =>
     ctx.db.assistantMemory.deleteMany({
-      where: { id: input, userId: ctx.userId },
+      where: {
+        id: input,
+        userId: ctx.userId,
+        ...(ctx.orgId && { scope: { not: hoursScope } }),
+      },
     }),
   ),
 });
