@@ -276,6 +276,19 @@ export const assistantRouter = createTRPCRouter({
           create: { userId, ...input },
           update: input,
         });
+        // Revoking a destination must also retire notifications held overnight.
+        // Re-selecting the same chat later never replays those events.
+        if (input.deliveryLinkId !== undefined)
+          await tx.assistantEvent.updateMany({
+            where: {
+              task: { userId },
+              delivery: "queued",
+              ...(input.deliveryLinkId && {
+                deliveryLinkId: { not: input.deliveryLinkId },
+              }),
+            },
+            data: { delivery: "skipped" },
+          });
         if (input.scheduledMailAlerts === false)
           await tx.assistantEvent.updateMany({
             where: { task: { userId, kind: "mail_review" }, seen: false },

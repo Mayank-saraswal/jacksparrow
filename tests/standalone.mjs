@@ -99,6 +99,18 @@ try {
       ),
     );
     await delay(5100); // Allow the five-second readiness cache to expire.
+    const incomplete = await fetch(origin + "/api/health", {
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(incomplete.status, 503);
+    console.log("Readiness correctly refused missing quiet hours.");
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261225000000_quiet_hours/migration.sql",
+        "utf8",
+      ),
+    );
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
@@ -107,7 +119,7 @@ try {
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(response.headers.get("cache-control"), "no-store");
     console.log(
-      "Standalone readiness returned HTTP 200 with pgvector, assistant and scheduled mail migrations.",
+      "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail and quiet hours migrations.",
     );
   }
 } finally {

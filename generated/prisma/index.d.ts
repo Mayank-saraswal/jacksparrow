@@ -15561,16 +15561,23 @@ export namespace Prisma {
   }
 
   export type UserPreferenceAvgAggregateOutputType = {
+    quietStart: number | null
+    quietEnd: number | null
     undoSendSeconds: number | null
     followUpDays: number | null
   }
 
   export type UserPreferenceSumAggregateOutputType = {
+    quietStart: number | null
+    quietEnd: number | null
     undoSendSeconds: number | null
     followUpDays: number | null
   }
 
   export type UserPreferenceMinAggregateOutputType = {
+    quietStart: number | null
+    quietEnd: number | null
+    quietZone: string | null
     scheduledMailAlerts: boolean | null
     deliveryLinkId: string | null
     recall: boolean | null
@@ -15586,6 +15593,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxAggregateOutputType = {
+    quietStart: number | null
+    quietEnd: number | null
+    quietZone: string | null
     scheduledMailAlerts: boolean | null
     deliveryLinkId: string | null
     recall: boolean | null
@@ -15601,6 +15611,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountAggregateOutputType = {
+    quietStart: number
+    quietEnd: number
+    quietZone: number
     scheduledMailAlerts: number
     deliveryLinkId: number
     recall: number
@@ -15620,16 +15633,23 @@ export namespace Prisma {
 
 
   export type UserPreferenceAvgAggregateInputType = {
+    quietStart?: true
+    quietEnd?: true
     undoSendSeconds?: true
     followUpDays?: true
   }
 
   export type UserPreferenceSumAggregateInputType = {
+    quietStart?: true
+    quietEnd?: true
     undoSendSeconds?: true
     followUpDays?: true
   }
 
   export type UserPreferenceMinAggregateInputType = {
+    quietStart?: true
+    quietEnd?: true
+    quietZone?: true
     scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
@@ -15645,6 +15665,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMaxAggregateInputType = {
+    quietStart?: true
+    quietEnd?: true
+    quietZone?: true
     scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
@@ -15660,6 +15683,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountAggregateInputType = {
+    quietStart?: true
+    quietEnd?: true
+    quietZone?: true
     scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
@@ -15764,6 +15790,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceGroupByOutputType = {
+    quietStart: number | null
+    quietEnd: number | null
+    quietZone: string | null
     scheduledMailAlerts: boolean
     deliveryLinkId: string | null
     recall: boolean
@@ -15800,6 +15829,9 @@ export namespace Prisma {
 
 
   export type UserPreferenceSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    quietStart?: boolean
+    quietEnd?: boolean
+    quietZone?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15818,6 +15850,9 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    quietStart?: boolean
+    quietEnd?: boolean
+    quietZone?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15836,6 +15871,9 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    quietStart?: boolean
+    quietEnd?: boolean
+    quietZone?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15854,6 +15892,9 @@ export namespace Prisma {
   }, ExtArgs["result"]["userPreference"]>
 
   export type UserPreferenceSelectScalar = {
+    quietStart?: boolean
+    quietEnd?: boolean
+    quietZone?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15870,7 +15911,7 @@ export namespace Prisma {
     defaultSchedulingProvider?: boolean
   }
 
-  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"scheduledMailAlerts" | "deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
+  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"quietStart" | "quietEnd" | "quietZone" | "scheduledMailAlerts" | "deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
   export type UserPreferenceInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -15887,6 +15928,9 @@ export namespace Prisma {
       user: Prisma.$UserPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      quietStart: number | null
+      quietEnd: number | null
+      quietZone: string | null
       scheduledMailAlerts: boolean
       deliveryLinkId: string | null
       recall: boolean
@@ -15984,8 +16028,8 @@ export namespace Prisma {
      * // Get first 10 UserPreferences
      * const userPreferences = await prisma.userPreference.findMany({ take: 10 })
      * 
-     * // Only select the `scheduledMailAlerts`
-     * const userPreferenceWithScheduledMailAlertsOnly = await prisma.userPreference.findMany({ select: { scheduledMailAlerts: true } })
+     * // Only select the `quietStart`
+     * const userPreferenceWithQuietStartOnly = await prisma.userPreference.findMany({ select: { quietStart: true } })
      * 
      */
     findMany<T extends UserPreferenceFindManyArgs>(args?: SelectSubset<T, UserPreferenceFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$UserPreferencePayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -16029,9 +16073,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many UserPreferences and only return the `scheduledMailAlerts`
-     * const userPreferenceWithScheduledMailAlertsOnly = await prisma.userPreference.createManyAndReturn({
-     *   select: { scheduledMailAlerts: true },
+     * // Create many UserPreferences and only return the `quietStart`
+     * const userPreferenceWithQuietStartOnly = await prisma.userPreference.createManyAndReturn({
+     *   select: { quietStart: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -16120,9 +16164,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more UserPreferences and only return the `scheduledMailAlerts`
-     * const userPreferenceWithScheduledMailAlertsOnly = await prisma.userPreference.updateManyAndReturn({
-     *   select: { scheduledMailAlerts: true },
+     * // Update zero or more UserPreferences and only return the `quietStart`
+     * const userPreferenceWithQuietStartOnly = await prisma.userPreference.updateManyAndReturn({
+     *   select: { quietStart: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -16325,6 +16369,9 @@ export namespace Prisma {
    * Fields of the UserPreference model
    */
   interface UserPreferenceFieldRefs {
+    readonly quietStart: FieldRef<"UserPreference", 'Int'>
+    readonly quietEnd: FieldRef<"UserPreference", 'Int'>
+    readonly quietZone: FieldRef<"UserPreference", 'String'>
     readonly scheduledMailAlerts: FieldRef<"UserPreference", 'Boolean'>
     readonly deliveryLinkId: FieldRef<"UserPreference", 'String'>
     readonly recall: FieldRef<"UserPreference", 'Boolean'>
@@ -53550,6 +53597,9 @@ export namespace Prisma {
 
 
   export const UserPreferenceScalarFieldEnum: {
+    quietStart: 'quietStart',
+    quietEnd: 'quietEnd',
+    quietZone: 'quietZone',
     scheduledMailAlerts: 'scheduledMailAlerts',
     deliveryLinkId: 'deliveryLinkId',
     recall: 'recall',
@@ -54127,13 +54177,6 @@ export namespace Prisma {
 
 
   /**
-   * Reference to a field of type 'Boolean'
-   */
-  export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
-    
-
-
-  /**
    * Reference to a field of type 'Int'
    */
   export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
@@ -54144,6 +54187,13 @@ export namespace Prisma {
    * Reference to a field of type 'Int[]'
    */
   export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
+    
+
+
+  /**
+   * Reference to a field of type 'Boolean'
+   */
+  export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
     
 
 
@@ -54867,6 +54917,9 @@ export namespace Prisma {
     AND?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
     OR?: UserPreferenceWhereInput[]
     NOT?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
+    quietStart?: IntNullableFilter<"UserPreference"> | number | null
+    quietEnd?: IntNullableFilter<"UserPreference"> | number | null
+    quietZone?: StringNullableFilter<"UserPreference"> | string | null
     scheduledMailAlerts?: BoolFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
     recall?: BoolFilter<"UserPreference"> | boolean
@@ -54885,6 +54938,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceOrderByWithRelationInput = {
+    quietStart?: SortOrderInput | SortOrder
+    quietEnd?: SortOrderInput | SortOrder
+    quietZone?: SortOrderInput | SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrderInput | SortOrder
     recall?: SortOrder
@@ -54908,6 +54964,9 @@ export namespace Prisma {
     AND?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
     OR?: UserPreferenceWhereInput[]
     NOT?: UserPreferenceWhereInput | UserPreferenceWhereInput[]
+    quietStart?: IntNullableFilter<"UserPreference"> | number | null
+    quietEnd?: IntNullableFilter<"UserPreference"> | number | null
+    quietZone?: StringNullableFilter<"UserPreference"> | string | null
     scheduledMailAlerts?: BoolFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
     recall?: BoolFilter<"UserPreference"> | boolean
@@ -54924,6 +54983,9 @@ export namespace Prisma {
   }, "id" | "userId">
 
   export type UserPreferenceOrderByWithAggregationInput = {
+    quietStart?: SortOrderInput | SortOrder
+    quietEnd?: SortOrderInput | SortOrder
+    quietZone?: SortOrderInput | SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrderInput | SortOrder
     recall?: SortOrder
@@ -54949,6 +55011,9 @@ export namespace Prisma {
     AND?: UserPreferenceScalarWhereWithAggregatesInput | UserPreferenceScalarWhereWithAggregatesInput[]
     OR?: UserPreferenceScalarWhereWithAggregatesInput[]
     NOT?: UserPreferenceScalarWhereWithAggregatesInput | UserPreferenceScalarWhereWithAggregatesInput[]
+    quietStart?: IntNullableWithAggregatesFilter<"UserPreference"> | number | null
+    quietEnd?: IntNullableWithAggregatesFilter<"UserPreference"> | number | null
+    quietZone?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
     scheduledMailAlerts?: BoolWithAggregatesFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
     recall?: BoolWithAggregatesFilter<"UserPreference"> | boolean
@@ -58133,6 +58198,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateInput = {
+    quietStart?: number | null
+    quietEnd?: number | null
+    quietZone?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -58150,6 +58218,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedCreateInput = {
+    quietStart?: number | null
+    quietEnd?: number | null
+    quietZone?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -58167,6 +58238,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateInput = {
+    quietStart?: NullableIntFieldUpdateOperationsInput | number | null
+    quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
+    quietZone?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -58184,6 +58258,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateInput = {
+    quietStart?: NullableIntFieldUpdateOperationsInput | number | null
+    quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
+    quietZone?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -58201,6 +58278,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateManyInput = {
+    quietStart?: number | null
+    quietEnd?: number | null
+    quietZone?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -58218,6 +58298,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateManyMutationInput = {
+    quietStart?: NullableIntFieldUpdateOperationsInput | number | null
+    quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
+    quietZone?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -58234,6 +58317,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateManyInput = {
+    quietStart?: NullableIntFieldUpdateOperationsInput | number | null
+    quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
+    quietZone?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -61557,6 +61643,17 @@ export namespace Prisma {
     resolvedAt?: SortOrder
   }
 
+  export type IntNullableFilter<$PrismaModel = never> = {
+    equals?: number | IntFieldRefInput<$PrismaModel> | null
+    in?: number[] | ListIntFieldRefInput<$PrismaModel> | null
+    notIn?: number[] | ListIntFieldRefInput<$PrismaModel> | null
+    lt?: number | IntFieldRefInput<$PrismaModel>
+    lte?: number | IntFieldRefInput<$PrismaModel>
+    gt?: number | IntFieldRefInput<$PrismaModel>
+    gte?: number | IntFieldRefInput<$PrismaModel>
+    not?: NestedIntNullableFilter<$PrismaModel> | number | null
+  }
+
   export type BoolFilter<$PrismaModel = never> = {
     equals?: boolean | BooleanFieldRefInput<$PrismaModel>
     not?: NestedBoolFilter<$PrismaModel> | boolean
@@ -61574,6 +61671,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCountOrderByAggregateInput = {
+    quietStart?: SortOrder
+    quietEnd?: SortOrder
+    quietZone?: SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
@@ -61591,11 +61691,16 @@ export namespace Prisma {
   }
 
   export type UserPreferenceAvgOrderByAggregateInput = {
+    quietStart?: SortOrder
+    quietEnd?: SortOrder
     undoSendSeconds?: SortOrder
     followUpDays?: SortOrder
   }
 
   export type UserPreferenceMaxOrderByAggregateInput = {
+    quietStart?: SortOrder
+    quietEnd?: SortOrder
+    quietZone?: SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
@@ -61611,6 +61716,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceMinOrderByAggregateInput = {
+    quietStart?: SortOrder
+    quietEnd?: SortOrder
+    quietZone?: SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
@@ -61626,8 +61734,26 @@ export namespace Prisma {
   }
 
   export type UserPreferenceSumOrderByAggregateInput = {
+    quietStart?: SortOrder
+    quietEnd?: SortOrder
     undoSendSeconds?: SortOrder
     followUpDays?: SortOrder
+  }
+
+  export type IntNullableWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: number | IntFieldRefInput<$PrismaModel> | null
+    in?: number[] | ListIntFieldRefInput<$PrismaModel> | null
+    notIn?: number[] | ListIntFieldRefInput<$PrismaModel> | null
+    lt?: number | IntFieldRefInput<$PrismaModel>
+    lte?: number | IntFieldRefInput<$PrismaModel>
+    gt?: number | IntFieldRefInput<$PrismaModel>
+    gte?: number | IntFieldRefInput<$PrismaModel>
+    not?: NestedIntNullableWithAggregatesFilter<$PrismaModel> | number | null
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _avg?: NestedFloatNullableFilter<$PrismaModel>
+    _sum?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedIntNullableFilter<$PrismaModel>
+    _max?: NestedIntNullableFilter<$PrismaModel>
   }
 
   export type BoolWithAggregatesFilter<$PrismaModel = never> = {
@@ -62699,17 +62825,6 @@ export namespace Prisma {
     updatedAt?: SortOrder
   }
 
-  export type IntNullableFilter<$PrismaModel = never> = {
-    equals?: number | IntFieldRefInput<$PrismaModel> | null
-    in?: number[] | ListIntFieldRefInput<$PrismaModel> | null
-    notIn?: number[] | ListIntFieldRefInput<$PrismaModel> | null
-    lt?: number | IntFieldRefInput<$PrismaModel>
-    lte?: number | IntFieldRefInput<$PrismaModel>
-    gt?: number | IntFieldRefInput<$PrismaModel>
-    gte?: number | IntFieldRefInput<$PrismaModel>
-    not?: NestedIntNullableFilter<$PrismaModel> | number | null
-  }
-
   export type RetentionPolicyCountOrderByAggregateInput = {
     id?: SortOrder
     orgId?: SortOrder
@@ -62756,22 +62871,6 @@ export namespace Prisma {
     emailDays?: SortOrder
     slackDays?: SortOrder
     auditDays?: SortOrder
-  }
-
-  export type IntNullableWithAggregatesFilter<$PrismaModel = never> = {
-    equals?: number | IntFieldRefInput<$PrismaModel> | null
-    in?: number[] | ListIntFieldRefInput<$PrismaModel> | null
-    notIn?: number[] | ListIntFieldRefInput<$PrismaModel> | null
-    lt?: number | IntFieldRefInput<$PrismaModel>
-    lte?: number | IntFieldRefInput<$PrismaModel>
-    gt?: number | IntFieldRefInput<$PrismaModel>
-    gte?: number | IntFieldRefInput<$PrismaModel>
-    not?: NestedIntNullableWithAggregatesFilter<$PrismaModel> | number | null
-    _count?: NestedIntNullableFilter<$PrismaModel>
-    _avg?: NestedFloatNullableFilter<$PrismaModel>
-    _sum?: NestedIntNullableFilter<$PrismaModel>
-    _min?: NestedIntNullableFilter<$PrismaModel>
-    _max?: NestedIntNullableFilter<$PrismaModel>
   }
 
   export type LegalHoldCountOrderByAggregateInput = {
@@ -64122,6 +64221,14 @@ export namespace Prisma {
     connect?: UserWhereUniqueInput
   }
 
+  export type NullableIntFieldUpdateOperationsInput = {
+    set?: number | null
+    increment?: number
+    decrement?: number
+    multiply?: number
+    divide?: number
+  }
+
   export type BoolFieldUpdateOperationsInput = {
     set?: boolean
   }
@@ -64813,14 +64920,6 @@ export namespace Prisma {
     connect?: OrganizationWhereUniqueInput
   }
 
-  export type NullableIntFieldUpdateOperationsInput = {
-    set?: number | null
-    increment?: number
-    decrement?: number
-    multiply?: number
-    divide?: number
-  }
-
   export type OrganizationUpdateOneRequiredWithoutRetentionPolicyNestedInput = {
     create?: XOR<OrganizationCreateWithoutRetentionPolicyInput, OrganizationUncheckedCreateWithoutRetentionPolicyInput>
     connectOrCreate?: OrganizationCreateOrConnectWithoutRetentionPolicyInput
@@ -65233,6 +65332,33 @@ export namespace Prisma {
     not?: NestedBoolFilter<$PrismaModel> | boolean
   }
 
+  export type NestedIntNullableWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: number | IntFieldRefInput<$PrismaModel> | null
+    in?: number[] | ListIntFieldRefInput<$PrismaModel> | null
+    notIn?: number[] | ListIntFieldRefInput<$PrismaModel> | null
+    lt?: number | IntFieldRefInput<$PrismaModel>
+    lte?: number | IntFieldRefInput<$PrismaModel>
+    gt?: number | IntFieldRefInput<$PrismaModel>
+    gte?: number | IntFieldRefInput<$PrismaModel>
+    not?: NestedIntNullableWithAggregatesFilter<$PrismaModel> | number | null
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _avg?: NestedFloatNullableFilter<$PrismaModel>
+    _sum?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedIntNullableFilter<$PrismaModel>
+    _max?: NestedIntNullableFilter<$PrismaModel>
+  }
+
+  export type NestedFloatNullableFilter<$PrismaModel = never> = {
+    equals?: number | FloatFieldRefInput<$PrismaModel> | null
+    in?: number[] | ListFloatFieldRefInput<$PrismaModel> | null
+    notIn?: number[] | ListFloatFieldRefInput<$PrismaModel> | null
+    lt?: number | FloatFieldRefInput<$PrismaModel>
+    lte?: number | FloatFieldRefInput<$PrismaModel>
+    gt?: number | FloatFieldRefInput<$PrismaModel>
+    gte?: number | FloatFieldRefInput<$PrismaModel>
+    not?: NestedFloatNullableFilter<$PrismaModel> | number | null
+  }
+
   export type NestedBoolWithAggregatesFilter<$PrismaModel = never> = {
     equals?: boolean | BooleanFieldRefInput<$PrismaModel>
     not?: NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
@@ -65282,33 +65408,6 @@ export namespace Prisma {
     _sum?: NestedFloatFilter<$PrismaModel>
     _min?: NestedFloatFilter<$PrismaModel>
     _max?: NestedFloatFilter<$PrismaModel>
-  }
-
-  export type NestedIntNullableWithAggregatesFilter<$PrismaModel = never> = {
-    equals?: number | IntFieldRefInput<$PrismaModel> | null
-    in?: number[] | ListIntFieldRefInput<$PrismaModel> | null
-    notIn?: number[] | ListIntFieldRefInput<$PrismaModel> | null
-    lt?: number | IntFieldRefInput<$PrismaModel>
-    lte?: number | IntFieldRefInput<$PrismaModel>
-    gt?: number | IntFieldRefInput<$PrismaModel>
-    gte?: number | IntFieldRefInput<$PrismaModel>
-    not?: NestedIntNullableWithAggregatesFilter<$PrismaModel> | number | null
-    _count?: NestedIntNullableFilter<$PrismaModel>
-    _avg?: NestedFloatNullableFilter<$PrismaModel>
-    _sum?: NestedIntNullableFilter<$PrismaModel>
-    _min?: NestedIntNullableFilter<$PrismaModel>
-    _max?: NestedIntNullableFilter<$PrismaModel>
-  }
-
-  export type NestedFloatNullableFilter<$PrismaModel = never> = {
-    equals?: number | FloatFieldRefInput<$PrismaModel> | null
-    in?: number[] | ListFloatFieldRefInput<$PrismaModel> | null
-    notIn?: number[] | ListFloatFieldRefInput<$PrismaModel> | null
-    lt?: number | FloatFieldRefInput<$PrismaModel>
-    lte?: number | FloatFieldRefInput<$PrismaModel>
-    gt?: number | FloatFieldRefInput<$PrismaModel>
-    gte?: number | FloatFieldRefInput<$PrismaModel>
-    not?: NestedFloatNullableFilter<$PrismaModel> | number | null
   }
 
   export type NestedEnumTaskStateFilter<$PrismaModel = never> = {
@@ -65807,6 +65906,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceCreateWithoutUserInput = {
+    quietStart?: number | null
+    quietEnd?: number | null
+    quietZone?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -65823,6 +65925,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedCreateWithoutUserInput = {
+    quietStart?: number | null
+    quietEnd?: number | null
+    quietZone?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -66398,6 +66503,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUpdateWithoutUserInput = {
+    quietStart?: NullableIntFieldUpdateOperationsInput | number | null
+    quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
+    quietZone?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -66414,6 +66522,9 @@ export namespace Prisma {
   }
 
   export type UserPreferenceUncheckedUpdateWithoutUserInput = {
+    quietStart?: NullableIntFieldUpdateOperationsInput | number | null
+    quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
+    quietZone?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean

@@ -24,6 +24,10 @@ async function ready() {
           AND (SELECT count(*) FROM information_schema.columns
             WHERE table_schema='public' AND table_name='scheduled_emails'
             AND column_name IN ('reviewed_at','review_version')) = 2
+          AND (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='user_preferences'
+            AND column_name IN ('quiet_start','quiet_end','quiet_zone')) = 3
+          AND to_regprocedure('public.hedwigs_quiet_at(timestamptz,text,smallint,smallint)') IS NOT NULL
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
             AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='immutable_review'

@@ -5,6 +5,7 @@ import { personalRecall, isContextMessage, omitMemory } from "./recall";
 import type { Identity } from "./goals";
 import { mailReviewPrefix } from "./attention";
 import { recapPrefix } from "./reminder-recap";
+import { quietPrefix } from "./quiet-hours";
 
 // Keep the full answer in the transcript. The first paragraph is a volatile
 // mail snapshot. Keep any other task sections in both forms of model context.
@@ -12,8 +13,12 @@ function modelHistory(messages: { role: string; content: string }[]) {
   return messages
     .filter(isContextMessage)
     .flatMap(({ role, content }) => {
-      // A recap can become stale as soon as the owner marks a notice read.
-      if (role === "assistant" && content.startsWith(recapPrefix)) return [];
+      // Delivery preferences and unread items can change in another session.
+      if (
+        role === "assistant" &&
+        (content.startsWith(recapPrefix) || content.startsWith(quietPrefix))
+      )
+        return [];
       if (role === "assistant" && content.startsWith(mailReviewPrefix))
         content = content.split("\n\n").slice(1).join("\n\n");
       return content ? [{ role, content }] : [];

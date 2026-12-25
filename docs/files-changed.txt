@@ -114,8 +114,10 @@ A	prisma/migrations/20261223000100_delivery/migration.sql
 A	prisma/migrations/20261224000000_scheduled_receipts/migration.sql
 A	prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql
 A	prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql
+A	prisma/migrations/20261225000000_quiet_hours/migration.sql
 A	prisma/neon/baseline.sql
 A	prisma/rollback-assistant.sql
+A	prisma/rollback-quiet-hours.sql
 A	prisma/rollback-scheduled-mail-alerts.sql
 A	prisma/rollback-scheduled-mail-reviews.sql
 A	prisma/rollback-scheduled-receipts.sql
@@ -211,6 +213,8 @@ M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
 A	src/lib/job-request.test.ts
 A	src/lib/landing-draft.ts
+A	src/lib/quiet-hours.test.ts
+A	src/lib/quiet-hours.ts
 A	src/lib/reminder-recap.test.ts
 A	src/lib/reminder-recap.ts
 A	src/lib/reminder-time.test.ts
@@ -235,6 +239,7 @@ A	src/server/agent/mail-review.ts
 M	src/server/agent/pending.ts
 A	src/server/agent/people-and-slides.ts
 A	src/server/agent/policy.ts
+A	src/server/agent/quiet-hours.ts
 A	src/server/agent/read-grants.ts
 A	src/server/agent/recall.ts
 A	src/server/agent/receipt-check.ts

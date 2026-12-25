@@ -15,6 +15,8 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
+import { quietRequest } from "@/lib/quiet-hours";
+import { quietHours } from "./quiet-hours";
 import { recapRequest } from "@/lib/reminder-recap";
 import { reminderRecap } from "./reminder-recap";
 import { attentionRequest } from "@/lib/attention-request";
@@ -371,7 +373,9 @@ export async function turn(args: {
       (await chooseSource(identity, text));
     if (resolution) return reply(resolution);
   }
-  const check = !attachment && (attentionRequest(text) ?? recapRequest(text));
+  const check =
+    !attachment &&
+    (attentionRequest(text) ?? recapRequest(text) ?? quietRequest(text));
   if (check) {
     // Resuming an older conversation can change the effective workspace.
     // Check both scopes and never put a private answer into a linked thread.
@@ -381,6 +385,15 @@ export async function turn(args: {
       !args.workspace &&
       !workspace &&
       !conversation.title.startsWith("channel:");
+    if ("action" in check) {
+      if (!personal)
+        return reply(
+          check.hinglish
+            ? "Quiet hours ke liye Hedwigs mein personal chat kholo."
+            : "Open a personal chat in Hedwigs to manage quiet hours.",
+        );
+      return reply(await quietHours(identity, check, prefs));
+    }
     if ("period" in check)
       return reply(
         await reminderRecap(identity, check, {

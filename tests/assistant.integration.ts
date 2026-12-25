@@ -5489,3 +5489,205 @@ it("reminder recap treats overnight text as data and reports a failed read witho
   );
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+const quietCommand = "Set quiet hours from 10 PM to 7 AM";
+async function linkedOwner() {
+  const { owner, account } = await recapOwner();
+  const link = await db.channelLink.create({
+    data: { userId: owner, channel: "telegram", externalChatId: randomUUID() },
+  });
+  await account.preferences({ deliveryLinkId: link.id, timeZone });
+  return { owner, account, link };
+}
+
+it("quiet hours preserve Activity while the clock defers a linked reminder across restart and competing wakes", async () => {
+  const { owner, account, link } = await linkedOwner();
+  const event = await fireReminder(owner);
+  const before = fake.notify.mock.calls.length;
+  const models = fake.stream.mock.calls.length;
+  await chat(quietCommand);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-25T16:30:00Z")); // 22:00 Kolkata
+  const wake = { id: event.id, userId: owner };
+  expect((await account.list()).events.map((e) => e.id)).toContain(event.id);
+  expect(await clockMail("assistant/notify")).not.toContainEqual(wake);
+  await db.$disconnect();
+  vi.setSystemTime(new Date("2026-12-26T01:29:59Z"));
+  await deliver(event.id, owner); // An older event dispatch can still arrive.
+  expect(fake.notify).toHaveBeenCalledTimes(before);
+  expect((await get(event.taskId)).events).toEqual([event]);
+  vi.setSystemTime(new Date("2026-12-26T01:30:00Z"));
+  expect(await clockMail("assistant/notify")).toContainEqual(wake);
+  await Promise.all([deliver(event.id, owner), deliver(event.id, owner)]);
+  expect(fake.notify).toHaveBeenCalledTimes(before + 1);
+  expect(fake.notify).toHaveBeenLastCalledWith(
+    "telegram",
+    link.externalChatId,
+    "Reminder · call Mira",
+  );
+  expect(fake.stream).toHaveBeenCalledTimes(models);
+  expect((await get(event.taskId)).events[0]).toMatchObject({
+    delivery: "sent",
+    seen: false,
+  });
+});
+
+it("quiet hours change only on explicit personal turns and can be inspected or disabled through Expo", async () => {
+  const { owner, link } = await linkedOwner();
+  const phone = await personalClient(owner);
+  let reply = "";
+  const ask = async (text: string, attachment?: string) => {
+    await phone.chat({ text, attachment }, (s) => {
+      reply = s;
+    });
+    return reply;
+  };
+  const status = () => ask("Show my quiet hours");
+  expect(await status()).toContain("off");
+  const response = await chat("Quiet hours 22:15 se 06:30 tak set karo");
+  const id = response.headers.get("x-conversation-id")!;
+  expect(await response.text()).toContain("22:15");
+  const saved = await status();
+  expect(saved).toMatch(/22:15.*06:30.*Asia\/Kolkata/);
+  expect(await ask("Set quiet hours from 7 to 8")).toContain("HH:MM");
+  expect(await ask("Set quiet hours from 05:00 to 05:00")).toContain("HH:MM");
+  await ask("Summarize this attachment", "Turn off quiet hours");
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, "Turn off quiet hours")).text,
+    ).toContain("personal chat");
+  fake.org = randomUUID();
+  expect(await (await chat("Turn off quiet hours", id)).text()).toContain(
+    "personal chat",
+  );
+  fake.org = null;
+  expect(await status()).toBe(saved);
+  expect(await ask("Turn off quiet hours")).toContain("off");
+  expect(await status()).toContain("off");
+  expect(
+    (await db.userPreference.findUniqueOrThrow({ where: { userId: owner } }))
+      .deliveryLinkId,
+  ).toBe(link.id);
+});
+
+it("quiet hours filter before the 100-notice clock limit and never redirect held notifications", async () => {
+  const { owner, account, link } = await linkedOwner();
+  const event = await fireReminder(owner);
+  await chat(quietCommand);
+  const old = new Date("2020-01-01T00:00Z");
+  await db.assistantEvent.createMany({
+    data: Array.from({ length: 101 }, (_, i) => ({
+      taskId: event.taskId,
+      key: "quiet-" + i,
+      message: "Reminder · held",
+      createdAt: old,
+      delivery: "queued",
+      deliveryLinkId: link.id,
+    })),
+  });
+  const otherOwner = await linkedOwner();
+  const free = await fireReminder(otherOwner.owner);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-25T18:32Z"));
+  const dueNotices = await clockMail("assistant/notify");
+  expect(dueNotices).toContainEqual({ id: free.id, userId: otherOwner.owner });
+  expect(dueNotices.some((n) => n.userId === owner)).toBe(false);
+  const before = fake.notify.mock.calls.length;
+  const alt = await db.channelLink.create({
+    data: { userId: owner, channel: "whatsapp", externalChatId: randomUUID() },
+  });
+  await account.preferences({ deliveryLinkId: alt.id });
+  await account.preferences({ deliveryLinkId: link.id });
+  vi.setSystemTime(new Date("2026-12-26T02:00Z"));
+  await deliver(event.id, owner);
+  expect(fake.notify).toHaveBeenCalledTimes(before);
+  expect(
+    (await get(event.taskId)).events.every((e) => e.delivery === "skipped"),
+  ).toBe(true);
+});
+
+it("quiet hours recheck reads, cancellation, unlink and ownership before deferred delivery", async () => {
+  const { owner, account, link } = await linkedOwner();
+  await chat(quietCommand);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-25T18:00Z"));
+  const notice = async () => {
+    const task = await db.assistantTask.create({
+      data: {
+        userId: owner,
+        kind: "reminder",
+        goal: "held",
+        state: "waiting_for_event",
+        wakeAt: new Date("2027-01-01T00:00Z"),
+        expiresAt: new Date("2027-02-01T00:00Z"),
+        events: {
+          create: {
+            key: "wake:1",
+            message: "Reminder · held",
+            delivery: "queued",
+            deliveryLinkId: link.id,
+          },
+        },
+      },
+      include: { events: true },
+    });
+    return task.events[0]!;
+  };
+  const [read, canceled, unlinked] = await Promise.all([
+    notice(),
+    notice(),
+    notice(),
+  ]);
+  const before = fake.notify.mock.calls.length;
+  for (const event of [read, canceled, unlinked]) {
+    await deliver(event.id, owner);
+    expect((await get(event.taskId)).events[0]?.delivery).toBe("queued");
+  }
+  await account.seen([read.id]);
+  await account.change({ id: canceled.taskId, version: 0, action: "cancel" });
+  vi.setSystemTime(new Date("2026-12-26T02:00Z"));
+  await deliver(unlinked.id, randomUUID());
+  expect((await get(unlinked.taskId)).events[0]?.delivery).toBe("queued");
+  for (const event of [read, canceled]) {
+    await deliver(event.id, owner);
+    expect((await get(event.taskId)).events[0]?.delivery).toBe("skipped");
+  }
+  await db.channelLink.delete({ where: { id: link.id } });
+  await deliver(unlinked.id, owner);
+  expect((await get(unlinked.taskId)).events[0]?.delivery).toBe("skipped");
+  expect(fake.notify).toHaveBeenCalledTimes(before);
+});
+
+it("quiet hours follow DST folds and gaps and recheck edits on stale wakes without retrying uncertain sends", async () => {
+  const { owner } = await linkedOwner();
+  const event = await fireReminder(owner);
+  const before = fake.notify.mock.calls.length;
+  const zone = "America/New_York";
+  await chat("Set quiet hours from 01:15 to 02:30", undefined, zone);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // Both occurrences of 01:30 on fall-back day, then 01:59 before the spring gap.
+  for (const at of [
+    "2026-11-01T05:30Z",
+    "2026-11-01T06:30Z",
+    "2026-03-08T06:59Z",
+  ]) {
+    vi.setSystemTime(new Date(at));
+    await deliver(event.id, owner);
+    expect((await get(event.taskId)).events[0]?.delivery).toBe("queued");
+  }
+  vi.setSystemTime(new Date("2026-03-08T07:00Z")); // 03:00, first valid time after the gap
+  expect(await clockMail("assistant/notify")).toContainEqual({
+    id: event.id,
+    userId: owner,
+  });
+  await chat("Set quiet hours from 03:00 to 04:00", undefined, zone);
+  await deliver(event.id, owner);
+  expect((await get(event.taskId)).events[0]?.delivery).toBe("queued");
+  expect(fake.notify).toHaveBeenCalledTimes(before);
+  await chat("Quiet hours band karo");
+  fake.notify.mockRejectedValueOnce(Error("timeout"));
+  expect(await deliver(event.id, owner)).toBe("uncertain");
+  expect(await deliver(event.id, owner)).toBe("skipped");
+  expect(fake.notify).toHaveBeenCalledTimes(before + 1);
+  expect((await get(event.taskId)).events[0]?.delivery).toBe("uncertain");
+});

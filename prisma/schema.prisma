@@ -183,6 +183,9 @@ model PendingAction {
 }
 
 model UserPreference {
+  quietStart Int? @map("quiet_start") @db.SmallInt
+  quietEnd Int? @map("quiet_end") @db.SmallInt
+  quietZone String? @map("quiet_zone")
   scheduledMailAlerts Boolean @default(false) @map("scheduled_mail_alerts")
   deliveryLinkId String? @map("delivery_link_id")
   recall Boolean @default(false)

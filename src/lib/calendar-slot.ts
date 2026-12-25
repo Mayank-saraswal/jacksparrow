@@ -30,7 +30,7 @@ type CalendarWindow = { timeMin: string; timeMax: string; timeZone: string };
 
 const ceilMinute = (ms: number) => Math.ceil(ms / minute) * minute;
 
-function clockMinutes(text: string) {
+export function clockMinutes(text: string) {
   const parts = /^(\d{1,2})(?::([0-5]\d))? ?(am|pm)?$/.exec(text);
   if (!parts) return;
   const hour = Number(parts[1]),

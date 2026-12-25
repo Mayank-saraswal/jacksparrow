@@ -10,6 +10,7 @@ for (const file of [
   "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
   "prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql",
   "prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql",
+  "prisma/migrations/20261225000000_quiet_hours/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -53,6 +54,28 @@ console.log("pgvector cosine order and tenant/account isolation passed");
 const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
 await db.exec(
   "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",
+);
+const undoQuiet = readFileSync("prisma/rollback-quiet-hours.sql", "utf8");
+await assert.rejects(
+  db.exec(
+    "INSERT INTO user_preferences(id,user_id,quiet_start) VALUES ('invalid','sender',60)",
+  ),
+  /valid_quiet_hours/,
+);
+await db.exec(
+  "INSERT INTO user_preferences(id,user_id,quiet_start,quiet_end,quiet_zone) VALUES ('hours','alice',1320,420,'Asia/Kolkata')",
+);
+await assert.rejects(db.exec(undoQuiet), /Preserve active quiet hours/);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE user_preferences SET quiet_start=NULL,quiet_end=NULL,quiet_zone=NULL WHERE id='hours'",
+);
+await db.exec(undoQuiet);
+assert.deepEqual((await db.query("SELECT id FROM user_preferences")).rows, [
+  { id: "hours" },
+]);
+console.log(
+  "Quiet hours rollback refused active hours and preserved preferences",
 );
 const undoReviews = readFileSync(
   "prisma/rollback-scheduled-mail-reviews.sql",
@@ -114,9 +137,10 @@ await db.exec(
   "UPDATE user_preferences SET scheduled_mail_alerts=false WHERE id='pref'",
 );
 await db.exec(undoAlerts);
-assert.deepEqual((await db.query("SELECT id FROM user_preferences")).rows, [
-  { id: "pref" },
-]);
+assert.deepEqual(
+  (await db.query("SELECT id FROM user_preferences ORDER BY id")).rows,
+  [{ id: "hours" }, { id: "pref" }],
+);
 console.log(
   "Alert rollback refused active consent and preserved the preference row",
 );

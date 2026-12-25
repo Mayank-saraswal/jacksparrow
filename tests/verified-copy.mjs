@@ -14,6 +14,7 @@ try {
     "20261224000000_scheduled_receipts",
     "20261224010000_scheduled_mail_alerts",
     "20261224020000_scheduled_mail_reviews",
+    "20261225000000_quiet_hours",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
@@ -43,10 +44,17 @@ try {
   assert.deepEqual(
     (
       await dest.query(
-        "SELECT scheduled_mail_alerts FROM user_preferences WHERE id='legacy-prefs'",
+        "SELECT scheduled_mail_alerts, quiet_start, quiet_end, quiet_zone FROM user_preferences WHERE id='legacy-prefs'",
       )
     ).rows,
-    [{ scheduled_mail_alerts: false }],
+    [
+      {
+        scheduled_mail_alerts: false,
+        quiet_start: null,
+        quiet_end: null,
+        quiet_zone: null,
+      },
+    ],
   );
   assert.deepEqual(
     (

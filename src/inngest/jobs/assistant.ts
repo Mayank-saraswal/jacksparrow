@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { inngest } from "../client";
 import { dueScheduledReceipts } from "./scheduled-receipt";
+import { dueNotifications } from "./delivery";
 import { db } from "@/server/db";
 import {
   approvalTimeoutMs,
@@ -509,14 +510,7 @@ export const assistantClock = inngest.createFunction(
         "resume",
         tasks.map((data) => ({ name: "assistant/wake", data })),
       );
-    const notices = await step.run("outbox", () =>
-      db.assistantEvent.findMany({
-        where: { delivery: "queued" },
-        orderBy: { createdAt: "asc" },
-        take: 100,
-        select: { id: true, task: { select: { userId: true } } },
-      }),
-    );
+    const notices = await step.run("outbox", dueNotifications);
     if (notices.length)
       await step.sendEvent(
         "notify",

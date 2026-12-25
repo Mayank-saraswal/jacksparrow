@@ -1,0 +1,39 @@
+import { clockMinutes } from "./calendar-slot";
+
+export type QuietRequest = { hinglish: boolean } & (
+  | { action: "show" | "off" | "clarify" }
+  | { action: "set"; start: number; end: number }
+);
+
+const time = String.raw`(\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?)`;
+const english = new RegExp(`^set (?:my )?quiet hours from ${time} to ${time}$`);
+const hindi = new RegExp(
+  `^(?:mere )?quiet hours ${time} se ${time} tak set (?:karo|kro)$`,
+);
+
+// A complete personal request is the only input to the setting.
+// Bare hours are ambiguous. Never infer them from the current time.
+export function quietRequest(text: string): QuietRequest | undefined {
+  const q = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]$/, "")
+    .replace(/\s+/g, " ");
+  if (/^(?:show (?:me )?my quiet hours|what are my quiet hours)$/.test(q))
+    return { action: "show", hinglish: false };
+  if (/^(?:mere )?quiet hours (?:batao|dikhao|kya hain?)$/.test(q))
+    return { action: "show", hinglish: true };
+  if (/^(?:disable|turn off) (?:my )?quiet hours$/.test(q))
+    return { action: "off", hinglish: false };
+  if (/^(?:mere )?quiet hours band (?:karo|kro)$/.test(q))
+    return { action: "off", hinglish: true };
+  const hi = hindi.exec(q);
+  const pair = hi ?? english.exec(q);
+  if (!pair) return;
+  const start = clockMinutes(pair[1]!);
+  const end = clockMinutes(pair[2]!);
+  const hinglish = Boolean(hi);
+  if (start === undefined || end === undefined || start === end)
+    return { action: "clarify", hinglish };
+  return { action: "set", start, end, hinglish };
+}

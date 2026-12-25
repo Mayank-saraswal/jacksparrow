@@ -63,7 +63,29 @@ Ask “Which reminders did I miss?” or “Mere kaun se reminders miss ho gaye?
 | Filtering and isolation | Eight tied notices produced the same six rows twice, with an overflow hint. Newer ineligible records did not crowd them out. Organization sessions and a different user could not read the personal recap. |
 | Overnight, unavailable or untrusted input | With automatic chat previews off, an explicit query at 00:15 included a 00:05 notice. Embedded instructions triggered no action. A failed query reported uncertainty. An attachment alone did not trigger a recap. |
 
-**Remaining limits.** Unread means the Activity item is unacknowledged. Hedwigs cannot infer absence, provider read receipts or whether the person acted. No recurring quiet-hours setting exists. The recap covers generated reminders only, so it cannot reconstruct a skipped wake. Device delivery and live latency remain unmeasured. Next, evaluate an explicit quiet-hours preference for optional linked delivery, preserving Activity immediately and rechecking the selected link, read status and cancellation before deferred delivery.
+**Remaining limits.** Unread means the Activity item is unacknowledged. Hedwigs cannot infer absence, provider read receipts or whether the person acted. The recap covers generated reminders only, so it cannot reconstruct a skipped wake. Device delivery and live latency remain unmeasured.
+
+## Quiet hours for linked notifications
+
+In personal web or Expo chat, say **“Quiet hours 22:00 se 07:00 tak set karo”** or **“Set quiet hours from 10 PM to 7 AM.”** Use “Mere quiet hours batao” or “Show my quiet hours” to check the range and saved time zone. Use “Quiet hours band karo” or “Turn off quiet hours” to let pending unread alerts resume on the next sweep. The setting starts off. Setting it never links a chat or grants delivery permission.
+
+Hedwigs keeps recording reminders and other updates in Activity immediately. Optional notifications to the selected Telegram or WhatsApp chat wait from the start minute, inclusive, to the end minute, exclusive. The schedule repeats daily in the zone confirmed when saved. Set it again to change the zone after travel. Direct replies, task execution and in-app indicators stay on their existing schedules.
+
+**Research and decision, 25 December 2026.** [Slack’s notification schedules](https://slack.com/help/articles/214908388-Pause-notifications-with-Do-Not-Disturb) illustrate recurring interruption controls. [Inngest sleeps](https://www.inngest.com/docs/features/inngest-functions/steps-workflows/sleeps) support durable waits. We reused the minute sweep so changing a preference can release a held item on the next check without rescheduling a sleeping function. The [worker](../src/inngest/jobs/delivery.ts) uses [Prisma 6 parameterized queries](https://www.prisma.io/docs/orm/v6/prisma-client/using-raw-sql/raw-queries) and PostgreSQL [local wall time](https://www.postgresql.org/docs/current/functions-datetime.html) to filter before the batch limit and recheck during the update. Under [Read Committed](https://www.postgresql.org/docs/current/transaction-iso.html), concurrent claims on one event recheck its queued state. Related preferences and task state are read as of the claim statement. A change after that point cannot recall an in-flight send.
+
+**Local evidence.** Five new [integration cases](../tests/assistant.integration.ts) passed within a 165-test run on fresh PostgreSQL with mocked providers. Before the change, 101 held items could crowd another owner out of the first 100. Fifteen [parser tests](../src/lib/quiet-hours.test.ts) cover explicit times, clarification and embedded text.
+
+| Scenario | Observed result |
+|---|---|
+| Kolkata overnight and reconnect | Activity was visible at 22:00. No linked send at 06:59:59. Two competing wakes at 07:00 produced one mock send. |
+| Personal chat and scope | Web saved a Hinglish request. Expo read and disabled it. Linked chats, organization context, attachment content and ambiguous hours left the setting intact. |
+| Busy queue and changed destination | Another owner's due alert passed 101 older held rows. Selecting a different chat and switching back retired the held items. |
+| Read, cancel, unlink and wrong owner | No provider calls. The wrong owner could not consume the queued event. |
+| New York clock changes, edits and timeout | Both occurrences of 01:30 were held. The spring gap released the event at 03:00 local. A new window blocked a stale wake. After opt-out, a provider timeout remained uncertain with one attempt. |
+
+The [copy rehearsal](../tests/verified-copy.mjs) verified 136 synthetic rows across 39 tables with quiet hours unset for legacy preferences. [Rollback tests](../tests/vector.mjs) refused active hours and preserved the preference row after opt-out.
+
+**Next evaluation.** Test an opt-in morning summary for multiple held alerts. Today they can arrive individually after quiet hours. Measure burst size, preserve each Activity item and exclude messages read during the wait. Real device latency and comparative assistant quality remain unmeasured.
 
 ## Morning briefs and local deadlines
 
