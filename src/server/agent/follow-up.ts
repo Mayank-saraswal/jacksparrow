@@ -1,4 +1,5 @@
 import "server-only";
+import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import type { Prisma } from "../../../generated/prisma";
 
 export const reminderTag = "reminder:v1:";
@@ -9,16 +10,22 @@ export function confirmedReminder(
   text: string,
   task: { id: string; version: number },
 ) {
-  return {
-    text,
-    cursor:
-      reminderTag +
-      JSON.stringify({
-        id: task.id,
-        version: task.version,
-        until: Date.now() + 15 * 60_000,
-      }),
-  };
+  return { text, cursor: reminderCursor(task) };
+}
+
+export function reminderCursor(
+  task: { id: string; version: number },
+  phase?: "status",
+) {
+  return (
+    reminderTag +
+    JSON.stringify({
+      id: task.id,
+      version: task.version,
+      phase,
+      until: Date.now() + 15 * 60_000,
+    })
+  );
 }
 
 export async function previousReply(
@@ -26,18 +33,23 @@ export async function previousReply(
   userId: string,
   conversationId: string,
   incomingId: string,
+  cancel = false,
 ) {
   // Read the predecessor of this request. A later retry must not hide it.
-  // Never skip an intervening turn. Equal timestamps cannot prove order.
-  const [previous] = await client.$queryRaw<
+  // Tied turns are ambiguous except for one simultaneous copy of the
+  // same explicit cancellation. Both still need to win the same version.
+  const rows = await client.$queryRaw<
     {
       cursor: string | null;
       content: string;
       expired: boolean;
       earlier: boolean;
+      stamp: string;
+      role: string;
     }[]
   >`
-      SELECT m.summary_after_id AS cursor, m.content,
+      SELECT CASE WHEN m.role = 'assistant' THEN m.summary_after_id END AS cursor, m.content,
+        m.role, m.created_at::text AS stamp,
         m.created_at <= CURRENT_TIMESTAMP - interval '15 minutes' AS expired,
         m.created_at < incoming.created_at AS earlier
       FROM chat_conversations c
@@ -46,6 +58,16 @@ export async function previousReply(
       WHERE c.id=${conversationId} AND c.user_id=${userId} AND c.workspace IS NULL
         AND incoming.id=${incomingId} AND incoming.role='user'
         AND m.created_at <= incoming.created_at
-      ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
-  return previous?.earlier ? previous : undefined;
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ${cancel ? 3 : 2}`;
+  const [first] = rows;
+  const duplicate =
+    cancel &&
+    first &&
+    !first.earlier &&
+    first.role === "user" &&
+    cancelReminderRequest(first.content);
+  const index = duplicate ? 1 : 0;
+  const previous = rows[index];
+  if (!previous?.earlier || previous.stamp === rows[index + 1]?.stamp) return;
+  return previous;
 }

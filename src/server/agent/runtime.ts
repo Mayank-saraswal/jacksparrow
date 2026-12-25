@@ -8,6 +8,7 @@ import { db } from "@/server/db";
 import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
 import { meridianReply, reminderTime } from "@/lib/reminder-time";
 import { moveRequest } from "@/lib/move-reminder";
+import { reminderStatusRequest } from "@/lib/reminder-status";
 import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import { changeConfirmedReminder } from "./change-reminder";
 import { confirmedReminder } from "./follow-up";
@@ -395,7 +396,10 @@ export async function turn(args: {
     return { conversationId, drafts, response: new Response(answer) };
   }
   const repeat = summaryReminderRequest(text);
-  const change = moveRequest(text) ?? cancelReminderRequest(text);
+  const change =
+    reminderStatusRequest(text) ??
+    moveRequest(text) ??
+    cancelReminderRequest(text);
   const followUp = repeat ?? change;
   if (followUp && (!personal || attachment))
     return reply(

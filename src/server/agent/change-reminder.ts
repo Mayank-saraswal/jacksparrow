@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import type { ReminderStatusRequest } from "@/lib/reminder-status";
+import { reminderStatus } from "./reminder-status";
 import type { CancelReminderRequest } from "@/lib/cancel-reminder";
 import { moveTime, type MoveRequest } from "@/lib/move-reminder";
 import { db } from "@/server/db";
@@ -11,7 +13,7 @@ const binding = z.object({
   id: z.string().min(1),
   version: z.number().int().nonnegative(),
   until: z.number().int(),
-  phase: z.enum(["clarifying", "moved", "canceled"]).optional(),
+  phase: z.enum(["clarifying", "moved", "canceled", "status"]).optional(),
   options: z
     .object({
       am: z.string().datetime(),
@@ -33,16 +35,26 @@ function readBinding(cursor?: string | null) {
 export async function changeConfirmedReminder(
   { userId, conversationId, workspace }: Identity,
   incomingId: string,
-  request: MoveRequest | CancelReminderRequest | undefined,
+  request:
+    | MoveRequest
+    | CancelReminderRequest
+    | ReminderStatusRequest
+    | undefined,
   choice: "am" | "pm" | undefined,
 ) {
   if (!conversationId || workspace || (!request && !choice)) return;
-  const previous = await previousReply(db, userId, conversationId, incomingId);
+  const previous = await previousReply(
+    db,
+    userId,
+    conversationId,
+    incomingId,
+    request?.action === "cancel",
+  );
   const ref = readBinding(previous?.cursor);
   if (!request && !ref) return; // A separate new reminder may be waiting for AM/PM.
   const hi = request?.hinglish ?? ref?.options?.hinglish;
   const stale = hi
-    ? "Kaunsa reminder badalna hai, ye confirm nahi ho paya. Activity mein check karo."
+    ? "Ye reminder verify nahi ho paya. Activity mein check karo."
     : "I couldn’t verify that reminder. Check Activity for its current status.";
   if (!ref || !previous?.cursor) return stale;
   const now = new Date();
@@ -52,6 +64,23 @@ export async function changeConfirmedReminder(
       : "The 15-minute window expired. Check Activity for this reminder.";
 
   const { id, version, until, phase } = ref;
+  if (request?.action === "status") {
+    const text = await reminderStatus(
+      userId,
+      conversationId,
+      id,
+      request.hinglish,
+    );
+    if (!text) return stale;
+    // Never refresh the version or expiry. A status question interrupts
+    // an unresolved AM/PM choice, so a later bare "PM" cannot move it.
+    const cursor =
+      phase === "clarifying"
+        ? reminderTag + JSON.stringify({ id, version, until, phase: "status" })
+        : previous.cursor;
+    return { text, cursor };
+  }
+  if (phase === "status") return stale;
   const privateTask = id.startsWith(summaryReminderPrefix);
   const prefix = privateTask ? quietPrefix : "";
   const target = {

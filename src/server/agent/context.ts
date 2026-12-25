@@ -1,4 +1,5 @@
 import "server-only";
+import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import { searchMemories } from "@/server/memory/mem0";
 import { personalRecall, isContextMessage, omitMemory } from "./recall";
@@ -16,7 +17,9 @@ function modelHistory(messages: { role: string; content: string }[]) {
       // Delivery preferences and unread items can change in another session.
       if (
         role === "assistant" &&
-        (content.startsWith(recapPrefix) || content.startsWith(quietPrefix))
+        (content.startsWith(recapPrefix) ||
+          content.startsWith(quietPrefix) ||
+          content.startsWith(reminderStatusPrefix))
       )
         return [];
       if (role === "assistant" && content.startsWith(mailReviewPrefix))

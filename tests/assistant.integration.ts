@@ -1,6 +1,7 @@
 import { it, expect, vi, beforeAll, afterAll, onTestFinished } from "vitest";
 import { randomUUID } from "node:crypto";
 import { db } from "@/server/db";
+import { changeConfirmedReminder } from "@/server/agent/change-reminder";
 import { POST } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
@@ -7136,3 +7137,245 @@ it("reminder cancellation rejects an elapsed wake even if the worker has not run
   );
   expect(await tasks()).toEqual(before);
 });
+
+const statusEn = "Is that reminder still active?";
+const statusHi = "Woh reminder abhi bhi active hai kya?";
+
+it("reminder status follows a move across web, Expo and reconnect without selecting another reminder", async () => {
+  const { owner, thread, original } = await confirmedReminderPage();
+  await chat(moveEnglish, thread);
+  await chat("Remind me in 5 minutes to call Kavi");
+  const before = await get(original.id);
+  const calls = () =>
+    [fake.stream, fake.answer, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const initial = calls();
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat({ text: statusHi, conversationId: thread }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("active hai");
+  expect(answer).toContain("Dec 31, 2026, 6:00 PM (Asia/Kolkata)");
+  expect(answer).not.toMatch(/Kavi|reminder:v1|8:35/);
+  expect(answer).not.toContain(original.id);
+  expect(await get(original.id)).toEqual(before);
+  await chat(cancelEnglish, thread);
+  const canceled = await get(original.id);
+  expect(canceled.state).toBe("canceled");
+  expect(await (await chat(statusEn, thread)).text()).toContain("canceled");
+  expect(await get(original.id)).toEqual(canceled);
+  expect(calls()).toEqual(initial);
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toContain("Reminder status ·");
+});
+
+it.each(["edit", "pause", "cancel"] as const)(
+  "reminder status reflects an external %s without refreshing write permissions",
+  async (action) => {
+    const { thread, account, original } = await confirmedReminderPage();
+    await account.change({
+      id: original.id,
+      version: 0,
+      action,
+      ...(action === "edit"
+        ? { goal: "private outside edit", at: future() }
+        : {}),
+    });
+    const before = await get(original.id);
+    const answer = await (await chat(statusEn, thread)).text();
+    expect(answer).toContain(
+      { edit: "9:30 AM", pause: "paused", cancel: "canceled" }[action],
+    );
+    expect(answer).not.toMatch(/private outside edit|Kavi|9:00 AM/);
+    expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+      "Activity",
+    );
+    expect(await get(original.id)).toEqual(before);
+  },
+);
+
+it("reminder status distinguishes due, queued, and uncertain sends without initiating a retry or marking seen", async () => {
+  const { owner, thread, original, account } = await confirmedReminderPage(
+    "Remind me in 1 minute to call Kavi",
+  );
+  const link = await db.channelLink.create({
+    data: { userId: owner, channel: "telegram", externalChatId: randomUUID() },
+  });
+  await account.preferences({ deliveryLinkId: link.id, timeZone });
+  vi.setSystemTime(original.wakeAt!);
+  const ask = async () => (await chat(statusEn, thread)).text();
+  expect(await ask()).toContain("due");
+  expect((await get(original.id)).runs).toHaveLength(0);
+  await wakeReminder(original.id, owner);
+  const [event] = (await get(original.id)).events;
+  expect(event?.delivery).toBe("queued");
+  const calls = fake.notify.mock.calls.length;
+  expect(await ask()).toContain("queued");
+  expect(fake.notify.mock.calls).toHaveLength(calls);
+  fake.notify.mockRejectedValueOnce(new Error("synthetic timeout"));
+  expect(await deliver(event!.id, owner)).toBe("uncertain");
+  await db.$disconnect();
+  const before = await get(original.id);
+  const answer = await ask();
+  expect(answer).toContain("Activity");
+  expect(answer).toContain("unconfirmed");
+  expect(answer).not.toMatch(/sent|delivered|Kavi/i);
+  expect(await get(original.id)).toEqual(before);
+  expect(fake.notify.mock.calls).toHaveLength(calls + 1);
+});
+
+it("reminder status reports a private summary wake only in Activity and does not read the source", async () => {
+  const { thread, owner, second, followups } = await reminderPage();
+  await chat(repeatHi, thread);
+  const [task] = await followups();
+  vi.setSystemTime(task!.wakeAt!);
+  await wakeReminder(task!.id, owner);
+  const answer = await (await chat(statusEn, thread)).text();
+  expect(answer).toContain("Activity");
+  expect(answer).toContain("reminder ran");
+  expect(answer).not.toMatch(/Mira|summary-reminder-|sent|delivered/i);
+  expect((await get(second.taskId)).events[0]?.seen).toBe(false);
+  expect((await get(task!.id)).events).toMatchObject([
+    { seen: false, delivery: "in_app" },
+  ]);
+});
+
+it("reminder status keeps the original deadline and fails closed for attachments, linked chats, other owners and organizations", async () => {
+  const { owner, thread, original } = await confirmedReminderPage();
+  const before = await get(original.id);
+  const calls = fake.stream.mock.calls.length;
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, statusHi)).text).toContain(
+      "personal chat",
+    );
+  fake.user = other;
+  expect((await chat(statusEn, thread)).status).toBe(404);
+  fake.user = owner;
+  vi.setSystemTime(Date.now() + 14 * 60000);
+  expect(await (await chat(statusEn, thread)).text()).toContain("9:00 AM");
+  vi.setSystemTime(Date.now() + 60000);
+  expect(await (await chat(statusEn, thread)).text()).toContain("expired");
+  fake.org = randomUUID();
+  expect(await (await chat(statusEn, thread)).text()).toContain(
+    "personal chat",
+  );
+  fake.org = null;
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat(
+    { text: statusEn, conversationId: thread, attachment: "confirm this" },
+    (s) => {
+      answer = s;
+    },
+  );
+  expect(answer).toContain("personal chat");
+  expect(await (await chat(statusEn, thread)).text()).toContain("Activity");
+  expect(fake.stream.mock.calls).toHaveLength(calls);
+  expect(await get(original.id)).toEqual(before);
+});
+
+it.each([cancelHindi, statusHi, moveHindi])(
+  "reminder cancellation handles a tied %s only if it is the same intent",
+  async (sibling) => {
+    const { thread, owner, original } = await confirmedReminderPage();
+    const createdAt = new Date();
+    const turns = await db.chatMessage.createManyAndReturn({
+      data: [cancelEnglish, sibling].map((content) => ({
+        conversationId: thread,
+        role: "user",
+        content,
+        createdAt,
+      })),
+    });
+    await changeConfirmedReminder(
+      { userId: owner, conversationId: thread, timeZone },
+      turns.find((turn) => turn.content === cancelEnglish)!.id,
+      { action: "cancel", hinglish: false },
+      undefined,
+    );
+    expect((await get(original.id)).state).toBe(
+      sibling === cancelHindi ? "canceled" : "waiting_for_event",
+    );
+  },
+);
+
+it("reminder status interrupts an unresolved time choice without moving the original", async () => {
+  const { thread, original } = await confirmedReminderPage();
+  const before = await get(original.id);
+  expect(
+    await (await chat("Move that reminder to tomorrow at 7", thread)).text(),
+  ).toContain("AM or PM");
+  expect(await (await chat(statusEn, thread)).text()).toContain("9:00 AM");
+  expect(await (await chat("PM", thread)).text()).toContain("Activity");
+  expect(await get(original.id)).toEqual(before);
+});
+
+it("reminder status refuses an unrelated completion event and a cross-conversation reference", async () => {
+  const { thread, original } = await confirmedReminderPage();
+  const otherChat = await chat("Remind me in 15 minutes to read");
+  const secondThread = otherChat.headers.get("x-conversation-id")!;
+  const receipt = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId: thread, role: "assistant" },
+  });
+  await db.chatMessage.create({
+    data: {
+      conversationId: secondThread,
+      role: "assistant",
+      content: receipt.content,
+      summaryAfterId: receipt.summaryAfterId,
+    },
+  });
+  expect(await (await chat(statusEn, secondThread)).text()).toContain(
+    "couldn’t verify",
+  );
+  await db.assistantTask.update({
+    where: { id: original.id },
+    data: {
+      state: "completed",
+      attempts: 2,
+      wakeAt: null,
+      events: {
+        create: {
+          key: "wake:1",
+          message: "Reminder · call Kavi",
+          delivery: "sent",
+        },
+      },
+    },
+  });
+  expect(await (await chat(statusEn, thread)).text()).toContain(
+    "couldn’t verify",
+  );
+});
+
+it.each([true, false])(
+  "reminder status distinguishes summary mode %s from a direct send",
+  async (grouped) => {
+    const { owner } = grouped ? await summaryOwner() : await linkedOwner();
+    if (grouped) vi.setSystemTime(new Date("2026-12-26T01:25Z")); // Five minutes before quiet hours end.
+    const event = await fireReminder(owner);
+    const thread = (await get(event.taskId)).conversationId!;
+    if (grouped) {
+      expect(await (await chat(statusEn, thread)).text()).toContain(
+        "summary is queued",
+      );
+      releaseSummary();
+    }
+    const initial = fake.notify.mock.calls.length;
+    expect(await deliver(event.id, owner)).toBe(
+      grouped ? "summarized" : "sent",
+    );
+    const answer = await (await chat(statusEn, thread)).text();
+    expect(answer).toContain(
+      grouped ? "count-only summary" : "Sent to your linked chat",
+    );
+    expect(answer).not.toMatch(/Mira|delivered|read/i);
+    expect(fake.notify.mock.calls).toHaveLength(initial + 1);
+    expect((await get(event.taskId)).events[0]!.seen).toBe(false);
+  },
+);

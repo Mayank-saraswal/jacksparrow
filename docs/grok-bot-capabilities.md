@@ -207,7 +207,25 @@ Say **“Wahi reminder cancel kar do”** or **“Cancel that reminder”** dire
 | Stale or ambiguous request | An outside edit, pause or cancellation, the original deadline, elapsed wake, unresolved time choice, topic change and recurring task all prevented a write. |
 | Access | A different owner, organization session, linked chat, attachment or client-provided cursor could not cancel a reminder. |
 
-**Limits and next evaluation.** The [command](../src/lib/cancel-reminder.ts) requires a direct reference to a single reminder. Use Activity for older reminders and unresolved changes. A worker that has claimed a reminder may already be delivering it. Live queue timing remains unmeasured. Next, evaluate a read-only “Is that reminder still active?” after a change, with an exact current status and no exposure of another reminder.
+**Limits and next evaluation.** The [command](../src/lib/cancel-reminder.ts) requires a direct reference to a single reminder. Use Activity for older reminders and unresolved changes. A worker that has claimed a reminder may already be delivering it. Live queue timing remains unmeasured. See [status checks](#checking-a-reminder-in-chat) for the follow-up evaluation.
+
+## Checking a reminder in chat
+
+Ask **“Is that reminder still active?”** or **“Woh reminder abhi bhi active hai kya?”** directly after confirming, moving or canceling a one-time reminder in personal web or Expo chat. An active reminder shows the saved local date, time and zone. A fired reminder can report its Activity record and notification status. Each check preserves the current reference's 15-minute deadline.
+
+**Research on 25 December 2026.** Firecrawl retrieved [Grok Bot’s next-run and pause controls](https://docs.grok.com/grok-bot/skills-routines-and-automations) and [ChatGPT’s task and notification controls](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt). Hedwigs separates the schedule from notification delivery. Its [reader](../src/server/agent/reminder-status.ts) uses [Prisma’s parameterized query](https://www.prisma.io/docs/orm/v6/prisma-client/using-raw-sql/raw-queries) for a single [PostgreSQL statement snapshot](https://www.postgresql.org/docs/current/transaction-iso.html). These design choices are specific to Hedwigs.
+
+**Local verification.** The first seven new chat scenarios returned the mock model’s generic answer before the fix. A separate regression reproduced two explicit cancellations with identical timestamps, both rejected. After the changes, 42 focused [integration cases](../tests/assistant.integration.ts) passed together on fresh local PostgreSQL with mock providers. All 15 [language cases](../src/lib/reminder-status.test.ts) passed.
+
+| Scenario | Observed result |
+|---|---|
+| Web move, database reconnect, Expo check | Returned 6 PM in Asia/Kolkata, even with a second same-label reminder. No model or provider calls. |
+| Edit, pause or cancel from another session | Reported the current state. An old confirmation could not cancel the edited reminder. |
+| Clock due, worker wake, provider timeout | Reported due, queued and unconfirmed in sequence. No retry. The event stayed unread. |
+| Direct send, count-only summary, private reminder | Distinguished all three outcomes without quoting the reminder. A send provides no evidence that a person read it. |
+| Mixed requests and scope boundaries | Tied cancellation duplicates used one conditional write. Mixed tied requests, a different chat or owner, linked channels, attachments and organizations could not use the private reference. |
+
+**Limits and next evaluation.** Older turns and recurring schedules still need Activity or Automations. The worker receipt starts a read-only window. The fixtures cannot measure live provider latency. Next, evaluate a specific recurring reminder’s next occurrence after a pause and resume across a daylight-saving change.
 
 ## Morning briefs and local deadlines
 

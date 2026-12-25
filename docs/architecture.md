@@ -96,6 +96,12 @@ The [follow-up reader](../src/server/agent/follow-up.ts) uses the existing assis
 
 The reader uses the message immediately before the incoming turn so that a later duplicate cannot hide the original confirmation. A direct cancellation atomically matches the user, private conversation, task, revision, future wake and active state. It requires zero attempts and no lease. It sets the task to `canceled` and increments its version. This excludes the task from future claims while retaining its history. A worker claim also changes the version. If the worker wins, chat reports uncertainty. A cancellation receipt permits only a status check against that exact canceled version.
 
+### Checking a reminder in chat
+
+The [status reader](../src/server/agent/reminder-status.ts) reads the bound one-time task and its current attempt’s matching wake in one PostgreSQL statement. It checks the owner, personal conversation, task kind and clock scope. An edit elsewhere can change the answer. The original version and deadline still govern writes. A worker notice issues a fresh read-only reference for 15 minutes. Asking about status during an AM/PM choice disarms the pending choice. The transcript keeps the answer, while model history and rolling summaries omit it.
+
+The follow-up reader rejects tied predecessors. If two incoming messages share a timestamp and both explicitly cancel that reminder, they may use the same unambiguous earlier confirmation. Only one conditional update can succeed. Different simultaneous intents cannot use that exception.
+
 ### Private summary reminders
 
 [Summary reminders](grok-bot-capabilities.md#one-time-reminders-from-a-summary) reuse the reminder worker, the existing task primary key and the server-only chat cursor. No schema migration is required. A reserved `summary-reminder-` ID prefix identifies these tasks across edits. The worker saves the event as `in_app` without a delivery link. Chat writes quote the reminder as data. Generic briefs, pending summaries and model context exclude these tasks.

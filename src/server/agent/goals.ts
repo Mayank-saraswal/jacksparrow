@@ -1,5 +1,6 @@
 import "server-only";
 import { activityLabel } from "@/lib/activity-label";
+import { reminderCursor } from "./follow-up";
 import { quietPrefix, summaryReminderPrefix } from "./quiet-hours";
 import { isIncomingGmail } from "@/server/mail/gmail-reply";
 import { createHash } from "node:crypto";
@@ -530,6 +531,23 @@ export function settle(
             messages: {
               create: {
                 role: "assistant",
+                // A fired reminder may be the latest chat turn. This receipt
+                // can only answer a status question, never authorize a write.
+                summaryAfterId:
+                  state === "completed" &&
+                  task.kind === "reminder" &&
+                  !task.workspace &&
+                  !conv.workspace &&
+                  !conv.title.startsWith("channel:") &&
+                  key === "wake:" + task.attempts &&
+                  message.startsWith("Reminder · ") &&
+                  (task.scope as { stop?: string } | null)?.stop ===
+                    "first delivery"
+                    ? reminderCursor(
+                        { id: task.id, version: task.version + 1 },
+                        "status",
+                      )
+                    : undefined,
                 content: privateReminder
                   ? quietPrefix + activityLabel(message)
                   : message,
