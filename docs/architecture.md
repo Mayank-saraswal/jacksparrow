@@ -228,6 +228,8 @@ For [earlier or later alternatives](grok-bot-capabilities.md#earlier-or-later-ca
 
 For [an explicit clock cutoff](grok-bot-capabilities.md#calendar-replacements-with-a-clock-cutoff), the handler resolves the local time on the original civil date and clips the search before any FreeBusy call. One clarification may retain the requested side and clock text in the private cursor. It keeps the original expiry, account and chat link. Only this pending question can consume a clock as a calendar answer. An unrelated reminder can still accept AM or PM.
 
+For [a replacement within a range](grok-bot-capabilities.md#replacement-within-a-time-range), a short range reply and a full request use the same search after the server verifies the preceding conflict. The [shared range resolver](../src/lib/calendar-slot.ts) checks both local times before intersecting with any original or saved windows. A private flag allows one corrected range without changing the account, link, duration or expiry. The one-sided cutoff and two-sided range questions cannot substitute for each other.
+
 ### Optional Gmail context for daily briefs
 
 The [one-time request parser](../src/lib/brief-request.ts) recognizes explicit English and Hinglish source lists. [Personal brief sources](../src/server/agent/brief-sources.ts) run independently under the policy gateway. Gmail and Calendar access is checked before and after each read. An unverifiable result leaves the other sections intact. Scheduled checks do not inherit these grants.

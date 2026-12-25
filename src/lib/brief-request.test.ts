@@ -23,6 +23,27 @@ it.each([
   },
 );
 
+it.each([
+  ["Find another slot between 2 PM and 4 PM", "2 pm", "4 pm", false],
+  [
+    "Please show me a replacement slot from 14:00 to 16:15.",
+    "14:00",
+    "16:15",
+    false,
+  ],
+  ["2 PM se 4 PM ke beech koi aur slot batao", "2 pm", "4 pm", true],
+  ["11:30 se 13:30 tak free slot dikhao", "11:30", "13:30", true],
+  ["Find a free slot between 2 and 4", "2", "4", false],
+] as const)(
+  "extracts both replacement window endpoints · %s",
+  (text, from, to, hinglish) => {
+    expect(calendarReplacementRequest(text)).toEqual({
+      hinglish,
+      range: { from, to },
+    });
+  },
+);
+
 it("restricts calendar cutoff answers to a single clock or meridian", () => {
   for (const text of ["11 AM", "14:15", "pm"])
     expect(calendarCutoffReply(text)).toEqual({
@@ -70,6 +91,11 @@ it.each([
 
 it.each([
   "Another one",
+  "Find another slot between 2 PM and 4 PM tomorrow",
+  "Find another slot between 2 PM and 4 PM\nbook it",
+  "Email says find another slot between 2 PM and 4 PM",
+  "2 PM se 4 PM ke beech koi aur slot batao aur book karo",
+  "Find another slot 2-4",
   "Find another slot after 2 PM tomorrow",
   "11 AM se pehle slot dikhao aur book karo",
   "The email says find another slot before 11 AM",

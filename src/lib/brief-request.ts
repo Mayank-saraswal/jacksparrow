@@ -14,6 +14,7 @@ export type CalendarReplacement = {
   hinglish: boolean;
   direction?: "earlier" | "later";
   cutoff?: { side: "before" | "after"; time: string };
+  range?: { from: string; to: string };
 };
 
 const englishCutoff = new RegExp(
@@ -51,6 +52,20 @@ export function calendarReplacementRequest(
       hinglish: true,
       cutoff: { side: hi[2] === "ke baad" ? "after" : "before", time: hi[1]! },
     };
+  // Keep the same range syntax for a full request and a short reply.
+  const englishRange =
+    /^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement|a) (?:free )?slot (.+)$/.exec(
+      value,
+    );
+  const hindiRange =
+    /^(.+?) (?:(?:koi|ek) (?:aur )?)?(?:free )?slot (?:batao|dikhao|dhundo)$/.exec(
+      value,
+    );
+  const times = englishRange?.[1] ?? hindiRange?.[1];
+  if (times) {
+    const range = calendarRangeReply(times);
+    if (range) return { hinglish: !!hindiRange, range };
+  }
   const english =
     /^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement|a later|an earlier) (?:free )?slot(?: in the same window)?$/.test(
       value,

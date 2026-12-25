@@ -7,6 +7,7 @@ import {
   type CalendarWindow,
   calendarCutoff,
   calendarDate,
+  calendarRangeResolver,
   clockMinutes,
   findOpenings,
   openingWindows,
@@ -47,6 +48,7 @@ const calendarTurn = z.strictObject({
   // A legacy conflict can still offer any alternative, but has no anchor
   // for a request that specifically asks for an earlier or later time.
   conflictIndex: z.int().min(0).max(1).optional(),
+  pendingRange: z.literal(true).optional(),
   pendingCutoff: z
     .strictObject({
       side: z.enum(["before", "after"]),
@@ -148,8 +150,14 @@ export async function answerCalendarRange(
   scope: Scope,
   incomingId: string,
   hours: { from: string; to: string },
+  hinglishReply: boolean,
 ) {
   const state = await previousCalendarTurn(identity, scope, incomingId);
+  if (state?.replacement)
+    return searchReplacement(identity, scope, incomingId, state, {
+      hinglish: hinglishReply || state.hinglish,
+      range: hours,
+    });
   if (!state || state.starts) return;
   const { userId, timeZone } = identity;
   const now = new Date();
@@ -282,15 +290,15 @@ function remainingWindows(
   prefs: Awaited<ReturnType<typeof savedAvailability>>,
   now: number,
   direction: CalendarReplacement["direction"],
-  cutoff?: { side: "before" | "after"; at: number },
+  limits: { start?: number; end?: number },
 ) {
   const { bounds, starts, date, timeZone, minutes } = state;
   if (!bounds || !starts || prefs.daysOff.includes(date)) return;
   const duration = minutes * 60_000;
   // Clip before spending the two-read budget. A reopened gap between the
   // options can be later than the first choice but earlier than the second.
-  let from = cutoff?.side === "after" ? Math.max(now, cutoff.at) : now,
-    through = cutoff?.side === "before" ? cutoff.at : Infinity;
+  let from = Math.max(now, limits.start ?? now),
+    through = limits.end ?? Infinity;
   if (direction) {
     if (state.conflictIndex === undefined) return;
     const selected = starts[state.conflictIndex];
@@ -402,11 +410,43 @@ export async function replaceCalendarOption(
     };
   }
   if (!state?.replacement) return;
-  if (state.pendingCutoff && !input.cutoff) return;
-  const { hinglish, direction, cutoff } = input;
+  return searchReplacement(identity, scope, incomingId, state, input);
+}
+
+async function searchReplacement(
+  identity: Thread,
+  scope: Scope,
+  incomingId: string,
+  state: z.infer<typeof calendarTurn>,
+  { hinglish, direction, cutoff, range }: CalendarReplacement,
+) {
+  // A partial answer cannot silently remove a pending constraint.
+  if ((state.pendingCutoff && !cutoff) || (state.pendingRange && !range))
+    return;
   const { userId, timeZone } = identity;
   const { minutes, date, account } = state;
-  let limit;
+  const limits: { start?: number; end?: number } = {};
+  if (range) {
+    const bounds = calendarRangeResolver(
+      Date.parse(date),
+      timeZone,
+      hinglish,
+    )(range);
+    if (typeof bounds === "string") {
+      if (state.pendingRange)
+        return hinglish
+          ? "Range verify nahi hui. Naye slots poochho."
+          : "I can’t verify that range. Please ask for fresh slots.";
+      return prompt(bounds, {
+        ...state,
+        hinglish,
+        pendingRange: true,
+        requestId: incomingId,
+      });
+    }
+    limits.start = bounds.lower;
+    limits.end = bounds.upper;
+  }
   if (cutoff) {
     const at = calendarCutoff(date, timeZone, cutoff.time);
     if (typeof at !== "number") {
@@ -429,11 +469,12 @@ export async function replaceCalendarOption(
         requestId: incomingId,
       });
     }
-    limit = { side: cutoff.side, at };
+    if (cutoff.side === "after") limits.start = at;
+    else limits.end = at;
   }
   const prefs = await savedAvailability(userId).catch(() => null);
   if (!prefs) return;
-  const windows = remainingWindows(state, prefs, Date.now(), direction, limit);
+  const windows = remainingWindows(state, prefs, Date.now(), direction, limits);
   if (!windows) return;
   const title = "Primary Google Calendar · " + date + " · " + timeZone + "\n\n";
   // Splitting at two previously shown slots can create more fragments

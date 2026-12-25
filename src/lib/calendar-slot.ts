@@ -150,6 +150,35 @@ export function nextWorkingDayOffset(
   }
 }
 
+// Resolve every endpoint against the same civil date and zone, including
+// both sides of a clock change. Share validation between initial and follow-up searches.
+export function calendarRangeResolver(
+  date: number,
+  timeZone: string,
+  hinglish: boolean,
+) {
+  const resolve = localClock(date, timeZone);
+  return function bounds(shift: Shift) {
+    const from = clockMinutes(shift.from),
+      to = clockMinutes(shift.to);
+    if (from === undefined || to === undefined)
+      return hinglish
+        ? "Dono time AM/PM ke saath ya 14:00 se 17:00 jaise likho."
+        : "Please specify AM or PM for both times, or use 24-hour times like 14:00 and 17:00.";
+    if (to <= from)
+      return hinglish
+        ? "Ek hi din mein end time start ke baad hona chahiye."
+        : "Please choose an end after the start on the same day.";
+    const lower = resolve(from),
+      upper = resolve(to);
+    if (lower === undefined || upper === undefined)
+      return hinglish
+        ? "Clock change ki wajah se time skip ya repeat hota hai. Doosra time batao."
+        : "One of those times is skipped or repeated by a clock change. Please choose another time.";
+    return { lower, upper };
+  };
+}
+
 export function openingWindows(
   now: Date,
   timeZone: string,
@@ -219,26 +248,7 @@ export function openingWindows(
 
   // Validate every endpoint before accessing the provider. Exclude breaks
   // from the read itself, even if neither shift can fit the whole meeting.
-  const resolve = localClock(date, timeZone);
-  function bounds(shift: Shift) {
-    const from = clockMinutes(shift.from),
-      to = clockMinutes(shift.to);
-    if (from === undefined || to === undefined)
-      return hinglish
-        ? "Dono time AM/PM ke saath ya 14:00 se 17:00 jaise likho."
-        : "Please specify AM or PM for both times, or use 24-hour times like 14:00 and 17:00.";
-    if (to <= from)
-      return hinglish
-        ? "Ek hi din mein end time start ke baad hona chahiye."
-        : "Please choose an end after the start on the same day.";
-    const lower = resolve(from),
-      upper = resolve(to);
-    if (lower === undefined || upper === undefined)
-      return hinglish
-        ? "Clock change ki wajah se time skip ya repeat hota hai. Doosra time batao."
-        : "One of those times is skipped or repeated by a clock change. Please choose another time.";
-    return { lower, upper };
-  }
+  const bounds = calendarRangeResolver(date, timeZone, hinglish);
 
   // Resolve both the requested range and every saved shift before clipping.
   // A skipped or repeated endpoint must not disappear behind an intersection.

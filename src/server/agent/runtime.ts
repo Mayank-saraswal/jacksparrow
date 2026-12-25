@@ -477,13 +477,20 @@ export async function turn(args: {
   }
   const range = calendarRangeReply(text);
   if (range) {
+    const hinglish = /\bse\b/i.test(text);
     const result =
       existing && calendarChat && !attachment
-        ? await answerCalendarRange(identity, calendarChat, incoming.id, range)
+        ? await answerCalendarRange(
+            identity,
+            calendarChat,
+            incoming.id,
+            range,
+            hinglish,
+          )
         : undefined;
     return reply(
       result ??
-        (/\bse\b/i.test(text)
+        (hinglish
           ? "Is time range mein kya karna hai? Din aur duration ke saath dobara batao."
           : "What would you like me to do with that time range? Please include the day and duration."),
     );
