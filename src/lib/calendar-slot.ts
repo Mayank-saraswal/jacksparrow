@@ -435,5 +435,5 @@ export function formatOpening(
   const suggestion = hinglish
     ? `Pehla ${minutes} min ka free slot · ${range}`
     : `First ${minutes}-minute opening · ${range}`;
-  return { found: true, text: heading + suggestion + note };
+  return { found: true, starts, text: heading + suggestion + note };
 }

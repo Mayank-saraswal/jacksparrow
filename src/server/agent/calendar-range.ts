@@ -39,10 +39,10 @@ const calendarTurn = z.strictObject({
   hinglish: z.boolean(),
   holdStart: instant.optional(),
   choosingHold: z.literal(true).optional(),
-  // A free recheck offers a hold on that position alone. Keep the pair
+  // A free recheck offers a hold on that position alone. Keep the list
   // for exclusions if the selected interval later becomes busy.
   recheckedIndex: z.int().min(0).max(1).optional(),
-  // Only checked pair results carry starts. A question cannot be rechecked
+  // Only displayed times carry starts. A question cannot be rechecked
   // and a list of suggestions cannot start a new range search.
   starts: z.array(instant).min(1).max(2).optional(),
   // Older offers can still be rechecked, but have no replacement scope.

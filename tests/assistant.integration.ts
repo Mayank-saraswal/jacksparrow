@@ -4936,7 +4936,7 @@ it("next working day range skips vacation and lunch, stops on an exact fit and p
   await chat(clearHours);
 });
 
-it("next working day range on Expo uses device time and skips a short first shift", async () => {
+it("single opening on Expo uses device time and skips a short first shift on the next working day", async () => {
   hoursFixture();
   await chat(splitHours);
   vi.setSystemTime(new Date(2026, 6, 7, 12));
@@ -4948,7 +4948,7 @@ it("next working day range on Expo uses device time and skips a short first shif
   fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...device });
   const phone = await personalClient(userId);
   let reply = "";
-  await phone.chat(
+  const conversationId = await phone.chat(
     {
       text: "Agle kaam ke din mere calendar mein 11:45 AM se 1:45 PM tak 30 min kab free hoon?",
     },
@@ -4962,6 +4962,26 @@ it("next working day range on Expo uses device time and skips a short first shif
     ...device,
     items: [{ id: "primary" }],
   });
+  const end = new Date(2026, 6, 8, 13, 30).toISOString();
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: device.timeMin,
+    timeMax: end,
+  });
+  await phone.chat({ text: "Ye slot book kar do", conversationId }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain("approval");
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { conversationId, userId },
+  });
+  expect(action.draftPayload).toMatchObject({
+    start: device.timeMin,
+    end,
+    timeZone: device.timeZone,
+  });
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  await pending.reject({ id: action.id });
   await chat(clearHours);
 });
 
@@ -6580,20 +6600,155 @@ it("rechecked hold asks before searching if the free time becomes busy", async (
   );
 });
 
+async function showSingle() {
+  fake.freeBusy.mockResolvedValueOnce({
+    ...morning,
+    calendars: {
+      primary: { busy: [{ start: morning.timeMin, end: optionTwo.timeMin }] },
+    },
+  });
+  const response = await chat(tomorrowSlot + " between 9 AM and 12 PM");
+  expect(await response.text()).toContain("9:30 AM–10:00 AM");
+  return response.headers.get("x-conversation-id")!;
+}
+
+it("single opening on linked chats keeps the afternoon interval and refuses another link", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(splitHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    for (const id of [randomUUID(), link.id]) {
+      fake.freeBusy
+        .mockClear()
+        .mockResolvedValueOnce(shortMorning)
+        .mockResolvedValueOnce(afternoon);
+      const slot = await runChannelAgent(
+        userId,
+        channel,
+        "Kal calendar pe 30 min ka free slot batao",
+        link.id,
+      );
+      expect(slot.text).toContain("1:00 PM–1:30 PM");
+      expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+      fake.freeBusy.mockClear().mockResolvedValue(secondHalf);
+      const hold = await runChannelAgent(
+        userId,
+        channel,
+        "Ye slot hold karo",
+        id,
+      );
+      if (id !== link.id) {
+        expect(hold.pending).toHaveLength(0);
+        expect(fake.freeBusy).not.toHaveBeenCalled();
+        continue;
+      }
+      expect(hold.pending).toHaveLength(1);
+      expect(hold.pending[0]).toMatchObject({
+        userId,
+        channel,
+        draftPayload: { start: secondHalf.timeMin, end: secondHalf.timeMax },
+      });
+      expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+      await pending.reject({ id: hold.pending[0]!.id });
+    }
+    await db.channelLink.delete({ where: { id: link.id } });
+  }
+  await chat(clearHours);
+});
+
+it("single opening never infers midnight from a summary or substitutes an unavailable position", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const day = {
+    ...freeDay,
+    timeMin: slotWindow.timeMax,
+    timeMax: "2026-07-08T18:30:00.000Z",
+  };
+  const ids: string[] = [];
+  for (const busy of [[], [{ start: morning.timeMin, end: morning.timeMax }]]) {
+    fake.freeBusy.mockResolvedValueOnce({
+      ...day,
+      calendars: { primary: { busy } },
+    });
+    const response = await chat(tomorrowSlot);
+    expect(await response.text()).toContain(
+      busy.length ? "clear until" : "clear all day",
+    );
+    const id = response.headers.get("x-conversation-id")!;
+    ids.push(id);
+    fake.freeBusy.mockClear();
+    await chat(holdRequest, id);
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+  }
+  const single = await showSingle();
+  fake.freeBusy.mockClear();
+  await chat(chooseSecond, single);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(
+    await db.pendingAction.count({
+      where: { userId, conversationId: { in: [...ids, single] } },
+    }),
+  ).toBe(0);
+});
+
+it("single opening refuses a changed account, expiry or a new conflict before drafting", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const switched = await showSingle();
+  const expired = await showSingle();
+  const conflict = await showSingle();
+  fake.freeBusy.mockClear();
+  const binding = await import("@/server/agent/binding");
+  const spy = vi
+    .spyOn(binding, "accountKey")
+    .mockResolvedValue("different calendar");
+  try {
+    await chat(holdRequest, switched);
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+  fake.freeBusy.mockResolvedValueOnce(busyOption);
+  expect(await (await chat(holdRequest, conflict)).text()).toContain(
+    "Find another slot",
+  );
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  await chat(holdRequest, expired);
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: optionTwo.timeMin,
+    timeMax: optionTwo.timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  });
+  expect(
+    await db.pendingAction.count({
+      where: { userId, conversationId: { in: [switched, expired, conflict] } },
+    }),
+  ).toBe(0);
+});
+
 it("selected hold checks only the second time and books it once after review", () =>
-  bookSecondAfterReview(chooseSecond));
+  bookAfterReview("selected"));
 
 it("rechecked hold keeps the second interval and deadline across reconnect and worker replay", () =>
-  bookSecondAfterReview("Hold this slot"));
+  bookAfterReview("rechecked"));
 
-async function bookSecondAfterReview(requestText: string) {
+it("single opening survives reconnect and books once after review and worker replay", () =>
+  bookAfterReview("single"));
+
+async function bookAfterReview(source: "selected" | "rechecked" | "single") {
   hoursFixture();
   await chat(clearHours);
   mockCalendarInsert();
   const before = fake.stream.mock.calls.length;
   const deadline = Date.now() + 15 * 60_000;
-  const conversationId = await showPair();
-  if (requestText !== chooseSecond) {
+  const requestText = source === "selected" ? chooseSecond : "Hold this slot";
+  const conversationId =
+    source === "single" ? await showSingle() : await showPair();
+  if (source === "rechecked") {
     vi.setSystemTime(deadline - 60_000);
     await recheckSecond(conversationId);
     expect(

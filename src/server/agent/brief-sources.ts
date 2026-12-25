@@ -184,14 +184,11 @@ export async function briefSources(
     const windows = openingWindows(now, timeZone, effective);
     if (typeof windows === "string") return [prefix + windows];
     if (!Array.isArray(windows)) return windows;
-    // Pin even one read when returning options for a later exact recheck.
-    const needsPin = windows.length > 1 || request.pair;
+    // Even one opening can be followed by a request to hold that time.
     const pin =
       rangeAccount ??
-      (needsPin
-        ? await accountKey(userId, "googlecalendar").catch(() => null)
-        : null);
-    if (needsPin && !pin) return [unavailable("Google Calendar")];
+      (await accountKey(userId, "googlecalendar").catch(() => null));
+    if (!pin) return [unavailable("Google Calendar")];
 
     // Only a verified suggestion can carry over to the next shift. Busy
     // intervals stay inside the gate and the intervening break stays private.
@@ -248,15 +245,23 @@ export async function briefSources(
               ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
               : "The local date changed during the check. Ask again for today or tomorrow.",
         ];
-      if (request.pair && result.found) {
-        if (!result.starts || !pin) return [unavailable("Google Calendar")];
+      if (result.found) {
+        // “Clear all day” and “clear until” never nominate a time to hold.
+        if (!result.starts)
+          return request.pair
+            ? [unavailable("Google Calendar")]
+            : [prefix + result.text];
         if (result.starts[0]! < Date.now())
           return [
             request.hinglish
               ? "Check karte waqt pehla slot shuru ho gaya. Dobara poochho."
               : "The first slot started during the check. Please ask again.",
           ];
-        if (result.starts.length === 1 && index < windows.length - 1) {
+        if (
+          request.pair &&
+          result.starts.length === 1 &&
+          index < windows.length - 1
+        ) {
           previousStart = result.starts[0];
           continue;
         }
@@ -273,8 +278,7 @@ export async function briefSources(
           date,
         };
       }
-      if (result.found || index === windows.length - 1)
-        return [prefix + result.text];
+      if (index === windows.length - 1) return [prefix + result.text];
     }
     return [unavailable("Google Calendar")];
   }

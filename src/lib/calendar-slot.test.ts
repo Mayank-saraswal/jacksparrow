@@ -325,6 +325,25 @@ it.each([
   ).toContain("skipped or repeated");
 });
 
+it("only offers the exact displayed single opening, never an implicit midnight", () => {
+  const day = query("2027-01-01T00:00:00Z");
+  const from = (busy: unknown) =>
+    formatOpening(
+      response(day, busy),
+      day,
+      tomorrow,
+      Date.parse("2026-12-31T23:59Z"),
+    );
+  expect(from([])).not.toHaveProperty("starts");
+  expect(
+    from([{ start: "2027-01-01T09:00Z", end: day.timeMax }]),
+  ).not.toHaveProperty("starts");
+  const end = "2027-01-01T09:00Z";
+  const suggestion = from([{ start: day.timeMin, end }]);
+  expect(suggestion.text).toContain("9:00 AM–9:30 AM");
+  expect(suggestion.starts).toEqual([Date.parse(end)]);
+});
+
 it("shows the whole usable start of tomorrow without rounding into a busy minute", () => {
   const day = query("2027-01-01T00:00:00Z");
   const answer = (busy: unknown) =>

@@ -821,7 +821,7 @@ Immediately after asking for two calendar options, try “Is the second one stil
 * Expo answered a range clarification and selected the first time. Adjacent busy intervals touching either boundary did not conflict. Linked Telegram and WhatsApp chats rechecked only the afternoon option across a lunch break and rejected a different chat link.
 * A different account or user, organization session, new day off, changed zone, intervening turn, missing second option, expiry or local midnight blocked the lookup. Wrong response bounds, a disconnection, a new day off during the read or a slot starting during the read suppressed the result.
 
-**Limits.** This supports the first or second time actually displayed after a two-option request. A one-time override outside saved hours does not carry into a recheck. Availability can change after a read. Physical phones and live provider latency remain unmeasured.
+**Limits.** This supports the first or second time actually displayed, including the first time from [a single-opening request](#holding-a-single-opening). A one-time override outside saved hours does not carry into a recheck. Availability can change after a read. Physical phones and live provider latency remain unmeasured.
 
 ## Replacing a busy calendar option
 
@@ -913,7 +913,19 @@ After “Is the second one still free?” gets a free answer, reply “Hold this
 * Expo kept the first opening after a range clarification. Linked Telegram and WhatsApp chats each drafted the rechecked afternoon opening from a Hinglish request.
 * Another position, a bare ordinal, a replacement request, a repeated question, an intervening turn and expiry produced no extra availability read or draft. A new conflict prompted for a separate search, which excluded both previous suggestions.
 
-**Next evaluation.** Test “Hold this slot” after a request for just one opening. Today the [source](../src/server/agent/brief-sources.ts) returns selectable positions for a two-option search, even if only one fits. A race between the provider’s final check and insert remains possible. Live providers and physical devices were outside this test.
+## Holding a single opening
+
+Ask “Kal calendar pe 30 min ka free slot batao” or “Find me a 30-minute slot on my Google Calendar tomorrow between 9 AM and 12 PM”. If the answer shows an exact time, reply “Ye slot hold karo” or “Hold this slot” in the same chat. Hedwigs checks the time again and prepares a guest-free draft for review. A summary like “clear until 9 AM” leaves the choice of time to you.
+
+**Research and decision, 25 December 2026.** Firecrawl checked [Grok Bot’s action review guidance](https://docs.grok.com/grok-bot/approvals-security-and-privacy#review-an-action) and Google’s [FreeBusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert) contracts. Google reports inclusive starts and exclusive ends for busy periods. Creating an event is a separate operation. Hedwigs carries only the [displayed start](../src/lib/calendar-slot.ts) and the original search constraints into the existing approval flow. The [reader](../src/server/agent/brief-sources.ts) pins the account before the first lookup and stops at the first fitting shift.
+
+**Evidence.** Before the change, four of five [application cases](../tests/assistant.integration.ts) and the [new formatter test](../src/lib/calendar-slot.test.ts) failed. All passed among 137 focused integration tests and 241 unit tests. The integration runs used separate fresh PostgreSQL databases and mocked providers.
+
+* Web kept 9:30 to 10 AM in Kolkata across reconnect. Repeating the request produced one pending draft. The worker repeated the exact availability check after approval. Two wakes produced one verified mock insert without guests or a model stream.
+* Expo used the device zone on the next working day, skipping a shift with only 15 minutes left. Telegram and WhatsApp kept the afternoon opening across lunch. A different link produced no lookup or draft.
+* All-day and partial-day summaries never selected midnight. A missing second option, switched account or expired answer produced no hold. A new conflict offered a separate search.
+
+**Next evaluation.** Try “Is this slot still free?” and “Ye slot abhi bhi free hai?” after one displayed opening. The [recheck parser](../src/lib/brief-request.ts) currently expects an ordinal. Keep two-option replies unambiguous. Live provider races and physical phones remain untested.
 
 ## Approved Google Calendar bookings
 
