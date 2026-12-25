@@ -89,11 +89,12 @@ export function checkedBusyTimes(raw: unknown, window: CalendarWindow) {
   return calendars.primary.busy;
 }
 
+type Shift = { from: string; to: string };
 type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
   tomorrow?: boolean;
-  hours?: { from: string; to: string; weekdaysOnly?: boolean };
+  hours?: Shift & { weekdaysOnly?: boolean; second?: Shift };
 };
 
 // This key represents a civil date, never the instant of local midnight.
@@ -102,11 +103,11 @@ function dateKey(at: Date, timeZone: string, days = 0) {
   return Date.UTC(year, month - 1, day + days);
 }
 
-export function openingWindow(
+export function openingWindows(
   now: Date,
   timeZone: string,
   { minutes, hinglish, tomorrow, hours }: OpeningRequest,
-): CalendarWindow | string {
+): CalendarWindow[] | string {
   if (minutes < 5 || minutes > 240)
     return hinglish
       ? "Kitne minute chahiye? 5 se 240 minute tak batao."
@@ -129,11 +130,22 @@ export function openingWindow(
         : `${weekend} is outside your working hours. I didn’t check your calendar. Ask again with a time range to check just this once.`;
     }
   }
-  let start = Math.floor(+day / 1000) * 1000;
-  let end: number;
-  if (hours) {
-    const from = clockMinutes(hours.from),
-      to = clockMinutes(hours.to);
+  const start = Math.floor(+day / 1000) * 1000;
+  const window = (lower: number, upper: number): CalendarWindow => ({
+    timeMin: new Date(Math.max(start, lower)).toISOString(),
+    timeMax: new Date(upper).toISOString(),
+    timeZone,
+  });
+  if (!hours) return [window(start, +endOfLocalDay(day, timeZone))];
+
+  // Validate every endpoint before accessing the provider. Exclude breaks
+  // from the read itself, even if neither shift can fit the whole meeting.
+  const resolve = localClock(date, timeZone);
+  const windows: CalendarWindow[] = [];
+  let lastEnd = Number.NEGATIVE_INFINITY;
+  for (const shift of hours.second ? [hours, hours.second] : [hours]) {
+    const from = clockMinutes(shift.from),
+      to = clockMinutes(shift.to);
     if (from === undefined || to === undefined)
       return hinglish
         ? "Dono time AM/PM ke saath ya 14:00 se 17:00 jaise likho."
@@ -142,29 +154,28 @@ export function openingWindow(
       return hinglish
         ? "Ek hi din mein end time start ke baad hona chahiye."
         : "Please choose an end after the start on the same day.";
-    const resolve = localClock(date, timeZone);
     const lower = resolve(from),
       upper = resolve(to);
     if (lower === undefined || upper === undefined)
       return hinglish
         ? "Clock change ki wajah se time skip ya repeat hota hai. Doosra time batao."
         : "One of those times is skipped or repeated by a clock change. Please choose another time.";
-    if (upper <= +now)
+    if (lower <= lastEnd || upper <= lower)
       return hinglish
-        ? "Ye time nikal gaya hai. Aaj ka koi aur time batao."
-        : "That window has passed. Please choose a later time today.";
-    start = Math.max(start, lower);
-    end = upper;
-    if (Math.max(lower, ceilMinute(+now)) + minutes * minute > end)
-      return hinglish
-        ? "Is beech itna waqt nahi bacha. Thoda lamba time range batao."
-        : "The remaining window is too short. Please choose a longer one.";
-  } else end = +endOfLocalDay(day, timeZone);
-  return {
-    timeMin: new Date(start).toISOString(),
-    timeMax: new Date(end).toISOString(),
-    timeZone,
-  };
+        ? "Dono shifts ke beech gap rakho."
+        : "Choose two shifts with a gap between them.";
+    lastEnd = upper;
+    if (Math.max(lower, ceilMinute(+now)) + minutes * minute <= upper)
+      windows.push(window(lower, upper));
+  }
+  if (windows.length) return windows;
+  if (lastEnd <= +now)
+    return hinglish
+      ? "Ye time nikal gaya hai. Aaj ka koi aur time batao."
+      : "That window has passed. Please choose a later time today.";
+  return hinglish
+    ? "Is beech itna waqt nahi bacha. Thoda lamba time range batao."
+    : "The remaining window is too short. Please choose a longer one.";
 }
 
 export function formatOpening(
@@ -204,22 +215,26 @@ export function formatOpening(
   const heading = `Primary Google Calendar · ${label} · ${timeZone}\n\n`;
   const end = start + length;
   if (end > timeMax) {
-    const when = hours
-      ? "in that window"
-      : tomorrow
-        ? "tomorrow"
-        : "left today";
+    const when = hours?.second
+      ? "during your working hours"
+      : hours
+        ? "in that window"
+        : tomorrow
+          ? "tomorrow"
+          : "left today";
     const kab = hours
       ? "is beech nahi mila"
       : tomorrow
         ? "kal nahi mila"
         : "aaj nahi bacha";
-    return (
-      heading +
-      (hinglish
-        ? `${minutes} min ka free slot ${kab}.`
-        : `No ${minutes}-minute opening ${when}.`)
-    );
+    return {
+      found: false,
+      text:
+        heading +
+        (hinglish
+          ? `${minutes} min ka free slot ${kab}.`
+          : `No ${minutes}-minute opening ${when}.`),
+    };
   }
 
   // Include the previous offset if the request falls inside a repeated hour.
@@ -232,7 +247,7 @@ export function formatOpening(
     const summary = hinglish
       ? `${until ? until + " tak" : "Poora din"} calendar free hai. ${minutes} min ka slot chun sakte ho.`
       : `Your calendar is clear ${until ? "until " + until : "all day"}. Choose any ${minutes}-minute slot in that time.`;
-    return heading + summary + note;
+    return { found: true, text: heading + summary + note };
   }
   let range = clock.format(start) + "–" + clock.format(end);
   if (!hours && end === timeMax) {
@@ -242,5 +257,5 @@ export function formatOpening(
   const suggestion = hinglish
     ? `Pehla ${minutes} min ka free slot · ${range}`
     : `First ${minutes}-minute opening · ${range}`;
-  return heading + suggestion + note;
+  return { found: true, text: heading + suggestion + note };
 }

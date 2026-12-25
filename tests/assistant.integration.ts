@@ -3925,6 +3925,184 @@ it("weekday working hours discard a weekend result when only the saved days chan
   await chat(clearHours);
 });
 
+const splitHours =
+  "Remember my working hours are 9 AM to 12 PM and 1 PM to 5 PM on weekdays";
+const morning = { ...savedDay, timeMax: "2026-07-08T06:30:00.000Z" };
+const afternoon = { ...savedDay, timeMin: "2026-07-08T07:30:00.000Z" };
+// Only 15 free minutes remain before the break.
+const shortMorning = {
+  ...morning,
+  calendars: {
+    primary: {
+      busy: [{ start: morning.timeMin, end: "2026-07-08T06:15:00Z" }],
+    },
+  },
+};
+
+it("split working hours skip lunch on linked chats and stop after an exact morning fit", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  const calls = () =>
+    [
+      fake.stream,
+      fake.answer,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+    ].map((fn) => fn.mock.calls.length);
+  const before = calls();
+  const phone = await personalClient(userId);
+  let reply = "";
+  await phone.chat(
+    {
+      text: "Mere working hours weekdays par 9 AM se 12 PM tak aur 1 PM se 5 PM tak set karo",
+    },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("09:00–12:00, 13:00–17:00 Mon–Fri");
+  await db.$disconnect();
+  expect(await (await chat(showHours)).text()).toContain(
+    "09:00–12:00, 13:00–17:00 Mon–Fri",
+  );
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  const query = ({ timeMin, timeMax }: typeof morning) => ({
+    timeMin,
+    timeMax,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  for (const channel of ["telegram", "whatsapp"]) {
+    fake.freeBusy
+      .mockClear()
+      .mockResolvedValueOnce(shortMorning)
+      .mockResolvedValueOnce(afternoon);
+    const answer = await runChannelAgent(
+      userId,
+      channel,
+      "Kal calendar pe 30 min ka free slot batao",
+    );
+    expect(answer.text).toContain("1:00 PM–1:30 PM");
+    expect(fake.freeBusy.mock.calls).toEqual([
+      [query(morning)],
+      [query(afternoon)],
+    ]);
+  }
+  fake.freeBusy
+    .mockClear()
+    .mockResolvedValueOnce({
+      ...morning,
+      calendars: {
+        primary: {
+          busy: [{ start: morning.timeMin, end: "2026-07-08T06:00:00Z" }],
+        },
+      },
+    });
+  expect(await (await chat(tomorrowSlot)).text()).toContain(
+    "11:30 AM–12:00 PM",
+  );
+  expect(fake.freeBusy.mock.calls).toEqual([[query(morning)]]);
+  expect(calls()).toEqual(before);
+  await chat(clearHours);
+});
+
+it("split working hours allow a one-time lunch override and avoid elapsed or too-short shifts", async () => {
+  hoursFixture();
+  expect(await (await chat(splitHours)).text()).toContain("Mon–Fri");
+  const row = (await api.memories()).find((m) => m.scope === "calendar-hours")!;
+  const edit = (text: string) =>
+    api.remember({ id: row.id, kind: "preference", text });
+  await expect(edit("09:00–12:00, 11:30–17:00")).rejects.toThrow();
+  expect((await edit("11:45–12:00, 13:00–13:15")).text).toContain("Mon–Fri");
+  expect(await (await chat(tomorrowSlot)).text()).toContain("too short");
+  await edit("09:00–12:00, 13:00–17:00");
+  vi.setSystemTime(new Date("2026-07-10T04:00Z"));
+  expect(await (await chat(tomorrowSlot)).text()).toContain("Saturday");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  vi.setSystemTime(new Date("2026-07-08T06:15Z"));
+  fake.freeBusy.mockResolvedValueOnce({
+    ...savedDay,
+    timeMin: morning.timeMax,
+    timeMax: afternoon.timeMin,
+  });
+  expect(
+    await (await chat(slotPrompt + " between 12 PM and 1 PM")).text(),
+  ).toContain("12:00 PM–12:30 PM");
+  for (const instant of ["2026-07-08T06:15Z", "2026-07-08T07:00Z"]) {
+    vi.setSystemTime(new Date(instant));
+    fake.freeBusy.mockResolvedValueOnce(afternoon);
+    expect(await (await chat(slotPrompt)).text()).toContain("1:00 PM–1:30 PM");
+  }
+  expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+  await chat(clearHours);
+});
+
+it("split working hours never continue on unverified coverage, revocation or a changed break", async () => {
+  hoursFixture();
+  expect(await (await chat(splitHours)).text()).toContain("09:00–12:00");
+  fake.freeBusy.mockResolvedValueOnce(savedDay);
+  expect(await (await chat(tomorrowSlot)).text()).toContain(
+    "couldn’t verify Google Calendar",
+  );
+  fake.freeBusy.mockImplementationOnce(async () => {
+    fake.calendarConnected = false;
+    return shortMorning;
+  });
+  expect(await (await chat(tomorrowSlot)).text()).toContain(
+    "couldn’t verify Google Calendar",
+  );
+  fake.calendarConnected = true;
+  fake.freeBusy.mockImplementationOnce(async () => {
+    await chat("Set my working hours to 09:00–12:00, 14:00–17:00");
+    return shortMorning;
+  });
+  expect(await (await chat(tomorrowSlot)).text()).toContain("changed");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+  await chat(clearHours);
+});
+
+it("split working hours pin one account and distinguish a full afternoon from a failed second lookup", async () => {
+  hoursFixture();
+  await chat(splitHours);
+  const binding = await import("@/server/agent/binding");
+  const firstAccount = await binding.accountKey(userId, "googlecalendar");
+  const spy = vi.spyOn(binding, "accountKey");
+  try {
+    fake.freeBusy.mockImplementationOnce(async () => {
+      // Finish the first read on the original account. Switch before the next gate.
+      spy
+        .mockResolvedValueOnce(firstAccount)
+        .mockResolvedValue("replacement account");
+      return shortMorning;
+    });
+    expect(await (await chat(tomorrowSlot)).text()).toContain(
+      "couldn’t verify Google Calendar",
+    );
+    expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
+  fake.freeBusy.mockResolvedValueOnce(shortMorning).mockResolvedValueOnce({
+    ...afternoon,
+    calendars: { primary: { errors: [{ reason: "internalError" }], busy: [] } },
+  });
+  expect(await (await chat(tomorrowSlot)).text()).toContain(
+    "couldn’t verify Google Calendar",
+  );
+  fake.freeBusy.mockResolvedValueOnce(shortMorning).mockResolvedValueOnce({
+    ...afternoon,
+    calendars: {
+      primary: { busy: [{ start: afternoon.timeMin, end: afternoon.timeMax }] },
+    },
+  });
+  expect(await (await chat(tomorrowSlot)).text()).toContain(
+    "No 30-minute opening during your working hours",
+  );
+  expect(fake.freeBusy).toHaveBeenCalledTimes(5);
+  await chat(clearHours);
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

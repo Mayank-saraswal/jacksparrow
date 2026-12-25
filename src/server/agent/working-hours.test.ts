@@ -35,6 +35,23 @@ it.each([
   expect(parseHours("Working hours " + hours.label)).toEqual(hours);
 });
 
+it.each([
+  "Remember my working hours are 9 AM to 12 PM and 1 PM to 5 PM on weekdays",
+  "Set my working hours to 09:00–12:00, 13:00–17:00 Mon–Fri",
+  "Mere working hours Monday se Friday 9 AM se 12 PM aur 1 PM se 5 PM tak set karo",
+  "Yaad rakho mere working hours weekdays par 09:00 se 12:00 tak aur 13:00 se 17:00 tak hain",
+])("round-trips a split schedule for %s", (text) => {
+  const hours = {
+    from: "09:00",
+    to: "12:00",
+    second: { from: "13:00", to: "17:00" },
+    weekdaysOnly: true,
+    label: "09:00–12:00, 13:00–17:00 Mon–Fri",
+  };
+  expect(workingHoursRequest(text)).toMatchObject({ action: "set", hours });
+  expect(parseHours("Working hours " + hours.label)).toEqual(hours);
+});
+
 it.each(["daily", "every day", "roz"])(
   "allows an explicit %s reset",
   (days) => {
@@ -59,6 +76,15 @@ it.each([
   "09:00–17:00 except Fridays",
   "09:00 to 17:00 and send an invite",
   "09:00 to 17:00 tomorrow",
+  "09:00–12:00 and 12:00–16:00",
+  "09:00–12:00, 11:00–17:00",
+  "09:00–12:00, 13:00–13:04",
+  "09:00–12:00 and 1 to 5",
+  "09:00–12:00, 13:00–14:00, 15:00–17:00",
+  "09:00–12:00,",
+  "13:00–17:00 aur 09:00–12:00",
+  "09:00–12:00 weekdays and 13:00–17:00 daily",
+  "09:00–12:00 and 13:00–17:00 and send an invite",
 ])("never sets working hours from %s", (range) => {
   expect(parseHours(range)).toBeUndefined();
   expect(workingHoursRequest("Set my working hours to " + range)).toEqual({

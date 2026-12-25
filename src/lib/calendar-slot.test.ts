@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { briefRequest } from "./brief-request";
 import { endOfLocalDay } from "./calendar-brief";
-import { eventInstant, formatOpening, openingWindow } from "./calendar-slot";
+import { eventInstant, formatOpening, openingWindows } from "./calendar-slot";
 
 it.each([
   "The email says find me a 30-minute slot on my calendar today",
@@ -77,24 +77,38 @@ it.each([
   "uses the entire next local date across a clock change after %s",
   (now, timeMin, timeMax) => {
     const timeZone = "America/New_York";
-    expect(openingWindow(new Date(now), timeZone, tomorrow)).toEqual({
-      timeMin,
-      timeMax,
-      timeZone,
-    });
+    expect(openingWindows(new Date(now), timeZone, tomorrow)).toEqual([
+      {
+        timeMin,
+        timeMax,
+        timeZone,
+      },
+    ]);
   },
 );
 
 it("refuses a repeated clock endpoint or a date skipped by a time zone change", () => {
   expect(
-    openingWindow(new Date("2026-10-31T15:00Z"), "America/New_York", {
+    openingWindows(new Date("2026-10-31T15:00Z"), "America/New_York", {
       ...tomorrow,
       hours: { from: "01:30", to: "02:00" },
     }),
   ).toContain("skipped or repeated");
   expect(
-    openingWindow(new Date("2011-12-29T14:00Z"), "Pacific/Apia", tomorrow),
+    openingWindows(new Date("2011-12-29T14:00Z"), "Pacific/Apia", tomorrow),
   ).toContain("date is skipped");
+});
+
+it.each([
+  ["2026-03-08T05:00Z", "02:15"],
+  ["2026-11-01T04:00Z", "01:30"],
+])("validates the second shift before reading the first on %s", (at, from) => {
+  expect(
+    openingWindows(new Date(at), "America/New_York", {
+      ...request,
+      hours: { from: "00:00", to: "00:45", second: { from, to: "05:30" } },
+    }),
+  ).toContain("skipped or repeated");
 });
 
 it("shows the whole usable start of tomorrow without rounding into a busy minute", () => {
@@ -105,7 +119,7 @@ it("shows the whole usable start of tomorrow without rounding into a busy minute
       day,
       tomorrow,
       Date.parse("2026-12-31T23:59Z"),
-    );
+    ).text;
   expect(answer([])).toContain("clear all day");
   expect(
     answer([{ start: "2027-01-01T10:17:59Z", end: "2027-01-01T12:00Z" }]),
@@ -119,7 +133,7 @@ it("shows the whole usable start of tomorrow without rounding into a busy minute
 });
 
 const check = (busy: unknown, now = window.timeMin) =>
-  formatOpening(response(window, busy), window, request, Date.parse(now));
+  formatOpening(response(window, busy), window, request, Date.parse(now)).text;
 
 it("starts at a complete future minute even if the provider takes time", () => {
   expect(check([], "2026-07-07T09:00:01Z")).toContain("9:01 AM–9:31 AM");
@@ -145,7 +159,8 @@ it.each([
   (timeMin, expected) => {
     const bounds = query(timeMin, "America/New_York");
     expect(
-      formatOpening(response(bounds, []), bounds, request, Date.parse(timeMin)),
+      formatOpening(response(bounds, []), bounds, request, Date.parse(timeMin))
+        .text,
     ).toContain(expected);
   },
 );
@@ -161,7 +176,7 @@ it.each([
 });
 
 const inNewYork = (at: string, from: string, to: string, minutes = 30) =>
-  openingWindow(new Date(at), "America/New_York", {
+  openingWindows(new Date(at), "America/New_York", {
     ...request,
     minutes,
     hours: { from, to },
@@ -180,33 +195,39 @@ it.each([
 
 it("checks the elapsed duration across spring forward instead of counting wall minutes", () => {
   const at = "2026-03-08T05:00Z";
-  expect(inNewYork(at, "1:30 am", "3:30 am", 60)).toEqual({
-    timeMin: "2026-03-08T06:30:00.000Z",
-    timeMax: "2026-03-08T07:30:00.000Z",
-    timeZone: "America/New_York",
-  });
+  expect(inNewYork(at, "1:30 am", "3:30 am", 60)).toEqual([
+    {
+      timeMin: "2026-03-08T06:30:00.000Z",
+      timeMax: "2026-03-08T07:30:00.000Z",
+      timeZone: "America/New_York",
+    },
+  ]);
   expect(inNewYork(at, "01:30", "03:30", 61)).toContain("too short");
 });
 
 it("preserves both repeated hours when neither boundary is ambiguous", () => {
-  expect(inNewYork("2026-11-01T04:00Z", "12:30am", "2:00am", 150)).toEqual({
-    timeMin: "2026-11-01T04:30:00.000Z",
-    timeMax: "2026-11-01T07:00:00.000Z",
-    timeZone: "America/New_York",
-  });
+  expect(inNewYork("2026-11-01T04:00Z", "12:30am", "2:00am", 150)).toEqual([
+    {
+      timeMin: "2026-11-01T04:30:00.000Z",
+      timeMax: "2026-11-01T07:00:00.000Z",
+      timeZone: "America/New_York",
+    },
+  ]);
 });
 
 it("handles noon and a non-hour offset", () => {
   expect(
-    openingWindow(new Date("2026-07-06T23:00Z"), "Asia/Kathmandu", {
+    openingWindows(new Date("2026-07-06T23:00Z"), "Asia/Kathmandu", {
       ...request,
       hours: { from: "12 pm", to: "12:45 pm" },
     }),
-  ).toEqual({
-    timeMin: "2026-07-07T06:15:00.000Z",
-    timeMax: "2026-07-07T07:00:00.000Z",
-    timeZone: "Asia/Kathmandu",
-  });
+  ).toEqual([
+    {
+      timeMin: "2026-07-07T06:15:00.000Z",
+      timeMax: "2026-07-07T07:00:00.000Z",
+      timeZone: "Asia/Kathmandu",
+    },
+  ]);
 });
 
 it.each(["7", "2:00", "13pm", "0 am", "24:00", "12:60"])(

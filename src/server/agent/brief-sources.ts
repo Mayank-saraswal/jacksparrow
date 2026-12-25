@@ -1,7 +1,7 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { formatOpening, openingWindow } from "@/lib/calendar-slot";
+import { formatOpening, openingWindows } from "@/lib/calendar-slot";
 import type { briefRequest } from "@/lib/brief-request";
 import {
   endOfLocalDay,
@@ -72,15 +72,16 @@ export async function briefSources(
 
   async function read(
     name: "calendarBrief" | "gmailBrief",
-    execute: () => Promise<{ text: string; guest?: string }>,
+    execute: () => Promise<{ text: string; guest?: string; found?: boolean }>,
+    pinnedCalendar = calendarKey,
   ) {
     const allowed = gateTools(
       { [name]: tool({ inputSchema: z.strictObject({}), execute }) },
       userId,
       null,
       true,
-      name === "calendarBrief" && calendarKey
-        ? { googlecalendar: calendarKey }
+      name === "calendarBrief" && pinnedCalendar
+        ? { googlecalendar: pinnedCalendar }
         : undefined,
     );
     const raw: unknown = await allowed[name]?.execute?.(
@@ -88,13 +89,18 @@ export async function briefSources(
       { toolCallId: name, messages: [] },
     );
     const result = z
-      .strictObject({ text: z.string(), guest: z.email().max(254).optional() })
+      .strictObject({
+        text: z.string(),
+        guest: z.email().max(254).optional(),
+        found: z.boolean().optional(),
+      })
       .safeParse(raw);
     return result.success
       ? { ...result.data, verified: true }
       : {
           verified: false,
           guest: undefined,
+          found: undefined,
           text: unavailable(
             name === "calendarBrief" ? "Google Calendar" : "Gmail",
           ),
@@ -115,37 +121,52 @@ export async function briefSources(
       ? hoursPrefix + saved.label + " · " + timeZone + "\n\n"
       : "";
     // Ask only for busy intervals. A partial agenda cannot prove an opening.
-    const window = openingWindow(now, timeZone, effective);
-    if (typeof window === "string") return [prefix + window];
-    const result = await read("calendarBrief", async () => {
-      const raw = await getTenant(
-        userId,
-      ).googlecalendar.api.calendar.getAvailability({
-        ...window,
-        items: [{ id: "primary" }],
-      });
-      return {
-        text: formatOpening(raw, window, effective, Date.now()),
-      };
-    });
-    if (result.verified && !request.hours) {
-      const current = await savedHours(userId).catch(() => undefined);
-      if (
-        current === undefined ||
-        current?.id !== saved?.id ||
-        current?.label !== saved?.label
-      )
-        return [changed];
+    const windows = openingWindows(now, timeZone, effective);
+    if (typeof windows === "string") return [prefix + windows];
+    const pin =
+      windows.length > 1
+        ? await accountKey(userId, "googlecalendar").catch(() => null)
+        : null;
+    if (windows.length > 1 && !pin) return [unavailable("Google Calendar")];
+
+    // Read the second shift only after a verified miss on the same account.
+    // Keep raw busy times inside the gate and never query the intervening break.
+    const midnight = +endOfLocalDay(now, timeZone);
+    for (const [index, window] of windows.entries()) {
+      const result = await read(
+        "calendarBrief",
+        async () => {
+          const raw = await getTenant(
+            userId,
+          ).googlecalendar.api.calendar.getAvailability({
+            ...window,
+            items: [{ id: "primary" }],
+          });
+          return formatOpening(raw, window, effective, Date.now());
+        },
+        pin,
+      );
+      if (!result.verified || result.found === undefined)
+        return [unavailable("Google Calendar")];
+      if (!request.hours) {
+        const current = await savedHours(userId).catch(() => undefined);
+        if (
+          current === undefined ||
+          current?.id !== saved?.id ||
+          current?.label !== saved?.label
+        )
+          return [changed];
+      }
+      if (Date.now() >= midnight)
+        return [
+          request.hinglish
+            ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
+            : "The local date changed during the check. Ask again for today or tomorrow.",
+        ];
+      if (result.found || index === windows.length - 1)
+        return [prefix + result.text];
     }
-    // "Tomorrow" must still refer to the day the user asked about, even
-    // when midnight falls during the final connector permission check.
-    if (Date.now() >= +endOfLocalDay(now, timeZone))
-      return [
-        request.hinglish
-          ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
-          : "The local date changed during the check. Ask again for today or tomorrow.",
-      ];
-    return [result.verified ? prefix + result.text : result.text];
+    return [unavailable("Google Calendar")];
   }
   const calendar = () =>
     read("calendarBrief", async () => {

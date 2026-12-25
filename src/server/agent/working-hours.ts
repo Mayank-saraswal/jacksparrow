@@ -18,19 +18,38 @@ function clockLabel(minutes: number) {
 const days =
   /(?:^|,? )((?:on |sirf )?weekdays(?: only| pe| par)?|monday (?:to|through|se) friday(?: tak)?|mon[-–]fri|daily|every day|roz)(?=,? |$)/;
 
-// Keep the original daily representation. The label also participates
-// in the post-read check, including when only the working days changed.
-function normalizedHours(from: string, to: string, weekdaysOnly?: boolean) {
+function parseShift(range: string) {
+  const match = /^(?:from )?(.+?)(?: to | se |\s*[-–]\s*)(.+?)(?: tak)?$/.exec(
+    range,
+  );
+  if (!match) return;
+  const start = clockMinutes(match[1]!);
+  const end = clockMinutes(match[2]!);
+  if (start === undefined || end === undefined || end - start < 5) return;
+  return { from: clockLabel(start), to: clockLabel(end) };
+}
+
+type Shift = NonNullable<ReturnType<typeof parseShift>>;
+
+// The full label participates in the post-read check, including changes
+// to just the break or the working days. Single ranges keep their format.
+function normalizedHours(first: Shift, second?: Shift, weekdaysOnly?: boolean) {
   return {
-    from,
-    to,
+    from: first.from,
+    to: first.to,
+    second,
     weekdaysOnly,
-    label: from + "–" + to + (weekdaysOnly ? " Mon–Fri" : ""),
+    label:
+      first.from +
+      "–" +
+      first.to +
+      (second ? ", " + second.from + "–" + second.to : "") +
+      (weekdaysOnly ? " Mon–Fri" : ""),
   };
 }
 
 export function parseHours(text: string) {
-  if (text.length > 64) return;
+  if (text.length > 100) return;
   let range = text
     .trim()
     .toLowerCase()
@@ -47,14 +66,14 @@ export function parseHours(text: string) {
         ? range.slice(end).replace(/^,? (?:to )?/, "")
         : range.slice(0, qualifier.index);
   }
-  const match = /^(?:from )?(.+?)(?: to | se |\s*[-–]\s*)(.+?)(?: tak)?$/.exec(
-    range,
-  );
-  if (!match) return;
-  const start = clockMinutes(match[1]!);
-  const end = clockMinutes(match[2]!);
-  if (start === undefined || end === undefined || end - start < 5) return;
-  return normalizedHours(clockLabel(start), clockLabel(end), weekdaysOnly);
+  const parts = range.split(/,\s*| and | aur /);
+  if (parts.length > 2) return;
+  const first = parseShift(parts[0]!);
+  if (!first) return;
+  const second = parts.length === 2 ? parseShift(parts[1]!) : undefined;
+  // Zero-padded, same-day clocks must have a real gap in the given order.
+  if (parts.length === 2 && (!second || first.to >= second.from)) return;
+  return normalizedHours(first, second, weekdaysOnly);
 }
 
 type Hours = ReturnType<typeof normalizedHours>;
@@ -66,7 +85,7 @@ export function withSavedDays(hours: Hours, previous?: string) {
     previous &&
     parseHours(previous)?.weekdaysOnly
   )
-    return normalizedHours(hours.from, hours.to, true);
+    return normalizedHours(hours, hours.second, true);
   return hours;
 }
 
@@ -159,8 +178,8 @@ export async function manageHours(
   const hours = request.hours;
   if (!hours)
     return hi
-      ? "Kam se kam 5 minute ka ek time range batao, jaise 9 AM se 5 PM. Sirf weekdays ke liye Monday se Friday bhi likho."
-      : "Choose one same-day range of at least 5 minutes. Use AM/PM or 24-hour times, like 09:00–17:00. Add “on weekdays” to skip weekends.";
+      ? "Ek din ke liye ek ya do alag time ranges batao, har ek kam se kam 5 minute ka. Jaise 9 AM se 12 PM aur 1 PM se 5 PM."
+      : "Choose one or two same-day ranges of at least 5 minutes each. Leave a gap between shifts, like 9 AM to 12 PM and 1 PM to 5 PM.";
   // Serialize concurrent first saves without replacing unrelated preferences.
   const saved = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
