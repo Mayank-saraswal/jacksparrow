@@ -15578,6 +15578,7 @@ export namespace Prisma {
     quietStart: number | null
     quietEnd: number | null
     quietZone: string | null
+    quietSummary: string | null
     scheduledMailAlerts: boolean | null
     deliveryLinkId: string | null
     recall: boolean | null
@@ -15596,6 +15597,7 @@ export namespace Prisma {
     quietStart: number | null
     quietEnd: number | null
     quietZone: string | null
+    quietSummary: string | null
     scheduledMailAlerts: boolean | null
     deliveryLinkId: string | null
     recall: boolean | null
@@ -15614,6 +15616,7 @@ export namespace Prisma {
     quietStart: number
     quietEnd: number
     quietZone: number
+    quietSummary: number
     scheduledMailAlerts: number
     deliveryLinkId: number
     recall: number
@@ -15650,6 +15653,7 @@ export namespace Prisma {
     quietStart?: true
     quietEnd?: true
     quietZone?: true
+    quietSummary?: true
     scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
@@ -15668,6 +15672,7 @@ export namespace Prisma {
     quietStart?: true
     quietEnd?: true
     quietZone?: true
+    quietSummary?: true
     scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
@@ -15686,6 +15691,7 @@ export namespace Prisma {
     quietStart?: true
     quietEnd?: true
     quietZone?: true
+    quietSummary?: true
     scheduledMailAlerts?: true
     deliveryLinkId?: true
     recall?: true
@@ -15793,6 +15799,7 @@ export namespace Prisma {
     quietStart: number | null
     quietEnd: number | null
     quietZone: string | null
+    quietSummary: string | null
     scheduledMailAlerts: boolean
     deliveryLinkId: string | null
     recall: boolean
@@ -15832,6 +15839,7 @@ export namespace Prisma {
     quietStart?: boolean
     quietEnd?: boolean
     quietZone?: boolean
+    quietSummary?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15853,6 +15861,7 @@ export namespace Prisma {
     quietStart?: boolean
     quietEnd?: boolean
     quietZone?: boolean
+    quietSummary?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15874,6 +15883,7 @@ export namespace Prisma {
     quietStart?: boolean
     quietEnd?: boolean
     quietZone?: boolean
+    quietSummary?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15895,6 +15905,7 @@ export namespace Prisma {
     quietStart?: boolean
     quietEnd?: boolean
     quietZone?: boolean
+    quietSummary?: boolean
     scheduledMailAlerts?: boolean
     deliveryLinkId?: boolean
     recall?: boolean
@@ -15911,7 +15922,7 @@ export namespace Prisma {
     defaultSchedulingProvider?: boolean
   }
 
-  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"quietStart" | "quietEnd" | "quietZone" | "scheduledMailAlerts" | "deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
+  export type UserPreferenceOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"quietStart" | "quietEnd" | "quietZone" | "quietSummary" | "scheduledMailAlerts" | "deliveryLinkId" | "recall" | "notify" | "timeZone" | "id" | "userId" | "splitInboxRules" | "shortcutOverrides" | "undoSendSeconds" | "followUpDays" | "primaryMailPlugin" | "defaultTaskProvider" | "defaultSchedulingProvider", ExtArgs["result"]["userPreference"]>
   export type UserPreferenceInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
   }
@@ -15931,6 +15942,7 @@ export namespace Prisma {
       quietStart: number | null
       quietEnd: number | null
       quietZone: string | null
+      quietSummary: string | null
       scheduledMailAlerts: boolean
       deliveryLinkId: string | null
       recall: boolean
@@ -16372,6 +16384,7 @@ export namespace Prisma {
     readonly quietStart: FieldRef<"UserPreference", 'Int'>
     readonly quietEnd: FieldRef<"UserPreference", 'Int'>
     readonly quietZone: FieldRef<"UserPreference", 'String'>
+    readonly quietSummary: FieldRef<"UserPreference", 'String'>
     readonly scheduledMailAlerts: FieldRef<"UserPreference", 'Boolean'>
     readonly deliveryLinkId: FieldRef<"UserPreference", 'String'>
     readonly recall: FieldRef<"UserPreference", 'Boolean'>
@@ -53600,6 +53613,7 @@ export namespace Prisma {
     quietStart: 'quietStart',
     quietEnd: 'quietEnd',
     quietZone: 'quietZone',
+    quietSummary: 'quietSummary',
     scheduledMailAlerts: 'scheduledMailAlerts',
     deliveryLinkId: 'deliveryLinkId',
     recall: 'recall',
@@ -54920,6 +54934,7 @@ export namespace Prisma {
     quietStart?: IntNullableFilter<"UserPreference"> | number | null
     quietEnd?: IntNullableFilter<"UserPreference"> | number | null
     quietZone?: StringNullableFilter<"UserPreference"> | string | null
+    quietSummary?: StringNullableFilter<"UserPreference"> | string | null
     scheduledMailAlerts?: BoolFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
     recall?: BoolFilter<"UserPreference"> | boolean
@@ -54941,6 +54956,7 @@ export namespace Prisma {
     quietStart?: SortOrderInput | SortOrder
     quietEnd?: SortOrderInput | SortOrder
     quietZone?: SortOrderInput | SortOrder
+    quietSummary?: SortOrderInput | SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrderInput | SortOrder
     recall?: SortOrder
@@ -54967,6 +54983,7 @@ export namespace Prisma {
     quietStart?: IntNullableFilter<"UserPreference"> | number | null
     quietEnd?: IntNullableFilter<"UserPreference"> | number | null
     quietZone?: StringNullableFilter<"UserPreference"> | string | null
+    quietSummary?: StringNullableFilter<"UserPreference"> | string | null
     scheduledMailAlerts?: BoolFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableFilter<"UserPreference"> | string | null
     recall?: BoolFilter<"UserPreference"> | boolean
@@ -54986,6 +55003,7 @@ export namespace Prisma {
     quietStart?: SortOrderInput | SortOrder
     quietEnd?: SortOrderInput | SortOrder
     quietZone?: SortOrderInput | SortOrder
+    quietSummary?: SortOrderInput | SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrderInput | SortOrder
     recall?: SortOrder
@@ -55014,6 +55032,7 @@ export namespace Prisma {
     quietStart?: IntNullableWithAggregatesFilter<"UserPreference"> | number | null
     quietEnd?: IntNullableWithAggregatesFilter<"UserPreference"> | number | null
     quietZone?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
+    quietSummary?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
     scheduledMailAlerts?: BoolWithAggregatesFilter<"UserPreference"> | boolean
     deliveryLinkId?: StringNullableWithAggregatesFilter<"UserPreference"> | string | null
     recall?: BoolWithAggregatesFilter<"UserPreference"> | boolean
@@ -58201,6 +58220,7 @@ export namespace Prisma {
     quietStart?: number | null
     quietEnd?: number | null
     quietZone?: string | null
+    quietSummary?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -58221,6 +58241,7 @@ export namespace Prisma {
     quietStart?: number | null
     quietEnd?: number | null
     quietZone?: string | null
+    quietSummary?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -58241,6 +58262,7 @@ export namespace Prisma {
     quietStart?: NullableIntFieldUpdateOperationsInput | number | null
     quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
     quietZone?: NullableStringFieldUpdateOperationsInput | string | null
+    quietSummary?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -58261,6 +58283,7 @@ export namespace Prisma {
     quietStart?: NullableIntFieldUpdateOperationsInput | number | null
     quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
     quietZone?: NullableStringFieldUpdateOperationsInput | string | null
+    quietSummary?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -58281,6 +58304,7 @@ export namespace Prisma {
     quietStart?: number | null
     quietEnd?: number | null
     quietZone?: string | null
+    quietSummary?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -58301,6 +58325,7 @@ export namespace Prisma {
     quietStart?: NullableIntFieldUpdateOperationsInput | number | null
     quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
     quietZone?: NullableStringFieldUpdateOperationsInput | string | null
+    quietSummary?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -58320,6 +58345,7 @@ export namespace Prisma {
     quietStart?: NullableIntFieldUpdateOperationsInput | number | null
     quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
     quietZone?: NullableStringFieldUpdateOperationsInput | string | null
+    quietSummary?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -61674,6 +61700,7 @@ export namespace Prisma {
     quietStart?: SortOrder
     quietEnd?: SortOrder
     quietZone?: SortOrder
+    quietSummary?: SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
@@ -61701,6 +61728,7 @@ export namespace Prisma {
     quietStart?: SortOrder
     quietEnd?: SortOrder
     quietZone?: SortOrder
+    quietSummary?: SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
@@ -61719,6 +61747,7 @@ export namespace Prisma {
     quietStart?: SortOrder
     quietEnd?: SortOrder
     quietZone?: SortOrder
+    quietSummary?: SortOrder
     scheduledMailAlerts?: SortOrder
     deliveryLinkId?: SortOrder
     recall?: SortOrder
@@ -65909,6 +65938,7 @@ export namespace Prisma {
     quietStart?: number | null
     quietEnd?: number | null
     quietZone?: string | null
+    quietSummary?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -65928,6 +65958,7 @@ export namespace Prisma {
     quietStart?: number | null
     quietEnd?: number | null
     quietZone?: string | null
+    quietSummary?: string | null
     scheduledMailAlerts?: boolean
     deliveryLinkId?: string | null
     recall?: boolean
@@ -66506,6 +66537,7 @@ export namespace Prisma {
     quietStart?: NullableIntFieldUpdateOperationsInput | number | null
     quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
     quietZone?: NullableStringFieldUpdateOperationsInput | string | null
+    quietSummary?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean
@@ -66525,6 +66557,7 @@ export namespace Prisma {
     quietStart?: NullableIntFieldUpdateOperationsInput | number | null
     quietEnd?: NullableIntFieldUpdateOperationsInput | number | null
     quietZone?: NullableStringFieldUpdateOperationsInput | string | null
+    quietSummary?: NullableStringFieldUpdateOperationsInput | string | null
     scheduledMailAlerts?: BoolFieldUpdateOperationsInput | boolean
     deliveryLinkId?: NullableStringFieldUpdateOperationsInput | string | null
     recall?: BoolFieldUpdateOperationsInput | boolean

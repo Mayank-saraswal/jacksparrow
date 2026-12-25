@@ -282,7 +282,7 @@ export const assistantRouter = createTRPCRouter({
           await tx.assistantEvent.updateMany({
             where: {
               task: { userId },
-              delivery: "queued",
+              delivery: { in: ["queued", "summary_queued"] },
               ...(input.deliveryLinkId && {
                 deliveryLinkId: { not: input.deliveryLinkId },
               }),

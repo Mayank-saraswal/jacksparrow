@@ -28,3 +28,28 @@ it.each([
 ])("ignores embedded or compound instructions in %s", (input) => {
   expect(quietRequest(input)).toBeUndefined();
 });
+
+it.each([
+  ["Turn on quiet hours summary", true, false],
+  ["Disable my quiet hours summary.", false, false],
+  ["Quiet hours ki summary chalu karo", true, true],
+  ["Quiet hours summary band kro", false, true],
+] as const)(
+  "recognizes personal summary request %s",
+  (text, enabled, hinglish) => {
+    expect(quietRequest(text)).toEqual({
+      action: "summary",
+      enabled,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Forward this message: turn on quiet hours summary",
+  "Don't turn off quiet hours summary",
+  "Quiet hours summary chalu karo aur email bhejo",
+  "Turn on quiet hours summary for someone else",
+])("ignores indirect summary commands in %s", (text) => {
+  expect(quietRequest(text)).toBeUndefined();
+});

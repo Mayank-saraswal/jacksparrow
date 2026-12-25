@@ -111,6 +111,20 @@ try {
       ),
     );
     await delay(5100);
+    const noSummary = await fetch(origin + "/api/health", {
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(noSummary.status, 503);
+    console.log(
+      "Readiness correctly refused missing quiet summary preference.",
+    );
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261225010000_quiet_summary/migration.sql",
+        "utf8",
+      ),
+    );
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
@@ -119,7 +133,7 @@ try {
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(response.headers.get("cache-control"), "no-store");
     console.log(
-      "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail and quiet hours migrations.",
+      "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail, quiet hours and summary migrations.",
     );
   }
 } finally {

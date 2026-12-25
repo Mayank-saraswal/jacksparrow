@@ -115,9 +115,11 @@ A	prisma/migrations/20261224000000_scheduled_receipts/migration.sql
 A	prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql
 A	prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql
 A	prisma/migrations/20261225000000_quiet_hours/migration.sql
+A	prisma/migrations/20261225010000_quiet_summary/migration.sql
 A	prisma/neon/baseline.sql
 A	prisma/rollback-assistant.sql
 A	prisma/rollback-quiet-hours.sql
+A	prisma/rollback-quiet-summary.sql
 A	prisma/rollback-scheduled-mail-alerts.sql
 A	prisma/rollback-scheduled-mail-reviews.sql
 A	prisma/rollback-scheduled-receipts.sql

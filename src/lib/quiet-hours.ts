@@ -3,6 +3,7 @@ import { clockMinutes } from "./calendar-slot";
 export type QuietRequest = { hinglish: boolean } & (
   | { action: "show" | "off" | "clarify" }
   | { action: "set"; start: number; end: number }
+  | { action: "summary"; enabled: boolean }
 );
 
 const time = String.raw`(\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?)`;
@@ -19,6 +20,24 @@ export function quietRequest(text: string): QuietRequest | undefined {
     .toLowerCase()
     .replace(/[.!?]$/, "")
     .replace(/\s+/g, " ");
+  const summary =
+    /^(turn on|enable|turn off|disable) (?:my )?quiet hours summary$/.exec(q);
+  if (summary)
+    return {
+      action: "summary",
+      enabled: summary[1] === "turn on" || summary[1] === "enable",
+      hinglish: false,
+    };
+  const summaryHi =
+    /^(?:mere )?quiet hours (?:ki )?summary (chalu|on|band|off) (?:karo|kro)$/.exec(
+      q,
+    );
+  if (summaryHi)
+    return {
+      action: "summary",
+      enabled: summaryHi[1] === "chalu" || summaryHi[1] === "on",
+      hinglish: true,
+    };
   if (/^(?:show (?:me )?my quiet hours|what are my quiet hours)$/.test(q))
     return { action: "show", hinglish: false };
   if (/^(?:mere )?quiet hours (?:batao|dikhao|kya hain?)$/.test(q))

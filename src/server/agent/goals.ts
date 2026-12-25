@@ -484,17 +484,29 @@ export function settle(
     });
     if (!count) return 0;
     if (message) {
-      const pref = await tx.userPreference.findUnique({
-        where: { userId: task.userId },
-        select: { deliveryLinkId: true },
-      });
+      // Pin the delivery mode at creation. Serialize with preference changes
+      // so an opt-out can retire every held item in its transaction.
+      const createdAt = new Date();
+      const [pref] = await tx.$queryRaw<
+        { link: string | null; grouped: boolean }[]
+      >`
+        SELECT delivery_link_id AS link,
+          quiet_summary IS NOT NULL AND public.hedwigs_quiet_at(
+            ${createdAt}::timestamptz, quiet_zone, quiet_start, quiet_end
+          ) IS TRUE AS grouped
+        FROM user_preferences WHERE user_id = ${task.userId} FOR SHARE`;
       await tx.assistantEvent.create({
         data: {
           taskId: task.id,
           key,
           message,
-          deliveryLinkId: pref?.deliveryLinkId,
-          delivery: pref?.deliveryLinkId ? "queued" : "in_app",
+          createdAt,
+          deliveryLinkId: pref?.link,
+          delivery: !pref?.link
+            ? "in_app"
+            : pref.grouped
+              ? "summary_queued"
+              : "queued",
         },
       });
     }

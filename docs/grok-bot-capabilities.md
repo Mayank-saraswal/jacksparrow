@@ -85,7 +85,28 @@ Hedwigs keeps recording reminders and other updates in Activity immediately. Opt
 
 The [copy rehearsal](../tests/verified-copy.mjs) verified 136 synthetic rows across 39 tables with quiet hours unset for legacy preferences. [Rollback tests](../tests/vector.mjs) refused active hours and preserved the preference row after opt-out.
 
-**Next evaluation.** Test an opt-in morning summary for multiple held alerts. Today they can arrive individually after quiet hours. Measure burst size, preserve each Activity item and exclude messages read during the wait. Real device latency and comparative assistant quality remain unmeasured.
+## Quiet hours summary
+
+**Try it in personal web or Expo chat.** Set quiet hours, then say **“Quiet hours summary chalu karo”** or **“Turn on quiet hours summary”**. Use “Show my quiet hours” to check. Use “Quiet hours summary band karo” or “Turn off quiet hours summary” to go back to separate alerts. This setting starts off and never selects a destination. Linked delivery still requires a separately selected Telegram or WhatsApp chat.
+
+New linked alerts created during the quiet window go into a count-only summary. For example, “Quiet hours · 2 unread reminders and 1 other update. Open Hedwigs Activity for details.” The language follows the latest enable command. Activity keeps the original items. Existing individually queued alerts and alerts created outside the window retain their usual behavior. Turning off summaries or quiet hours keeps pending summary items in Activity only. Switching destinations retires the old pending items.
+
+**Sources and choice, 25 December 2026.** Firecrawl retrieved [Apple’s Scheduled Summary guidance](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios) and [Grok Bot morning briefing examples](https://docs.grok.com/grok-bot/use-cases). These motivated an optional catch-up after a quiet window. A deterministic count limits disclosure and needs no model or additional schedule. The [delivery worker](../src/inngest/jobs/delivery.ts) uses [PostgreSQL row locks](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE) and [Read Committed rechecks](https://www.postgresql.org/docs/current/transaction-iso.html). Competing wakes wait on the same ordered rows. Skipping locked rows could divide one summary across sends.
+
+**Evidence.** Three initial [application cases](../tests/assistant.integration.ts) reproduced separate wakes, missing opt-in and a second send after timeout. After implementation, 171 integration tests passed on fresh local PostgreSQL, including six summary scenarios with synthetic providers. All 23 [quiet hours parser tests](../src/lib/quiet-hours.test.ts) passed.
+
+| Scenario | Observed result |
+|---|---|
+| Three reminders, one read, database reconnect and competing wakes | One clock event and one mock Telegram send for two unread reminders. Web could still read the details. A linked recap could not retrieve the text. |
+| Web enable and Expo disable | Attached instructions, organization chat and linked chat left the setting intact. Disabling kept the held item private. The next new alert followed normal delivery. |
+| WhatsApp timeout | One Hinglish attempt. Both rows stayed uncertain and another wake made no provider call. |
+| Mixed reminders and job alerts | One reminder and one update counted. Paused, canceled and foreign items stayed out. Provider text stayed private. A daytime reminder was sent separately. |
+| Missing schedule, unlink and turn-off | Enabling without hours requested a window. Reselecting a chat or recreating a window did not replay old alerts. |
+| 501 queued items | The registered clock and delivery handlers sent counts of 500 and 1 on successive sweeps. Replaying the first wake did not consume the next batch. All 501 items remained recorded. |
+
+The [migration rehearsal](../tests/verified-copy.mjs) preserved 136 synthetic rows across 39 tables and left the new preference unset. [Rollback tests](../tests/vector.mjs) protected active settings and pending summaries while preserving historical outcomes.
+
+**Limits and next evaluation.** One owner can release up to 500 queued rows per clock pass. Late workers can group several windows together. The claim is the cutoff for edits and reads. Device receipt and comparative model quality remain unmeasured. Next, test an explicit personal chat request to review the items from the latest summary, including a partial read and a second batch. Keep exact item membership and refuse to reconstruct it from approximate timestamps.
 
 ## Morning briefs and local deadlines
 

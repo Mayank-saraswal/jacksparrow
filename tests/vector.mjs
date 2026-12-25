@@ -11,6 +11,7 @@ for (const file of [
   "prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql",
   "prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql",
   "prisma/migrations/20261225000000_quiet_hours/migration.sql",
+  "prisma/migrations/20261225010000_quiet_summary/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -64,6 +65,41 @@ await assert.rejects(
 );
 await db.exec(
   "INSERT INTO user_preferences(id,user_id,quiet_start,quiet_end,quiet_zone) VALUES ('hours','alice',1320,420,'Asia/Kolkata')",
+);
+const undoSummary = readFileSync("prisma/rollback-quiet-summary.sql", "utf8");
+await assert.rejects(
+  db.exec(
+    "INSERT INTO user_preferences(id,user_id,quiet_summary) VALUES ('missing','sender','en')",
+  ),
+  /valid_quiet_summary/,
+);
+await db.exec(
+  "UPDATE user_preferences SET quiet_summary='hi' WHERE id='hours'",
+);
+await assert.rejects(db.exec(undoSummary), /Preserve active or pending/);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE user_preferences SET quiet_summary=NULL WHERE id='hours'",
+);
+await db.exec(`
+  INSERT INTO assistant_tasks(id,user_id,goal,kind,"expiresAt","updatedAt")
+    VALUES ('held','alice','held','reminder',now(),now());
+  INSERT INTO assistant_events(id,"taskId",key,message,delivery)
+    VALUES ('summary','held','wake:1','held','summary_queued');
+`);
+await assert.rejects(db.exec(undoSummary), /Preserve active or pending/);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE assistant_events SET delivery='summarized' WHERE id='summary'",
+);
+await db.exec(undoSummary);
+assert.equal(
+  (await db.query("SELECT delivery FROM assistant_events WHERE id='summary'"))
+    .rows[0].delivery,
+  "summarized",
+);
+console.log(
+  "Summary rollback refused active and pending summaries and retained history",
 );
 await assert.rejects(db.exec(undoQuiet), /Preserve active quiet hours/);
 await db.exec("ROLLBACK");

@@ -223,6 +223,7 @@ exports.Prisma.UserPreferenceScalarFieldEnum = {
   quietStart: 'quietStart',
   quietEnd: 'quietEnd',
   quietZone: 'quietZone',
+  quietSummary: 'quietSummary',
   scheduledMailAlerts: 'scheduledMailAlerts',
   deliveryLinkId: 'deliveryLinkId',
   recall: 'recall',

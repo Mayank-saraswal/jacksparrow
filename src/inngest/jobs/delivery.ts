@@ -13,6 +13,7 @@ const inactive = Prisma.sql`(
   e.seen OR t.paused OR t.state = 'canceled' OR l.id IS NULL
   OR l.channel NOT IN ('telegram','whatsapp')
   OR e.delivery_link_id IS DISTINCT FROM l.id
+  OR (e.delivery = 'summary_queued' AND p.quiet_summary IS NULL)
 )`;
 const eligible = () => Prisma.sql`(
   ${inactive} OR public.hedwigs_quiet_at(${new Date()}::timestamptz, p.quiet_zone, p.quiet_start, p.quiet_end) IS NOT TRUE
@@ -20,12 +21,86 @@ const eligible = () => Prisma.sql`(
 
 export async function dueNotifications() {
   const rows = await db.$queryRaw<{ id: string; userId: string }[]>`
-    SELECT e.id, t.user_id AS "userId"
-    FROM assistant_events e, ${source}
-    WHERE e."taskId" = t.id AND e.delivery = 'queued' AND ${eligible()}
-    ORDER BY e."createdAt", e.id LIMIT 100`;
+    SELECT id, user_id AS "userId" FROM (
+      (SELECT e.id, t.user_id, e."createdAt"
+       FROM assistant_events e, ${source}
+       WHERE e."taskId" = t.id AND e.delivery = 'queued' AND ${eligible()}
+       ORDER BY e."createdAt", e.id LIMIT 100)
+      UNION ALL
+      (SELECT DISTINCT ON (t.user_id) e.id, t.user_id, e."createdAt"
+       FROM assistant_events e, ${source}
+       WHERE e."taskId" = t.id AND e.delivery = 'summary_queued' AND ${eligible()}
+       ORDER BY t.user_id, e."createdAt", e.id)
+    ) due ORDER BY "createdAt", id LIMIT 100`;
   // Preserve the outbox checkpoint shape across Inngest replays.
   return rows.map(({ id, userId }) => ({ id, task: { userId } }));
+}
+
+function summaryText(total: number, reminders: number, hi: boolean) {
+  const updates = total - reminders;
+  const counts = [
+    reminders &&
+      reminders + (reminders === 1 ? " unread reminder" : " unread reminders"),
+    updates &&
+      updates +
+        (reminders ? " other" : " unread") +
+        (updates === 1 ? " update" : " updates"),
+  ].filter(Boolean);
+  return (
+    "Quiet hours · " +
+    counts.join(hi ? " aur " : " and ") +
+    (hi
+      ? ". Details ke liye Hedwigs Activity kholo."
+      : ". Open Hedwigs Activity for details.")
+  );
+}
+
+// Claim in a stable order. An overlapping wake must still own its anchor in
+// the locked batch. Do not skip locked rows and split a single notification.
+async function deliverSummary(id: string, userId: string) {
+  const batch = await db.$queryRaw<
+    {
+      id: string;
+      delivery: string;
+      channel: string | null;
+      chat: string | null;
+      language: string | null;
+      reminder: boolean;
+    }[]
+  >`
+    WITH batch AS (
+      SELECT e.id, ${inactive} AS discard, l.channel, l.external_chat_id AS chat,
+        p.quiet_summary AS language, t.kind = 'reminder' AS reminder
+      FROM assistant_events e, ${source}
+      WHERE e."taskId" = t.id AND t.user_id = ${userId}
+        AND e.delivery = 'summary_queued' AND ${eligible()}
+      ORDER BY e."createdAt", e.id LIMIT 500 FOR UPDATE OF e
+    )
+    UPDATE assistant_events e
+    SET delivery = CASE WHEN b.discard THEN 'skipped' ELSE 'uncertain' END
+    FROM batch b
+    WHERE e.id = b.id AND e.delivery = 'summary_queued'
+      AND EXISTS (SELECT 1 FROM batch WHERE id = ${id})
+    RETURNING e.id, e.delivery, b.channel, b.chat, b.language, b.reminder`;
+  const active = batch.filter((row) => row.delivery === "uncertain");
+  const first = active[0];
+  if (!first?.chat || !first.channel || !first.language) return "skipped";
+  const text = summaryText(
+    active.length,
+    active.filter((row) => row.reminder).length,
+    first.language === "hi",
+  );
+  try {
+    await sendChannelText(first.channel, first.chat, text);
+  } catch {
+    return "uncertain";
+  }
+  // A count does not authorize the linked reminder recap to show any text.
+  await db.assistantEvent.updateMany({
+    where: { id: { in: active.map((row) => row.id) }, delivery: "uncertain" },
+    data: { delivery: "summarized" },
+  });
+  return "summarized";
 }
 
 // Recheck on the actual claim. A queued wake may have crossed a time
@@ -46,7 +121,8 @@ export async function deliver(id: string, userId: string) {
       AND e.delivery = 'queued' AND ${eligible()}
     RETURNING e.delivery, l.channel, l.external_chat_id AS chat,
       CASE WHEN t.kind = 'reminder' THEN e.message END AS reminder`;
-  if (claim?.delivery !== "uncertain" || !claim.channel || !claim.chat)
+  if (!claim) return deliverSummary(id, userId);
+  if (claim.delivery !== "uncertain" || !claim.channel || !claim.chat)
     return "skipped";
   // At-most-once. The Activity event survives an ambiguous provider outcome.
   try {
