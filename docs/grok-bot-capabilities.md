@@ -45,6 +45,26 @@ Before the fix, a worker that still held Friday’s pending wake skipped Monday�
 
 The [integration cases](../tests/assistant.integration.ts) use a controlled clock and isolated PostgreSQL. They exercise application entry points with mocked delivery. Live Inngest latency, provider receipts and device delivery remain unmeasured.
 
+## Unread reminder recap
+
+Ask “Which reminders did I miss?” or “Mere kaun se reminders miss ho gaye?” for the last 24 hours. “Which reminders did I miss yesterday?” and “Aaj kaun se reminders miss hue?” use local dates. The times are when Hedwigs recorded the notices. The answer shows the six most recent qualifying reminders. Open Activity to mark individual items read.
+
+**Research on 25 December 2026.** Firecrawl retrieved the public [Grok Bot briefing examples](https://docs.grok.com/grok-bot/use-cases). These motivated a short catch-up, with unread Activity records as the evidence available here. [Prisma 6 relation filters](https://www.prisma.io/docs/orm/v6/prisma-client/queries/filtering-and-sorting) and [PostgreSQL guidance on ordering with LIMIT](https://www.postgresql.org/docs/current/queries-limit.html) informed the query. Filtering before the limit prevents unrelated notices from obscuring a reminder. [Local date formatting and GMT offsets](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat/DateTimeFormat) distinguish two occurrences of the same clock time. The web client supports [GFM code spans](https://github.github.com/gfm/#code-spans), so the formatter flattens line breaks and replaces embedded backticks before quoting a reminder.
+
+**Scope.** The [runtime](../src/server/agent/runtime.ts) accepts a whole, attachment-free question. In personal web and Expo chat the [recap](../src/server/agent/reminder-recap.ts) reads the signed-in owner’s unread reminder events. Canceled and paused tasks, unrelated alerts and future events are excluded. Telegram and WhatsApp can recap only events already sent to the same currently selected link. The worker resolves that link server-side. An organization session or an unselected chat gets directions to private chat. A recap saves a chat reply without clearing Activity, resending a reminder, creating an automation or querying a model. The [context builder](../src/server/agent/context.ts) excludes that temporary reply from subsequent prompts and summaries.
+
+**Evidence.** Before implementation three [application tests](../tests/assistant.integration.ts) reached the mock model instead of returning recorded reminders. The full suite then passed 160 integration cases on fresh local PostgreSQL with mocked providers, including six recap scenarios. The [parser and date suite](../src/lib/reminder-recap.test.ts) passed 17 inputs and boundary checks.
+
+| Scenario | Observed result |
+|---|---|
+| Worker reconnect, duplicate wake, web and Expo | The two wakes created one reminder. Reading it twice left the event unchanged. A foreign read acknowledgment had no effect. The owner’s Mark read cleared the next recap. |
+| Telegram and WhatsApp workers | A queued reminder stayed hidden. Mock delivery made it visible only on the selected chat. Another chat on the same platform, switching the preference and opting out all withheld the old content. |
+| Day boundaries | Both 1:30 AM notices on a 25-hour New York day appeared with distinct offsets. A rolling 24-hour question produced a different set. Spring forward, the new year in Kolkata and a skipped midnight in São Paulo were checked separately. |
+| Filtering and isolation | Eight tied notices produced the same six rows twice, with an overflow hint. Newer ineligible records did not crowd them out. Organization sessions and a different user could not read the personal recap. |
+| Overnight, unavailable or untrusted input | With automatic chat previews off, an explicit query at 00:15 included a 00:05 notice. Embedded instructions triggered no action. A failed query reported uncertainty. An attachment alone did not trigger a recap. |
+
+**Remaining limits.** Unread means the Activity item is unacknowledged. Hedwigs cannot infer absence, provider read receipts or whether the person acted. No recurring quiet-hours setting exists. The recap covers generated reminders only, so it cannot reconstruct a skipped wake. Device delivery and live latency remain unmeasured. Next, evaluate an explicit quiet-hours preference for optional linked delivery, preserving Activity immediately and rechecking the selected link, read status and cancellation before deferred delivery.
+
 ## Morning briefs and local deadlines
 
 On 23 December 2026 Firecrawl retrieved the [Grok Bot morning briefing example](https://docs.grok.com/grok-bot/use-cases) and [PostgreSQL guidance on ordered limits](https://www.postgresql.org/docs/current/queries-limit.html). The example highlights changes requiring attention. PostgreSQL recommends a unique order when limiting results. Reserving one place for each category is a Hedwigs design choice.
@@ -357,7 +377,7 @@ Ask “Which sends still need my attention?” or “Mere kitne scheduled emails
 | General pending summary | Opt-in added a count. A failed aggregate preserved the reminder and reported uncertainty. Opt-out stopped reads. No Activity notice was created. |
 | Follow-up context | After seven repeat questions, the transcript still held the original answer. The old count was absent from the next model prompt and the rolling summary. The separate alerts section survived. |
 
-**Limits and next step.** This covers the owner’s scheduled outbox across their accounts. It does not verify delivery, identify unsent drafts, or match arbitrary paraphrases. Next, test a bounded, explicitly requested “which reminders did I miss?” recap after time offline, including time-zone boundaries, quiet hours, and read receipts. No comparative intelligence score was measured.
+**Limits and next step.** This covers the owner’s scheduled outbox across their accounts. It does not verify delivery, identify unsent drafts, or match arbitrary paraphrases. An explicit [reminder recap](#unread-reminder-recap) now covers recent unread reminder notices. No comparative intelligence score was measured.
 
 ## Public job monitoring
 

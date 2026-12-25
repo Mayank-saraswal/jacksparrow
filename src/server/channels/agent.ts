@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 export interface ResolveResult {
   userId: string | null;
   justLinked: boolean;
+  linkId?: string;
 }
 
 /**
@@ -18,7 +19,7 @@ export async function resolveOrLink(
   const link = await db.channelLink.findUnique({
     where: { channel_externalChatId: { channel, externalChatId } },
   });
-  if (link) return { userId: link.userId, justLinked: false };
+  if (link) return { userId: link.userId, justLinked: false, linkId: link.id };
 
   const code = text
     .replace(/^\/(link|start)\s+/i, "")
@@ -48,8 +49,14 @@ export async function runChannelAgent(
   userId: string,
   channel: string,
   text: string,
+  channelLinkId?: string,
 ) {
-  const result = await turn({ userId, channel, text: text.slice(0, 16000) });
+  const result = await turn({
+    userId,
+    channel,
+    channelLinkId,
+    text: text.slice(0, 16000),
+  });
   const answer = await result.response.text();
   const pending = await db.pendingAction.findMany({
     where: { userId, channel, status: "pending", id: { in: result.drafts } },

@@ -48,7 +48,7 @@ export const channelMessageReceived = inngest.createFunction(
     }
 
     const userId = resolved.userId;
-    const agent = await runChannelAgent(userId, channel, text);
+    const agent = await runChannelAgent(userId, channel, text, resolved.linkId);
 
     if (agent.text) {
       await sendChannelText(channel, externalChatId, agent.text);

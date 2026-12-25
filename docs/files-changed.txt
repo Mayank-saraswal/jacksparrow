@@ -211,6 +211,8 @@ M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
 A	src/lib/job-request.test.ts
 A	src/lib/landing-draft.ts
+A	src/lib/reminder-recap.test.ts
+A	src/lib/reminder-recap.ts
 A	src/lib/reminder-time.test.ts
 A	src/lib/reminder-time.ts
 A	src/lib/routine.test.ts
@@ -237,6 +239,7 @@ A	src/server/agent/read-grants.ts
 A	src/server/agent/recall.ts
 A	src/server/agent/receipt-check.ts
 A	src/server/agent/releases.ts
+A	src/server/agent/reminder-recap.ts
 A	src/server/agent/report-plan.ts
 A	src/server/agent/runtime.ts
 A	src/server/agent/time-choice.ts

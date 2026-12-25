@@ -15,6 +15,8 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
+import { recapRequest } from "@/lib/reminder-recap";
+import { reminderRecap } from "./reminder-recap";
 import { attentionRequest } from "@/lib/attention-request";
 import { receiptCheckCommand } from "./receipt-check";
 import { readBrief } from "./briefing";
@@ -313,6 +315,7 @@ export async function turn(args: {
   workspace?: string | null;
   channel: string;
   personalSession?: boolean;
+  channelLinkId?: string;
   text: string;
   conversationId?: string;
   timeZone?: string;
@@ -368,8 +371,8 @@ export async function turn(args: {
       (await chooseSource(identity, text));
     if (resolution) return reply(resolution);
   }
-  const pending = !attachment && attentionRequest(text);
-  if (pending) {
+  const check = !attachment && (attentionRequest(text) ?? recapRequest(text));
+  if (check) {
     // Resuming an older conversation can change the effective workspace.
     // Check both scopes and never put a private answer into a linked thread.
     const personal =
@@ -378,8 +381,21 @@ export async function turn(args: {
       !args.workspace &&
       !workspace &&
       !conversation.title.startsWith("channel:");
+    if ("period" in check)
+      return reply(
+        await reminderRecap(identity, check, {
+          personal,
+          channel,
+          linkId:
+            !args.workspace &&
+            !workspace &&
+            args.channelLinkId === prefs?.deliveryLinkId
+              ? args.channelLinkId
+              : undefined,
+        }),
+      );
     return reply(
-      await attention(identity, pending, {
+      await attention(identity, check, {
         personal,
         alerts: prefs?.scheduledMailAlerts === true,
       }),
