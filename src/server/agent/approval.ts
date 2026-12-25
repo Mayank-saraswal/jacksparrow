@@ -23,6 +23,7 @@ export async function propose({
   data,
   conversationId,
   workspace,
+  calendarOffer,
 }: {
   data: {
     userId: string;
@@ -34,12 +35,45 @@ export async function propose({
   };
   conversationId?: string;
   workspace?: string | null;
+  calendarOffer?: {
+    messageId: string;
+    cursor: string;
+    account: string;
+    expiresAt: Date;
+    linkId: string | null;
+  };
 }) {
   const { userId, kind, draftPayload } = data;
-  const expiresAt = new Date(Date.now() + 86400000);
+  const expiresAt = calendarOffer?.expiresAt ?? new Date(Date.now() + 86400000);
   const binding = await actionBinding(userId, kind, draftPayload);
   const goal = summarizePendingAction(kind, draftPayload);
   return db.$transaction(async (tx) => {
+    if (calendarOffer) {
+      // Consume the exact assistant offer and stage its draft atomically.
+      // A competing turn or an account change must never retarget a hold.
+      if (
+        !conversationId ||
+        workspace ||
+        kind !== "create_event" ||
+        binding !== calendarOffer.account ||
+        expiresAt <= new Date()
+      )
+        throw Error("Calendar offer unavailable");
+      if (calendarOffer.linkId !== null)
+        await tx.channelLink.findFirstOrThrow({
+          where: { userId, channel: data.channel, id: calendarOffer.linkId },
+        });
+      await tx.chatMessage.update({
+        where: {
+          id: calendarOffer.messageId,
+          conversationId,
+          conversation: { userId, workspace: null },
+          role: "assistant",
+          summaryAfterId: calendarOffer.cursor,
+        },
+        data: { summaryAfterId: null },
+      });
+    }
     const task = await tx.assistantTask.create({
       data: {
         userId,

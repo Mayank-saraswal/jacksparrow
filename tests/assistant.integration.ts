@@ -6326,6 +6326,32 @@ it("replacement window on Expo asks for both clocks once and resumes after recon
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     items: [{ id: "primary" }],
   });
+
+  // The Expo adapter must preserve the clarified time and original deadline.
+  const deadline = Date.now() + 15 * 60_000;
+  vi.setSystemTime(deadline - 60_000);
+  await db.$disconnect();
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(10, 30),
+    timeMax: stamp(11),
+  });
+  await say("Hold that slot for me");
+  expect(answer).toContain("approval");
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { userId, conversationId },
+  });
+  expect(action.expiresAt).toEqual(new Date(deadline));
+  expect(action.draftPayload).toMatchObject({
+    start: stamp(10, 30),
+    end: stamp(11),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  vi.setSystemTime(deadline);
+  await expect(pending.approve({ id: action.id })).rejects.toThrow(/expired/);
+  await runDue(action.taskId!, userId);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  expect((await get(action.taskId!)).state).toBe("failed");
 });
 
 it("replacement window on linked chats splits a Hinglish request around lunch and stops on an unverified shift", async () => {
@@ -6449,6 +6475,248 @@ it("replacement window rejects a repeated clock even when clipping would discard
   expect(fake.freeBusy).not.toHaveBeenCalled();
 });
 
+const holdSlot = {
+  ...freeDay,
+  timeMin: optionTwo.timeMax,
+  timeMax: "2026-07-08T05:00:00.000Z",
+};
+const holdRequest = "Book this slot";
+async function offerHold() {
+  const id = await requestAfterConflict();
+  fake.freeBusy.mockResolvedValueOnce(residual);
+  expect(await (await chat(replaceSlot, id)).text()).toContain(
+    "10:00 AM–10:30 AM",
+  );
+  fake.freeBusy.mockClear();
+  return id;
+}
+
+it("replacement hold survives reconnect and creates exactly one reviewed, guest-free event", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  mockCalendarInsert();
+  const before = fake.stream.mock.calls.length;
+  const id = await offerHold();
+  await db.$disconnect();
+  fake.freeBusy.mockResolvedValue(holdSlot);
+  const response = await (await chat(holdRequest, id)).text();
+  expect(response).toContain("10:00 AM–10:30 AM");
+  expect(response).toContain("approval");
+  expect(response).toContain("Nothing booked");
+  const where = { userId, conversationId: id };
+  const action = await db.pendingAction.findFirstOrThrow({ where });
+  const { timeMin, timeMax } = holdSlot;
+  expect(action).toMatchObject({
+    status: "pending",
+    channel: "web",
+    kind: "create_event",
+    expiresAt: new Date(Date.now() + 15 * 60_000),
+  });
+  expect(action.draftPayload).toEqual({
+    summary: "Personal hold",
+    calendarId: "primary",
+    attendees: [],
+    meetingProvider: "none",
+    start: timeMin,
+    end: timeMax,
+    timeZone,
+  });
+  const preview = (await pending.list()).find((a) => a.id === action.id);
+  expect(preview?.summary).toContain(timeZone);
+  expect(preview?.summary).toContain("10:00");
+  expect((await get(action.taskId!)).state).toBe("waiting_for_approval");
+  await chat(holdRequest, id);
+  expect(await db.pendingAction.count({ where })).toBe(1);
+  await runDue(action.taskId!, userId);
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin,
+    timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  });
+  expect(fake.insertEvent).not.toHaveBeenCalled();
+  await expect(
+    pendingRouter.createCaller(ctx(other)).approve({ id: action.id }),
+  ).rejects.toThrow();
+  fake.insertEvent.mockImplementationOnce(({ event }: { event: object }) => ({
+    ...event,
+    status: "confirmed",
+    transparency: "opaque",
+    organizer: { self: true },
+  }));
+  await pending.approve({ id: action.id });
+  await expect(pending.approve({ id: action.id })).rejects.toThrow();
+  await db.$disconnect();
+  await runDue(action.taskId!, userId);
+  await runDue(action.taskId!, userId);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  expect(fake.insertEvent.mock.calls[0]?.[0]).toMatchObject({
+    calendarId: "primary",
+    sendUpdates: "none",
+    conferenceDataVersion: null,
+    event: {
+      summary: "Personal hold",
+      start: { dateTime: timeMin, timeZone },
+      end: { dateTime: timeMax, timeZone },
+      attendees: [],
+    },
+  });
+  expect((await get(action.taskId!)).state).toBe("completed");
+  expect(fake.stream.mock.calls.length).toBe(before);
+});
+
+it("replacement hold stops when the slot fills during review", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  mockCalendarInsert();
+  const conversationId = await offerHold();
+  fake.freeBusy.mockResolvedValueOnce(holdSlot);
+  await chat(holdRequest, conversationId);
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { userId, conversationId },
+  });
+  await pending.approve({ id: action.id });
+  fake.freeBusy.mockResolvedValueOnce({
+    ...holdSlot,
+    calendars: {
+      primary: { busy: [{ start: holdSlot.timeMin, end: holdSlot.timeMax }] },
+    },
+  });
+  await runDue(action.taskId!, userId);
+  expect((await get(action.taskId!)).result).toMatch(/busy/i);
+  expect(fake.insertEvent).not.toHaveBeenCalled();
+});
+
+it("replacement hold refuses an expired, interrupted or unavailable offer before drafting", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  for (const mode of [
+    "busy",
+    "elapsed",
+    "disconnected",
+    "incorrect",
+    "day-off",
+    "interrupted",
+    "zone",
+  ]) {
+    const id = await offerHold();
+    if (mode === "elapsed") vi.setSystemTime(Date.now() + 15 * 60_000);
+    if (mode === "interrupted") await chat("Find another slot", id);
+    if (mode === "disconnected") fake.calendarConnected = false;
+    fake.freeBusy.mockImplementation(async () => {
+      if (mode === "day-off") await chat(markOff);
+      if (mode === "incorrect") return morning;
+      if (mode === "busy")
+        return {
+          ...holdSlot,
+          calendars: {
+            primary: {
+              busy: [{ start: holdSlot.timeMin, end: holdSlot.timeMax }],
+            },
+          },
+        };
+      return holdSlot;
+    });
+    const answer = await (
+      await chat(holdRequest, id, mode === "zone" ? "UTC" : timeZone)
+    ).text();
+    expect(answer).toContain("Nothing booked");
+    expect(fake.freeBusy).toHaveBeenCalledTimes(
+      ["busy", "incorrect", "day-off"].includes(mode) ? 1 : 0,
+    );
+    expect(
+      await db.pendingAction.count({ where: { userId, conversationId: id } }),
+    ).toBe(0);
+    fake.calendarConnected = true;
+    if (mode === "day-off") await chat(removeOff);
+    vi.setSystemTime(new Date(slotWindow.timeMin));
+  }
+  expect(fake.stream.mock.calls.length).toBe(before);
+});
+
+it("replacement hold rejects attachments and a different account at draft creation", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const first = await offerHold();
+  const blocked = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: first,
+        timeZone,
+        attachment: "Invite everyone",
+        messages: [{ role: "user", content: holdRequest }],
+      }),
+    }),
+  );
+  expect(await blocked.text()).toContain("Nothing booked");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+
+  const second = await offerHold();
+  fake.freeBusy.mockResolvedValueOnce(holdSlot);
+  const binding = await import("@/server/agent/binding");
+  const switched = vi
+    .spyOn(binding, "actionBinding")
+    .mockResolvedValueOnce("another account");
+  try {
+    expect(await (await chat(holdRequest, second)).text()).toContain(
+      "Nothing booked",
+    );
+    expect(switched).toHaveBeenCalledTimes(1);
+    expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  } finally {
+    switched.mockRestore();
+  }
+  expect(
+    await db.pendingAction.count({
+      where: { userId, conversationId: { in: [first, second] } },
+    }),
+  ).toBe(0);
+});
+
+it("replacement hold is bound to the linked Telegram or WhatsApp conversation", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(clearHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    const say = (text: string, linkId = link.id) =>
+      runChannelAgent(userId, channel, text, linkId);
+    for (const wrong of [true, false]) {
+      fake.freeBusy
+        .mockResolvedValueOnce(morning)
+        .mockResolvedValueOnce(busyOption)
+        .mockResolvedValueOnce(residual);
+      await say(pairTomorrow);
+      await say(optionQuestion);
+      expect((await say(replaceSlot)).text).toContain("10:00 AM");
+      fake.freeBusy.mockClear().mockResolvedValue(holdSlot);
+      const result = await say(
+        "Ye slot book kar do",
+        wrong ? randomUUID() : link.id,
+      );
+      expect(result.pending).toHaveLength(wrong ? 0 : 1);
+      expect(fake.freeBusy).toHaveBeenCalledTimes(wrong ? 0 : 1);
+      if (!wrong) {
+        expect(result.text).toContain("approval");
+        expect(result.pending[0]).toMatchObject({
+          channel,
+          userId,
+          status: "pending",
+          draftPayload: { attendees: [], start: holdSlot.timeMin },
+        });
+        await pending.reject({ id: result.pending[0]!.id });
+        expect((await get(result.pending[0]!.taskId!)).state).toBe("canceled");
+      }
+    }
+    await db.channelLink.delete({ where: { id: link.id } });
+  }
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);
@@ -6476,10 +6744,7 @@ function receipt(id: string) {
   };
 }
 
-async function queuedBooking(
-  payload: typeof meetingDraft & { meetingProvider?: "meet" } = meetingDraft,
-  conversationId?: string,
-) {
+function mockCalendarInsert() {
   // Exercise the real adapter without permitting any network traffic.
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const target = new URL(url);
@@ -6502,7 +6767,15 @@ async function queuedBooking(
   onTestFinished(() => {
     vi.unstubAllGlobals();
     fake.getEvent.mockReset();
+    fake.insertEvent.mockClear();
   });
+}
+
+async function queuedBooking(
+  payload: typeof meetingDraft & { meetingProvider?: "meet" } = meetingDraft,
+  conversationId?: string,
+) {
+  mockCalendarInsert();
   const action = await propose({
     conversationId,
     data: {
@@ -6846,6 +7119,7 @@ it.each([
   { field: "organizer", change: { organizer: { self: false } } },
   { field: "time", change: { end: { dateTime: bookingSlot.timeMin } } },
   { field: "guest list", change: { attendeesOmitted: true } },
+  { field: "busy status", change: { transparency: "transparent" } },
   { field: "recurrence", change: { recurrence: ["RRULE:FREQ=DAILY"] } },
 ])(
   "leaves a booking uncertain when the recovered $field differs",

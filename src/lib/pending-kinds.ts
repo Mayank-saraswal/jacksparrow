@@ -230,6 +230,29 @@ export function fmtTime(iso: string): string {
       }).format(d);
 }
 
+// Show the same instants as the chat in the requested zone, including
+// when the approval card is rendered on a server in a different zone.
+function eventTimes(p: z.infer<typeof createEventSchema>) {
+  if (
+    p.timeZone &&
+    [p.start, p.end].every((value) => /(?:Z|[+-]\d\d:\d\d)$/i.test(value))
+  ) {
+    try {
+      const fmt = new Intl.DateTimeFormat("en-US", {
+        timeZone: p.timeZone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+      return (
+        fmt.formatRange(new Date(p.start), new Date(p.end)) + " · " + p.timeZone
+      );
+    } catch {
+      // Keep older drafts with unsupported zones or dates reviewable.
+    }
+  }
+  return fmtTime(p.start);
+}
+
 /** Human-readable one-liner for a pending action's draft. */
 export function summarizePendingAction(kind: string, payload: unknown): string {
   switch (kind) {
@@ -241,7 +264,7 @@ export function summarizePendingAction(kind: string, payload: unknown): string {
     case "create_event": {
       const p = createEventSchema.parse(payload);
       const who = p.attendees.length ? ` with ${p.attendees.join(", ")}` : "";
-      return `Create event "${p.summary}" at ${fmtTime(p.start)}${who}`;
+      return `Create event "${p.summary}" at ${eventTimes(p)}${who}`;
     }
     case "delete_event": {
       const p = deleteEventSchema.parse(payload);

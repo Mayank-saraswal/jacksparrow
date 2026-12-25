@@ -224,6 +224,7 @@ A	src/lib/job-request.test.ts
 A	src/lib/landing-draft.ts
 A	src/lib/move-reminder.test.ts
 A	src/lib/move-reminder.ts
+M	src/lib/pending-kinds.ts
 A	src/lib/quiet-hours.test.ts
 A	src/lib/quiet-hours.ts
 A	src/lib/reminder-recap.test.ts

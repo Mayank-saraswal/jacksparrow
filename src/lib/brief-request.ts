@@ -10,6 +10,25 @@ function normalizeFollowUp(text: string) {
     .replace(/[ \t]+/g, " ");
 }
 
+// Only a direct request for the displayed slot can start a draft.
+// A positive answer, an approval command or a guest list is not a hold.
+export function calendarHoldRequest(text: string) {
+  if (text.trim().endsWith("?")) return;
+  const value = normalizeFollowUp(text);
+  if (
+    /^(?:please )?(?:book|hold|reserve) (?:(?:this|that)(?: replacement)?|the replacement) slot(?: for me)?$/.test(
+      value,
+    )
+  )
+    return { hinglish: false };
+  if (
+    /^(?:mere liye )?(?:ye|yeh|is|iss|wo|woh|us) (?:naya |replacement )?slot(?: ko)? (?:book|hold|reserve) (?:karo|kar do|kardo|kr do)$/.test(
+      value,
+    )
+  )
+    return { hinglish: true };
+}
+
 export type CalendarReplacement = {
   hinglish: boolean;
   direction?: "earlier" | "later";

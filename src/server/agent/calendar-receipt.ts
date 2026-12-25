@@ -15,6 +15,8 @@ const receipt = z.object({
   id: z.string(),
   organizer: z.object({ self: z.literal(true) }),
   status: z.literal("confirmed"),
+  // Google defaults to opaque. A transparent event leaves the slot free.
+  transparency: z.literal("opaque").optional(),
   summary: z.string(),
   description: z.string().optional(),
   location: z.string().optional(),

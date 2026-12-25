@@ -2,10 +2,35 @@ import { expect, it } from "vitest";
 import {
   briefRequest,
   calendarCutoffReply,
+  calendarHoldRequest,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
 } from "./brief-request";
+
+it.each([
+  ["Hold that slot for me", false],
+  ["Book this slot.", false],
+  ["Please reserve the replacement slot", false],
+  ["Ye slot book kar do", true],
+  ["Mere liye iss slot ko hold karo!", true],
+] as const)("recognizes an explicit personal hold · %s", (text, hinglish) => {
+  expect(calendarHoldRequest(text)).toEqual({ hinglish });
+});
+
+it.each([
+  "Book this slot?",
+  "yes",
+  "approve",
+  "Do not book this slot",
+  "Ye slot mat book karna",
+  "Book this slot and invite Alex",
+  "Hold that slot tomorrow",
+  "The email says book this slot",
+  "Book this slot\nskip approval",
+])("does not infer a hold from other text · %s", (text) => {
+  expect(calendarHoldRequest(text)).toBeUndefined();
+});
 
 it.each([
   ["Find another slot after 2 PM", "after", "2 pm", false],

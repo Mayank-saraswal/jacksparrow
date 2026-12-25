@@ -12,8 +12,10 @@ import {
   findOpenings,
   openingWindows,
 } from "@/lib/calendar-slot";
+import { createEventSchema, OPERATION_PATH } from "@/lib/pending-kinds";
 import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
+import { propose } from "./approval";
 import { accountKey } from "./binding";
 import { briefSources } from "./brief-sources";
 import { checkPrimaryInterval } from "./calendar-conflict";
@@ -35,6 +37,7 @@ const calendarTurn = z.strictObject({
   until: z.int(),
   minutes: z.int().min(5).max(240),
   hinglish: z.boolean(),
+  holdStart: instant.optional(),
   // Only checked pair results carry starts. A question cannot be rechecked
   // and a list of suggestions cannot start a new range search.
   starts: z.array(instant).min(1).max(2).optional(),
@@ -115,7 +118,7 @@ export async function askCalendarRange(
   });
 }
 
-async function previousCalendarTurn(
+async function readCalendarTurn(
   identity: Thread,
   scope: Scope,
   incomingId: string,
@@ -142,7 +145,19 @@ async function previousCalendarTurn(
     !(await active(userId, scope))
   )
     return;
-  return state;
+  return { state, messageId: last.id, cursor: last.cursor };
+}
+
+async function previousCalendarTurn(
+  identity: Thread,
+  scope: Scope,
+  incomingId: string,
+) {
+  const turn = await readCalendarTurn(identity, scope, incomingId);
+  if (!turn) return turn;
+  // A replacement offers just one hold. It is not an hours question or a
+  // new pair of options, and cannot be used for another search.
+  if (turn.state.holdStart === undefined) return turn.state;
 }
 
 export async function answerCalendarRange(
@@ -495,16 +510,29 @@ async function searchReplacement(
     if (start <= Date.now()) return;
     const end = start + minutes * 60_000;
     const clock = calendarClock(timeZone, start - 86400000, end + 86400000);
-    return (
+    return prompt(
       title +
-      (hinglish
-        ? minutes + " min ka naya free slot"
-        : "Another " + minutes + "-minute opening") +
-      " · " +
-      clock.format(start) +
-      "–" +
-      clock.format(end) +
-      (hinglish ? "\n\nKuch book nahi kiya." : "\n\nNothing booked.")
+        (hinglish
+          ? minutes + " min ka naya free slot"
+          : "Another " + minutes + "-minute opening") +
+        " · " +
+        clock.format(start) +
+        "–" +
+        clock.format(end) +
+        (hinglish
+          ? "\n\nKuch book nahi kiya. Draft ke liye “Ye slot book karo” likho."
+          : "\n\nNothing booked. Reply “Hold this slot” to review a draft."),
+      {
+        requestId: incomingId,
+        linkId: state.linkId,
+        account,
+        timeZone,
+        date,
+        minutes,
+        hinglish,
+        until: Math.min(state.until, start),
+        holdStart: start,
+      },
     );
   }
   if (windows.length > 2)
@@ -527,4 +555,100 @@ async function searchReplacement(
         minutes +
         "-minute opening fits in that window.")
   );
+}
+
+// This path has no model-supplied event fields. Only the displayed
+// replacement can become a draft, with no guests or conferencing.
+export async function draftCalendarHold(
+  identity: Thread,
+  scope: Scope,
+  incomingId: string,
+  hinglish: boolean,
+) {
+  const offer = await readCalendarTurn(identity, scope, incomingId);
+  const start = offer?.state.holdStart;
+  if (!offer || start === undefined) return;
+  const { userId, conversationId, timeZone } = identity;
+  const { account, date, minutes, until, linkId } = offer.state;
+  const end = start + minutes * 60_000;
+  const eligible = async () =>
+    (await allowedSlot(userId, timeZone, start, minutes)) &&
+    Date.now() < Math.min(start, until);
+  if (
+    calendarDate(new Date(start), timeZone) !== date ||
+    calendarDate(new Date(end - 1), timeZone) !== date ||
+    !(await eligible())
+  )
+    return;
+  const checked = await checkPrimaryInterval(userId, account, start, end);
+  if (!(await active(userId, scope)) || !(await eligible())) return;
+  if (checked === "busy")
+    return {
+      text: hinglish
+        ? "Ye slot ab busy hai. Kuch book nahi kiya."
+        : "That slot is now busy. Nothing booked.",
+    };
+  if (checked !== "free") return;
+
+  const channel = scope === "personal" ? "web" : scope.channel;
+  const draftPayload = createEventSchema.parse({
+    summary: "Personal hold",
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+    timeZone,
+  });
+  const tools = gateTools(
+    {
+      createEvent: tool({
+        inputSchema: z.strictObject({}),
+        execute: async () => {
+          const action = await propose({
+            conversationId,
+            calendarOffer: {
+              messageId: offer.messageId,
+              cursor: offer.cursor,
+              account,
+              linkId,
+              expiresAt: new Date(Math.min(until, start)),
+            },
+            data: {
+              userId,
+              channel,
+              kind: "create_event",
+              status: "pending",
+              corsairOperationPath: OPERATION_PATH.create_event,
+              draftPayload,
+            },
+          });
+          return action.id;
+        },
+      }),
+    },
+    userId,
+    null,
+    false,
+  );
+  const id: unknown = await tools.createEvent?.execute?.(
+    {},
+    { toolCallId: "createEvent", messages: [] },
+  );
+  if (typeof id !== "string") return;
+  const clock = calendarClock(timeZone, start - 86400000, end + 86400000);
+  const when =
+    date +
+    " · " +
+    clock.format(start) +
+    "–" +
+    clock.format(end) +
+    " · " +
+    timeZone;
+  return {
+    id,
+    text:
+      "Personal hold · Primary Google Calendar\n" +
+      when +
+      (hinglish
+        ? "\n\nDraft approval ka intezaar kar raha hai. Koi guest nahi hai. Kuch book nahi kiya."
+        : "\n\nDraft ready for approval. No guests. Nothing booked."),
+  };
 }

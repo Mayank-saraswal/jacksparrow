@@ -47,6 +47,7 @@ import { briefSources } from "./brief-sources";
 import {
   briefRequest,
   calendarCutoffReply,
+  calendarHoldRequest,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
@@ -55,6 +56,7 @@ import {
   answerCalendarRange,
   askCalendarRange,
   calendarOptions,
+  draftCalendarHold,
   recheckCalendarOption,
   replaceCalendarOption,
 } from "./calendar-range";
@@ -432,6 +434,25 @@ export async function turn(args: {
         : undefined;
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
+  }
+  const hold = calendarHoldRequest(text);
+  if (hold) {
+    const result =
+      existing && calendarChat && !attachment
+        ? await draftCalendarHold(
+            identity,
+            calendarChat,
+            incoming.id,
+            hold.hinglish,
+          )
+        : undefined;
+    if (result?.id) drafts.push(result.id);
+    return reply(
+      result?.text ??
+        (hold.hinglish
+          ? "Pichhla slot verify nahi hua. Kuch book nahi kiya. Naye slots poochho."
+          : "I couldn’t verify the replacement slot. Nothing booked. Ask for fresh slots."),
+    );
   }
   const replacement =
     calendarReplacementRequest(text) ??
