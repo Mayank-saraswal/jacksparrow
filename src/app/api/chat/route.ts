@@ -35,6 +35,8 @@ export async function POST(req: Request) {
       userId,
       workspace,
       channel: "web",
+      // A missing membership can make workspace null even in an org session.
+      personalSession: !orgId,
       text: msg.data.content,
       conversationId: parsed.data.conversationId,
       timeZone: parsed.data.timeZone,

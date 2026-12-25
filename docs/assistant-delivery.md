@@ -14,6 +14,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 
 | Request or action | Expected experience |
 |---|---|
+| “Which sends still need my attention?” or “Mere kitne scheduled emails ka review baaki hai?” | In personal web or Expo chat, see the count and oldest scheduled time of unconfirmed emails awaiting review. With scheduled email alerts enabled, “Kya pending hai?” also includes a count. [Evidence](grok-bot-capabilities.md#scheduled-mail-in-personal-chat) |
 | Find unreviewed emails in [Scheduled](screens/mobile-needs-review.png) or [Expo](screens/expo-needs-review.png) | Choose **Needs review** to skip reviewed items across all pages. Switch to **All** to see them again. [Evidence](grok-bot-capabilities.md#finding-older-emails-that-need-review) |
 | Mark an unconfirmed email reviewed in Scheduled or Expo | In All, a [review date and Undo review](screens/mobile-mail-reviewed.png) appear. The send remains unconfirmed. [Evidence](grok-bot-capabilities.md#reviewing-an-unconfirmed-send) |
 | Enable scheduled email alerts in [Personal settings](screens/mobile-mail-preference.png) or [Expo Profile](screens/expo-mail-preference.png) | An unconfirmed send adds one private [Activity notice](screens/desktop-mail-review.png). The web link opens uncertain mail. Expo offers [Activity → Review scheduled mail](screens/expo-mail-review.png) with Older and Newer controls. [Tests and limits](grok-bot-capabilities.md#private-scheduled-mail-notices) |

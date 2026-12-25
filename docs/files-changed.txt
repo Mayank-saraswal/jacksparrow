@@ -196,6 +196,8 @@ A	src/inngest/jobs/recover-replies.ts
 A	src/inngest/jobs/scheduled-receipt.ts
 M	src/inngest/jobs/scheduling.ts
 M	src/inngest/jobs/sync.ts
+A	src/lib/attention-request.test.ts
+A	src/lib/attention-request.ts
 A	src/lib/brief-request.test.ts
 A	src/lib/brief-request.ts
 A	src/lib/calendar-brief.test.ts

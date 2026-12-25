@@ -338,7 +338,26 @@ Open **Scheduled → Review unconfirmed mail** on [desktop](screens/desktop-need
 
 **Evidence.** Two [regression tests](../tests/assistant.integration.ts) initially failed. All 149 integration cases then passed with mocked providers on a fresh local PostgreSQL fixture. With 105 newer reviewed emails and 11 older pending emails tied on time, web and the Expo HTTP client returned the same first eight pending items. Marking the eighth on the phone left the final three reachable on both clients. Other owners’ cursors, sent and missing anchors yielded no mail. The last item could be reviewed, located in All, and restored with Undo. [Chromium](../tests/browser.mjs) exercised keyboard and phone layouts, including the empty state. The [Expo web preview](../tests/expo-preview.mjs) checked filter changes from an older page, paging within Needs review and returning to All. The preview blocks writes.
 
-**Limits and next step.** Pages reflect the time of each read. Refresh to see changes from another device. Physical Android and iOS checks remain open. Next, evaluate a private, read-only “which sends still need my attention?” shortcut in English and Hinglish, with explicit tests for account isolation and shared channels.
+**Limits and next step.** Pages reflect the time of each read. Refresh to see changes from another device. Physical Android and iOS checks remain open. You can also [ask in a personal chat](#scheduled-mail-in-personal-chat).
+
+## Scheduled mail in personal chat
+
+Ask “Which sends still need my attention?” or “Mere kitne scheduled emails ka review baaki hai?” in personal web or Expo chat. The answer gives the count and oldest scheduled time in your time zone, then directs you to **Needs review**. Check Gmail Sent before resending. A zero count only means the review queue is clear. With scheduled email alerts enabled, “What needs my attention?” and “Kya pending hai?” also include a count when there is work to review.
+
+**Research on 25 December 2026.** Firecrawl retrieved the public Grok Bot [inbox and briefing examples](https://docs.grok.com/grok-bot/use-cases) and [approval guidance](https://docs.grok.com/grok-bot/approvals-security-and-privacy). The examples motivated a short answer that identifies outstanding work and leaves the decision with the user. This implementation uses [Prisma 6 aggregation](https://www.prisma.io/docs/orm/v6/prisma-client/queries/aggregation-grouping-summarizing) and [PostgreSQL count and min](https://www.postgresql.org/docs/current/functions-aggregate.html). A single read covers the full queue even when reviewed messages occupy the latest page. No model, Gmail lookup or worker wake is needed for a matched question.
+
+**Scope.** The [runtime](../src/server/agent/runtime.ts) accepts complete, attachment-free questions. [The query](../src/server/agent/attention.ts) filters by owner, uncertain status and missing review marker. Only direct questions select a timestamp. Drafts, addresses and provider errors stay out of the answer. Telegram, WhatsApp and organization sessions get directions on direct questions without a scheduled mail lookup. General summaries there omit the mail section. The transcript retains the response. The [context builder](../src/server/agent/context.ts) removes the temporary mail status from later model requests and rolling summaries while preserving adjacent reminders.
+
+**Evidence.** Three [application regressions](../tests/assistant.integration.ts) initially failed. Direct questions reached the mock model and the general summary missed two pending reviews. A fourth test caught the old count entering a later, unrelated model request. Prisma 6.19.3 also rejected an explicit undefined minimum in a count-only query. Omitting the field fixed both failing summary cases. All 154 integration cases then passed against a fresh local PostgreSQL fixture with mocked providers. The [language suite](../src/lib/attention-request.test.ts) covers 17 inputs, including mixed requests, receipt checks and quoted prompts.
+
+| Scenario | Verified behavior on synthetic data |
+|---|---|
+| Web and Expo through the chat API | The count changed from two to one to zero, then back to one after Undo. The earliest time crossed midnight into 2 December in Kolkata. No draft, model call, provider lookup or outbound message occurred in this flow. |
+| Owner and session boundaries | Another user received HTTP 404 for the conversation. Linked chats, an existing personal chat opened under an organization, a missing membership and attachments produced no mail aggregate. |
+| General pending summary | Opt-in added a count. A failed aggregate preserved the reminder and reported uncertainty. Opt-out stopped reads. No Activity notice was created. |
+| Follow-up context | After seven repeat questions, the transcript still held the original answer. The old count was absent from the next model prompt and the rolling summary. The separate alerts section survived. |
+
+**Limits and next step.** This covers the owner’s scheduled outbox across their accounts. It does not verify delivery, identify unsent drafts, or match arbitrary paraphrases. Next, test a bounded, explicitly requested “which reminders did I miss?” recap after time offline, including time-zone boundaries, quiet hours, and read receipts. No comparative intelligence score was measured.
 
 ## Public job monitoring
 

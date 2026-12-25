@@ -3,6 +3,20 @@ import { db } from "@/server/db";
 import { searchMemories } from "@/server/memory/mem0";
 import { personalRecall, isContextMessage, omitMemory } from "./recall";
 import type { Identity } from "./goals";
+import { mailReviewPrefix } from "./attention";
+
+// Keep the full answer in the transcript. The first paragraph is a volatile
+// mail snapshot. Keep any other task sections in both forms of model context.
+function modelHistory(messages: { role: string; content: string }[]) {
+  return messages
+    .filter(isContextMessage)
+    .flatMap(({ role, content }) => {
+      if (role === "assistant" && content.startsWith(mailReviewPrefix))
+        content = content.split("\n\n").slice(1).join("\n\n");
+      return content ? [{ role, content }] : [];
+    })
+    .reverse();
+}
 
 export async function contextFor(identity: Identity, query: string) {
   const { userId, conversationId, workspace = null, timeZone } = identity;
@@ -39,8 +53,7 @@ export async function contextFor(identity: Identity, query: string) {
     prefs?.recall && !omitMemory.test(query)
       ? await searchMemories(userId, query)
       : [];
-  const recent =
-    conversation?.messages.filter(isContextMessage).reverse() ?? [];
+  const recent = modelHistory(conversation?.messages ?? []);
   const last = recent.at(-1);
   if (last?.role === "user" && last.content === query) recent.pop();
   return {
@@ -85,9 +98,7 @@ export async function saveAnswer(identity: Identity, text: string) {
     skip: 13,
   });
   const summary = recent.length
-    ? recent
-        .filter(isContextMessage)
-        .reverse()
+    ? modelHistory(recent)
         .map(
           (m) =>
             m.role + " · " + m.content.split(/\n|[.!?] /)[0]!.slice(0, 160),

@@ -15,6 +15,7 @@ import {
   ownerForContext,
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
+import { attentionRequest } from "@/lib/attention-request";
 import { receiptCheckCommand } from "./receipt-check";
 import { readBrief } from "./briefing";
 import { briefSources } from "./brief-sources";
@@ -311,6 +312,7 @@ export async function turn(args: {
   userId: string;
   workspace?: string | null;
   channel: string;
+  personalSession?: boolean;
   text: string;
   conversationId?: string;
   timeZone?: string;
@@ -366,13 +368,23 @@ export async function turn(args: {
       (await chooseSource(identity, text));
     if (resolution) return reply(resolution);
   }
-  if (
-    !attachment &&
-    /^(?:what(?:'s| is|’s) pending|what needs my attention|show (?:my )?pending tasks|kya pending hai|mere pending kaam(?: batao)?)[.!?]?$/i.test(
-      text,
-    )
-  )
-    return reply(await attention(identity));
+  const pending = !attachment && attentionRequest(text);
+  if (pending) {
+    // Resuming an older conversation can change the effective workspace.
+    // Check both scopes and never put a private answer into a linked thread.
+    const personal =
+      channel === "web" &&
+      args.personalSession === true &&
+      !args.workspace &&
+      !workspace &&
+      !conversation.title.startsWith("channel:");
+    return reply(
+      await attention(identity, pending, {
+        personal,
+        alerts: prefs?.scheduledMailAlerts === true,
+      }),
+    );
+  }
   if (!attachment) {
     const answer = await receiptCheckCommand(identity, text);
     if (answer) return reply(answer);
