@@ -925,7 +925,19 @@ Ask “Kal calendar pe 30 min ka free slot batao” or “Find me a 30-minute sl
 * Expo used the device zone on the next working day, skipping a shift with only 15 minutes left. Telegram and WhatsApp kept the afternoon opening across lunch. A different link produced no lookup or draft.
 * All-day and partial-day summaries never selected midnight. A missing second option, switched account or expired answer produced no hold. A new conflict offered a separate search.
 
-**Next evaluation.** Try “Is this slot still free?” and “Ye slot abhi bhi free hai?” after one displayed opening. The [recheck parser](../src/lib/brief-request.ts) currently expects an ordinal. Keep two-option replies unambiguous. Live provider races and physical phones remain untested.
+## Rechecking this slot
+
+Immediately after Hedwigs suggests a time, ask “Is this slot still free?” or “Ye slot abhi bhi free hai?” One displayed opening is enough, even when you asked for two and only one fit. If two times appeared, Hedwigs asks which one to check. “First” or “Doosra wala” answers that question. A hold still requires a separate request and approval.
+
+**Research and decision, 25 December 2026.** Firecrawl verified [Grok Bot’s connected app examples](https://docs.grok.com/grok-bot/use-cases) and [action review guidance](https://docs.grok.com/grok-bot/approvals-security-and-privacy#review-an-action). Google’s [FreeBusy API](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) defines RFC 3339 query bounds and busy intervals with inclusive starts and exclusive ends. Hedwigs resolves the reference from the [server’s previous offer](../src/server/agent/calendar-range.ts) and reads only the selected interval. The one-question limit and English and Hinglish phrasing are local design choices.
+
+**Evidence.** Five new [application tests](../tests/assistant.integration.ts) reached the mock model before the change. The first fix left a late “First” falling through to the model after repeated ambiguity. Closing that question without retaining a selection fixed the extra call. All five passed among 142 focused integration tests on fresh local PostgreSQL databases with mocked providers. The [request parser](../src/lib/brief-request.test.ts) and slot suites passed 250 unit tests.
+
+* Web rechecked 9:30 to 10 AM in Kolkata after reconnect. Requesting a hold separately preserved the original deadline with one minute left. Changing from a hold question to a recheck made “Doosra wala” read-only.
+* Telegram and WhatsApp each checked the first interval before lunch. A mismatched link made no lookup. Expo found a new conflict for the only displayed time without selecting a replacement or drafting a booking.
+* A clear-day summary, repeated ambiguity and expiry produced no calendar lookup or model stream. No live provider or physical phone was used.
+
+**Next evaluation.** A replacement after a conflict is a separate offer. Test rechecking that time without reviving the old options or extending the deadline.
 
 ## Approved Google Calendar bookings
 

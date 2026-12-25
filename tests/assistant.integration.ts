@@ -6612,6 +6612,171 @@ async function showSingle() {
   return response.headers.get("x-conversation-id")!;
 }
 
+const thisSlot = "Is this slot still free?";
+const yeSlot = "Ye slot abhi bhi free hai?";
+
+it("this slot checks just the displayed time after reconnect, then waits for a separate hold", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  const deadline = Date.now() + 15 * 60_000;
+  const conversationId = await showSingle();
+  const say = async (text: string) => (await chat(text, conversationId)).text();
+  vi.setSystemTime(deadline - 60_000);
+  await db.$disconnect();
+  fake.freeBusy.mockClear().mockResolvedValue(optionTwo);
+  const reply = await say(thisSlot);
+  expect(reply).toContain("9:30 AM–10:00 AM is still free");
+  const where = { userId, conversationId };
+  expect(await db.pendingAction.count({ where })).toBe(0);
+  const query = {
+    timeMin: optionTwo.timeMin,
+    timeMax: optionTwo.timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  };
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith(query);
+  expect(await say(holdRequest)).toContain("approval");
+  const action = await db.pendingAction.findFirstOrThrow({ where });
+  expect(action.expiresAt).toEqual(new Date(deadline));
+  expect(action.draftPayload).toMatchObject({
+    start: optionTwo.timeMin,
+    end: optionTwo.timeMax,
+  });
+  expect(fake.freeBusy.mock.calls).toEqual([[query], [query]]);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+  await pending.reject({ id: action.id });
+});
+
+it("this slot asks once for a pair and a short answer checks without a draft even after a hold question", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  for (const changeIntent of [false, true]) {
+    const conversationId = await showPair();
+    const say = async (text: string) =>
+      (await chat(text, conversationId)).text();
+    fake.freeBusy.mockClear().mockResolvedValue(optionTwo);
+    if (changeIntent) expect(await say(holdRequest)).toMatch(/first.*second/i);
+    expect(await say(yeSlot)).toMatch(/pehla.*doosra.*check/i);
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    await db.$disconnect();
+    expect(await say("Doosra wala")).toContain(
+      "9:30 AM–10:00 AM abhi bhi free hai",
+    );
+    await say("Doosra wala");
+    expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+      timeMin: optionTwo.timeMin,
+      timeMax: optionTwo.timeMax,
+      timeZone: "UTC",
+      items: [{ id: "primary" }],
+    });
+    expect(
+      await db.pendingAction.count({ where: { userId, conversationId } }),
+    ).toBe(0);
+  }
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("this slot cannot extend a deadline, repeat an ambiguous reply or reuse a summary", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  const expired = await showPair();
+  const repeated = await showPair();
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: slotWindow.timeMax,
+    timeMax: "2026-07-08T18:30:00.000Z",
+  });
+  const summary = await chat(tomorrowSlot);
+  expect(await summary.text()).toContain("clear all day");
+  fake.freeBusy.mockClear();
+  await chat(thisSlot, summary.headers.get("x-conversation-id")!);
+  expect(await (await chat(thisSlot, repeated)).text()).toMatch(
+    /check.*first.*second/i,
+  );
+  expect(await (await chat(thisSlot, repeated)).text()).not.toMatch(
+    /first.*second/i,
+  );
+  expect(await (await chat("First", repeated)).text()).toContain(
+    "Ask for fresh slots",
+  );
+  vi.setSystemTime(Date.now() + 14 * 60_000);
+  await chat(thisSlot, expired);
+  vi.setSystemTime(Date.now() + 60_000);
+  await chat("Second", expired);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("this slot on linked chats verifies only the chosen half and rejects a different link", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  await chat(splitHours);
+  for (const channel of ["telegram", "whatsapp"]) {
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    const say = (text: string, id = link.id) =>
+      runChannelAgent(userId, channel, text, id);
+    for (const id of [randomUUID(), link.id]) {
+      fake.freeBusy
+        .mockResolvedValueOnce(firstHalf)
+        .mockResolvedValueOnce(secondHalf);
+      await say(acrossLunch);
+      fake.freeBusy.mockClear().mockResolvedValue(firstHalf);
+      expect((await say(thisSlot)).text).toMatch(/check.*first.*second/i);
+      expect(fake.freeBusy).not.toHaveBeenCalled();
+      const result = await say("First", id);
+      expect(result.pending).toHaveLength(0);
+      if (id !== link.id) expect(fake.freeBusy).not.toHaveBeenCalled();
+      else {
+        expect(result.text).toContain("11:30 AM–12:00 PM is still free");
+        expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+      }
+    }
+    await db.channelLink.delete({ where: { id: link.id } });
+  }
+  await chat(clearHours);
+});
+
+it("this slot on Expo reports an actual conflict without choosing a new time", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const phone = await personalClient(userId);
+  const timeMin = new Date(2026, 6, 8, 9).toISOString();
+  const timeMax = new Date(2026, 6, 8, 9, 30).toISOString();
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, timeMin, timeMax });
+  let answer = "";
+  const update = (text: string) => {
+    answer = text;
+  };
+  const conversationId = await phone.chat(
+    { text: askPair + " between 9 AM and 9:30 AM" },
+    update,
+  );
+  expect(answer).toContain("Only one");
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...freeDay,
+    timeMin,
+    timeMax,
+    calendars: { primary: { busy: [{ start: timeMin, end: timeMax }] } },
+  });
+  await phone.chat({ text: yeSlot, conversationId }, update);
+  expect(answer).toContain("ab busy hai");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin,
+    timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  });
+  expect(
+    await db.pendingAction.count({ where: { userId, conversationId } }),
+  ).toBe(0);
+});
+
 it("single opening on linked chats keeps the afternoon interval and refuses another link", async () => {
   hoursFixture();
   await api.preferences({ timeZone });

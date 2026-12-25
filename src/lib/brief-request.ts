@@ -10,7 +10,7 @@ function normalizeFollowUp(text: string) {
     .replace(/[ \t]+/g, " ");
 }
 
-export type CalendarHold = {
+export type CalendarSelection = {
   hinglish: boolean;
   index?: 0 | 1;
   replyOnly?: true;
@@ -21,11 +21,11 @@ function slotIndex(ordinal: string) {
   return /^(?:first|1st|1|pehla|pahla)$/.test(ordinal) ? 0 : 1;
 }
 
-// A short answer is meaningful only after the server asked which slot
-// to hold. Leave bare numbers available for other numbered lists.
-export function calendarHoldChoiceReply(
+// Only a server question can decide whether an ordinal means check or hold.
+// Leave bare numbers available for other numbered lists.
+export function calendarChoiceReply(
   text: string,
-): CalendarHold | undefined {
+): CalendarSelection | undefined {
   if (text.trim().endsWith("?")) return;
   const value = normalizeFollowUp(text);
   const en = /^(?:the )?(first|second|1st|2nd)(?: one| slot| option)?$/.exec(
@@ -39,7 +39,9 @@ export function calendarHoldChoiceReply(
 
 // Only a direct request for a displayed slot can start a draft.
 // A positive answer, an approval command or a guest list is not a hold.
-export function calendarHoldRequest(text: string): CalendarHold | undefined {
+export function calendarHoldRequest(
+  text: string,
+): CalendarSelection | undefined {
   if (text.trim().endsWith("?")) return;
   const value = normalizeFollowUp(text);
   const en =
@@ -138,9 +140,18 @@ export function calendarReplacementRequest(
   return { hinglish };
 }
 
-// Only an explicit question about one ordinal can recheck a shown interval.
+// “This slot” has no implied position. The server must resolve it against
+// the preceding offer or ask for a choice before touching the calendar.
 export function calendarOptionRequest(text: string) {
   const value = normalizeFollowUp(text);
+  if (/^is (?:this|that) (?:slot|time) still (?:free|available)$/.test(value))
+    return { index: undefined, hinglish: false };
+  if (
+    /^(?:kya )?(?:ye|yeh|wo|woh) (?:wala )?(?:slot|time) abhi bhi (?:free|available) hai$/.test(
+      value,
+    )
+  )
+    return { index: undefined, hinglish: true };
   const english =
     /^is (?:(?:the|my) )?(first|second|1st|2nd) (?:one|slot|option) still (?:free|available)$/.exec(
       value,

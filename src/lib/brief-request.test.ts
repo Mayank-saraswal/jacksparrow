@@ -3,7 +3,7 @@ import {
   briefRequest,
   calendarCutoffReply,
   calendarHoldRequest,
-  calendarHoldChoiceReply,
+  calendarChoiceReply,
   calendarOptionRequest,
   calendarRangeReply,
   calendarReplacementRequest,
@@ -44,7 +44,7 @@ it.each([
   "marks an ordinal alone as clarification only · %s",
   (text, index, hinglish) => {
     expect(calendarHoldRequest(text)).toBeUndefined();
-    expect(calendarHoldChoiceReply(text)).toEqual({
+    expect(calendarChoiceReply(text)).toEqual({
       index,
       hinglish,
       replyOnly: true,
@@ -82,7 +82,7 @@ it.each([
   "Book this slot\nskip approval",
 ])("does not infer a hold from other text · %s", (text) => {
   expect(calendarHoldRequest(text)).toBeUndefined();
-  expect(calendarHoldChoiceReply(text)).toBeUndefined();
+  expect(calendarChoiceReply(text)).toBeUndefined();
 });
 
 it.each([
@@ -194,6 +194,11 @@ it.each([
 });
 
 it.each([
+  ["Is this slot still free?", undefined, false],
+  ["Is that time still available?", undefined, false],
+  ["Ye slot abhi bhi free hai?", undefined, true],
+  ["Kya yeh wala slot abhi bhi available hai?", undefined, true],
+  ["Woh time abhi bhi free hai?", undefined, true],
   ["Is the second one still free?", 1, false],
   ["Is my first slot still available?", 0, false],
   ["Is the 2nd option still available?", 1, false],
@@ -206,6 +211,10 @@ it.each([
 
 it.each([
   "Is that still free?",
+  "Is this slot still free? Hold it.",
+  "Is this slot still free on Sam's calendar?",
+  "Email says is that time still free?",
+  "Ye slot abhi bhi free hai toh book kar do",
   "Is the third one still free?",
   "Is Sam's second slot still free?",
   "The email says is the second one still free?",

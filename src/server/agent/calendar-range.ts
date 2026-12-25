@@ -1,7 +1,10 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import type { CalendarHold, CalendarReplacement } from "@/lib/brief-request";
+import type {
+  CalendarSelection,
+  CalendarReplacement,
+} from "@/lib/brief-request";
 import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import {
   type CalendarWindow,
@@ -27,6 +30,9 @@ import type { Identity } from "./goals";
 type Thread = Identity & { conversationId: string };
 type Scope = "personal" | { channel: string; linkId: string };
 
+// End an unresolved choice without retaining any account or slot details.
+// A late ordinal is still a calendar reply, never a fresh model request.
+const closedChoice = rangeTag + "closed";
 const instant = z.int().min(0).max(8640000000000000);
 const calendarTurn = z.strictObject({
   requestId: z.string(),
@@ -39,6 +45,7 @@ const calendarTurn = z.strictObject({
   hinglish: z.boolean(),
   holdStart: instant.optional(),
   choosingHold: z.literal(true).optional(),
+  choosingRecheck: z.literal(true).optional(),
   // A free recheck offers a hold on that position alone. Keep the list
   // for exclusions if the selected interval later becomes busy.
   recheckedIndex: z.int().min(0).max(1).optional(),
@@ -132,6 +139,7 @@ async function readCalendarTurn(
   // Only an unrelated turn can pass a short clock reply to another handler.
   // An expired or invalid calendar cursor must fail closed instead.
   if (!last?.cursor?.startsWith(rangeTag)) return null;
+  if (last.cursor === closedChoice) return;
   let state: z.infer<typeof calendarTurn>;
   try {
     state = calendarTurn.parse(JSON.parse(last.cursor.slice(rangeTag.length)));
@@ -247,11 +255,51 @@ export async function recheckCalendarOption(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  { index, hinglish }: { index: number; hinglish: boolean },
+  { index, hinglish }: { index: number | undefined; hinglish: boolean },
 ) {
   const state = await previousCalendarTurn(identity, scope, incomingId);
-  const start = state?.starts?.[index];
-  if (!state || state.replacement || start === undefined) return;
+  if (!state?.starts || state.replacement) return;
+  if (index === undefined && state.starts.length === 2) {
+    if (state.choosingRecheck)
+      return {
+        text: hinglish
+          ? "Kaunsa time check karna hai clear nahi hua. Naye slots poochho."
+          : "I couldn’t tell which time to check. Ask for fresh slots.",
+        cursor: closedChoice,
+      };
+    return prompt(
+      hinglish
+        ? "Pehla ya doosra slot check karun?"
+        : "Which slot should I check, the first or the second?",
+      {
+        ...state,
+        requestId: incomingId,
+        hinglish,
+        choosingHold: undefined,
+        choosingRecheck: true,
+      },
+    );
+  }
+  return checkShownSlot(
+    identity,
+    scope,
+    incomingId,
+    state,
+    index ?? 0,
+    hinglish,
+  );
+}
+
+async function checkShownSlot(
+  identity: Thread,
+  scope: Scope,
+  incomingId: string,
+  state: z.infer<typeof calendarTurn>,
+  index: number,
+  hinglish: boolean,
+) {
+  const start = state.starts?.[index];
+  if (start === undefined) return;
   const { userId, timeZone } = identity;
   const end = start + state.minutes * 60_000;
   const eligible = async () =>
@@ -301,6 +349,7 @@ export async function recheckCalendarOption(
       ...state,
       requestId: incomingId,
       choosingHold: undefined,
+      choosingRecheck: undefined,
       recheckedIndex: index,
       hinglish,
     },
@@ -323,6 +372,7 @@ function conflictPrompt(
       ...state,
       requestId: incomingId,
       choosingHold: undefined,
+      choosingRecheck: undefined,
       recheckedIndex: undefined,
       replacement: true,
       conflictIndex: index,
@@ -591,11 +641,11 @@ async function searchReplacement(
 
 // Select from the displayed order, never from a new search. The original
 // positions stay fixed even if a time has since passed or become busy.
-export async function draftCalendarHold(
+export async function answerCalendarSelection(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  request: CalendarHold,
+  request: CalendarSelection,
   onDraft: (id: string) => void,
 ) {
   const offer = await readCalendarTurn(identity, scope, incomingId);
@@ -603,8 +653,20 @@ export async function draftCalendarHold(
   if (!offer || offer.state.replacement) return;
   const state = offer.state;
   const { replyOnly, replacementOnly } = request;
-  if (replyOnly && !state.choosingHold) return;
   const hinglish = request.hinglish || (replyOnly === true && state.hinglish);
+  // A bare answer to a read question must never reach the draft path.
+  if (replyOnly && state.choosingRecheck) {
+    if (request.index === undefined || state.starts?.length !== 2) return;
+    return checkShownSlot(
+      identity,
+      scope,
+      incomingId,
+      state,
+      request.index,
+      hinglish,
+    );
+  }
+  if (replyOnly && !state.choosingHold) return;
 
   // Only the separate replacement carries holdStart. Do not renumber
   // it as the first option or substitute it for an unavailable second.
@@ -618,7 +680,12 @@ export async function draftCalendarHold(
     return;
   const index =
     recheckedIndex ?? request.index ?? (choices?.length === 1 ? 0 : undefined);
-  if (index === undefined && choices?.length === 2 && !state.choosingHold) {
+  if (
+    index === undefined &&
+    choices?.length === 2 &&
+    !state.choosingHold &&
+    !state.choosingRecheck
+  ) {
     return prompt(
       hinglish
         ? "Pehla ya doosra slot hold karna hai? Kuch book nahi kiya."
