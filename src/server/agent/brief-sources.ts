@@ -114,6 +114,14 @@ export async function briefSources(
         text: formatOpening(raw, window, request, Date.now()),
       };
     });
+    // "Tomorrow" must still refer to the day the user asked about, even
+    // when midnight falls during the final connector permission check.
+    if (Date.now() >= +endOfLocalDay(now, timeZone))
+      return [
+        request.hinglish
+          ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
+          : "The local date changed during the check. Ask again for today or tomorrow.",
+      ];
     return [result.text];
   }
   const calendar = () =>

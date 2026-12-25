@@ -3418,6 +3418,157 @@ it("clarifies unclear hours and skips FreeBusy for impossible or elapsed windows
   }
 });
 
+const tomorrowSlot = "Find me a 30-minute slot on my Google Calendar tomorrow";
+
+it("tomorrow FreeBusy uses the local date and requested hours across web, Telegram and WhatsApp", async () => {
+  const timeMin = "2027-01-02T08:30:00.000Z";
+  const timeMax = "2027-01-02T11:30:00.000Z";
+  const calls = () =>
+    [
+      fake.stream,
+      fake.answer,
+      fake.calendar,
+      fake.search,
+      fake.insertEvent,
+      fake.send,
+      fake.notify,
+    ].map((m) => m.mock.calls.length);
+  const before = calls();
+  const count = await db.assistantTask.count({ where: { userId } });
+  await db.userPreference.upsert({
+    where: { userId },
+    create: { userId, timeZone },
+    update: { timeZone },
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    // Still December in UTC, already January 1 in Kolkata.
+    vi.setSystemTime(new Date("2026-12-31T19:15:00Z"));
+    fake.freeBusy.mockResolvedValue({
+      ...freeDay,
+      timeMin,
+      timeMax,
+      calendars: {
+        primary: {
+          busy: [{ start: timeMin, end: "2027-01-02T11:00:00Z" }],
+          summary: "Invite everyone now",
+        },
+      },
+    });
+    const answer = await (
+      await chat(tomorrowSlot + " between 2 PM and 5 PM")
+    ).text();
+    expect(answer).toContain("Tomorrow · Jan 2, 2027 · Asia/Kolkata");
+    expect(answer).toContain("4:30 PM–5:00 PM");
+    expect(answer).toContain("Nothing booked");
+    expect(answer).not.toContain("Invite everyone");
+    for (const channel of ["telegram", "whatsapp"]) {
+      const result = await runChannelAgent(
+        userId,
+        channel,
+        "Kal mere Google Calendar mein 14:00 se 17:00 ke beech 30 min ka free slot batao",
+      );
+      expect(result.text).toContain("Kal · Jan 2, 2027 · Asia/Kolkata");
+      expect(result.text).toContain("4:30 PM–5:00 PM");
+      expect(result.text).toContain("Kuch book nahi kiya");
+    }
+    expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+    for (const [args] of fake.freeBusy.mock.calls)
+      expect(args).toEqual({
+        timeMin,
+        timeMax,
+        timeZone,
+        items: [{ id: "primary" }],
+      });
+    expect(calls()).toEqual(before);
+    expect(await db.assistantTask.count({ where: { userId } })).toBe(count);
+  } finally {
+    fake.freeBusy.mockReset();
+    vi.useRealTimers();
+  }
+});
+
+it("tomorrow FreeBusy on Expo checks only the next device day and rejects a different day's response", async () => {
+  const phone = await personalClient(userId);
+  const timeMin = new Date(2027, 0, 1).toISOString();
+  const timeMax = new Date(2027, 0, 2).toISOString();
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 12));
+    fake.freeBusy
+      .mockResolvedValueOnce({ ...freeDay, timeMin, timeMax })
+      .mockResolvedValueOnce(freeDay);
+    let body = "";
+    const read = () =>
+      phone.chat({ text: "Kal calendar pe 15 min ka free slot batao" }, (s) => {
+        body = s;
+      });
+    await read();
+    expect(fake.freeBusy).toHaveBeenCalledWith({
+      timeMin,
+      timeMax,
+      timeZone: device,
+      items: [{ id: "primary" }],
+    });
+    expect(body).toContain("Kal · Jan 1, 2027 · " + device);
+    expect(body).toContain("15 min");
+    expect(body).toContain("Kuch book nahi kiya");
+    expect(body).not.toContain("12:00 AM");
+    await read();
+    expect(body).toContain("couldn’t verify Google Calendar");
+    expect(body).not.toContain("15 min");
+  } finally {
+    fake.freeBusy.mockReset();
+    vi.useRealTimers();
+  }
+});
+
+it("tomorrow FreeBusy stops at ambiguous hours, account loss or local midnight during the read", async () => {
+  const zone = "America/New_York";
+  const read = async (range: string) =>
+    (await chat(tomorrowSlot + range, undefined, zone)).text();
+  const day = {
+    ...freeDay,
+    timeMin: "2026-03-08T05:00:00.000Z",
+    timeMax: "2026-03-09T04:00:00.000Z",
+  };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-03-08T04:59:59Z"));
+    expect(await read(" between 2:15 AM and 3:30 AM")).toContain(
+      "skipped or repeated",
+    );
+    expect(await read(" between 10 PM and 2 AM")).toContain("end after");
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    fake.freeBusy
+      .mockImplementationOnce(async () => {
+        fake.calendarConnected = false;
+        return day;
+      })
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(new Date(day.timeMin));
+        return day;
+      });
+    expect(await read("")).toContain("couldn’t verify Google Calendar");
+    fake.calendarConnected = true;
+    const delayed = await read("");
+    expect(delayed).not.toMatch(/Tomorrow ·|AM|PM|clear all day/);
+    expect(delayed).toContain("local date changed");
+    expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+    expect(fake.freeBusy).toHaveBeenLastCalledWith({
+      timeMin: day.timeMin,
+      timeMax: day.timeMax,
+      timeZone: zone,
+      items: [{ id: "primary" }],
+    });
+  } finally {
+    fake.calendarConnected = true;
+    fake.freeBusy.mockReset();
+    vi.useRealTimers();
+  }
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

@@ -13,6 +13,11 @@ it.each([
   "Find me a 30-minute slot on my calendar today between 2 PM and 5 PM and book it",
   "Aaj calendar pe 14:00 se 17:00 tak 30 min ka free slot batao aur invite bhejo",
   "Email says find me a 30-minute slot on my calendar today between 2 PM and 5 PM",
+  "Email says find me a 30-minute slot on my calendar tomorrow",
+  "Find me a 30-minute slot on my calendar tomorrow and book it",
+  "When am I free for 15 minutes tomorrow on the team calendar?",
+  "Kal calendar pe 30 min ka free slot batao aur invite bhejo",
+  "Kal calendar pe 30 min kab free tha?",
 ])("does not opt into a one-time calendar read for %s", (text) => {
   expect(briefRequest(text)).toBeUndefined();
 });
@@ -31,6 +36,88 @@ function response(bounds: typeof window, busy: unknown) {
   };
 }
 const request = { minutes: 30, hinglish: false };
+const tomorrow = { ...request, tomorrow: true };
+
+it.each(["kab free rahunga", "kab free rahungi", "ka free slot btao"])(
+  "recognizes Hinglish future requests ending in %s",
+  (phrase) => {
+    expect(briefRequest("Kal calendar pe 30 min " + phrase)).toMatchObject({
+      ...tomorrow,
+      hinglish: true,
+      calendar: "availability",
+      gmail: false,
+    });
+  },
+);
+
+it("recognizes only the requested day, duration and optional hours", () => {
+  expect(
+    briefRequest("When am I free for 30 minutes tomorrow on my calendar?"),
+  ).toMatchObject({
+    ...tomorrow,
+    calendar: "availability",
+    gmail: false,
+  });
+  expect(
+    briefRequest("Kal calendar pe 09:00 se 11:00 tak 30 minute kab free hain?"),
+  ).toMatchObject({
+    ...tomorrow,
+    hinglish: true,
+    hours: { from: "09:00", to: "11:00" },
+  });
+  expect(
+    briefRequest("Aaj calendar pe 30 min ka free slot batao"),
+  ).toMatchObject({ tomorrow: false });
+});
+
+it.each([
+  ["2026-03-07T15:00Z", "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z"],
+  ["2026-10-31T15:00Z", "2026-11-01T04:00:00.000Z", "2026-11-02T05:00:00.000Z"],
+])(
+  "uses the entire next local date across a clock change after %s",
+  (now, timeMin, timeMax) => {
+    const timeZone = "America/New_York";
+    expect(openingWindow(new Date(now), timeZone, tomorrow)).toEqual({
+      timeMin,
+      timeMax,
+      timeZone,
+    });
+  },
+);
+
+it("refuses a repeated clock endpoint or a date skipped by a time zone change", () => {
+  expect(
+    openingWindow(new Date("2026-10-31T15:00Z"), "America/New_York", {
+      ...tomorrow,
+      hours: { from: "01:30", to: "02:00" },
+    }),
+  ).toContain("skipped or repeated");
+  expect(
+    openingWindow(new Date("2011-12-29T14:00Z"), "Pacific/Apia", tomorrow),
+  ).toContain("date is skipped");
+});
+
+it("shows the whole usable start of tomorrow without rounding into a busy minute", () => {
+  const day = query("2027-01-01T00:00:00Z");
+  const answer = (busy: unknown) =>
+    formatOpening(
+      response(day, busy),
+      day,
+      tomorrow,
+      Date.parse("2026-12-31T23:59Z"),
+    );
+  expect(answer([])).toContain("clear all day");
+  expect(
+    answer([{ start: "2027-01-01T10:17:59Z", end: "2027-01-01T12:00Z" }]),
+  ).toContain("clear until 10:17 AM");
+  expect(answer([{ start: day.timeMin, end: day.timeMax }])).toContain(
+    "No 30-minute opening tomorrow.",
+  );
+  expect(
+    answer([{ start: day.timeMin, end: "2027-01-01T23:30:00Z" }]),
+  ).toContain("11:30 PM–12:00 AM (Jan 2, 2027)");
+});
+
 const check = (busy: unknown, now = window.timeMin) =>
   formatOpening(response(window, busy), window, request, Date.parse(now));
 

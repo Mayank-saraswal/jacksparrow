@@ -3,17 +3,17 @@
 const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
 const between = `(?: between (?<from>${clock}) and (?<to>${clock}))?$`;
 const findSlot = new RegExp(
-  String.raw`^find (?:me )?a (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar today` +
+  String.raw`^find (?:me )?a (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar (?<day>today|tomorrow)` +
     between,
 );
 const whenFree = new RegExp(
-  String.raw`^when am i free for (?<minutes>\d{1,4}) (?:minutes?|mins?) today on my (?:google )?calendar` +
+  String.raw`^when am i free for (?<minutes>\d{1,4}) (?:minutes?|mins?) (?<day>today|tomorrow) on my (?:google )?calendar` +
     between,
 );
-const aajSlot = new RegExp(
-  `^aaj (?:mere )?(?:google )?calendar (?:mein|me|pe|par) ` +
+const hindiSlot = new RegExp(
+  `^(?<day>aaj|kal) (?:mere )?(?:google )?calendar (?:mein|me|pe|par) ` +
     `(?:(?<from>${clock}) se (?<to>${clock}) (?:ke beech|tak) )?` +
-    String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu)|ka free slot (?:batao|dikhao))$`,
+    String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu|rahunga|rahungi)|ka free slot (?:ba?tao|dikhao))$`,
 );
 
 export const watchBriefPrefix = "Watch updates · ";
@@ -34,13 +34,14 @@ export function briefRequest(text: string) {
   const slot = (
     findSlot.exec(request) ??
     whenFree.exec(request) ??
-    aajSlot.exec(request)
+    hindiSlot.exec(request)
   )?.groups;
   if (slot)
     return {
       calendar: "availability",
       minutes: Number(slot.minutes),
-      hinglish: request.startsWith("aaj "),
+      hinglish: slot.day === "aaj" || slot.day === "kal",
+      tomorrow: slot.day === "tomorrow" || slot.day === "kal",
       hours:
         slot.from && slot.to ? { from: slot.from, to: slot.to } : undefined,
       gmail: false,

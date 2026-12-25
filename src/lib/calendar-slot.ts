@@ -42,7 +42,7 @@ export function clockMinutes(text: string) {
   if (hour <= 23 && /^\d\d:\d\d$/.test(text)) return hour * 60 + minutes;
 }
 
-// Reconstruct each wall time with the offsets on both sides of today.
+// Reconstruct each wall time with the offsets on both sides of the date.
 // Round-tripping rules out missing times. Two matches mean the hour repeats.
 function localClock(date: number, timeZone: string) {
   const wall = (ms: number) => {
@@ -92,19 +92,33 @@ export function checkedBusyTimes(raw: unknown, window: CalendarWindow) {
 type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
+  tomorrow?: boolean;
   hours?: { from: string; to: string };
 };
+
+// This key represents a civil date, never the instant of local midnight.
+function dateKey(at: Date, timeZone: string, days = 0) {
+  const { year, month, day } = localParts(at, timeZone);
+  return Date.UTC(year, month - 1, day + days);
+}
 
 export function openingWindow(
   now: Date,
   timeZone: string,
-  { minutes, hinglish, hours }: OpeningRequest,
+  { minutes, hinglish, tomorrow, hours }: OpeningRequest,
 ): CalendarWindow | string {
   if (minutes < 5 || minutes > 240)
     return hinglish
       ? "Kitne minute chahiye? 5 se 240 minute tak batao."
       : "How much time do you need? Choose 5 to 240 minutes.";
-  let start = Math.floor(+now / 1000) * 1000;
+  const day = tomorrow ? endOfLocalDay(now, timeZone) : now;
+  const date = dateKey(day, timeZone);
+  // A change of date line can skip a whole date. Never read the following day.
+  if (tomorrow && date !== dateKey(now, timeZone, 1))
+    return hinglish
+      ? "Time zone badalne se kal ki date skip ho rahi hai. Doosri date chuno."
+      : "That date is skipped in this time zone. Please choose another day.";
+  let start = Math.floor(+day / 1000) * 1000;
   let end: number;
   if (hours) {
     const from = clockMinutes(hours.from),
@@ -115,13 +129,9 @@ export function openingWindow(
         : "Please specify AM or PM for both times, or use 24-hour times like 14:00 and 17:00.";
     if (to <= from)
       return hinglish
-        ? "Aaj ka end time start ke baad hona chahiye."
-        : "Please choose an end after the start, both today.";
-    const today = localParts(now, timeZone);
-    const resolve = localClock(
-      Date.UTC(today.year, today.month - 1, today.day),
-      timeZone,
-    );
+        ? "Ek hi din mein end time start ke baad hona chahiye."
+        : "Please choose an end after the start on the same day.";
+    const resolve = localClock(date, timeZone);
     const lower = resolve(from),
       upper = resolve(to);
     if (lower === undefined || upper === undefined)
@@ -138,7 +148,7 @@ export function openingWindow(
       return hinglish
         ? "Is beech itna waqt nahi bacha. Thoda lamba time range batao."
         : "The remaining window is too short. Please choose a longer one.";
-  } else end = +endOfLocalDay(now, timeZone);
+  } else end = +endOfLocalDay(day, timeZone);
   return {
     timeMin: new Date(start).toISOString(),
     timeMax: new Date(end).toISOString(),
@@ -149,66 +159,77 @@ export function openingWindow(
 export function formatOpening(
   raw: unknown,
   window: CalendarWindow,
-  { minutes, hinglish, hours }: OpeningRequest,
+  { minutes, hinglish, tomorrow, hours }: OpeningRequest,
   now: number,
 ) {
   const intervals = checkedBusyTimes(raw, window);
   const timeMin = Date.parse(window.timeMin),
     timeMax = Date.parse(window.timeMax);
-  if ((!hours && now < timeMin) || now >= timeMax)
+  if ((!tomorrow && !hours && now < timeMin) || now >= timeMax)
     throw Error("Calendar window changed");
 
   // Use elapsed minutes and [start, end) intervals, even across clock changes.
   // Moving only forward handles nested, overlapping and duplicated blocks.
   const length = minutes * minute;
   let start = ceilMinute(Math.max(now, timeMin));
+  let freeUntil = timeMax;
   for (const busy of intervals.sort((a, b) => a.start - b.start)) {
-    if (start + length <= busy.start) break;
+    if (start + length <= busy.start) {
+      freeUntil = Math.min(timeMax, Math.floor(busy.start / minute) * minute);
+      break;
+    }
     start = Math.max(start, ceilMinute(busy.end));
   }
   const { timeZone } = window;
-  const heading =
-    "Primary Google Calendar · " +
-    (hinglish ? "Aaj" : "Today") +
-    " · " +
-    timeZone;
+  const displayDate = (at: number) =>
+    new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "medium" }).format(
+      at,
+    );
+  const label = tomorrow
+    ? (hinglish ? "Kal" : "Tomorrow") + " · " + displayDate(timeMin)
+    : hinglish
+      ? "Aaj"
+      : "Today";
+  const heading = `Primary Google Calendar · ${label} · ${timeZone}\n\n`;
   const end = start + length;
-  if (end > timeMax)
+  if (end > timeMax) {
+    const when = hours
+      ? "in that window"
+      : tomorrow
+        ? "tomorrow"
+        : "left today";
+    const kab = hours
+      ? "is beech nahi mila"
+      : tomorrow
+        ? "kal nahi mila"
+        : "aaj nahi bacha";
     return (
       heading +
-      "\n\n" +
       (hinglish
-        ? minutes +
-          (hours
-            ? " min ka free slot is beech nahi mila."
-            : " min ka free slot aaj nahi bacha.")
-        : "No " +
-          minutes +
-          (hours
-            ? "-minute opening in that window."
-            : "-minute opening left today."))
+        ? `${minutes} min ka free slot ${kab}.`
+        : `No ${minutes}-minute opening ${when}.`)
     );
+  }
 
   // Include the previous offset if the request falls inside a repeated hour.
   const clock = calendarClock(timeZone, timeMin - 24 * 60 * minute, timeMax);
-  const range =
-    clock.format(start) +
-    "–" +
-    clock.format(end) +
-    (!hours && end === timeMax ? (hinglish ? " (kal)" : " (tomorrow)") : "");
-  return (
-    heading +
-    "\n\n" +
-    (hinglish
-      ? "Pehla " +
-        minutes +
-        " min ka free slot · " +
-        range +
-        "\n\nKuch book nahi kiya."
-      : "First " +
-        minutes +
-        "-minute opening · " +
-        range +
-        "\n\nNothing booked.")
-  );
+  const note = hinglish ? "\n\nKuch book nahi kiya." : "\n\nNothing booked.";
+  // With no requested hours, show the full opening at the start of tomorrow
+  // instead of suggesting midnight. Only include complete free minutes.
+  if (tomorrow && !hours && start === timeMin) {
+    const until = freeUntil < timeMax ? clock.format(freeUntil) : undefined;
+    const summary = hinglish
+      ? `${until ? until + " tak" : "Poora din"} calendar free hai. ${minutes} min ka slot chun sakte ho.`
+      : `Your calendar is clear ${until ? "until " + until : "all day"}. Choose any ${minutes}-minute slot in that time.`;
+    return heading + summary + note;
+  }
+  let range = clock.format(start) + "–" + clock.format(end);
+  if (!hours && end === timeMax) {
+    const next = tomorrow ? displayDate(end) : hinglish ? "kal" : "tomorrow";
+    range += ` (${next})`;
+  }
+  const suggestion = hinglish
+    ? `Pehla ${minutes} min ka free slot · ${range}`
+    : `First ${minutes}-minute opening · ${range}`;
+  return heading + suggestion + note;
 }
