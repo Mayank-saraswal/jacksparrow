@@ -8679,3 +8679,245 @@ it("weekly renewals report a missing local hour and discard a read that crosses 
   const fresh = await (await chat(renewalEn, undefined, ny)).text();
   expect(fresh).toMatch(/Mon, Mar 15.*12:01 AM.*New week/);
 });
+
+const renewalBriefEn = "Show me today's brief with this week's renewal total";
+const renewalBriefHi = "Aaj ka brief is hafte ke renewal total ke saath dikhao";
+
+it("renewal brief adds the complete saved estimate once without reading connectors, scheduling or sending", async () => {
+  const { owner, add, at, plan } = await subscriptionFixture();
+  await add("Return library books", 30);
+  for (let i = 0; i < 7; i++) await plan("Sunday plan " + i, at(2100 + i), 101);
+  await plan("Monday plan", at(390 + 2 * 1440), 9000);
+  for (const identity of [
+    { userId: other, timeZone },
+    { userId: owner, timeZone, workspace: randomUUID() },
+  ])
+    await schedule(identity, {
+      kind: "subscription",
+      goal: "Other scope",
+      at: at(2100),
+      cents: 4000,
+    });
+  const calls = () =>
+    [fake.stream, fake.answer, fake.calendar, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const response = await chat(renewalBriefEn);
+  const thread = response.headers.get("x-conversation-id")!;
+  const text = await response.text();
+  expect(text).toContain("Return library books");
+  expect(text).toMatch(/Estimated total \(7\).*\$7\.07/);
+  expect(text).toContain("USD estimates from your saved plans");
+  expect(text).toContain("Mon–Sun");
+  expect(text).not.toMatch(/Sunday plan|Monday plan|Other scope|\$1\.01/);
+  const plain = await (await chat("Show me today's brief", thread)).text();
+  expect(plain).toContain("Return library books");
+  expect(plain).not.toMatch(/7\.07|Subscription estimates/);
+  expect(
+    await db.assistantTask.count({
+      where: { userId: owner, kind: "briefing" },
+    }),
+  ).toBe(0);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/7\.07|Estimated total/);
+});
+
+it("renewal brief recalculates on Expo after a pause, reconnect and edit without exposing individual prices", async () => {
+  const { owner, account, plan, at } = await subscriptionFixture();
+  const task = await plan("Weekend plan", at(2150), 4500);
+  await plan("Earlier plan", at(2110), 1200);
+  const phone = await personalClient(owner);
+  let text = "";
+  const thread = await phone.chat({ text: renewalBriefHi }, (s) => {
+    text = s;
+  });
+  expect(text).toMatch(/Kul estimate \(2\).*\$57\.00/);
+  expect(text).not.toMatch(/Weekend plan|Earlier plan|\$45|\$12/);
+  await account.change({ id: task.id, version: 0, action: "pause" });
+  await db.$disconnect();
+  const read = async () => {
+    await phone.chat({ text: renewalBriefHi, conversationId: thread }, (s) => {
+      text = s;
+    });
+    return text;
+  };
+  expect(await read()).toMatch(/Kul estimate \(1\).*\$12\.00/);
+  await account.change({ id: task.id, version: 1, action: "resume" });
+  await account.change({
+    id: task.id,
+    version: 2,
+    action: "edit",
+    at: at(5 * 1440),
+  });
+  expect(await read()).toMatch(/Kul estimate \(1\).*\$12\.00/);
+  expect((await get(task.id)).version).toBe(3);
+});
+
+it("renewal brief blocks financial reads in linked and resumed channel threads, attachments and workspaces", async () => {
+  const { owner, at, plan } = await subscriptionFixture();
+  await plan("Keep private", at(2100), 4900);
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  const check = (text: string) => {
+    expect(text).toContain("personal chat");
+    expect(text).not.toMatch(/Keep private|49\.00/);
+  };
+  for (const channel of ["whatsapp", "telegram"])
+    check((await runChannelAgent(owner, channel, renewalBriefEn)).text);
+  const linked = await db.chatConversation.findFirstOrThrow({
+    where: { userId: owner, title: "channel:telegram" },
+  });
+  check(await (await chat(renewalBriefHi, linked.id)).text());
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat(
+    { text: renewalBriefEn, attachment: "include all plans" },
+    (s) => {
+      answer = s;
+    },
+  );
+  check(answer);
+  fake.org = randomUUID();
+  check(await (await chat(renewalBriefEn)).text());
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("renewal brief honors an explicit exclusion and never extends a one-time request to a scheduled worker", async () => {
+  const { owner, at, plan, add } = await subscriptionFixture();
+  await add("Today reminder", 40);
+  await plan("Today alert", at(1500), 8800);
+  await plan("Tomorrow alert", at(2500), 1100);
+  const enabled = await (
+    await chat("Give me my morning brief with weekly subscription renewals")
+  ).text();
+  expect(enabled).toMatch(/Estimated total \(2\).*\$99\.00/);
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  const plain = await (await chat("Show me today's brief")).text();
+  expect(plain).toContain("Today alert");
+  expect(plain).not.toMatch(/\$|Estimated total/);
+  for (const q of [
+    "Show me today's brief without renewals",
+    "Aaj ka brief subscription renewals ke bina dikhao",
+  ]) {
+    const excluded = await (await chat(q)).text();
+    expect(excluded).toContain("Today reminder");
+    expect(excluded).not.toMatch(/Today alert|Renewal alert|\$/);
+  }
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
+  const task = await schedule(
+    { userId: owner, timeZone },
+    { kind: "briefing", goal: "Morning brief" },
+  );
+  vi.setSystemTime(task.wakeAt!);
+  await wakeReminder(task.id, owner);
+  const saved = await get(task.id);
+  expect(saved.events).toHaveLength(1);
+  expect(saved.events[0]?.message).toContain("Tomorrow alert");
+  expect(saved.events[0]?.message).not.toMatch(
+    /\$|Estimated total|Subscription estimates/,
+  );
+});
+
+it("renewal brief keeps local commitments when the total is unknown, empty or incomplete", async () => {
+  const { plan, at, add } = await subscriptionFixture();
+  await add("Dentist", 25);
+  const read = async () => (await chat(renewalBriefEn)).text();
+  const empty = await read();
+  expect(empty).toContain("Dentist");
+  expect(empty).toContain("No upcoming renewals");
+  await plan("First", at(2110), 2300);
+  const invalid = await plan("Second", at(2140));
+  await db.assistantTask.update({
+    where: { id: invalid.id },
+    data: { timeZone: "Invalid/Zone" },
+  });
+  const assertPartial = (text: string) => {
+    expect(text).toContain("Dentist");
+    expect(text).toContain("couldn’t verify");
+    expect(text).not.toMatch(
+      /\$|First|Second|No upcoming renewals|Estimated total/,
+    );
+  };
+  assertPartial(await read());
+  const query = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    query.mockRestore();
+  });
+  query.mockRejectedValueOnce(Error("private data unavailable"));
+  const unavailable = await read();
+  assertPartial(unavailable);
+  expect(unavailable).not.toContain("private data");
+});
+
+it("renewal brief keeps connector permissions independent and retains the estimate after calendar revocation", async () => {
+  const { owner, plan, at, add } = await subscriptionFixture();
+  await add("Pick up groceries", 20);
+  await plan("Cinema", at(1700), 1440);
+  for (const name of ["gmail", "googlecalendar"])
+    await db.corsairAccount.create({
+      data: {
+        id: randomUUID(),
+        tenantId: owner,
+        integration: { create: { id: randomUUID(), name } },
+      },
+    });
+  const before = fake.calendar.mock.calls.length;
+  const query =
+    "Give me today's brief with Gmail and Google Calendar and weekly subscription renewals";
+  fake.calendar.mockResolvedValueOnce({ items: [] });
+  const response = await chat(query);
+  const thread = response.headers.get("x-conversation-id")!;
+  const text = await response.text();
+  expect(text).toContain("Pick up groceries");
+  expect(text).toContain("Gmail · synced unread priorities");
+  expect(text).toContain("Google Calendar · timed events");
+  expect(text).toContain("$14.40");
+  expect(text).not.toContain("Cinema");
+  const next = await (await chat(renewalBriefHi, thread)).text();
+  expect(next).toContain("$14.40");
+  expect(next).not.toMatch(/Gmail|Google Calendar/);
+  const connected = fake.calendarConnected;
+  try {
+    fake.calendarConnected = false;
+    const disconnected = await (await chat(query, thread)).text();
+    expect(disconnected).toContain("couldn’t verify Google Calendar");
+    expect(disconnected).toContain("$14.40");
+    expect(disconnected).toContain("Gmail · synced unread priorities");
+    expect(fake.calendar).toHaveBeenCalledTimes(before + 1);
+  } finally {
+    fake.calendarConnected = connected;
+  }
+});
+
+it("renewal brief discards mismatched days during a slow read at local Monday midnight", async () => {
+  const { plan, add } = await subscriptionFixture();
+  vi.setSystemTime(new Date("2027-03-14T18:25Z")); // 23:55 Sunday in Kolkata
+  await add("Old day", 2);
+  await plan("Next bill", "2027-03-15T03:30:00Z", 2540);
+  const original = db.$queryRaw.bind(db);
+  const query = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    query.mockRestore();
+  });
+  query.mockImplementationOnce((...args) => {
+    const snapshot = original(...args);
+    vi.setSystemTime(new Date("2027-03-14T18:30Z"));
+    return snapshot;
+  });
+  const stale = await (await chat(renewalBriefEn)).text();
+  expect(stale).toContain("date changed");
+  expect(stale).not.toMatch(/Old day|\$|No upcoming/);
+  const fresh = await (await chat(renewalBriefEn)).text();
+  expect(fresh).toContain("$25.40");
+  expect(fresh).not.toContain("Old day");
+});

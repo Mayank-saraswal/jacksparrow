@@ -30,9 +30,10 @@ type Plan = {
 // wakeAt belongs to the alert, which may already point at next month.
 // A completed tracker can still have one upcoming renewal if its final
 // alert was saved in the last 24 hours. Read only the receipt timestamp.
-function plans(userId: string, now: Date) {
+function plans(userId: string, now: Date, includeLabels: boolean) {
   return db.$queryRaw<Plan[]>`
-    SELECT t.goal, t."timeZone", t."expiresAt", t.scope->>'at' AS anchor,
+    SELECT CASE WHEN ${includeLabels} THEN t.goal ELSE '' END AS goal,
+           t."timeZone", t."expiresAt", t.scope->>'at' AS anchor,
            t.scope->'cents' AS cents, e."createdAt" AS "finalAlert"
     FROM assistant_tasks t
     LEFT JOIN assistant_events e ON t.state = 'completed' AND e."taskId" = t.id
@@ -50,16 +51,21 @@ function plans(userId: string, now: Date) {
 export async function weeklyRenewals(
   { userId, timeZone }: Pick<Identity, "userId" | "timeZone">,
   hi: boolean,
+  view: "list" | "brief" = "list",
 ) {
   const requested = new Date();
   const boundary = endOfLocalDay(requested, timeZone);
   const end = endOfLocalWeek(requested, boundary, timeZone);
-  const rows = await plans(userId, requested);
+  const rows = await plans(userId, requested, view === "list");
   const now = new Date();
   const warning = hi
     ? "Saare renewals verify nahi ho paye. Subscriptions mein dekho."
     : "I couldn’t verify all renewals. Check Subscriptions.";
-  if (!rows || now >= boundary) return warning;
+  const title = hi
+    ? "Is hafte ke baaki renewals"
+    : "Remaining renewals this week";
+  const header = renewalPrefix + title + " (Mon–Sun, " + timeZone + ")\n\n";
+  if (!rows || now >= boundary) return header + warning;
 
   const items: { at: Date; goal: string; cents: number }[] = [];
   let partial = rows.length > scanLimit;
@@ -98,10 +104,6 @@ export async function weeklyRenewals(
     items.push({ at: date, goal: row.goal, cents: cents.data });
   }
 
-  const title = hi
-    ? "Is hafte ke baaki renewals"
-    : "Remaining renewals this week";
-  const header = renewalPrefix + title + " (Mon–Sun, " + timeZone + ")\n\n";
   if (!items.length)
     return (
       header +
@@ -111,6 +113,19 @@ export async function weeklyRenewals(
           ? "Is hafte koi aur saved subscription renew nahi honi hai."
           : "No upcoming renewals in your saved subscriptions this week.")
     );
+
+  const note = hi
+    ? "Ye saved plans ke USD estimates hain. Payment verify nahi hua hai."
+    : "USD estimates from your saved plans. Payments haven’t been verified.";
+  const total = partial
+    ? warning
+    : (hi ? "Kul estimate" : "Estimated total") +
+      " (" +
+      items.length +
+      ") · " +
+      usd.format(items.reduce((sum, item) => sum + item.cents, 0) / 100);
+  if (view === "brief")
+    return header + (partial ? warning : total + "\n" + note);
 
   items.sort((a, b) => +a.at - +b.at);
   const date = new Intl.DateTimeFormat("en-US", {
@@ -137,28 +152,13 @@ export async function weeklyRenewals(
         " · " +
         usd.format(item.cents / 100),
     );
-  if (partial) lines.push("\n" + warning);
-  else {
-    const total = items.reduce((sum, item) => sum + item.cents, 0);
+  lines.push("\n" + total);
+  if (!partial && items.length > displayLimit)
     lines.push(
-      "\n" +
-        (hi ? "Kul estimate" : "Estimated total") +
-        " (" +
-        items.length +
-        ") · " +
-        usd.format(total / 100),
+      hi
+        ? "Baaki renewals Subscriptions mein dekho."
+        : "See Subscriptions for the remaining renewals.",
     );
-    if (items.length > displayLimit)
-      lines.push(
-        hi
-          ? "Baaki renewals Subscriptions mein dekho."
-          : "See Subscriptions for the remaining renewals.",
-      );
-  }
-  lines.push(
-    hi
-      ? "Ye saved plans ke USD estimates hain. Payment verify nahi hua hai."
-      : "USD estimates from your saved plans. Payments haven’t been verified.",
-  );
+  lines.push(note);
   return header + lines.join("\n");
 }

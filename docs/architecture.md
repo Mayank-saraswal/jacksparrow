@@ -160,6 +160,12 @@ The [scheduled mail router](../src/server/api/routers/scheduling.ts) handles `sc
 
 The [briefing reader](../src/server/agent/briefing.ts) rechecks workspace membership, reserves space for each nonempty category, then fills six places in deadline order. It labels dates and reports overflow. The worker fingerprints the selected records, overflow status and time zone. Empty and unchanged summaries stay silent. No model, inbox or third-party call is needed. Pause, expiry and task version guards apply.
 
+### Optional renewal total
+
+The [one-time request parser](../src/lib/brief-request.ts) separates a request for weekly renewal estimates from an exclusion and from the existing recurring morning brief command. For an explicit inclusion the [turn handler](../src/server/agent/runtime.ts) requires an authenticated personal web or Expo session without an attachment. It also checks the stored thread scope and rejects linked conversations. Gmail and Calendar require their own explicit selection. No preference, task, worker input or delivery grant records this choice.
+
+Either renewal choice excludes individual subscription alerts from the [local brief](../src/server/agent/briefing.ts). Inclusion adds the [weekly estimate](../src/server/agent/renewal-agenda.ts) using the same 100-plan bound and cent arithmetic as the full forecast, with plan labels omitted from the query result. The estimate starts the response so the existing [history filter](../src/server/agent/context.ts) drops the combined snapshot from future model prompts and rolling summaries. The original answer stays in the transcript. If verification is incomplete the other sections survive without a partial amount. If the local date changes during assembly, the reader discards the response. No database migration is needed.
+
 ### Optional calendar context
 
 An explicit personal request for today’s brief with Google Calendar invokes a [read-only tool](../src/server/agent/brief-sources.ts) through the existing policy gateway. The server fixes the primary calendar, the interval from now to the next local date and a single page of up to 50 expanded events. Calendar reads check the account fingerprint before and after the provider call. A disconnect or changed binding discards the result. The ordinary and scheduled paths have no calendar grant.

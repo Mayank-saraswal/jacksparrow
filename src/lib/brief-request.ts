@@ -50,7 +50,14 @@ export function briefRequest(text: string) {
       gmail: ["with", "sath", "saath"].includes(meeting[1] ?? ""),
       calendar: "meeting",
     } as const;
+  // A bare "give me my morning brief" already enables a recurring
+  // schedule. Only accept this alternative for a one-time renewal choice.
+  const morning =
+    /^(?:(?:show|give) me (?:my )?|show my )morning brief(?:ing)? (with|without) (?:my )?(.+)$/.exec(
+      request,
+    );
   const en =
+    morning ??
     /^(?:show|give) me today['’]s brief(?:ing)?(?: (with|without) (?:my )?(.+))?$/.exec(
       request,
     );
@@ -61,13 +68,26 @@ export function briefRequest(text: string) {
   if (!en && !hi) return;
   const words = en?.[2] ?? hi?.[1];
   const sources = words ? words.split(/ (?:and|aur|&) /) : [];
+  const renewals = sources.filter((s) =>
+    /^(?:(?:this week['’]s|weekly|iss? (?:hafte|week) (?:ke|ka)) )?(?:subscription )?(?:renewals|renewal total)(?: this week)?$/.test(
+      s,
+    ),
+  );
   if (
-    sources.length > 2 ||
-    !sources.every((s) => /^(?:gmail|(?:google )?calendar)$/.test(s))
+    (morning && !renewals.length) ||
+    renewals.length > 1 ||
+    (renewals.length && /[\r\n]/.test(text.trim())) ||
+    sources.length > 2 + renewals.length ||
+    !sources.every(
+      (s) => s === renewals[0] || /^(?:gmail|(?:google )?calendar)$/.test(s),
+    )
   )
     return;
   const include = en?.[1] === "with" || Boolean(hi?.[2] && hi[2] !== "bina");
   return {
+    ...(renewals.length
+      ? { renewals: { include, hinglish: Boolean(hi) } }
+      : {}),
     gmail: include && sources.includes("gmail"),
     calendar: include && sources.some((s) => s.endsWith("calendar")),
   };

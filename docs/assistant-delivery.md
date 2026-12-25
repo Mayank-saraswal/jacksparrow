@@ -42,6 +42,7 @@ The authenticated Vercel preview for `fbe6725` returned HTTP 200 on [home](https
 | “Aaj calendar pe 15 min ka free slot batao” or “Find me a 30-minute slot on my Google Calendar today” | Find the [first opening](grok-bot-capabilities.md#personal-free-time) of 5–240 minutes on your primary Google Calendar today. Personal chat only. Nothing is booked. |
 | “Aaj ka brief calendar ke saath dikhao” or “Show me today’s brief with Google Calendar” | Personal chat only. Check the next timed events and first overlap on the primary calendar once. [Scope and tests](grok-bot-capabilities.md#calendar-overlaps-in-a-personal-brief) |
 | “Aaj ka brief dikhao” or “Show me today’s brief” | Show open reviews and today’s remaining alerts in local time. This leaves schedules unchanged. |
+| “Show me today’s brief with this week’s renewal total” or “Aaj ka brief is hafte ke renewal total ke saath dikhao” | [Add an estimated count and USD total](grok-bot-capabilities.md#optional-renewal-total-in-a-personal-brief) through Sunday to one personal web or Expo brief. “Without renewals” omits both totals and renewal alerts. |
 | “Give me a morning brief” | A daily check at 09:00 for current reviews and upcoming reminder or renewal alerts. Suppresses empty and unchanged lists. |
 | “Remember that my project is Iris” | A private editable fact available to web, linked channels, Expo and the report worker. |
 | “Research my inbox and calendar in the background” | A short acknowledgment and persistent bounded read-only report. Missing requested provider evidence blocks completion. |

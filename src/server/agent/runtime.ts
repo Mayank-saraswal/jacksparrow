@@ -39,6 +39,7 @@ import { receiptCheckCommand } from "./receipt-check";
 import { readBrief } from "./briefing";
 import { briefSources } from "./brief-sources";
 import { briefRequest } from "@/lib/brief-request";
+import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
 import { contextFor, saveAnswer } from "./context";
 import {
@@ -410,7 +411,16 @@ export async function turn(args: {
   const upcoming = nextReminderRequest(text);
   const agenda = reminderAgendaRequest(text);
   const renewals = renewalRequest(text);
-  const followUp = repeat ?? change ?? upcoming ?? agenda ?? renewals;
+  const todayBrief = briefRequest(text);
+  const estimate =
+    todayBrief && "renewals" in todayBrief ? todayBrief.renewals : undefined;
+  const followUp =
+    repeat ??
+    change ??
+    upcoming ??
+    agenda ??
+    renewals ??
+    (estimate?.include ? estimate : undefined);
   if (followUp && (!personal || attachment))
     return reply(
       followUp.hinglish
@@ -487,8 +497,7 @@ export async function turn(args: {
     const answer = await receiptCheckCommand(identity, text);
     if (answer) return reply(answer);
   }
-  const todayBrief = !attachment && briefRequest(text);
-  if (todayBrief) {
+  if (!attachment && todayBrief) {
     const now = new Date();
     if (
       todayBrief.calendar === "meeting" ||
@@ -497,12 +506,35 @@ export async function turn(args: {
       return reply(
         (await briefSources(identity, now, todayBrief)).join("\n\n"),
       );
-    const brief = await readBrief(identity, now, "today");
+    // A total replaces individual renewal alerts. A negative choice
+    // excludes both, while a plain brief keeps its usual alert list.
+    const brief = await readBrief(
+      identity,
+      now,
+      estimate ? "todayWithoutRenewals" : "today",
+    );
     if (!brief) return reply("I couldn’t verify access to that workspace.");
+    const category = estimate ? "reminders" : "alerts";
     const summary = brief.body
-      ? "Open reviews and today’s remaining alerts\n\n" + brief.body
-      : "No open reviews or remaining alerts today (" + timeZone + ").";
+      ? "Open reviews and today’s remaining " + category + "\n\n" + brief.body
+      : "No open reviews or remaining " +
+        category +
+        " today (" +
+        timeZone +
+        ").";
     const sections = await briefSources(identity, now, todayBrief);
+    if (estimate?.include) {
+      // Put the private estimate first so the existing history filter
+      // excludes this whole snapshot from future model prompts.
+      const total = await weeklyRenewals(identity, estimate.hinglish, "brief");
+      if (Date.now() >= +endOfLocalDay(now, timeZone))
+        return reply(
+          estimate.hinglish
+            ? "Din badal gaya hai. Aaj ka brief dobara maango."
+            : "The local date changed. Ask again for today’s brief.",
+        );
+      return reply([total, summary, ...sections].join("\n\n"));
+    }
     return reply([summary, ...sections].join("\n\n"));
   }
   if (

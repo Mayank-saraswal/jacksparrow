@@ -23,7 +23,7 @@ export async function readBrief(
     timeZone,
   }: Pick<Identity, "userId" | "workspace" | "timeZone">,
   now: Date,
-  mode: "today" | "scheduled",
+  mode: "today" | "todayWithoutRenewals" | "scheduled",
 ) {
   if (
     workspace &&
@@ -52,7 +52,10 @@ export async function readBrief(
     db.assistantTask.findMany({
       where: {
         ...open,
-        kind: { in: ["reminder", "subscription"] },
+        kind:
+          mode === "todayWithoutRenewals"
+            ? "reminder"
+            : { in: ["reminder", "subscription"] },
         state: "waiting_for_event",
         wakeAt: { gte: now, lt: nextMorning },
       },

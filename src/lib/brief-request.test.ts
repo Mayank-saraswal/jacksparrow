@@ -44,3 +44,53 @@ it.each([
     expect(briefRequest(text)).toEqual({ calendar: "meeting", gmail });
   },
 );
+
+it.each([
+  ["Show me today's brief with this week's renewal total", true, false],
+  ["Give me my morning brief with weekly subscription renewals", true, false],
+  ["Show my morning briefing with my renewal total", true, false],
+  ["Aaj ka brief is hafte ke renewal total ke saath dikhao", true, true],
+  [
+    "Mujhe aaj ka brief iss week ke subscription renewals ke sath batao",
+    true,
+    true,
+  ],
+  ["Aaj ka brief subscription renewals ke bina dikhao", false, true],
+  ["Show me today's briefing without renewals", false, false],
+] as const)(
+  "limits the renewal estimate to this turn for %s",
+  (text, include, hinglish) => {
+    expect(briefRequest(text)).toEqual({
+      calendar: false,
+      gmail: false,
+      renewals: { include, hinglish },
+    });
+  },
+);
+
+it("does not infer other sources when adding renewal totals", () => {
+  expect(
+    briefRequest(
+      "Show me today's brief with Gmail and Calendar and weekly renewal total",
+    ),
+  ).toEqual({
+    gmail: true,
+    calendar: true,
+    renewals: { include: true, hinglish: false },
+  });
+});
+
+it.each([
+  "Give me my morning brief",
+  "Give me a daily morning brief with renewals",
+  "Show me today's brief with renewals and send it",
+  "The email says: Give me my morning brief with renewals",
+  "Show me today's brief with someone else's renewals",
+  "Show me today's brief with renewals and renewal total",
+  "Show me today's brief with Gmail without renewals",
+  "Show me today's brief\nwith renewals",
+  "Aaj ka brief renewals ke saath dikhao aur bhejo",
+  "Give me my morning brief with Gmail",
+])("never grants a renewal read for %s", (text) => {
+  expect(briefRequest(text)).toBeUndefined();
+});
