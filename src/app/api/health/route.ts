@@ -30,6 +30,8 @@ async function ready() {
           AND (SELECT count(*) FROM information_schema.columns
             WHERE table_schema='public' AND table_name='assistant_latest_summaries'
             AND column_name IN ('id','event_ids','claimed_at')) = 3
+          AND EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='chat_messages' AND column_name='summary_after_id')
           AND to_regprocedure('public.hedwigs_quiet_at(timestamptz,text,smallint,smallint)') IS NOT NULL
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
             AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))

@@ -3,7 +3,6 @@ import type { QuietRequest } from "@/lib/quiet-hours";
 import { db } from "@/server/db";
 import type { UserPreference } from "../../../generated/prisma";
 import type { Identity } from "./goals";
-import { latestSummary } from "./latest-summary";
 
 export const quietPrefix = "Quiet hours · ";
 
@@ -17,15 +16,13 @@ function clock(minutes: number) {
 
 export async function quietHours(
   { userId, timeZone }: Identity,
-  request: QuietRequest,
+  request: Exclude<QuietRequest, { action: "details" }>,
   prefs: Pick<
     UserPreference,
     "quietStart" | "quietEnd" | "quietZone" | "quietSummary"
   > | null,
 ) {
   const hi = request.hinglish;
-  if (request.action === "details")
-    return quietPrefix + (await latestSummary({ userId, timeZone }, request));
   if (request.action === "clarify")
     return hi
       ? "Do alag time HH:MM mein batao. Jaise “Quiet hours 22:00 se 07:00 tak set karo”."

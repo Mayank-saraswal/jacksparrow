@@ -551,6 +551,7 @@ exports.Prisma.ChatConversationScalarFieldEnum = {
 };
 
 exports.Prisma.ChatMessageScalarFieldEnum = {
+  summaryAfterId: 'summaryAfterId',
   id: 'id',
   conversationId: 'conversationId',
   role: 'role',

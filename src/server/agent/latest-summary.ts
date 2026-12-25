@@ -1,15 +1,43 @@
 import "server-only";
 import { activityLabel } from "@/lib/activity-label";
-import type { QuietRequest } from "@/lib/quiet-hours";
+import { summaryMoreRequest, type QuietRequest } from "@/lib/quiet-hours";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
 
 const limit = 6;
 
+type Boundary = { afterId: string; expired: boolean };
+
+// Read before appending the incoming turn. Only the immediately preceding
+// server reply can supply a boundary. Never search back past a topic change.
+export async function summaryContinuation(
+  { userId, conversationId }: Identity,
+  text: string,
+) {
+  const request = summaryMoreRequest(text);
+  if (!request || !conversationId) return;
+  const [previous] = await db.$queryRaw<
+    { afterId: string | null; expired: boolean }[]
+  >`
+    SELECT m.summary_after_id AS "afterId",
+           m.created_at <= CURRENT_TIMESTAMP - interval '15 minutes' AS expired
+    FROM chat_messages m JOIN chat_conversations c ON c.id=m.conversation_id
+    WHERE c.id=${conversationId} AND c.user_id=${userId} AND c.workspace IS NULL
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
+  if (previous?.afterId)
+    return { request, afterId: previous.afterId, expired: previous.expired };
+}
+
 export async function latestSummary(
   { userId, timeZone }: Pick<Identity, "userId" | "timeZone">,
   { hinglish: hi, morning }: Extract<QuietRequest, { action: "details" }>,
+  previous?: Boundary,
 ) {
+  if (previous?.expired)
+    return hi
+      ? "15 minute ho gaye. Phir se “Latest quiet hours summary dikhao” likho."
+      : "This page expired after 15 minutes. Ask “Show my latest quiet hours summary” to start again.";
+  const afterId = previous?.afterId ?? null;
   // Read the receipt and current Activity state in one snapshot. Never
   // substitute another group if this one is fully read or unconfirmed.
   const rows = await db.$queryRaw<
@@ -18,6 +46,8 @@ export async function latestSummary(
       uncertain: boolean;
       remaining: number;
       entries: string[];
+      sameGroup: boolean;
+      lastId: string | null;
     }[]
   >`
     WITH members AS (
@@ -26,16 +56,25 @@ export async function latestSummary(
       JOIN assistant_events e ON e.id = ANY(r.event_ids)
       JOIN assistant_tasks t ON t.id = e."taskId" AND t.user_id = r.id
       WHERE r.id = ${userId} AND t.workspace IS NULL
+    ), boundary AS (
+      -- A summarized event belongs to only one claim. Keep the boundary even
+      -- if its Activity item has since been read or its task paused.
+      SELECT id, "createdAt" FROM members WHERE id=${afterId} AND delivery='summarized'
     ), unread AS (
       SELECT id, "createdAt" FROM members
       WHERE delivery = 'summarized' AND NOT seen AND NOT paused AND state <> 'canceled'
+        AND (${afterId}::text IS NULL OR ("createdAt", id) < (SELECT "createdAt", id FROM boundary))
+    ), page AS (
+      SELECT * FROM unread ORDER BY "createdAt" DESC, id DESC LIMIT ${limit}
     )
     SELECT r.claimed_at AS "claimedAt",
+      EXISTS(SELECT 1 FROM boundary) AS "sameGroup",
+      (SELECT id FROM page ORDER BY "createdAt", id LIMIT 1) AS "lastId",
       EXISTS(SELECT 1 FROM members WHERE delivery = 'uncertain') AS uncertain,
       (SELECT count(*)::int FROM unread) AS remaining,
       ARRAY(
-        SELECT left(e.message, 512) FROM unread u JOIN assistant_events e ON e.id = u.id
-        ORDER BY u."createdAt" DESC, u.id DESC LIMIT ${limit}
+        SELECT left(e.message, 512) FROM page u JOIN assistant_events e ON e.id = u.id
+        ORDER BY u."createdAt" DESC, u.id DESC
       ) AS entries
     FROM assistant_latest_summaries r WHERE r.id = ${userId}
   `.catch(() => null);
@@ -44,6 +83,10 @@ export async function latestSummary(
       ? "Abhi summary verify nahi ho payi. Activity dekho."
       : "I couldn’t verify the latest summary. Check Activity.";
   const latest = rows[0];
+  if (previous && !latest?.sameGroup)
+    return hi
+      ? "Summary badal gayi hai. Nayi list ke liye “Latest quiet hours summary dikhao” likho."
+      : "The summary changed. Ask “Show my latest quiet hours summary” to review the new list.";
   if (!latest)
     return hi
       ? "Abhi koi saved quiet hours summary nahi hai. Activity dekho."
@@ -76,6 +119,10 @@ export async function latestSummary(
     " (" +
     timeZone +
     ")";
+  if (previous && !latest.remaining)
+    return hi
+      ? "Is summary mein aur unread items nahi hain."
+      : "No more unread items in this summary.";
   if (!latest.remaining)
     return (
       title +
@@ -95,8 +142,14 @@ export async function latestSummary(
   if (latest.remaining > limit)
     lines.push(
       hi
-        ? "Baaki alerts Activity mein dekho."
-        : "See Activity for the remaining alerts.",
+        ? "Agle alerts ke liye 15 minute mein “Aur dikhao” likho."
+        : "Say “Show more” within 15 minutes. See Activity for all alerts.",
     );
-  return [title, status, lines.join("\n")].join("\n\n");
+  const heading = previous
+    ? (hi ? "Aage · " : "Remaining · ") + status
+    : status;
+  return {
+    text: [title, heading, lines.join("\n")].join("\n\n"),
+    afterId: latest.lastId ?? undefined,
+  };
 }

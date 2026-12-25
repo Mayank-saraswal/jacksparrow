@@ -17,6 +17,7 @@ try {
     "20261225000000_quiet_hours",
     "20261225010000_quiet_summary",
     "20261225020000_latest_summary",
+    "20261225030000_summary_continuation",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
@@ -43,6 +44,14 @@ try {
   console.log("Injected field mismatch rolled back all candidate rows");
   await dest.exec("DROP TRIGGER distort ON chat_messages");
   assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 136 });
+  assert.deepEqual(
+    (
+      await dest.query(
+        "SELECT summary_after_id FROM chat_messages WHERE id='message'",
+      )
+    ).rows,
+    [{ summary_after_id: null }],
+  );
   assert.equal(
     (await dest.query("SELECT 1 FROM assistant_latest_summaries")).rows.length,
     0,

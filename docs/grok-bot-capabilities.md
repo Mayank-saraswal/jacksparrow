@@ -126,7 +126,29 @@ In personal web or Expo chat, ask **“Show my latest quiet hours summary”** o
 
 The [copy rehearsal](../tests/verified-copy.mjs) preserved 136 synthetic rows in 39 baseline tables with the new receipt table empty. [Migration tests](../tests/vector.mjs) verified the size constraint, owner deletion cascade and rollback protection.
 
-**Limits and next evaluation.** Only claims made with the new worker have exact membership. The latest attempt replaces the previous one, including when the provider outcome is uncertain. Confirmation means the worker recorded success. Device receipt remains unverified. Previews are capped at 140 characters each. Next, test “show more” for a group with over six unread items. Bind continuation to the same owner, personal conversation and group so a newer summary or a read cannot cause silent substitutions.
+**Limits.** Only claims made with the new worker have exact membership. The latest attempt replaces the previous one, including when the provider outcome is uncertain. Confirmation means the worker recorded success. Device receipt remains unverified. Previews are capped at 140 characters each.
+
+## Continuing a quiet hours summary
+
+In the same personal web or Expo conversation, reply **“Aur dikhao”**, **“Baaki dikhao”** or **“Show more”** within 15 minutes of the preceding page. Hedwigs displays the next six eligible items at most. Each page can be followed up independently. The count on a continuation covers currently eligible items after the previous page. Opening pages leaves Activity unread.
+
+**Research and design, 25 December 2026.** Firecrawl retrieved [Grok Bot’s briefing examples](https://docs.grok.com/grok-bot/use-cases), [Prisma 6 pagination](https://www.prisma.io/docs/orm/v6/prisma-client/queries/pagination), [Google AIP-158](https://google.aip.dev/158) and PostgreSQL guidance on [unique ordering](https://www.postgresql.org/docs/current/queries-limit.html) and [row comparisons](https://www.postgresql.org/docs/current/functions-comparisons.html#ROW-WISE-COMPARISON). Removing a read item before an offset can skip the next unread item. The [reader](../src/server/agent/latest-summary.ts) compares each event’s original database timestamp and ID to the last one displayed. This preserves precision even for tied times. The 15-minute window follows the local reminder clarification convention.
+
+The assistant saves the last event ID with its reply. The [runtime](../src/server/agent/runtime.ts) accepts a whole phrase on the next turn only. A client-supplied transcript cannot provide this ID. Each summarized event belongs to one claim. The query verifies that the previous event still belongs to the current owner’s personal group before selecting the next page. A boundary item can now be read or paused. Only active, unread personal items with confirmed summary delivery appear in results. The chat history API omits the internal ID. A new group or an expired page prompts a fresh request.
+
+**Local evidence.** Three [integration cases](../tests/assistant.integration.ts) initially fell through to the model fixture. The full suite then passed 181 cases on fresh synthetic PostgreSQL, including five continuation scenarios. All 44 [quiet-hours language tests](../src/lib/quiet-hours.test.ts) passed.
+
+| Scenario | Observed result |
+|---|---|
+| Web, database reconnect, Expo and back | Fourteen alerts shared a timestamp. After 14 through 9 appeared, the owner read 14, 9 and 8. Expo showed 7 through 2. Web showed 1 and the older reminder. Asking again reported the end. Twelve items remained unread. No model or provider calls were made for the page requests. |
+| Replacement group | A new summary with an identical claim time required a fresh question. The old continuation showed neither group. |
+| Expiry | A 16-minute-old page asked the owner to start again. |
+| Access and intent | Another user received HTTP 404. A fabricated transcript, unrelated turn, linked chats, organization session and attachment did not open the next page. The conversation response excluded the cursor. |
+| Two personal conversations | Each continued independently. Pausing the task left no further results in either conversation. |
+
+The [copy rehearsal](../tests/verified-copy.mjs) preserved 136 synthetic rows across 39 baseline tables. Older messages had no cursor. The [rollback test](../tests/vector.mjs) rejected a user-authored cursor, protected an active page and retained the transcript on rollback after expiry.
+
+**Limits and next evaluation.** These are live unread results. To see an earlier item that becomes eligible again, ask for the latest summary again. The tests used mock providers and synthetic clients. Next, evaluate a request such as “Remind me about the second one in an hour.” Verify the exact displayed reminder, clarify ambiguous references and prevent duplicate reminders on retry.
 
 ## Morning briefs and local deadlines
 

@@ -13,6 +13,7 @@ for (const file of [
   "prisma/migrations/20261225000000_quiet_hours/migration.sql",
   "prisma/migrations/20261225010000_quiet_summary/migration.sql",
   "prisma/migrations/20261225020000_latest_summary/migration.sql",
+  "prisma/migrations/20261225030000_summary_continuation/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -57,6 +58,34 @@ const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
 await db.exec(
   "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",
 );
+const undoContinuation = readFileSync(
+  "prisma/rollback-summary-continuation.sql",
+  "utf8",
+);
+await db.exec(
+  "INSERT INTO chat_conversations(id,user_id,updated_at) VALUES ('page','alice',now())",
+);
+await assert.rejects(
+  db.exec(
+    "INSERT INTO chat_messages(id,conversation_id,role,content,summary_after_id) VALUES ('spoof','page','user','Show more','event')",
+  ),
+  /assistant_only_summary_cursor/,
+);
+await db.exec(
+  "INSERT INTO chat_messages(id,conversation_id,role,content,summary_after_id) VALUES ('reply','page','assistant','Saved page','event')",
+);
+await assert.rejects(db.exec(undoContinuation), /active summary continuations/);
+await db.exec("ROLLBACK");
+await db.exec(
+  "UPDATE chat_messages SET created_at=now()-interval '16 minutes' WHERE id='reply'",
+);
+await db.exec(undoContinuation);
+assert.equal(
+  (await db.query("SELECT content FROM chat_messages WHERE id='reply'")).rows[0]
+    .content,
+  "Saved page",
+);
+console.log("Summary cursor guard and rollback preserved the transcript");
 const undoLatest = readFileSync("prisma/rollback-latest-summary.sql", "utf8");
 for (const invalid of [
   "ARRAY[]::text[]",

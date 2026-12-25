@@ -96,7 +96,11 @@ export async function contextFor(identity: Identity, query: string) {
     conversation,
   };
 }
-export async function saveAnswer(identity: Identity, text: string) {
+export async function saveAnswer(
+  identity: Identity,
+  text: string,
+  summaryAfterId?: string,
+) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text) return;
   const recent = await db.chatMessage.findMany({
@@ -118,7 +122,9 @@ export async function saveAnswer(identity: Identity, text: string) {
     data: {
       updatedAt: new Date(),
       summary,
-      messages: { create: { role: "assistant", content: text } },
+      messages: {
+        create: { role: "assistant", content: text, summaryAfterId },
+      },
     },
   });
 }

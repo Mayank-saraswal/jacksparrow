@@ -13,6 +13,19 @@ const hindi = new RegExp(
   `^(?:mere )?quiet hours ${time} se ${time} tak set (?:karo|kro)$`,
 );
 
+// These short phrases are ambiguous outside the immediately preceding page.
+export function summaryMoreRequest(text: string) {
+  const q = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]$/, "")
+    .replace(/\s+/g, " ");
+  if (/^(?:show (?:me )?more|next page|show (?:me )?the rest)$/.test(q))
+    return { action: "details", morning: false, hinglish: false } as const;
+  if (/^(?:aur|baaki|baki)(?: bhi)? dikhao$/.test(q))
+    return { action: "details", morning: false, hinglish: true } as const;
+}
+
 // A complete personal request is the only input to the setting.
 // Bare hours are ambiguous. Never infer them from the current time.
 export function quietRequest(text: string): QuietRequest | undefined {

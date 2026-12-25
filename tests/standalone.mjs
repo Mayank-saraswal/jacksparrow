@@ -137,6 +137,18 @@ try {
       ),
     );
     await delay(5100);
+    const noContinuation = await fetch(origin + "/api/health", {
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(noContinuation.status, 503);
+    console.log("Readiness correctly refused missing summary continuation.");
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261225030000_summary_continuation/migration.sql",
+        "utf8",
+      ),
+    );
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
@@ -145,7 +157,7 @@ try {
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(response.headers.get("cache-control"), "no-store");
     console.log(
-      "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail, quiet hours, summary and receipt migrations.",
+      "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail, quiet hours, summary, receipt and continuation migrations.",
     );
   }
 } finally {

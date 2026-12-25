@@ -740,6 +740,7 @@ model ChatConversation {
 }
 
 model ChatMessage {
+  summaryAfterId String? @map("summary_after_id")
   id             String   @id @default(cuid())
   conversationId String   @map("conversation_id")
   role           String   // "user" | "assistant" | "system" | "data"

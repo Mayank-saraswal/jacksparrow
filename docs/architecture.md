@@ -60,6 +60,7 @@ Google Contacts requires an explicit search string in the request and returns up
 | AssistantEvent | Unique task and event key, message, unread state, delivery status and optional linked destination. Serves as the notification outbox. |
 | PendingAction | One immutable payload and account binding per review id, optional parent task, expiration, claim time and outcome |
 | ScheduledEmail, SnoozedThread, FollowUp | Existing deferred mail, snooze and reply reminder workflows. Scheduled mail binds the account and uses a nullable `lease_until` for an atomic send claim and one independent verification claim. Nullable `reviewed_at` and integer `review_version` track personal review independently. |
+| ChatMessage.summaryAfterId | Optional server-side boundary for [summary follow-ups](grok-bot-capabilities.md#continuing-a-quiet-hours-summary). Only the preceding assistant reply in the same private conversation qualifies for 15 minutes. Access and current group membership are checked anew. |
 | AssistantLatestSummary | One replaceable list of up to 500 exact event IDs and the claim time per user. Ownership follows the user foreign key. Deleting the user removes the list. [Details and tests](grok-bot-capabilities.md#latest-quiet-hours-summary-details) |
 | UserPreference, AuditLog | Notification, recall and time zone preferences plus existing append-only audit history |
 

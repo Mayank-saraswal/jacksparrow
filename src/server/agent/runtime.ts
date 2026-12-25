@@ -16,7 +16,8 @@ import {
 } from "@/server/billing/entitlements";
 import { attention } from "./attention";
 import { quietRequest } from "@/lib/quiet-hours";
-import { quietHours } from "./quiet-hours";
+import { quietHours, quietPrefix } from "./quiet-hours";
+import { latestSummary, summaryContinuation } from "./latest-summary";
 import { recapRequest } from "@/lib/reminder-recap";
 import { reminderRecap } from "./reminder-recap";
 import { attentionRequest } from "@/lib/attention-request";
@@ -360,11 +361,23 @@ export async function turn(args: {
   const conversationId = conversation.id;
   const identity = { userId, workspace, conversationId, timeZone };
   const drafts: string[] = [];
+  // Resuming an older conversation can change the effective workspace.
+  // Check both scopes and never put a private answer into a linked thread.
+  const personal =
+    channel === "web" &&
+    args.personalSession === true &&
+    !args.workspace &&
+    !workspace &&
+    !conversation.title.startsWith("channel:");
+  const next =
+    personal && existing && !attachment
+      ? await summaryContinuation(identity, text)
+      : undefined;
   const incoming = await db.chatMessage.create({
     data: { conversationId, role: "user", content: text },
   });
-  async function reply(answer: string) {
-    await saveAnswer(identity, answer);
+  async function reply(answer: string, summaryAfterId?: string) {
+    await saveAnswer(identity, answer, summaryAfterId);
     return { conversationId, drafts, response: new Response(answer) };
   }
   if (existing && !attachment) {
@@ -375,16 +388,11 @@ export async function turn(args: {
   }
   const check =
     !attachment &&
-    (attentionRequest(text) ?? recapRequest(text) ?? quietRequest(text));
+    (next?.request ??
+      attentionRequest(text) ??
+      recapRequest(text) ??
+      quietRequest(text));
   if (check) {
-    // Resuming an older conversation can change the effective workspace.
-    // Check both scopes and never put a private answer into a linked thread.
-    const personal =
-      channel === "web" &&
-      args.personalSession === true &&
-      !args.workspace &&
-      !workspace &&
-      !conversation.title.startsWith("channel:");
     if ("action" in check) {
       if (!personal)
         return reply(
@@ -392,6 +400,12 @@ export async function turn(args: {
             ? "Quiet hours ke liye Hedwigs mein personal chat kholo."
             : "Open a personal chat in Hedwigs to manage quiet hours.",
         );
+      if (check.action === "details") {
+        const page = await latestSummary(identity, check, next);
+        return typeof page === "string"
+          ? reply(quietPrefix + page)
+          : reply(quietPrefix + page.text, page.afterId);
+      }
       return reply(await quietHours(identity, check, prefs));
     }
     if ("period" in check)

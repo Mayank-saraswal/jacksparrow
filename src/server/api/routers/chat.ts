@@ -31,6 +31,7 @@ export const chatRouter = createTRPCRouter({
         },
         include: {
           messages: {
+            omit: { summaryAfterId: true },
             orderBy: { createdAt: "asc" },
           },
         },

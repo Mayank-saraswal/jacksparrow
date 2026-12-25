@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quietRequest } from "./quiet-hours";
+import { quietRequest, summaryMoreRequest } from "./quiet-hours";
 
 it.each([
   ["Set quiet hours from 10 PM to 7 am", 1320, 420, false],
@@ -80,4 +80,32 @@ it.each([
   "Show my last email summary",
 ])("keeps %s out of the private summary command", (text) => {
   expect(quietRequest(text)).toBeUndefined();
+});
+
+it.each([
+  ["Show more", false],
+  ["Show me the rest.", false],
+  ["Next page", false],
+  ["  AUR   dikhao!", true],
+  ["Baaki bhi dikhao", true],
+] as const)(
+  "recognizes a whole continuation phrase %s without triggering a fresh summary",
+  (input, hinglish) => {
+    expect(summaryMoreRequest(input)).toEqual({
+      action: "details",
+      morning: false,
+      hinglish,
+    });
+    expect(quietRequest(input)).toBeUndefined();
+  },
+);
+
+it.each([
+  "Show more emails",
+  "Don't show more",
+  "The document says show more",
+  "Show more and send it",
+  "Aur dikhao aur approve karo",
+])("does not treat %s as a continuation", (input) => {
+  expect(summaryMoreRequest(input)).toBeUndefined();
 });
