@@ -55,13 +55,38 @@ export function nextReminderRequest(text: string) {
     return { hinglish: true };
 }
 
-// "Kal" means tomorrow here. Explicitly missed reminders go to recapRequest.
-export function tomorrowReminderRequest(text: string) {
+export type ReminderAgendaRequest = {
+  day: "today" | "tomorrow";
+  hinglish: boolean;
+};
+
+// Only whole schedule questions. Explicitly missed reminders go to recapRequest.
+export function reminderAgendaRequest(
+  text: string,
+): ReminderAgendaRequest | undefined {
   const q = text
     .trim()
     .toLowerCase()
     .replace(/[?.!]$/, "")
     .replace(/[ \t]+/g, " ");
+  if (
+    /^(?:what|which) reminders (?:do i have(?: left)?|have i got(?: left)?|are (?:left|remaining|scheduled)) (?:for )?today$/.test(
+      q,
+    ) ||
+    /^(?:please )?(?:show|list)(?: me)? (?:my )?(?:(?:remaining )?reminders (?:for )?today|today['’]s (?:remaining )?reminders)$/.test(
+      q,
+    )
+  )
+    return { day: "today", hinglish: false };
+  if (
+    /^(?:aaj (?:mere )?|mere aaj |aaj ke )(?:kaun(?:[- ]kaun)? ?se |kya kya )?reminders? (?:(?:baaki |baki |bache )?(?:hai|hain|hen)|aayenge)$/.test(
+      q,
+    ) ||
+    /^(?:mere )?aaj ke (?:mere )?(?:baaki |baki |bache hue )?reminders? (?:dikhao|batao)$/.test(
+      q,
+    )
+  )
+    return { day: "today", hinglish: true };
   if (
     /^(?:what|which) reminders (?:do i have|have i got|are scheduled) (?:for )?tomorrow$/.test(
       q,
@@ -70,12 +95,12 @@ export function tomorrowReminderRequest(text: string) {
       q,
     )
   )
-    return { hinglish: false };
+    return { day: "tomorrow", hinglish: false };
   if (
     /^(?:kal (?:mere )?|mere kal |kal ke )(?:kaun(?:[- ]kaun)? ?se |kya kya )?reminders? (?:hai|hain|hen|aayenge)$/.test(
       q,
     ) ||
     /^(?:mere )?kal ke (?:mere )?reminders? (?:dikhao|batao)$/.test(q)
   )
-    return { hinglish: true };
+    return { day: "tomorrow", hinglish: true };
 }

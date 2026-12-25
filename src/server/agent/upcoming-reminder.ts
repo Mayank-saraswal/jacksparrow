@@ -4,7 +4,11 @@ import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import { nextReminder } from "@/lib/routine";
 import { activityLabel } from "@/lib/activity-label";
 import { goalInput, zone } from "@/lib/goal";
-import { reminderStatusPrefix } from "@/lib/reminder-status";
+import { recapWindow } from "@/lib/reminder-recap";
+import {
+  reminderStatusPrefix,
+  type ReminderAgendaRequest,
+} from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
 import { summaryReminderPrefix } from "./quiet-hours";
@@ -69,18 +73,24 @@ function verifiedSchedule(row: Candidate, now: number): Schedule | undefined {
 function candidates(
   userId: string,
   now: Date,
-  day?: { start: Date; end: Date },
+  day?: { start: Date; end: Date; today: boolean },
 ) {
-  // A series can have an earlier wake today. Exclude one-offs before
-  // tomorrow without letting them consume the bounded schedule scan.
-  // Include an in-flight series only to flag an incomplete projection.
+  // A claimed final attempt is still pending today. For tomorrow only
+  // an unfinished series with a remaining attempt can affect the forecast.
+  const inFlight = day?.today
+    ? Prisma.sql`attempts <= budget`
+    : Prisma.sql`attempts < budget AND scope->>'stop' = 'expiry or check limit'`;
   const range = day
     ? Prisma.sql`
-    AND (state = 'waiting_for_event' OR
-      (state IN ('running','verifying') AND scope->>'stop' = 'expiry or check limit'))
-    AND "wakeAt" < ${day.end}::timestamptz AND "expiresAt" > ${day.start}::timestamptz
+    AND ((state = 'waiting_for_event' AND attempts < budget) OR
+      (state IN ('running','verifying') AND ${inFlight}))
+    AND "wakeAt" < ${day.end}::timestamptz AND "expiresAt" > ${day.today ? now : day.start}::timestamptz
     AND ("wakeAt" >= ${day.start}::timestamptz OR scope->>'stop' = 'expiry or check limit')`
-    : Prisma.sql`AND state = 'waiting_for_event' AND "wakeAt" > ${now}::timestamptz`;
+    : Prisma.sql`AND state = 'waiting_for_event' AND attempts < budget AND "wakeAt" > ${now}::timestamptz`;
+  // Do not let a backlog of overdue checks crowd out the next alert.
+  const priority = day?.today
+    ? Prisma.sql`("wakeAt" <= ${now}::timestamptz),`
+    : Prisma.empty;
   return db.$queryRaw<Candidate[]>`
     SELECT goal, "wakeAt", "timeZone", "expiresAt", state = 'waiting_for_event' AS settled,
       budget - attempts AS remaining, scope->>'at' AS anchor,
@@ -88,10 +98,10 @@ function candidates(
     FROM assistant_tasks
     WHERE user_id = ${userId} AND workspace IS NULL AND kind = 'reminder'
       AND NOT starts_with(id, ${summaryReminderPrefix})
-      AND NOT paused AND attempts < budget
+      AND NOT paused
       AND "wakeAt" < "expiresAt" ${range}
       AND scope->>'source' = 'clock' AND scope->>'kind' = 'reminder'
-    ORDER BY "wakeAt", id LIMIT ${scanLimit + 1}`.catch(() => null);
+    ORDER BY ${priority} "wakeAt", id LIMIT ${scanLimit + 1}`.catch(() => null);
 }
 
 export async function upcomingReminder(
@@ -151,23 +161,35 @@ export async function upcomingReminder(
   return header + "\n\n" + lines.join("\n");
 }
 
-export async function tomorrowReminders(
+export async function reminderAgenda(
   { userId, timeZone }: Pick<Identity, "userId" | "timeZone">,
-  hi: boolean,
+  { day, hinglish: hi }: ReminderAgendaRequest,
 ) {
+  const today = day === "today";
   const now = new Date();
-  const start = endOfLocalDay(now, timeZone);
-  const end = endOfLocalDay(start, timeZone);
-  const rows = await candidates(userId, now, { start, end });
+  const boundary = endOfLocalDay(now, timeZone);
+  const start = today ? recapWindow("today", now, timeZone).gte : boundary;
+  const end = today ? boundary : endOfLocalDay(start, timeZone);
+  const rows = await candidates(userId, now, { start, end, today });
+  const label = today ? (hi ? "Aaj" : "Today") : hi ? "Kal" : "Tomorrow";
   const unavailable = hi
-    ? "Kal ke saare reminders verify nahi ho paye. Automations mein dekho."
-    : "I couldn’t verify all of tomorrow’s reminders. Check Automations.";
-  if (!rows || Date.now() >= +start) return unavailable;
+    ? label + " ke saare reminders verify nahi ho paye. Automations mein dekho."
+    : "I couldn’t verify all of " + day + "’s reminders. Check Automations.";
+  const asOf = Date.now();
+  if (!rows || asOf >= +boundary) return unavailable;
 
   let partial = rows.length > scanLimit;
+  let pending = false;
   const slots: { at: Date; goal: string }[] = [];
   for (const row of rows.slice(0, scanLimit)) {
-    const schedule = verifiedSchedule(row, +now);
+    if (+row.expiresAt <= asOf) continue;
+    // A due wake is neither a verified future slot nor evidence of delivery.
+    // Wait for the worker to advance its schedule before predicting repeats.
+    if (today && row.wakeAt >= start && +row.wakeAt <= asOf) {
+      pending = true;
+      continue;
+    }
+    const schedule = verifiedSchedule(row, asOf);
     if (!schedule) {
       partial = true;
       continue;
@@ -195,28 +217,29 @@ export async function tomorrowReminders(
     dateStyle: "medium",
   });
   const header =
-    reminderStatusPrefix +
-    (hi ? "Kal" : "Tomorrow") +
-    " · " +
-    date +
-    " (" +
-    timeZone +
-    ")";
-  if (!slots.length) {
+    reminderStatusPrefix + label + " · " + date + " (" + timeZone + ")";
+  if (!slots.length && !pending) {
     if (partial) return unavailable;
-    return (
-      header +
-      "\n\n" +
-      (hi
+    const empty = today
+      ? hi
+        ? "Aaj ke liye koi personal reminder baaki nahi hai."
+        : "No more personal reminders scheduled for today."
+      : hi
         ? "Kal ke liye koi personal reminder nahi hai."
-        : "No personal reminders scheduled for tomorrow.")
-    );
+        : "No personal reminders scheduled for tomorrow.";
+    return header + "\n\n" + empty;
   }
   const clock = calendarClock(timeZone, +start, +end - 1);
   const lines = slots
     .slice(0, agendaLimit)
     .map(
       (slot) => "- " + clock.format(slot.at) + " · " + activityLabel(slot.goal),
+    );
+  if (pending)
+    lines.push(
+      hi
+        ? "Reminder ka time ho gaya hai. Status abhi pending hai. Activity mein dekho."
+        : "At least one reminder is due and still pending. Check Activity for updates.",
     );
   if (partial) lines.push("\n" + unavailable);
   else if (slots.length > agendaLimit)

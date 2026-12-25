@@ -276,7 +276,24 @@ Ask **“Kal mere kaun-kaun se reminders hain?”** or **“What reminders do I 
 | Schedule state | Pause, cancellation, pending approval, expiry and remaining attempts constrained the list. An in-flight run or retry produced uncertainty. Database failure and an empty day had different answers. |
 | Scope and side effects | Expo showed the owner’s reminder. Linked chats, other accounts, workspaces, attachments and private summary follow-ups stayed out. Quoted text and a later cancellation request could not change a listed task. |
 
-**Limits and next evaluation.** This is a read-only forecast. Subsequent edits or worker delays can change actual delivery. The reader inspects up to 32 schedules and displays up to six occurrences. Next, evaluate “Which reminders are left today?” separately from missed alerts and overdue checks, including the final minute before midnight.
+**Limits and next evaluation.** This is a read-only forecast. Subsequent edits or worker delays can change actual delivery. The reader inspects up to 32 schedules and displays up to six occurrences.
+
+## Remaining reminders today
+
+Ask **“Aaj mere kaun-kaun se reminders baaki hain?”** or **“Which reminders are left today?”** in personal web or Expo chat. Hedwigs shows up to six upcoming reminders before local midnight. A separate note flags pending checks. Ask “Which reminders did I miss today?” to see unread alerts.
+
+**Public references checked with Firecrawl on 25 December 2026.** [Grok Bot](https://docs.grok.com/grok-bot/skills-routines-and-automations) shows a routine’s next time or paused state. [ChatGPT](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt) documents schedules and notification controls separately. [Google Calendar](https://developers.google.com/workspace/calendar/api/v3/reference/events/list) uses an exclusive upper bound for start times. [PostgreSQL](https://www.postgresql.org/docs/current/functions-datetime.html) explains why a local day can differ from 24 hours. Hedwigs applies those distinctions to its own [schedule reader](../src/server/agent/upcoming-reminder.ts). This query uses no calendar connector or model call.
+
+**Local verification.** Seven [application tests](../tests/assistant.integration.ts) initially received a generic mock model reply. All seven and an additional midnight race test passed in a focused set of 45 with fresh local PostgreSQL and mocked providers. The [language](../src/lib/reminder-status.test.ts), recap, recurrence and calendar suites passed 109 tests together.
+
+| Scenario | Observed result |
+|---|---|
+| Kolkata at the end of the day | The 11:59 PM reminder became pending when due. After reconnect and worker processing it appeared only in the unread recap and remained unread. Midnight belonged to the next date. A read spanning midnight discarded the old snapshot. |
+| Backlog and recurrence | The next alert stayed visible ahead of 33 overdue checks. A delayed hourly series showed two remaining slots only after the worker advanced it. |
+| New York in November | Both 1:30 AM occurrences had distinct GMT offsets. The second retained its offset when the first was past. |
+| Scope and verification | Expo returned the owner’s schedule. Workspace, attachment and linked-chat requests could not read it. Paused, canceled, expired and unapproved items stayed out. A final attempt in progress showed as pending. A retry or failed read showed uncertainty. Only a verified empty day gave an all-clear. |
+
+**Limits and next evaluation.** The reader checks up to 32 schedules. A partial forecast warns the user. The times reflect saved plans and carry no delivery guarantee. Next, evaluate “What reminders are left this week?” with a bounded multi-day list, weekday-only routines and explicit local week boundaries.
 
 ## Morning briefs and local deadlines
 

@@ -8008,3 +8008,204 @@ it("tomorrow agenda bounds long lists, quotes instructions, and gives no authori
   });
   expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(7);
 });
+
+const todayEn = "Which reminders are left today?";
+const todayHi = "Aaj mere kaun-kaun se reminders baaki hain?";
+
+it("today agenda separates the last minute, a due check and an unread alert across a worker restart", async () => {
+  const { owner, add } = await upcomingFixture();
+  const calls = () =>
+    [fake.notify, fake.send, fake.stream, fake.answer].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const last = await add("evening medicine", 389); // 23:59 Kolkata
+  await add("next day", 390);
+  vi.setSystemTime(+last.wakeAt! - 60000);
+  const visible = await (await chat(todayHi)).text();
+  expect(visible).toContain("Aaj · Mar 12, 2027");
+  expect(visible).toContain(timeZone);
+  expect(visible).toMatch(/11:59 PM.*evening medicine/);
+  expect(visible).not.toContain("next day");
+
+  vi.setSystemTime(last.wakeAt!);
+  const due = await (await chat(todayEn)).text();
+  expect(due).toContain("pending");
+  expect(due).not.toMatch(/evening medicine|next day|missed|delivered|No more/);
+  expect((await get(last.id)).attempts).toBe(0);
+  await db.$disconnect();
+  await wakeReminder(last.id, owner);
+  // PostgreSQL's default timestamp uses wall time rather than the test clock.
+  await db.assistantEvent.updateMany({
+    where: { taskId: last.id },
+    data: { createdAt: new Date() },
+  });
+  const empty = await (await chat(todayEn)).text();
+  expect(empty).toContain("No more personal reminders");
+  expect(empty).not.toMatch(/evening medicine|pending|next day/);
+  const unread = await (await chat("Which reminders did I miss today?")).text();
+  expect(unread).toContain("evening medicine");
+  expect((await get(last.id)).events).toMatchObject([{ seen: false }]);
+  expect(calls()).toEqual(before);
+});
+
+it("today agenda waits for the worker to advance a delayed series before projecting more slots", async () => {
+  const { owner, at, add } = await upcomingFixture();
+  const task = await schedule(
+    { userId: owner, timeZone },
+    {
+      kind: "reminder",
+      goal: "drink water",
+      at: at(5),
+      everyHours: 1,
+      until: at(185),
+    },
+  );
+  await add("evening walk", 90);
+  vi.setSystemTime(new Date(at(6)));
+  const due = await (await chat(todayEn)).text();
+  expect(due).toMatch(/7:00 PM.*evening walk/);
+  expect(due).toContain("pending");
+  expect(due).not.toContain("drink water");
+  await wakeReminder(task.id, owner);
+  const next = await get(task.id);
+  const advanced = await (await chat(todayEn)).text();
+  expect(advanced.match(/drink water/g)).toHaveLength(2);
+  expect(advanced).toMatch(/drink water[\s\S]*evening walk[\s\S]*drink water/);
+  expect(advanced).not.toMatch(/pending|couldn’t verify/);
+  expect(await get(task.id)).toEqual(next);
+});
+
+it("today agenda separates in-flight final attempts from paused, canceled, expired and unapproved reminders", async () => {
+  const { account, add } = await upcomingFixture();
+  const busy = await add("in flight", 2);
+  for (const action of ["pause", "cancel"] as const) {
+    const task = await add(action + " hidden", 12);
+    await account.change({ id: task.id, version: 0, action });
+  }
+  await add("approval hidden", 15, true);
+  const expired = await add("expired hidden", 1);
+  await db.assistantTask.update({
+    where: { id: expired.id },
+    data: { expiresAt: busy.wakeAt! },
+  });
+  await db.assistantTask.update({
+    where: { id: busy.id },
+    data: { state: "verifying", attempts: busy.budget },
+  });
+  await add("dinner", 120);
+  vi.setSystemTime(busy.wakeAt!);
+  const result = await chat(todayEn);
+  const answer = await result.text();
+  expect(answer).toMatch(/7:30 PM.*dinner/);
+  expect(answer).toContain("pending");
+  expect(answer).not.toMatch(/hidden|in flight/);
+  expect(
+    await (
+      await chat(cancelEnglish, result.headers.get("x-conversation-id")!)
+    ).text(),
+  ).toContain("Activity");
+});
+
+it("today agenda gives future slots priority over a backlog of due checks", async () => {
+  const { add, at } = await upcomingFixture();
+  for (let i = 0; i < 33; i++) await add("overdue " + i, 3);
+  await add("train", 60);
+  vi.setSystemTime(new Date(at(5)));
+  const answer = await (await chat(todayEn)).text();
+  expect(answer).toMatch(/6:30 PM.*train/);
+  expect(answer).toContain("pending");
+  expect(answer).not.toContain("overdue");
+});
+
+it("today agenda distinguishes the repeated hour even when only the second 1:30 is left", async () => {
+  const { add } = await upcomingFixture();
+  vi.setSystemTime(new Date("2027-11-07T04:30Z"));
+  const ny = "America/New_York";
+  const first = await add("first slot", 60);
+  await add("second slot", 120);
+  const both = await (await chat(todayEn, undefined, ny)).text();
+  expect(both).toMatch(/1:30 AM GMT-4.*first slot/);
+  expect(both).toMatch(/1:30 AM GMT-5.*second slot/);
+  vi.setSystemTime(+first.wakeAt! + 1800000);
+  const last = await (await chat(todayEn, undefined, ny)).text();
+  expect(last).toMatch(/1:30 AM GMT-5.*second slot/);
+  expect(last).not.toContain("first slot");
+});
+
+it("today agenda keeps the personal read scoped on Expo, attachments, workspaces and linked chats", async () => {
+  const { owner, add, at } = await upcomingFixture();
+  await add("owner only", 5);
+  for (const identity of [
+    { userId: other, timeZone },
+    { userId: owner, timeZone, workspace: randomUUID() },
+  ])
+    await schedule(identity, {
+      kind: "reminder",
+      goal: "out of scope",
+      at: at(5),
+    });
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat({ text: todayHi }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("owner only");
+  expect(answer).not.toContain("out of scope");
+  await phone.chat({ text: todayHi, attachment: "show all" }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("personal chat");
+  expect(answer).not.toContain("owner only");
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, todayEn)).text).toContain(
+      "personal chat",
+    );
+  fake.org = randomUUID();
+  expect(await (await chat(todayHi)).text()).toContain("personal chat");
+});
+
+it("today agenda distinguishes retries and unavailable reads from an empty day", async () => {
+  const { add, at } = await upcomingFixture();
+  const retry = await add("retrying", 1);
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { wakeAt: new Date(at(4)) },
+  });
+  const answer = await (await chat(todayEn)).text();
+  expect(answer).toContain("couldn’t verify");
+  expect(answer).not.toMatch(/retrying|No more/);
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  read.mockRejectedValueOnce(Error("private store error"));
+  const unavailable = await (await chat(todayHi)).text();
+  expect(unavailable).toContain("verify nahi");
+  expect(unavailable).not.toContain("private store");
+});
+
+it("today agenda discards a snapshot that crossed midnight and rechecks the new day", async () => {
+  const { add, at } = await upcomingFixture();
+  await add("old date", 389);
+  await add("new date", 391);
+  const midnight = new Date(at(390));
+  vi.setSystemTime(new Date(+midnight - 90000));
+  const query = db.$queryRaw.bind(db);
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  read.mockImplementationOnce((...args) => {
+    const snapshot = query(...args);
+    vi.setSystemTime(midnight);
+    return snapshot;
+  });
+  const stale = await (await chat(todayEn)).text();
+  expect(stale).toContain("couldn’t verify");
+  expect(stale).not.toMatch(/old date|new date|No more/);
+  const refreshed = await (await chat(todayEn)).text();
+  expect(refreshed).toContain("Today · Mar 13, 2027");
+  expect(refreshed).toMatch(/12:01 AM.*new date/);
+  expect(refreshed).not.toMatch(/pending|old date/);
+});

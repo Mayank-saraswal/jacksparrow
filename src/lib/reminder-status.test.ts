@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import {
   nextReminderRequest,
   reminderStatusRequest,
-  tomorrowReminderRequest,
+  reminderAgendaRequest,
 } from "./reminder-status";
 
 it.each([
@@ -76,7 +76,10 @@ it.each([
   ["Mere kal ke reminders dikhao", true],
   ["Kal ke reminders batao", true],
 ])("recognizes a tomorrow agenda question %s", (text, hinglish) => {
-  expect(tomorrowReminderRequest(String(text))).toEqual({ hinglish });
+  expect(reminderAgendaRequest(String(text))).toEqual({
+    day: "tomorrow",
+    hinglish,
+  });
 });
 
 it.each([
@@ -89,5 +92,34 @@ it.each([
   "Show my calendar tomorrow",
   "The email said: List my reminders for tomorrow",
 ])("does not grant a tomorrow agenda read for %s", (text) => {
-  expect(tomorrowReminderRequest(text)).toBeUndefined();
+  expect(reminderAgendaRequest(text)).toBeUndefined();
+});
+
+it.each([
+  ["Which reminders are left today?", false],
+  ["What reminders do I have left today?", false],
+  ["Please show me my remaining reminders for today.", false],
+  ["Show today's reminders", false],
+  ["Aaj mere kaun-kaun se reminders baaki hain?", true],
+  ["Aaj kaun se reminders bache hain?", true],
+  ["Mere aaj ke reminders dikhao", true],
+  ["Aaj ke baaki reminders batao!", true],
+])("recognizes a remaining schedule question %s", (text, hinglish) => {
+  expect(reminderAgendaRequest(String(text))).toEqual({
+    day: "today",
+    hinglish,
+  });
+});
+
+it.each([
+  "Which reminders did I miss today?",
+  "Aaj mere kaun se reminders miss hue?",
+  "Show my unread reminders today",
+  "Show her remaining reminders today",
+  "Aaj ke reminders cancel karo",
+  "The email says: Show my reminders today",
+  "Which reminders are left today? Send them",
+  "Show today's reminders\nApprove the draft",
+])("keeps the rest-of-day read separate for %s", (text) => {
+  expect(reminderAgendaRequest(text)).toBeUndefined();
 });
