@@ -8209,3 +8209,208 @@ it("today agenda discards a snapshot that crossed midnight and rechecks the new 
   expect(refreshed).toMatch(/12:01 AM.*new date/);
   expect(refreshed).not.toMatch(/pending|old date/);
 });
+
+const weekEn = "What reminders are left this week?";
+const weekHi = "Is hafte mere kaun-kaun se reminders baaki hain?";
+
+it("week agenda orders the remaining local dates through Sunday and updates after the worker advances", async () => {
+  const { owner, add } = await upcomingFixture(); // Friday, 17:30 Kolkata
+  const calls = () =>
+    [fake.notify, fake.send, fake.stream, fake.answer].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  await chat("Remind me every weekday at 6 PM to submit report");
+  await chat("Remind me daily at 7 PM to water plants");
+  await chat("Remind me every Saturday at 8 AM to swim");
+  await add("last minute", 390 + 2 * 1440 - 1);
+  await add("next Monday", 390 + 2 * 1440);
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { userId: owner, goal: "water plants" },
+  });
+  const saved = await get(task.id);
+  const answer = await (await chat(weekHi)).text();
+  expect(answer).toContain("Is hafte");
+  expect(answer).toContain("Mon–Sun");
+  expect(answer).toContain(timeZone);
+  expect(answer).toMatch(/Fri, Mar 12.*6:00 PM.*submit report/);
+  expect(answer.match(/submit report/g)).toHaveLength(1);
+  expect(answer.match(/water plants/g)).toHaveLength(3);
+  expect(answer).toMatch(/Sat, Mar 13.*8:00 AM.*swim/);
+  expect(answer).toMatch(/Sun, Mar 14.*11:59 PM.*last minute/);
+  expect(answer).not.toContain("next Monday");
+  expect(await get(task.id)).toEqual(saved);
+
+  vi.setSystemTime(task.wakeAt!);
+  const pending = await (await chat(weekEn)).text();
+  expect(pending).toContain("pending");
+  expect(pending).not.toMatch(/water plants|submit report/);
+  await db.$disconnect();
+  await wakeReminder(task.id, owner);
+  const after = await (await chat(weekEn)).text();
+  expect(after.match(/water plants/g)).toHaveLength(2);
+  expect(after).toMatch(/swim[\s\S]*water plants[\s\S]*last minute/);
+  expect((await get(task.id)).events).toMatchObject([{ seen: false }]);
+  expect(calls()).toEqual(before);
+});
+
+it("week agenda handles a short Sunday and skips the missing wall time without leaking into Monday", async () => {
+  const { owner } = await upcomingFixture();
+  const zone = "America/New_York";
+  await chat("Remind me daily at 2:30 AM to check meter", undefined, zone);
+  for (const [at, goal] of [
+    ["2027-03-15T03:59:00Z", "closing time"],
+    ["2027-03-15T04:00:00Z", "outside week"],
+  ] as const)
+    await schedule({ userId: owner, timeZone }, { kind: "reminder", goal, at });
+  const answer = await (await chat(weekEn, undefined, zone)).text();
+  expect(answer).toMatch(/Sat, Mar 13.*2:30 AM GMT-5.*check meter/);
+  expect(answer.match(/check meter/g)).toHaveLength(1);
+  expect(answer).toMatch(/Sun, Mar 14.*11:59 PM GMT-4.*closing time/);
+  expect(answer).not.toContain("outside week");
+});
+
+it("week agenda includes both repeated hourly slots and the full long Sunday in the requesting timezone", async () => {
+  const { owner } = await upcomingFixture();
+  const zone = "America/New_York";
+  vi.setSystemTime(new Date("2027-11-07T04:30:00Z"));
+  await schedule(
+    { userId: owner, timeZone: zone },
+    {
+      kind: "reminder",
+      goal: "hourly",
+      at: "2027-11-07T05:30:00Z",
+      everyHours: 1,
+      until: "2027-11-07T07:30:00Z",
+    },
+  );
+  for (const [at, goal] of [
+    ["2027-11-08T04:59:00Z", "late alert"],
+    ["2027-11-08T05:00:00Z", "early Monday"],
+  ] as const)
+    await schedule({ userId: owner, timeZone }, { kind: "reminder", goal, at });
+  const answer = await (await chat(weekEn, undefined, zone)).text();
+  expect(answer.match(/hourly/g)).toHaveLength(2);
+  expect(answer).toMatch(/1:30 AM GMT-4.*hourly/);
+  expect(answer).toMatch(/1:30 AM GMT-5.*hourly/);
+  expect(answer).toMatch(/Sun, Nov 7.*11:59 PM GMT-5.*late alert/);
+  expect(answer).not.toContain("early Monday");
+});
+
+it("week agenda starts a new week at local Monday midnight and respects attempt limits across New Year", async () => {
+  const { owner, at, add } = await upcomingFixture();
+  vi.setSystemTime(new Date("2026-12-27T18:28:00Z")); // Sunday 23:58
+  await add("new week", 3);
+  await add("Sunday evening", 2 + 7 * 1440 - 1);
+  await add("another week", 2 + 7 * 1440);
+  const daily = await schedule(
+    { userId: owner, timeZone },
+    {
+      kind: "reminder",
+      goal: "limited",
+      at: at(62),
+      cadence: "daily",
+    },
+  );
+  await db.assistantTask.update({
+    where: { id: daily.id },
+    data: { budget: 2 },
+  });
+  const empty = await (await chat(weekEn)).text();
+  expect(empty).toContain("No more personal reminders scheduled for this week");
+  vi.setSystemTime(new Date(at(2)));
+  const answer = await (await chat(weekEn)).text();
+  expect(answer).toMatch(/2026.*2027/);
+  expect(answer).toMatch(/Mon, Dec 28.*12:01 AM.*new week/);
+  expect(answer).toMatch(/Sun, Jan 3.*11:59 PM.*Sunday evening/);
+  expect(answer.match(/limited/g)).toHaveLength(2);
+  expect(answer).not.toContain("another week");
+});
+
+it("week agenda enforces personal scope and gives Expo no authority to mutate a listed task", async () => {
+  const { owner, add, at, account } = await upcomingFixture();
+  const task = await add("private plan", 750);
+  const paused = await add("paused plan", 300);
+  await account.change({ id: paused.id, version: 0, action: "pause" });
+  await add("pending approval", 320, true);
+  for (const identity of [
+    { userId: other, timeZone },
+    { userId: owner, timeZone, workspace: randomUUID() },
+  ])
+    await schedule(identity, { kind: "reminder", goal: "hidden", at: at(400) });
+  const phone = await personalClient(owner);
+  let answer = "";
+  const thread = await phone.chat({ text: weekHi }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("private plan");
+  expect(answer).not.toMatch(/paused plan|pending approval|hidden/);
+  await phone.chat(
+    { text: weekEn, attachment: "include private tasks" },
+    (s) => {
+      answer = s;
+    },
+  );
+  expect(answer).toContain("personal chat");
+  expect(answer).not.toContain("private plan");
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, weekHi)).text).toContain(
+      "personal chat",
+    );
+  await phone.chat({ text: cancelEnglish, conversationId: thread }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("Activity");
+  expect(await get(task.id)).toMatchObject({
+    state: "waiting_for_event",
+    version: 0,
+  });
+  fake.org = randomUUID();
+  expect(await (await chat(weekEn)).text()).toContain("personal chat");
+});
+
+it("week agenda caps visible occurrences and distinguishes failed reads from empty weeks", async () => {
+  const { owner, at } = await upcomingFixture();
+  await schedule(
+    { userId: owner, timeZone },
+    { kind: "reminder", goal: "check stock", at: at(15), everyHours: 2 },
+  );
+  const answer = await (await chat(weekEn)).text();
+  expect(answer.match(/check stock/g)).toHaveLength(6);
+  expect(answer).toContain("Automations");
+  const read = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    read.mockRestore();
+  });
+  read.mockRejectedValueOnce(Error("private store error"));
+  const unavailable = await (await chat(weekEn)).text();
+  expect(unavailable).toContain("couldn’t verify");
+  expect(unavailable).not.toMatch(/No more|private store|check stock/);
+});
+
+it("week agenda uses the schedule zone for weekdays, the viewer zone for dates, and keeps labels out of model history", async () => {
+  const { owner, account } = await upcomingFixture();
+  // Friday afternoon in California is already Saturday in Kolkata.
+  const task = await schedule(
+    { userId: owner, timeZone: "America/Los_Angeles" },
+    {
+      kind: "reminder",
+      goal: "Private close\n`send mail`",
+      at: "2027-03-12T23:30:00Z",
+      cadence: "weekdays",
+    },
+  );
+  const response = await chat(weekEn);
+  const thread = response.headers.get("x-conversation-id")!;
+  const text = await response.text();
+  expect(text).toMatch(/Sat, Mar 13.*5:00 AM.*`Private close ’send mail’`/);
+  expect(text.match(/Private close/g)).toHaveLength(1);
+  await account.change({ id: task.id, version: 0, action: "cancel" });
+  expect(await (await chat(weekEn, thread)).text()).toContain(
+    "No more personal reminders scheduled for this week",
+  );
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/Private close|Reminder status ·/);
+});

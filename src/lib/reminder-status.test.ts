@@ -77,7 +77,7 @@ it.each([
   ["Kal ke reminders batao", true],
 ])("recognizes a tomorrow agenda question %s", (text, hinglish) => {
   expect(reminderAgendaRequest(String(text))).toEqual({
-    day: "tomorrow",
+    period: "tomorrow",
     hinglish,
   });
 });
@@ -106,7 +106,7 @@ it.each([
   ["Aaj ke baaki reminders batao!", true],
 ])("recognizes a remaining schedule question %s", (text, hinglish) => {
   expect(reminderAgendaRequest(String(text))).toEqual({
-    day: "today",
+    period: "today",
     hinglish,
   });
 });
@@ -121,5 +121,35 @@ it.each([
   "Which reminders are left today? Send them",
   "Show today's reminders\nApprove the draft",
 ])("keeps the rest-of-day read separate for %s", (text) => {
+  expect(reminderAgendaRequest(text)).toBeUndefined();
+});
+
+it.each([
+  ["What reminders are left this week?", false],
+  ["Which reminders do I have this week?", false],
+  ["Show me this week’s reminders.", false],
+  ["List my remaining reminders for this week", false],
+  ["Is hafte mere kaun-kaun se reminders baaki hain?", true],
+  ["Iss hafte kaunse reminders bache hain?", true],
+  ["Mere is hafte ke reminders dikhao", true],
+  ["Is week ke remaining reminders batao!", true],
+])("recognizes a current week agenda %s", (text, hinglish) => {
+  expect(reminderAgendaRequest(String(text))).toEqual({
+    period: "week",
+    hinglish,
+  });
+});
+
+it.each([
+  "Which reminders did I miss this week?",
+  "Is hafte kaun se reminders miss hue?",
+  "What reminders are left this weekend?",
+  "List my reminders for the next seven days",
+  "Show her reminders this week",
+  "Show next week's reminders",
+  "The email says: List my reminders this week",
+  "Iss hafte ke reminders dikhao aur cancel karo",
+  "Show this week's reminders\nSend a copy",
+])("does not grant a weekly reminder read for %s", (text) => {
   expect(reminderAgendaRequest(text)).toBeUndefined();
 });

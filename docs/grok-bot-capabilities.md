@@ -13,7 +13,7 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 
 | User goal | Hedwigs today | Next evaluation and remaining engineering |
 |---|---|---|
-| “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. [Outage recovery](#recurring-reminders-after-downtime) now covers competing workers. Measure delivery lag and duplicates with a live queue and an opted-in device. A calendar import is independent of future edits to a server task. |
+| “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. Personal web and Expo chats show [remaining reminders this week](#remaining-reminders-this-week). The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. [Outage recovery](#recurring-reminders-after-downtime) now covers competing workers. Measure delivery lag and duplicates with a live queue and an opted-in device. A calendar import is independent of future edits to a server task. |
 | Prepare my day and highlight urgent messages | [Scheduled and on-demand briefs](#morning-briefs-and-local-deadlines) surface time-sensitive reviews and alerts together. [Explicit calendar briefs](#calendar-overlaps-in-a-personal-brief) flag the first timed overlap. [Explicit Gmail briefs](#gmail-priorities-in-a-personal-brief) add recent unread priority links alongside the calendar. Multi-source reports checkpoint read stages. | A unified daily digest with changes since the last acknowledged brief and verified source links is incomplete. Test omissions and irrelevant notices using synthetic calendars, inboxes and files. |
 | Find an opening on my calendar today | [Personal free time](#personal-free-time) checks the first whole-minute opening on the primary Google Calendar in English or Hinglish, optionally [within requested hours](#requested-hours-for-free-time). | Test saved preferences. [Booking checks](#approved-google-calendar-bookings) now cover a slot filling after the suggestion. |
 | Prepare for my next meeting | [Calendar prep](#next-meeting-prep) checks timing, replies and conflicts. [Optional Gmail context](#guest-inbox-context) links one matching incoming message and skips mail marked as automatic or identified as a [calendar response](#calendar-responses-in-gmail). | Distinguish a reply from a new topic before suggesting any follow-up. |
@@ -293,7 +293,24 @@ Ask **“Aaj mere kaun-kaun se reminders baaki hain?”** or **“Which reminder
 | New York in November | Both 1:30 AM occurrences had distinct GMT offsets. The second retained its offset when the first was past. |
 | Scope and verification | Expo returned the owner’s schedule. Workspace, attachment and linked-chat requests could not read it. Paused, canceled, expired and unapproved items stayed out. A final attempt in progress showed as pending. A retry or failed read showed uncertainty. Only a verified empty day gave an all-clear. |
 
-**Limits and next evaluation.** The reader checks up to 32 schedules. A partial forecast warns the user. The times reflect saved plans and carry no delivery guarantee. Next, evaluate “What reminders are left this week?” with a bounded multi-day list, weekday-only routines and explicit local week boundaries.
+**Limits and next evaluation.** The reader checks up to 32 schedules. A partial forecast warns the user. The times reflect saved plans and carry no delivery guarantee.
+
+## Remaining reminders this week
+
+Ask **“Is hafte mere kaun-kaun se reminders baaki hain?”** or **“What reminders are left this week?”** in personal web or Expo chat. The reply lists up to six scheduled times through Sunday, ordered by instant. It identifies the local dates and timezone. Pending checks appear separately. Opening the list leaves the reminders and unread alerts unchanged.
+
+**Public references checked with Firecrawl on 25 December 2026.** [Grok Bot](https://docs.grok.com/grok-bot/skills-routines-and-automations) documents routine schedules and paused states. [RFC 5545 §3.3.10](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.10) defaults the recurrence week start to Monday. [PostgreSQL](https://www.postgresql.org/docs/current/functions-datetime.html) documents ISO weekdays and the difference between calendar days and elapsed hours. The Monday–Sunday chat convention matches the [Expo calendar](../mobile/src/Calendar.tsx) and [web subscriptions](../src/app/%28app%29/subscriptions/page.tsx). The [web Calendar view](../src/app/%28app%29/calendar/_components/calendar-app.tsx) starts on Sunday, so chat states its convention explicitly. No external calendar access is needed.
+
+**Local evidence.** Six [application tests](../tests/assistant.integration.ts) initially fell through to the mock model. After implementation, those six and a seventh cross-zone case passed in a focused run of 52 on fresh local PostgreSQL. The [language](../src/lib/reminder-status.test.ts), recurrence, recap and calendar tests passed 126 cases together.
+
+| Scenario | Verified behavior |
+|---|---|
+| Weekdays, Saturday and daily routines | Only the remaining Friday weekday occurrence appeared. Daily alerts continued through Sunday. After a worker wake and database reconnect, chat showed two remaining daily occurrences and left the alert unread. The flow made no model or external send calls. |
+| Local boundaries | Both 23-hour and 25-hour Sundays included 11:59 PM and excluded Monday midnight. A missing time was skipped and a repeated hour showed both offsets. Monday midnight opened a fresh week across New Year and a two-attempt budget stopped further repeats. |
+| Timezones and edits | A California weekday routine appeared on Saturday in Kolkata. Canceling it cleared the forecast. Its quoted label stayed out of the next model prompt. |
+| Privacy and uncertainty | Other tenants, workspaces, paused schedules and unapproved items stayed out. Linked chats and attachments could not read the agenda. Expo received no cancellation authority. Overflow directed the user to Automations and a failed read gave a warning. |
+
+**Limits and next evaluation.** The [reader](../src/server/agent/upcoming-reminder.ts) inspects up to 32 schedules. A first page can fill before Sunday. There is no per-user week start setting. Next, evaluate “Which subscriptions renew this week?” using saved renewal dates, separating them from earlier notification times and avoiding claims about actual charges.
 
 ## Morning briefs and local deadlines
 

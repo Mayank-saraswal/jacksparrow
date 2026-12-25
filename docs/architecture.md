@@ -122,6 +122,12 @@ The same [schedule reader](../src/server/agent/upcoming-reminder.ts) uses the [r
 
 An unsettled check due today produces a pending notice without a label, even during its last allowed attempt. The reader waits for the worker to advance a delayed series before projecting later occurrences. Unverified schedules produce a warning. Only the separate recap reads unread alerts. This change needs no migration, new provider or extra worker.
 
+### Remaining reminders this week
+
+The same [personal agenda](../src/server/agent/upcoming-reminder.ts) extends the upper bound to the start of next Monday in the requesting timezone. It compares local dates and advances one local day at a time, at most seven boundaries including tomorrow. The response names the range and Mon–Sun convention. A calendar routine keeps its saved timezone when computing the next occurrence. The reader then sorts instants and renders each in the requesting timezone with its weekday and date.
+
+The single PostgreSQL snapshot, scan and display limits, time checks, read permissions and model history exclusions are shared with today’s agenda. The reader projects at most seven occurrences per series to detect overflow beyond six displayed reminders. No schema or worker change is required.
+
 ### Private summary reminders
 
 [Summary reminders](grok-bot-capabilities.md#one-time-reminders-from-a-summary) reuse the reminder worker, the existing task primary key and the server-only chat cursor. No schema migration is required. A reserved `summary-reminder-` ID prefix identifies these tasks across edits. The worker saves the event as `in_app` without a delivery link. Chat writes quote the reminder as data. Generic briefs, pending summaries and model context exclude these tasks.

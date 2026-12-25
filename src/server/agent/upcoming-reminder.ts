@@ -3,7 +3,7 @@ import { Prisma } from "../../../generated/prisma";
 import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import { nextReminder } from "@/lib/routine";
 import { activityLabel } from "@/lib/activity-label";
-import { goalInput, zone } from "@/lib/goal";
+import { goalInput, localParts, zone } from "@/lib/goal";
 import { recapWindow } from "@/lib/reminder-recap";
 import {
   reminderStatusPrefix,
@@ -73,22 +73,22 @@ function verifiedSchedule(row: Candidate, now: number): Schedule | undefined {
 function candidates(
   userId: string,
   now: Date,
-  day?: { start: Date; end: Date; today: boolean },
+  window?: { start: Date; end: Date; includesToday: boolean },
 ) {
   // A claimed final attempt is still pending today. For tomorrow only
   // an unfinished series with a remaining attempt can affect the forecast.
-  const inFlight = day?.today
+  const inFlight = window?.includesToday
     ? Prisma.sql`attempts <= budget`
     : Prisma.sql`attempts < budget AND scope->>'stop' = 'expiry or check limit'`;
-  const range = day
+  const range = window
     ? Prisma.sql`
     AND ((state = 'waiting_for_event' AND attempts < budget) OR
       (state IN ('running','verifying') AND ${inFlight}))
-    AND "wakeAt" < ${day.end}::timestamptz AND "expiresAt" > ${day.today ? now : day.start}::timestamptz
-    AND ("wakeAt" >= ${day.start}::timestamptz OR scope->>'stop' = 'expiry or check limit')`
+    AND "wakeAt" < ${window.end}::timestamptz AND "expiresAt" > ${window.includesToday ? now : window.start}::timestamptz
+    AND ("wakeAt" >= ${window.start}::timestamptz OR scope->>'stop' = 'expiry or check limit')`
     : Prisma.sql`AND state = 'waiting_for_event' AND attempts < budget AND "wakeAt" > ${now}::timestamptz`;
   // Do not let a backlog of overdue checks crowd out the next alert.
-  const priority = day?.today
+  const priority = window?.includesToday
     ? Prisma.sql`("wakeAt" <= ${now}::timestamptz),`
     : Prisma.empty;
   return db.$queryRaw<Candidate[]>`
@@ -161,20 +161,50 @@ export async function upcomingReminder(
   return header + "\n\n" + lines.join("\n");
 }
 
+// Compare local calendar dates. The next Monday can be less or more
+// than a whole number of 24-hour intervals away.
+function weekEnd(now: Date, tomorrow: Date, timeZone: string) {
+  const localDate = (instant: Date) => {
+    const { year, month, day } = localParts(instant, timeZone);
+    return new Date(Date.UTC(year, month - 1, day));
+  };
+  const monday = localDate(now);
+  monday.setUTCDate(monday.getUTCDate() + 8 - (monday.getUTCDay() || 7));
+  let end = tomorrow;
+  for (let days = 1; days < 7 && localDate(end) < monday; days++)
+    end = endOfLocalDay(end, timeZone);
+  return end;
+}
+
+const labels = {
+  today: ["Today", "Aaj"],
+  tomorrow: ["Tomorrow", "Kal"],
+  week: ["This week", "Is hafte"],
+} as const;
+
 export async function reminderAgenda(
   { userId, timeZone }: Pick<Identity, "userId" | "timeZone">,
-  { day, hinglish: hi }: ReminderAgendaRequest,
+  { period, hinglish: hi }: ReminderAgendaRequest,
 ) {
-  const today = day === "today";
+  const weekly = period === "week";
+  const includesToday = period !== "tomorrow";
   const now = new Date();
   const boundary = endOfLocalDay(now, timeZone);
-  const start = today ? recapWindow("today", now, timeZone).gte : boundary;
-  const end = today ? boundary : endOfLocalDay(start, timeZone);
-  const rows = await candidates(userId, now, { start, end, today });
-  const label = today ? (hi ? "Aaj" : "Today") : hi ? "Kal" : "Tomorrow";
+  const start = includesToday
+    ? recapWindow("today", now, timeZone).gte
+    : boundary;
+  const end = weekly
+    ? weekEnd(now, boundary, timeZone)
+    : includesToday
+      ? boundary
+      : endOfLocalDay(start, timeZone);
+  const rows = await candidates(userId, now, { start, end, includesToday });
+  const label = labels[period][hi ? 1 : 0];
   const unavailable = hi
     ? label + " ke saare reminders verify nahi ho paye. Automations mein dekho."
-    : "I couldn’t verify all of " + day + "’s reminders. Check Automations.";
+    : "I couldn’t verify all of " +
+      label.toLowerCase() +
+      "’s reminders. Check Automations.";
   const asOf = Date.now();
   if (!rows || asOf >= +boundary) return unavailable;
 
@@ -185,7 +215,7 @@ export async function reminderAgenda(
     if (+row.expiresAt <= asOf) continue;
     // A due wake is neither a verified future slot nor evidence of delivery.
     // Wait for the worker to advance its schedule before predicting repeats.
-    if (today && row.wakeAt >= start && +row.wakeAt <= asOf) {
+    if (includesToday && row.wakeAt >= start && +row.wakeAt <= asOf) {
       pending = true;
       continue;
     }
@@ -212,29 +242,41 @@ export async function reminderAgenda(
     }
   }
   slots.sort((a, b) => +a.at - +b.at);
-  const date = start.toLocaleDateString("en-US", {
+  const dates = new Intl.DateTimeFormat("en-US", {
     timeZone,
     dateStyle: "medium",
   });
+  const date = weekly
+    ? "(Mon–Sun) · " + dates.formatRange(start, new Date(+end - 1))
+    : "· " + dates.format(start);
   const header =
-    reminderStatusPrefix + label + " · " + date + " (" + timeZone + ")";
+    reminderStatusPrefix + label + " " + date + " (" + timeZone + ")";
   if (!slots.length && !pending) {
     if (partial) return unavailable;
-    const empty = today
+    const empty = includesToday
       ? hi
-        ? "Aaj ke liye koi personal reminder baaki nahi hai."
-        : "No more personal reminders scheduled for today."
+        ? label + " ke liye koi personal reminder baaki nahi hai."
+        : "No more personal reminders scheduled for " +
+          label.toLowerCase() +
+          "."
       : hi
         ? "Kal ke liye koi personal reminder nahi hai."
         : "No personal reminders scheduled for tomorrow.";
     return header + "\n\n" + empty;
   }
   const clock = calendarClock(timeZone, +start, +end - 1);
-  const lines = slots
-    .slice(0, agendaLimit)
-    .map(
-      (slot) => "- " + clock.format(slot.at) + " · " + activityLabel(slot.goal),
-    );
+  const day = weekly
+    ? new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      })
+    : null;
+  const lines = slots.slice(0, agendaLimit).map(({ at, goal }) => {
+    const prefix = day ? day.format(at) + " · " : "";
+    return "- " + prefix + clock.format(at) + " · " + activityLabel(goal);
+  });
   if (pending)
     lines.push(
       hi
