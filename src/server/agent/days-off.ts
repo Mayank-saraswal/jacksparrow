@@ -45,7 +45,7 @@ export function dayOffRequest(query: string) {
   const match = add ?? remove ?? hi ?? undo;
   if (match)
     return {
-      hinglish: !!(hi || undo),
+      hinglish: !!(hi ?? undo),
       op: remove || undo ? "remove" : "add",
       when: match[1]!,
     } as const;
