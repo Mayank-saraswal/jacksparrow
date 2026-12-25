@@ -1,6 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { cityAlertInput, jobLink, openingKey, parseJobLink } from "@/lib/goal";
+import {
+  cityAlertInput,
+  jobLink,
+  openingKey,
+  parseJobLink,
+  type CityAlert,
+} from "@/lib/goal";
 import { db } from "@/server/db";
 import { cityChoiceTag as tag, previousReply } from "./follow-up";
 import { qualifiedCity } from "./job-providers";
@@ -22,34 +28,27 @@ export function cityChoiceRequest(text: string) {
     return { index: Number(match[1] ?? match[2]) - 1, hinglish: !!match[2] };
 }
 
-// One posting per brief keeps the numbered reply unambiguous. Read only
-// evidence from a successful check that is still current and not yet due.
-async function current(userId: string, hi: boolean, id?: string) {
-  const now = new Date();
-  const [row] = await db.$queryRaw<
-    { id: string; version: number; scope: unknown }[]
-  >`
-    SELECT id, version, scope FROM assistant_tasks
-    WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
-      AND (${id ?? null}::text IS NULL OR id=${id ?? null})
-      AND NOT paused AND state='waiting_for_event'
-      AND "expiresAt" > ${now} AND "wakeAt" > ${now}
-      AND scope->>'baseline'='city:waiting'
-      AND scope->'cityChoices'->>'version'=version::text
-    ORDER BY "updatedAt" DESC, id LIMIT 1`;
-  if (!row) return;
-  const scope = z
-    .object({
-      kind: z.literal("opening"),
-      source: z.enum(["lever", "lever-eu"]),
-      board: z.string(),
-      company: z.string(),
-      jobId: z.string(),
-      watchKey: z.string(),
-      cityAlert: cityAlertInput,
-      cityChoices: z.object({ suffixes: z.array(z.string()).min(1).max(3) }),
-    })
-    .parse(row.scope);
+const watchScope = z.object({
+  kind: z.literal("opening"),
+  source: z.enum(["lever", "lever-eu"]),
+  board: z.string(),
+  company: z.string(),
+  jobId: z.string(),
+  watchKey: z.string(),
+  cityAlert: cityAlertInput,
+  cityChoices: z.object({
+    version: z.number().int(),
+    suffixes: z.array(z.string().max(80)).min(1).max(3),
+  }),
+});
+
+type Watch = { id: string; version: number; scope: unknown };
+
+function posting(row: Watch) {
+  const parsed = watchScope.safeParse(row.scope);
+  if (!parsed.success || parsed.data.cityChoices.version !== row.version)
+    return;
+  const scope = parsed.data;
   const link = jobLink(scope.board, scope.company, scope.jobId);
   if (
     !link ||
@@ -59,22 +58,46 @@ async function current(userId: string, hi: boolean, id?: string) {
     return;
   const job = parseJobLink(link);
   if (!job) return;
-  const candidates = scope.cityChoices.suffixes
-    .map((suffix) => qualifiedCity(scope.cityAlert, suffix))
-    .filter((alert) => alert !== undefined);
-  if (candidates.length !== scope.cityChoices.suffixes.length) return;
-  // Exclude active, pending and paused watches. Rebuilding the visible list
-  // on selection prevents a new number from referring to a different label.
-  const keys = candidates.map((alert) => openingKey(link, alert));
+  const candidates: { key: string; alert: CityAlert }[] = [];
+  for (const suffix of scope.cityChoices.suffixes) {
+    const alert = qualifiedCity(scope.cityAlert, suffix);
+    if (!alert) return;
+    const key = openingKey(link, alert);
+    if (candidates.some((candidate) => candidate.key === key)) return;
+    candidates.push({ key, alert });
+  }
+  return { id: row.id, version: row.version, scope, link, job, candidates };
+}
+
+// Only a fresh brief may fall back. A reply always reloads the exact
+// displayed watch, even if another posting now ranks above it.
+async function current(userId: string, hi: boolean, id?: string) {
+  const now = new Date();
+  const rows = await db.$queryRaw<Watch[]>`
+    SELECT id, version, scope FROM assistant_tasks
+    WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
+      AND (${id ?? null}::text IS NULL OR id=${id ?? null})
+      AND NOT paused AND state='waiting_for_event'
+      AND "expiresAt" > ${now} AND "wakeAt" > ${now}
+      AND scope->>'baseline'='city:waiting'
+      AND scope->'cityChoices'->>'version'=version::text
+    ORDER BY "updatedAt" DESC, id LIMIT 6`;
+  const postings = rows.map(posting).filter((p) => p !== undefined);
+  if (!postings.length) return;
+  // Exclude pending, paused and active watches in one read for up to 18 keys.
+  const keys = postings.flatMap((p) => p.candidates.map((c) => c.key));
   const existing = await db.$queryRaw<{ key: string }[]>`
     SELECT DISTINCT scope->>'watchKey' AS key FROM assistant_tasks
     WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
       AND state NOT IN ('completed','failed','canceled') AND "expiresAt" > ${now}
       AND scope->>'watchKey'=ANY(${keys}::text[])`;
-  const alerts = candidates.filter(
-    (_, i) => !existing.some((row) => row.key === keys[i]),
-  );
-  if (!alerts.length) return;
+  const saved = new Set(existing.map((item) => item.key));
+  const row = postings.find((p) => p.candidates.some((c) => !saved.has(c.key)));
+  if (!row) return;
+  const { scope, job, link } = row;
+  const alerts = row.candidates
+    .filter((c) => !saved.has(c.key))
+    .map((c) => c.alert);
   const listed = scope.cityAlert.mode === "listed";
   const source = "[" + job.company + " · Lever](" + link + ")";
   const text = [

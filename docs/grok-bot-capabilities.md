@@ -433,7 +433,18 @@ If a watch for Portland has never matched, ask “Show me today's brief with job
 * Expo kept the EU board and removal condition in Hinglish. An initial absence stayed silent. A verified presence followed by absence fired once.
 * A different owner, Telegram, a new thread, an intervening reply, timeout, a later poll and a paused source could not create a watch from the list. An unrelated follow-up kept the options out of the model prompt.
 
-**Next evaluation.** The brief considers one latest eligible posting and up to three sorted labels before excluding saved watches. An exhausted list can hide choices on older postings. Test a bounded fallback to the next posting without changing what a previously displayed number selects.
+#### When the newest watch has no useful choices
+
+A personal job brief now checks up to six recent eligible watches. If the latest posting has only saved locations or invalid evidence, the brief can offer the next posting with an unsaved option. It still shows just one source link and one numbered list. Only a new brief can switch postings. A reply uses the list the user saw, even if another job has since moved to the top. If the numbers on that list have changed, the user must request a fresh brief.
+
+**Sources checked via Firecrawl on 25 December 2026.** [Grok Bot's morning briefing](https://docs.grok.com/grok-bot/use-cases) calls out items needing attention. [Lever](https://github.com/lever/postings-api) includes the primary location in the full list. [PostgreSQL](https://www.postgresql.org/docs/current/queries-limit.html) recommends a unique order for limited queries. Hedwigs orders checks by update time, breaking ties by task ID. Six watches and up to three labels each are local limits. The [brief reader](../src/server/agent/city-choices.ts) checks up to 18 keys in one additional database query regardless of how many candidates it skips.
+
+**Regression evidence.** Both new [integration tests](../tests/assistant.integration.ts) failed on the previous implementation. After the fix, 29 focused tests passed against fresh loopback PostgreSQL with mocked providers.
+
+* Two postings on Lever global and EU shared a city. After the EU option was saved, Expo displayed the global posting. A stale reply to the EU list created nothing. After the EU option became available again and the database reconnected, “Job location 1 track karo” proposed just the displayed global alert for review. The original stayed unchanged. Briefing and selection added zero provider reads, model calls, sends or notifications.
+* Six damaged records kept a seventh watch outside the window. Pausing one brought the valid watch into view. Invalid, duplicate and instruction-like labels stayed hidden. Saving the first option in a separate chat renumbered the next brief. The old number could not silently choose the second location.
+
+**Next evaluation.** The six-watch limit can still leave older choices unseen. Test an explicit request for another posting that stays within a single user's recent results and cannot reuse a number from an earlier list.
 
 ## Morning briefs and local deadlines
 
