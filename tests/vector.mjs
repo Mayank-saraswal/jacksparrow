@@ -12,6 +12,7 @@ for (const file of [
   "prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql",
   "prisma/migrations/20261225000000_quiet_hours/migration.sql",
   "prisma/migrations/20261225010000_quiet_summary/migration.sql",
+  "prisma/migrations/20261225020000_latest_summary/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -55,6 +56,30 @@ console.log("pgvector cosine order and tenant/account isolation passed");
 const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
 await db.exec(
   "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",
+);
+const undoLatest = readFileSync("prisma/rollback-latest-summary.sql", "utf8");
+for (const invalid of [
+  "ARRAY[]::text[]",
+  "ARRAY[NULL]::text[]",
+  "array_fill('id'::text, ARRAY[501])",
+])
+  await assert.rejects(
+    db.exec(
+      "INSERT INTO assistant_latest_summaries VALUES ('alice',now()," +
+        invalid +
+        ")",
+    ),
+    /bounded_summary_members/,
+  );
+await db.exec(
+  "INSERT INTO users(id,updated_at) VALUES('temporary',now()); INSERT INTO assistant_latest_summaries VALUES ('temporary',now(),ARRAY['example'])",
+);
+await assert.rejects(db.exec(undoLatest), /Preserve latest summary receipts/);
+await db.exec("ROLLBACK");
+await db.exec("DELETE FROM users WHERE id='temporary'");
+await db.exec(undoLatest);
+console.log(
+  "Summary receipt bounds, rollback guard and owner deletion cascade passed",
 );
 const undoQuiet = readFileSync("prisma/rollback-quiet-hours.sql", "utf8");
 await assert.rejects(

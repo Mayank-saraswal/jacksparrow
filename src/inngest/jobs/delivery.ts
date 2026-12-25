@@ -15,8 +15,8 @@ const inactive = Prisma.sql`(
   OR e.delivery_link_id IS DISTINCT FROM l.id
   OR (e.delivery = 'summary_queued' AND p.quiet_summary IS NULL)
 )`;
-const eligible = () => Prisma.sql`(
-  ${inactive} OR public.hedwigs_quiet_at(${new Date()}::timestamptz, p.quiet_zone, p.quiet_start, p.quiet_end) IS NOT TRUE
+const eligible = (at = new Date()) => Prisma.sql`(
+  ${inactive} OR public.hedwigs_quiet_at(${at}::timestamptz, p.quiet_zone, p.quiet_start, p.quiet_end) IS NOT TRUE
 )`;
 
 export async function dueNotifications() {
@@ -58,6 +58,9 @@ function summaryText(total: number, reminders: number, hi: boolean) {
 // Claim in a stable order. An overlapping wake must still own its anchor in
 // the locked batch. Do not skip locked rows and split a single notification.
 async function deliverSummary(id: string, userId: string) {
+  // Save only the exact group this claim will attempt. A lost provider reply
+  // must not make a previous, unrelated summary look like the latest one.
+  const claimedAt = new Date();
   const batch = await db.$queryRaw<
     {
       id: string;
@@ -73,15 +76,23 @@ async function deliverSummary(id: string, userId: string) {
         p.quiet_summary AS language, t.kind = 'reminder' AS reminder
       FROM assistant_events e, ${source}
       WHERE e."taskId" = t.id AND t.user_id = ${userId}
-        AND e.delivery = 'summary_queued' AND ${eligible()}
+        AND e.delivery = 'summary_queued' AND ${eligible(claimedAt)}
       ORDER BY e."createdAt", e.id LIMIT 500 FOR UPDATE OF e
+    ), claimed AS (
+      UPDATE assistant_events e
+      SET delivery = CASE WHEN b.discard THEN 'skipped' ELSE 'uncertain' END
+      FROM batch b
+      WHERE e.id = b.id AND e.delivery = 'summary_queued'
+        AND EXISTS (SELECT 1 FROM batch WHERE id = ${id})
+      RETURNING e.id, e.delivery, b.channel, b.chat, b.language, b.reminder
+    ), receipt AS (
+      INSERT INTO assistant_latest_summaries (id, claimed_at, event_ids)
+      SELECT ${userId}, ${claimedAt}::timestamptz, array_agg(id ORDER BY id)
+      FROM claimed WHERE delivery = 'uncertain' HAVING count(*) > 0
+      ON CONFLICT (id) DO UPDATE SET
+        claimed_at = excluded.claimed_at, event_ids = excluded.event_ids
     )
-    UPDATE assistant_events e
-    SET delivery = CASE WHEN b.discard THEN 'skipped' ELSE 'uncertain' END
-    FROM batch b
-    WHERE e.id = b.id AND e.delivery = 'summary_queued'
-      AND EXISTS (SELECT 1 FROM batch WHERE id = ${id})
-    RETURNING e.id, e.delivery, b.channel, b.chat, b.language, b.reminder`;
+    SELECT * FROM claimed`;
   const active = batch.filter((row) => row.delivery === "uncertain");
   const first = active[0];
   if (!first?.chat || !first.channel || !first.language) return "skipped";

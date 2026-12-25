@@ -106,7 +106,27 @@ New linked alerts created during the quiet window go into a count-only summary. 
 
 The [migration rehearsal](../tests/verified-copy.mjs) preserved 136 synthetic rows across 39 tables and left the new preference unset. [Rollback tests](../tests/vector.mjs) protected active settings and pending summaries while preserving historical outcomes.
 
-**Limits and next evaluation.** One owner can release up to 500 queued rows per clock pass. Late workers can group several windows together. The claim is the cutoff for edits and reads. Device receipt and comparative model quality remain unmeasured. Next, test an explicit personal chat request to review the items from the latest summary, including a partial read and a second batch. Keep exact item membership and refuse to reconstruct it from approximate timestamps.
+**Limits.** One owner can release up to 500 queued rows per clock pass. Late workers can group several windows together. The claim is the cutoff for edits and reads. Device receipt and comparative model quality remain unmeasured.
+
+## Latest quiet hours summary details
+
+In personal web or Expo chat, ask **“Show my latest quiet hours summary”** or **“Latest quiet hours summary dikhao”**. The reply gives the local time of the delivery attempt, the current unread personal count and up to six short previews, newest first. “Subah wali summary ki details dikhao” checks the latest group only if its local time was before noon. For a later group, the assistant suggests the general question. Reading a reply leaves Activity unread.
+
+**Research and design, 25 December 2026.** Firecrawl retrieved [Apple’s grouped notification guidance](https://support.apple.com/guide/iphone/view-and-respond-to-notifications-iph6534c01bc/ios) and [Grok Bot briefing examples](https://docs.grok.com/grok-bot/use-cases). They motivated a way to inspect a compact alert. The [delivery worker](../src/inngest/jobs/delivery.ts) uses PostgreSQL [data-modifying WITH and RETURNING](https://www.postgresql.org/docs/current/queries-with.html), [array aggregation](https://www.postgresql.org/docs/current/functions-aggregate.html) and [ON CONFLICT](https://www.postgresql.org/docs/current/sql-insert.html) to replace a single owner’s list of IDs in the claim statement. Time alone cannot identify a group when two sends share a timestamp. This choice stores at most 500 IDs per owner with no message bodies in the receipt. The answer remains in the personal conversation, excluded from subsequent model context.
+
+**Local evidence.** Before implementation three [integration cases](../tests/assistant.integration.ts) fell through to the model fixture. The full suite then passed 176 tests with synthetic data, including five new detail scenarios. All 34 [quiet-hours language cases](../src/lib/quiet-hours.test.ts) passed. The [reader](../src/server/agent/latest-summary.ts) uses one owner-scoped query without a model call.
+
+| Application scenario | Observed result |
+|---|---|
+| Reconnect, web, then Expo | Two items survived reconnect. Marking one read left just the other on Expo. The answer did not reappear in a later model prompt. |
+| Two WhatsApp counts with identical timestamps | The second group replaced the first. Reading all its items left an empty result. A later timeout reported uncertainty. Neither result substituted older items. |
+| Scope and history | Linked chats and an organization session could not open the details. A second owner with only a legacy summarized event received no saved group. |
+| Changing eligibility | A pause, cancellation and workspace-only notice were excluded. An all-read wake preserved the last real group. Untrusted text stayed quoted and triggered no writes. |
+| Nine items, timezone, database failure and attachment | Six previews and the full remaining count appeared. An evening group was excluded from the morning command. An unavailable query was reported. An attachment could not trigger a receipt lookup. |
+
+The [copy rehearsal](../tests/verified-copy.mjs) preserved 136 synthetic rows in 39 baseline tables with the new receipt table empty. [Migration tests](../tests/vector.mjs) verified the size constraint, owner deletion cascade and rollback protection.
+
+**Limits and next evaluation.** Only claims made with the new worker have exact membership. The latest attempt replaces the previous one, including when the provider outcome is uncertain. Confirmation means the worker recorded success. Device receipt remains unverified. Previews are capped at 140 characters each. Next, test “show more” for a group with over six unread items. Bind continuation to the same owner, personal conversation and group so a newer summary or a read cannot cause silent substitutions.
 
 ## Morning briefs and local deadlines
 

@@ -60,9 +60,10 @@ Google Contacts requires an explicit search string in the request and returns up
 | AssistantEvent | Unique task and event key, message, unread state, delivery status and optional linked destination. Serves as the notification outbox. |
 | PendingAction | One immutable payload and account binding per review id, optional parent task, expiration, claim time and outcome |
 | ScheduledEmail, SnoozedThread, FollowUp | Existing deferred mail, snooze and reply reminder workflows. Scheduled mail binds the account and uses a nullable `lease_until` for an atomic send claim and one independent verification claim. Nullable `reviewed_at` and integer `review_version` track personal review independently. |
+| AssistantLatestSummary | One replaceable list of up to 500 exact event IDs and the claim time per user. Ownership follows the user foreign key. Deleting the user removes the list. [Details and tests](grok-bot-capabilities.md#latest-quiet-hours-summary-details) |
 | UserPreference, AuditLog | Notification, recall and time zone preferences plus existing append-only audit history |
 
-The canonical schema is [schema.prisma](../prisma/schema.prisma). The two additive SQL migrations add the assistant, repair missing chat tables, install live triggers, freeze reviewed fields and add notification delivery. Indexes cover state and wake, expiry, owner and update, and delivery and creation. Prisma handles row ownership in application code. Do not issue database credentials to clients.
+The canonical schema is [schema.prisma](../prisma/schema.prisma). The additive migrations add the assistant, repair missing chat tables, install live triggers, freeze reviewed fields and add notification delivery and summary receipts. Indexes cover state and wake, expiry, owner and update, and delivery and creation. Prisma handles row ownership in application code. Do not issue database credentials to clients.
 
 ## Entry and clarification
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { activityLabel } from "@/lib/activity-label";
 import { db } from "@/server/db";
 import { recapWindow, type RecapRequest } from "@/lib/reminder-recap";
 import type { Identity } from "./goals";
@@ -11,22 +12,6 @@ const periodNames = {
   yesterday: ["Yesterday", "Kal"],
   recent: ["Last 24 hours", "Pichhle 24 ghante"],
 };
-
-// Show the original Activity text even if a recurring task was renamed.
-// Keep the label on a single line and inert in the Markdown chat renderer.
-function label(message: string) {
-  const chars = Array.from(
-    message
-      .slice(marker.length)
-      .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
-      .replace(/\x60/g, "’")
-      .replace(/\s+/g, " ")
-      .trim(),
-  );
-  return (
-    "`" + chars.slice(0, 140).join("") + (chars.length > 140 ? "…" : "") + "`"
-  );
-}
 
 export async function reminderRecap(
   { userId, timeZone }: Identity,
@@ -105,7 +90,13 @@ export async function reminderRecap(
   });
   const lines = events
     .slice(0, limit)
-    .map((e) => "- " + stamp.format(e.createdAt) + " · " + label(e.message));
+    .map(
+      (e) =>
+        "- " +
+        stamp.format(e.createdAt) +
+        " · " +
+        activityLabel(e.message.slice(marker.length)),
+    );
   if (events.length > limit)
     lines.push(
       hinglish

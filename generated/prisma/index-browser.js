@@ -589,6 +589,12 @@ exports.Prisma.AssistantRunScalarFieldEnum = {
   endedAt: 'endedAt'
 };
 
+exports.Prisma.AssistantLatestSummaryScalarFieldEnum = {
+  id: 'id',
+  claimedAt: 'claimedAt',
+  eventIds: 'eventIds'
+};
+
 exports.Prisma.AssistantEventScalarFieldEnum = {
   deliveryLinkId: 'deliveryLinkId',
   delivery: 'delivery',
@@ -688,6 +694,7 @@ exports.Prisma.ModelName = {
   ChatMessage: 'ChatMessage',
   AssistantTask: 'AssistantTask',
   AssistantRun: 'AssistantRun',
+  AssistantLatestSummary: 'AssistantLatestSummary',
   AssistantEvent: 'AssistantEvent',
   AssistantMemory: 'AssistantMemory'
 };

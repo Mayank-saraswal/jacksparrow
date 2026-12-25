@@ -4,6 +4,7 @@ export type QuietRequest = { hinglish: boolean } & (
   | { action: "show" | "off" | "clarify" }
   | { action: "set"; start: number; end: number }
   | { action: "summary"; enabled: boolean }
+  | { action: "details"; morning: boolean }
 );
 
 const time = String.raw`(\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?)`;
@@ -20,6 +21,22 @@ export function quietRequest(text: string): QuietRequest | undefined {
     .toLowerCase()
     .replace(/[.!?]$/, "")
     .replace(/\s+/g, " ");
+  if (
+    /^(?:show (?:me )?(?:(?:the )?details (?:of|from) )?|what (?:was|is) in |what['’]s in )(?:my |the )?(?:latest|last) quiet[- ]hours summary$/.test(
+      q,
+    )
+  )
+    return { action: "details", morning: false, hinglish: false };
+  if (
+    /^(?:meri )?(?:(?:latest|last) )?quiet hours summary (?:ki details )?(?:dikhao|batao)$/.test(
+      q,
+    )
+  )
+    return { action: "details", morning: false, hinglish: true };
+  if (
+    /^subah wali (?:quiet hours )?summary ki details (?:dikhao|batao)$/.test(q)
+  )
+    return { action: "details", morning: true, hinglish: true };
   const summary =
     /^(turn on|enable|turn off|disable) (?:my )?quiet hours summary$/.exec(q);
   if (summary)

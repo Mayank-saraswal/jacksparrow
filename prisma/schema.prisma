@@ -105,6 +105,7 @@ model User {
   meetingSummaries MeetingSummary[]
   chatConversations ChatConversation[]
   tasks AssistantTask[]
+  latestSummary AssistantLatestSummary?
   memories AssistantMemory[]
 
   @@map("users")
@@ -801,6 +802,14 @@ model AssistantRun {
   endedAt DateTime? @db.Timestamptz
   @@unique([taskId,attempt])
   @@map("assistant_runs")
+}
+
+model AssistantLatestSummary {
+  id        String   @id
+  user      User     @relation(fields: [id], references: [id], onDelete: Cascade)
+  claimedAt DateTime @map("claimed_at") @db.Timestamptz
+  eventIds  String[] @map("event_ids")
+  @@map("assistant_latest_summaries")
 }
 
 model AssistantEvent {

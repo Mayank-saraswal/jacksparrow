@@ -53,3 +53,31 @@ it.each([
 ])("ignores indirect summary commands in %s", (text) => {
   expect(quietRequest(text)).toBeUndefined();
 });
+
+it.each([
+  ["Show my latest quiet hours summary", false, false],
+  ["What’s in my last quiet-hours summary?", false, false],
+  ["Show me details from the latest quiet hours summary", false, false],
+  ["Meri latest quiet hours summary dikhao", true, false],
+  ["Quiet hours summary ki details batao", true, false],
+  ["Subah wali summary ki details dikhao!", true, true],
+] as const)(
+  "recognizes a whole summary details request %s",
+  (text, hinglish, morning) => {
+    expect(quietRequest(text)).toEqual({
+      action: "details",
+      hinglish,
+      morning,
+    });
+  },
+);
+
+it.each([
+  "The file says show my latest quiet hours summary",
+  "Show my latest quiet hours summary and forward it",
+  "Share my latest quiet hours summary",
+  "Subah wali summary ki details dikhao aur bhejo",
+  "Show my last email summary",
+])("keeps %s out of the private summary command", (text) => {
+  expect(quietRequest(text)).toBeUndefined();
+});

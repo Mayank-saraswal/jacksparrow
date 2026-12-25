@@ -219,6 +219,11 @@ export type AssistantTask = $Result.DefaultSelection<Prisma.$AssistantTaskPayloa
  */
 export type AssistantRun = $Result.DefaultSelection<Prisma.$AssistantRunPayload>
 /**
+ * Model AssistantLatestSummary
+ *
+ */
+export type AssistantLatestSummary = $Result.DefaultSelection<Prisma.$AssistantLatestSummaryPayload>
+/**
  * Model AssistantEvent
  * 
  */
@@ -781,6 +786,16 @@ export class PrismaClient<
   get assistantRun(): Prisma.AssistantRunDelegate<ExtArgs, ClientOptions>;
 
   /**
+   * `prisma.assistantLatestSummary`: Exposes CRUD operations for the **AssistantLatestSummary** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more AssistantLatestSummaries
+    * const assistantLatestSummaries = await prisma.assistantLatestSummary.findMany()
+    * ```
+    */
+  get assistantLatestSummary(): Prisma.AssistantLatestSummaryDelegate<ExtArgs, ClientOptions>;
+
+  /**
    * `prisma.assistantEvent`: Exposes CRUD operations for the **AssistantEvent** model.
     * Example usage:
     * ```ts
@@ -1281,6 +1296,7 @@ export namespace Prisma {
     ChatMessage: 'ChatMessage',
     AssistantTask: 'AssistantTask',
     AssistantRun: 'AssistantRun',
+    AssistantLatestSummary: 'AssistantLatestSummary',
     AssistantEvent: 'AssistantEvent',
     AssistantMemory: 'AssistantMemory'
   };
@@ -1301,7 +1317,7 @@ export namespace Prisma {
       omit: GlobalOmitOptions
     }
     meta: {
-      modelProps: "corsairIntegration" | "corsairAccount" | "corsairEntity" | "corsairEvent" | "user" | "channelLink" | "emailEmbedding" | "priorityScore" | "pendingAction" | "userPreference" | "snoozedThread" | "scheduledEmail" | "followUp" | "syncItem" | "linkCode" | "sentMessageSample" | "styleProfile" | "threadSummary" | "triageFeedback" | "senderAffinity" | "ruleSuggestion" | "organization" | "membership" | "sharedInbox" | "threadAssignment" | "threadComment" | "meetingSummary" | "assignmentEvent" | "billingCustomer" | "subscription" | "usageRecord" | "webhookEvent" | "auditLog" | "ssoConnection" | "retentionPolicy" | "legalHold" | "dailyOrgStat" | "chatConversation" | "chatMessage" | "assistantTask" | "assistantRun" | "assistantEvent" | "assistantMemory"
+      modelProps: "corsairIntegration" | "corsairAccount" | "corsairEntity" | "corsairEvent" | "user" | "channelLink" | "emailEmbedding" | "priorityScore" | "pendingAction" | "userPreference" | "snoozedThread" | "scheduledEmail" | "followUp" | "syncItem" | "linkCode" | "sentMessageSample" | "styleProfile" | "threadSummary" | "triageFeedback" | "senderAffinity" | "ruleSuggestion" | "organization" | "membership" | "sharedInbox" | "threadAssignment" | "threadComment" | "meetingSummary" | "assignmentEvent" | "billingCustomer" | "subscription" | "usageRecord" | "webhookEvent" | "auditLog" | "ssoConnection" | "retentionPolicy" | "legalHold" | "dailyOrgStat" | "chatConversation" | "chatMessage" | "assistantTask" | "assistantRun" | "assistantLatestSummary" | "assistantEvent" | "assistantMemory"
       txIsolationLevel: Prisma.TransactionIsolationLevel
     }
     model: {
@@ -4339,6 +4355,80 @@ export namespace Prisma {
           }
         }
       }
+      AssistantLatestSummary: {
+        payload: Prisma.$AssistantLatestSummaryPayload<ExtArgs>
+        fields: Prisma.AssistantLatestSummaryFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.AssistantLatestSummaryFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.AssistantLatestSummaryFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>
+          }
+          findFirst: {
+            args: Prisma.AssistantLatestSummaryFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.AssistantLatestSummaryFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>
+          }
+          findMany: {
+            args: Prisma.AssistantLatestSummaryFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>[]
+          }
+          create: {
+            args: Prisma.AssistantLatestSummaryCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>
+          }
+          createMany: {
+            args: Prisma.AssistantLatestSummaryCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.AssistantLatestSummaryCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>[]
+          }
+          delete: {
+            args: Prisma.AssistantLatestSummaryDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>
+          }
+          update: {
+            args: Prisma.AssistantLatestSummaryUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>
+          }
+          deleteMany: {
+            args: Prisma.AssistantLatestSummaryDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.AssistantLatestSummaryUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.AssistantLatestSummaryUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>[]
+          }
+          upsert: {
+            args: Prisma.AssistantLatestSummaryUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$AssistantLatestSummaryPayload>
+          }
+          aggregate: {
+            args: Prisma.AssistantLatestSummaryAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateAssistantLatestSummary>
+          }
+          groupBy: {
+            args: Prisma.AssistantLatestSummaryGroupByArgs<ExtArgs>
+            result: $Utils.Optional<AssistantLatestSummaryGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.AssistantLatestSummaryCountArgs<ExtArgs>
+            result: $Utils.Optional<AssistantLatestSummaryCountAggregateOutputType> | number
+          }
+        }
+      }
       AssistantEvent: {
         payload: Prisma.$AssistantEventPayload<ExtArgs>
         fields: Prisma.AssistantEventFieldRefs
@@ -4624,6 +4714,7 @@ export namespace Prisma {
     chatMessage?: ChatMessageOmit
     assistantTask?: AssistantTaskOmit
     assistantRun?: AssistantRunOmit
+    assistantLatestSummary?: AssistantLatestSummaryOmit
     assistantEvent?: AssistantEventOmit
     assistantMemory?: AssistantMemoryOmit
   }
@@ -9747,6 +9838,7 @@ export namespace Prisma {
     meetingSummaries?: boolean | User$meetingSummariesArgs<ExtArgs>
     chatConversations?: boolean | User$chatConversationsArgs<ExtArgs>
     tasks?: boolean | User$tasksArgs<ExtArgs>
+    latestSummary?: boolean | User$latestSummaryArgs<ExtArgs>
     memories?: boolean | User$memoriesArgs<ExtArgs>
     _count?: boolean | UserCountOutputTypeDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["user"]>
@@ -9800,6 +9892,7 @@ export namespace Prisma {
     meetingSummaries?: boolean | User$meetingSummariesArgs<ExtArgs>
     chatConversations?: boolean | User$chatConversationsArgs<ExtArgs>
     tasks?: boolean | User$tasksArgs<ExtArgs>
+    latestSummary?: boolean | User$latestSummaryArgs<ExtArgs>
     memories?: boolean | User$memoriesArgs<ExtArgs>
     _count?: boolean | UserCountOutputTypeDefaultArgs<ExtArgs>
   }
@@ -9826,6 +9919,7 @@ export namespace Prisma {
       meetingSummaries: Prisma.$MeetingSummaryPayload<ExtArgs>[]
       chatConversations: Prisma.$ChatConversationPayload<ExtArgs>[]
       tasks: Prisma.$AssistantTaskPayload<ExtArgs>[]
+      latestSummary: Prisma.$AssistantLatestSummaryPayload<ExtArgs> | null
       memories: Prisma.$AssistantMemoryPayload<ExtArgs>[]
     }
     scalars: $Extensions.GetPayloadResult<{
@@ -10247,6 +10341,7 @@ export namespace Prisma {
     meetingSummaries<T extends User$meetingSummariesArgs<ExtArgs> = {}>(args?: Subset<T, User$meetingSummariesArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$MeetingSummaryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     chatConversations<T extends User$chatConversationsArgs<ExtArgs> = {}>(args?: Subset<T, User$chatConversationsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$ChatConversationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     tasks<T extends User$tasksArgs<ExtArgs> = {}>(args?: Subset<T, User$tasksArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantTaskPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    latestSummary<T extends User$latestSummaryArgs<ExtArgs> = {}>(args?: Subset<T, User$latestSummaryArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
     memories<T extends User$memoriesArgs<ExtArgs> = {}>(args?: Subset<T, User$memoriesArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantMemoryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     /**
      * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -11067,6 +11162,25 @@ export namespace Prisma {
     take?: number
     skip?: number
     distinct?: AssistantTaskScalarFieldEnum | AssistantTaskScalarFieldEnum[]
+  }
+
+  /**
+   * User.latestSummary
+   */
+  export type User$latestSummaryArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    where?: AssistantLatestSummaryWhereInput
   }
 
   /**
@@ -51277,6 +51391,1034 @@ export namespace Prisma {
 
 
   /**
+   * Model AssistantLatestSummary
+   */
+
+  export type AggregateAssistantLatestSummary = {
+    _count: AssistantLatestSummaryCountAggregateOutputType | null
+    _min: AssistantLatestSummaryMinAggregateOutputType | null
+    _max: AssistantLatestSummaryMaxAggregateOutputType | null
+  }
+
+  export type AssistantLatestSummaryMinAggregateOutputType = {
+    id: string | null
+    claimedAt: Date | null
+  }
+
+  export type AssistantLatestSummaryMaxAggregateOutputType = {
+    id: string | null
+    claimedAt: Date | null
+  }
+
+  export type AssistantLatestSummaryCountAggregateOutputType = {
+    id: number
+    claimedAt: number
+    eventIds: number
+    _all: number
+  }
+
+
+  export type AssistantLatestSummaryMinAggregateInputType = {
+    id?: true
+    claimedAt?: true
+  }
+
+  export type AssistantLatestSummaryMaxAggregateInputType = {
+    id?: true
+    claimedAt?: true
+  }
+
+  export type AssistantLatestSummaryCountAggregateInputType = {
+    id?: true
+    claimedAt?: true
+    eventIds?: true
+    _all?: true
+  }
+
+  export type AssistantLatestSummaryAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantLatestSummary to aggregate.
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     * 
+     * Determine the order of AssistantLatestSummaries to fetch.
+     */
+    orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     * 
+     * Sets the start position
+     */
+    cursor?: AssistantLatestSummaryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Take `±n` AssistantLatestSummaries from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     * 
+     * Skip the first `n` AssistantLatestSummaries.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Count returned AssistantLatestSummaries
+    **/
+    _count?: true | AssistantLatestSummaryCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the minimum value
+    **/
+    _min?: AssistantLatestSummaryMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to find the maximum value
+    **/
+    _max?: AssistantLatestSummaryMaxAggregateInputType
+  }
+
+  export type GetAssistantLatestSummaryAggregateType<T extends AssistantLatestSummaryAggregateArgs> = {
+        [P in keyof T & keyof AggregateAssistantLatestSummary]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateAssistantLatestSummary[P]>
+      : GetScalarType<T[P], AggregateAssistantLatestSummary[P]>
+  }
+
+
+
+
+  export type AssistantLatestSummaryGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: AssistantLatestSummaryWhereInput
+    orderBy?: AssistantLatestSummaryOrderByWithAggregationInput | AssistantLatestSummaryOrderByWithAggregationInput[]
+    by: AssistantLatestSummaryScalarFieldEnum[] | AssistantLatestSummaryScalarFieldEnum
+    having?: AssistantLatestSummaryScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: AssistantLatestSummaryCountAggregateInputType | true
+    _min?: AssistantLatestSummaryMinAggregateInputType
+    _max?: AssistantLatestSummaryMaxAggregateInputType
+  }
+
+  export type AssistantLatestSummaryGroupByOutputType = {
+    id: string
+    claimedAt: Date
+    eventIds: string[]
+    _count: AssistantLatestSummaryCountAggregateOutputType | null
+    _min: AssistantLatestSummaryMinAggregateOutputType | null
+    _max: AssistantLatestSummaryMaxAggregateOutputType | null
+  }
+
+  type GetAssistantLatestSummaryGroupByPayload<T extends AssistantLatestSummaryGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<AssistantLatestSummaryGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof AssistantLatestSummaryGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], AssistantLatestSummaryGroupByOutputType[P]>
+            : GetScalarType<T[P], AssistantLatestSummaryGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type AssistantLatestSummarySelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    claimedAt?: boolean
+    eventIds?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantLatestSummary"]>
+
+  export type AssistantLatestSummarySelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    claimedAt?: boolean
+    eventIds?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantLatestSummary"]>
+
+  export type AssistantLatestSummarySelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    claimedAt?: boolean
+    eventIds?: boolean
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["assistantLatestSummary"]>
+
+  export type AssistantLatestSummarySelectScalar = {
+    id?: boolean
+    claimedAt?: boolean
+    eventIds?: boolean
+  }
+
+  export type AssistantLatestSummaryOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "claimedAt" | "eventIds", ExtArgs["result"]["assistantLatestSummary"]>
+  export type AssistantLatestSummaryInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+  export type AssistantLatestSummaryIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+  export type AssistantLatestSummaryIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    user?: boolean | UserDefaultArgs<ExtArgs>
+  }
+
+  export type $AssistantLatestSummaryPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "AssistantLatestSummary"
+    objects: {
+      user: Prisma.$UserPayload<ExtArgs>
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      id: string
+      claimedAt: Date
+      eventIds: string[]
+    }, ExtArgs["result"]["assistantLatestSummary"]>
+    composites: {}
+  }
+
+  type AssistantLatestSummaryGetPayload<S extends boolean | null | undefined | AssistantLatestSummaryDefaultArgs> = $Result.GetResult<Prisma.$AssistantLatestSummaryPayload, S>
+
+  type AssistantLatestSummaryCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<AssistantLatestSummaryFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: AssistantLatestSummaryCountAggregateInputType | true
+    }
+
+  export interface AssistantLatestSummaryDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['AssistantLatestSummary'], meta: { name: 'AssistantLatestSummary' } }
+    /**
+     * Find zero or one AssistantLatestSummary that matches the filter.
+     * @param {AssistantLatestSummaryFindUniqueArgs} args - Arguments to find a AssistantLatestSummary
+     * @example
+     * // Get one AssistantLatestSummary
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends AssistantLatestSummaryFindUniqueArgs>(args: SelectSubset<T, AssistantLatestSummaryFindUniqueArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one AssistantLatestSummary that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {AssistantLatestSummaryFindUniqueOrThrowArgs} args - Arguments to find a AssistantLatestSummary
+     * @example
+     * // Get one AssistantLatestSummary
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends AssistantLatestSummaryFindUniqueOrThrowArgs>(args: SelectSubset<T, AssistantLatestSummaryFindUniqueOrThrowArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantLatestSummary that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryFindFirstArgs} args - Arguments to find a AssistantLatestSummary
+     * @example
+     * // Get one AssistantLatestSummary
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends AssistantLatestSummaryFindFirstArgs>(args?: SelectSubset<T, AssistantLatestSummaryFindFirstArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first AssistantLatestSummary that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryFindFirstOrThrowArgs} args - Arguments to find a AssistantLatestSummary
+     * @example
+     * // Get one AssistantLatestSummary
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends AssistantLatestSummaryFindFirstOrThrowArgs>(args?: SelectSubset<T, AssistantLatestSummaryFindFirstOrThrowArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more AssistantLatestSummaries that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all AssistantLatestSummaries
+     * const assistantLatestSummaries = await prisma.assistantLatestSummary.findMany()
+     * 
+     * // Get first 10 AssistantLatestSummaries
+     * const assistantLatestSummaries = await prisma.assistantLatestSummary.findMany({ take: 10 })
+     * 
+     * // Only select the `id`
+     * const assistantLatestSummaryWithIdOnly = await prisma.assistantLatestSummary.findMany({ select: { id: true } })
+     * 
+     */
+    findMany<T extends AssistantLatestSummaryFindManyArgs>(args?: SelectSubset<T, AssistantLatestSummaryFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a AssistantLatestSummary.
+     * @param {AssistantLatestSummaryCreateArgs} args - Arguments to create a AssistantLatestSummary.
+     * @example
+     * // Create one AssistantLatestSummary
+     * const AssistantLatestSummary = await prisma.assistantLatestSummary.create({
+     *   data: {
+     *     // ... data to create a AssistantLatestSummary
+     *   }
+     * })
+     * 
+     */
+    create<T extends AssistantLatestSummaryCreateArgs>(args: SelectSubset<T, AssistantLatestSummaryCreateArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many AssistantLatestSummaries.
+     * @param {AssistantLatestSummaryCreateManyArgs} args - Arguments to create many AssistantLatestSummaries.
+     * @example
+     * // Create many AssistantLatestSummaries
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *     
+     */
+    createMany<T extends AssistantLatestSummaryCreateManyArgs>(args?: SelectSubset<T, AssistantLatestSummaryCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many AssistantLatestSummaries and returns the data saved in the database.
+     * @param {AssistantLatestSummaryCreateManyAndReturnArgs} args - Arguments to create many AssistantLatestSummaries.
+     * @example
+     * // Create many AssistantLatestSummaries
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Create many AssistantLatestSummaries and only return the `id`
+     * const assistantLatestSummaryWithIdOnly = await prisma.assistantLatestSummary.createManyAndReturn({
+     *   select: { id: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    createManyAndReturn<T extends AssistantLatestSummaryCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantLatestSummaryCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a AssistantLatestSummary.
+     * @param {AssistantLatestSummaryDeleteArgs} args - Arguments to delete one AssistantLatestSummary.
+     * @example
+     * // Delete one AssistantLatestSummary
+     * const AssistantLatestSummary = await prisma.assistantLatestSummary.delete({
+     *   where: {
+     *     // ... filter to delete one AssistantLatestSummary
+     *   }
+     * })
+     * 
+     */
+    delete<T extends AssistantLatestSummaryDeleteArgs>(args: SelectSubset<T, AssistantLatestSummaryDeleteArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one AssistantLatestSummary.
+     * @param {AssistantLatestSummaryUpdateArgs} args - Arguments to update one AssistantLatestSummary.
+     * @example
+     * // Update one AssistantLatestSummary
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    update<T extends AssistantLatestSummaryUpdateArgs>(args: SelectSubset<T, AssistantLatestSummaryUpdateArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more AssistantLatestSummaries.
+     * @param {AssistantLatestSummaryDeleteManyArgs} args - Arguments to filter AssistantLatestSummaries to delete.
+     * @example
+     * // Delete a few AssistantLatestSummaries
+     * const { count } = await prisma.assistantLatestSummary.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     * 
+     */
+    deleteMany<T extends AssistantLatestSummaryDeleteManyArgs>(args?: SelectSubset<T, AssistantLatestSummaryDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantLatestSummaries.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many AssistantLatestSummaries
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     * 
+     */
+    updateMany<T extends AssistantLatestSummaryUpdateManyArgs>(args: SelectSubset<T, AssistantLatestSummaryUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more AssistantLatestSummaries and returns the data updated in the database.
+     * @param {AssistantLatestSummaryUpdateManyAndReturnArgs} args - Arguments to update many AssistantLatestSummaries.
+     * @example
+     * // Update many AssistantLatestSummaries
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * 
+     * // Update zero or more AssistantLatestSummaries and only return the `id`
+     * const assistantLatestSummaryWithIdOnly = await prisma.assistantLatestSummary.updateManyAndReturn({
+     *   select: { id: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * 
+     */
+    updateManyAndReturn<T extends AssistantLatestSummaryUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantLatestSummaryUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one AssistantLatestSummary.
+     * @param {AssistantLatestSummaryUpsertArgs} args - Arguments to update or create a AssistantLatestSummary.
+     * @example
+     * // Update or create a AssistantLatestSummary
+     * const assistantLatestSummary = await prisma.assistantLatestSummary.upsert({
+     *   create: {
+     *     // ... data to create a AssistantLatestSummary
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the AssistantLatestSummary we want to update
+     *   }
+     * })
+     */
+    upsert<T extends AssistantLatestSummaryUpsertArgs>(args: SelectSubset<T, AssistantLatestSummaryUpsertArgs<ExtArgs>>): Prisma__AssistantLatestSummaryClient<$Result.GetResult<Prisma.$AssistantLatestSummaryPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of AssistantLatestSummaries.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryCountArgs} args - Arguments to filter AssistantLatestSummaries to count.
+     * @example
+     * // Count the number of AssistantLatestSummaries
+     * const count = await prisma.assistantLatestSummary.count({
+     *   where: {
+     *     // ... the filter for the AssistantLatestSummaries we want to count
+     *   }
+     * })
+    **/
+    count<T extends AssistantLatestSummaryCountArgs>(
+      args?: Subset<T, AssistantLatestSummaryCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], AssistantLatestSummaryCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a AssistantLatestSummary.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends AssistantLatestSummaryAggregateArgs>(args: Subset<T, AssistantLatestSummaryAggregateArgs>): Prisma.PrismaPromise<GetAssistantLatestSummaryAggregateType<T>>
+
+    /**
+     * Group by AssistantLatestSummary.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {AssistantLatestSummaryGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     * 
+    **/
+    groupBy<
+      T extends AssistantLatestSummaryGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: AssistantLatestSummaryGroupByArgs['orderBy'] }
+        : { orderBy?: AssistantLatestSummaryGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, AssistantLatestSummaryGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetAssistantLatestSummaryGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the AssistantLatestSummary model
+   */
+  readonly fields: AssistantLatestSummaryFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for AssistantLatestSummary.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__AssistantLatestSummaryClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    user<T extends UserDefaultArgs<ExtArgs> = {}>(args?: Subset<T, UserDefaultArgs<ExtArgs>>): Prisma__UserClient<$Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the AssistantLatestSummary model
+   */
+  interface AssistantLatestSummaryFieldRefs {
+    readonly id: FieldRef<"AssistantLatestSummary", 'String'>
+    readonly claimedAt: FieldRef<"AssistantLatestSummary", 'DateTime'>
+    readonly eventIds: FieldRef<"AssistantLatestSummary", 'String[]'>
+  }
+
+
+  // Custom InputTypes
+  /**
+   * AssistantLatestSummary findUnique
+   */
+  export type AssistantLatestSummaryFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantLatestSummary to fetch.
+     */
+    where: AssistantLatestSummaryWhereUniqueInput
+  }
+
+  /**
+   * AssistantLatestSummary findUniqueOrThrow
+   */
+  export type AssistantLatestSummaryFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantLatestSummary to fetch.
+     */
+    where: AssistantLatestSummaryWhereUniqueInput
+  }
+
+  /**
+   * AssistantLatestSummary findFirst
+   */
+  export type AssistantLatestSummaryFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantLatestSummary to fetch.
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of AssistantLatestSummaries to fetch.
+     */
+    orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the position for searching for AssistantLatestSummaries.
+     */
+    cursor?: AssistantLatestSummaryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` AssistantLatestSummaries from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` AssistantLatestSummaries.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     *
+     * Filter by unique combinations of AssistantLatestSummaries.
+     */
+    distinct?: AssistantLatestSummaryScalarFieldEnum | AssistantLatestSummaryScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantLatestSummary findFirstOrThrow
+   */
+  export type AssistantLatestSummaryFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantLatestSummary to fetch.
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of AssistantLatestSummaries to fetch.
+     */
+    orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the position for searching for AssistantLatestSummaries.
+     */
+    cursor?: AssistantLatestSummaryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` AssistantLatestSummaries from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` AssistantLatestSummaries.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     *
+     * Filter by unique combinations of AssistantLatestSummaries.
+     */
+    distinct?: AssistantLatestSummaryScalarFieldEnum | AssistantLatestSummaryScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantLatestSummary findMany
+   */
+  export type AssistantLatestSummaryFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * Filter, which AssistantLatestSummaries to fetch.
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of AssistantLatestSummaries to fetch.
+     */
+    orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the position for listing AssistantLatestSummaries.
+     */
+    cursor?: AssistantLatestSummaryWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` AssistantLatestSummaries from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` AssistantLatestSummaries.
+     */
+    skip?: number
+    distinct?: AssistantLatestSummaryScalarFieldEnum | AssistantLatestSummaryScalarFieldEnum[]
+  }
+
+  /**
+   * AssistantLatestSummary create
+   */
+  export type AssistantLatestSummaryCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * The data needed to create a AssistantLatestSummary.
+     */
+    data: XOR<AssistantLatestSummaryCreateInput, AssistantLatestSummaryUncheckedCreateInput>
+  }
+
+  /**
+   * AssistantLatestSummary createMany
+   */
+  export type AssistantLatestSummaryCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many AssistantLatestSummaries.
+     */
+    data: AssistantLatestSummaryCreateManyInput | AssistantLatestSummaryCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * AssistantLatestSummary createManyAndReturn
+   */
+  export type AssistantLatestSummaryCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * The data used to create many AssistantLatestSummaries.
+     */
+    data: AssistantLatestSummaryCreateManyInput | AssistantLatestSummaryCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantLatestSummary update
+   */
+  export type AssistantLatestSummaryUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * The data needed to update a AssistantLatestSummary.
+     */
+    data: XOR<AssistantLatestSummaryUpdateInput, AssistantLatestSummaryUncheckedUpdateInput>
+    /**
+     * Choose, which AssistantLatestSummary to update.
+     */
+    where: AssistantLatestSummaryWhereUniqueInput
+  }
+
+  /**
+   * AssistantLatestSummary updateMany
+   */
+  export type AssistantLatestSummaryUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update AssistantLatestSummaries.
+     */
+    data: XOR<AssistantLatestSummaryUpdateManyMutationInput, AssistantLatestSummaryUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantLatestSummaries to update
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * Limit how many AssistantLatestSummaries to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantLatestSummary updateManyAndReturn
+   */
+  export type AssistantLatestSummaryUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * The data used to update AssistantLatestSummaries.
+     */
+    data: XOR<AssistantLatestSummaryUpdateManyMutationInput, AssistantLatestSummaryUncheckedUpdateManyInput>
+    /**
+     * Filter which AssistantLatestSummaries to update
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * Limit how many AssistantLatestSummaries to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * AssistantLatestSummary upsert
+   */
+  export type AssistantLatestSummaryUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * The filter to search for the AssistantLatestSummary to update in case it exists.
+     */
+    where: AssistantLatestSummaryWhereUniqueInput
+    /**
+     * In case the AssistantLatestSummary found by the `where` argument doesn't exist, create a new AssistantLatestSummary with this data.
+     */
+    create: XOR<AssistantLatestSummaryCreateInput, AssistantLatestSummaryUncheckedCreateInput>
+    /**
+     * In case the AssistantLatestSummary was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<AssistantLatestSummaryUpdateInput, AssistantLatestSummaryUncheckedUpdateInput>
+  }
+
+  /**
+   * AssistantLatestSummary delete
+   */
+  export type AssistantLatestSummaryDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+    /**
+     * Filter which AssistantLatestSummary to delete.
+     */
+    where: AssistantLatestSummaryWhereUniqueInput
+  }
+
+  /**
+   * AssistantLatestSummary deleteMany
+   */
+  export type AssistantLatestSummaryDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which AssistantLatestSummaries to delete
+     */
+    where?: AssistantLatestSummaryWhereInput
+    /**
+     * Limit how many AssistantLatestSummaries to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * AssistantLatestSummary without action
+   */
+  export type AssistantLatestSummaryDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the AssistantLatestSummary
+     */
+    select?: AssistantLatestSummarySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the AssistantLatestSummary
+     */
+    omit?: AssistantLatestSummaryOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: AssistantLatestSummaryInclude<ExtArgs> | null
+  }
+
+
+  /**
    * Model AssistantEvent
    */
 
@@ -51362,43 +52504,43 @@ export namespace Prisma {
     where?: AssistantEventWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of AssistantEvents to fetch.
      */
     orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the start position
      */
     cursor?: AssistantEventWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` AssistantEvents from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` AssistantEvents.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Count returned AssistantEvents
     **/
     _count?: true | AssistantEventCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the minimum value
     **/
     _min?: AssistantEventMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the maximum value
     **/
     _max?: AssistantEventMaxAggregateInputType
@@ -51606,13 +52748,13 @@ export namespace Prisma {
      * @example
      * // Get all AssistantEvents
      * const assistantEvents = await prisma.assistantEvent.findMany()
-     * 
+     *
      * // Get first 10 AssistantEvents
      * const assistantEvents = await prisma.assistantEvent.findMany({ take: 10 })
-     * 
+     *
      * // Only select the `deliveryLinkId`
      * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.findMany({ select: { deliveryLinkId: true } })
-     * 
+     *
      */
     findMany<T extends AssistantEventFindManyArgs>(args?: SelectSubset<T, AssistantEventFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -51626,7 +52768,7 @@ export namespace Prisma {
      *     // ... data to create a AssistantEvent
      *   }
      * })
-     * 
+     *
      */
     create<T extends AssistantEventCreateArgs>(args: SelectSubset<T, AssistantEventCreateArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -51640,7 +52782,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *     
+     *
      */
     createMany<T extends AssistantEventCreateManyArgs>(args?: SelectSubset<T, AssistantEventCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -51654,7 +52796,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Create many AssistantEvents and only return the `deliveryLinkId`
      * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.createManyAndReturn({
      *   select: { deliveryLinkId: true },
@@ -51664,7 +52806,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     createManyAndReturn<T extends AssistantEventCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantEventCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -51678,7 +52820,7 @@ export namespace Prisma {
      *     // ... filter to delete one AssistantEvent
      *   }
      * })
-     * 
+     *
      */
     delete<T extends AssistantEventDeleteArgs>(args: SelectSubset<T, AssistantEventDeleteArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -51695,7 +52837,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     update<T extends AssistantEventUpdateArgs>(args: SelectSubset<T, AssistantEventUpdateArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -51709,7 +52851,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     * 
+     *
      */
     deleteMany<T extends AssistantEventDeleteManyArgs>(args?: SelectSubset<T, AssistantEventDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -51728,7 +52870,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     updateMany<T extends AssistantEventUpdateManyArgs>(args: SelectSubset<T, AssistantEventUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -51745,7 +52887,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Update zero or more AssistantEvents and only return the `deliveryLinkId`
      * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.updateManyAndReturn({
      *   select: { deliveryLinkId: true },
@@ -51758,7 +52900,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     updateManyAndReturn<T extends AssistantEventUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantEventUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -51847,7 +52989,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     * 
+     *
     **/
     groupBy<
       T extends AssistantEventGroupByArgs,
@@ -54075,6 +55217,15 @@ export namespace Prisma {
   export type AssistantRunScalarFieldEnum = (typeof AssistantRunScalarFieldEnum)[keyof typeof AssistantRunScalarFieldEnum]
 
 
+  export const AssistantLatestSummaryScalarFieldEnum: {
+    id: 'id',
+    claimedAt: 'claimedAt',
+    eventIds: 'eventIds'
+  };
+
+  export type AssistantLatestSummaryScalarFieldEnum = (typeof AssistantLatestSummaryScalarFieldEnum)[keyof typeof AssistantLatestSummaryScalarFieldEnum]
+
+
   export const AssistantEventScalarFieldEnum: {
     deliveryLinkId: 'deliveryLinkId',
     delivery: 'delivery',
@@ -54536,6 +55687,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryListRelationFilter
     chatConversations?: ChatConversationListRelationFilter
     tasks?: AssistantTaskListRelationFilter
+    latestSummary?: XOR<AssistantLatestSummaryNullableScalarRelationFilter, AssistantLatestSummaryWhereInput> | null
     memories?: AssistantMemoryListRelationFilter
   }
 
@@ -54564,6 +55716,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryOrderByRelationAggregateInput
     chatConversations?: ChatConversationOrderByRelationAggregateInput
     tasks?: AssistantTaskOrderByRelationAggregateInput
+    latestSummary?: AssistantLatestSummaryOrderByWithRelationInput
     memories?: AssistantMemoryOrderByRelationAggregateInput
   }
 
@@ -54595,6 +55748,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryListRelationFilter
     chatConversations?: ChatConversationListRelationFilter
     tasks?: AssistantTaskListRelationFilter
+    latestSummary?: XOR<AssistantLatestSummaryNullableScalarRelationFilter, AssistantLatestSummaryWhereInput> | null
     memories?: AssistantMemoryListRelationFilter
   }, "id">
 
@@ -57312,6 +58466,51 @@ export namespace Prisma {
     endedAt?: DateTimeNullableWithAggregatesFilter<"AssistantRun"> | Date | string | null
   }
 
+  export type AssistantLatestSummaryWhereInput = {
+    AND?: AssistantLatestSummaryWhereInput | AssistantLatestSummaryWhereInput[]
+    OR?: AssistantLatestSummaryWhereInput[]
+    NOT?: AssistantLatestSummaryWhereInput | AssistantLatestSummaryWhereInput[]
+    id?: StringFilter<"AssistantLatestSummary"> | string
+    claimedAt?: DateTimeFilter<"AssistantLatestSummary"> | Date | string
+    eventIds?: StringNullableListFilter<"AssistantLatestSummary">
+    user?: XOR<UserScalarRelationFilter, UserWhereInput>
+  }
+
+  export type AssistantLatestSummaryOrderByWithRelationInput = {
+    id?: SortOrder
+    claimedAt?: SortOrder
+    eventIds?: SortOrder
+    user?: UserOrderByWithRelationInput
+  }
+
+  export type AssistantLatestSummaryWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    AND?: AssistantLatestSummaryWhereInput | AssistantLatestSummaryWhereInput[]
+    OR?: AssistantLatestSummaryWhereInput[]
+    NOT?: AssistantLatestSummaryWhereInput | AssistantLatestSummaryWhereInput[]
+    claimedAt?: DateTimeFilter<"AssistantLatestSummary"> | Date | string
+    eventIds?: StringNullableListFilter<"AssistantLatestSummary">
+    user?: XOR<UserScalarRelationFilter, UserWhereInput>
+  }, "id">
+
+  export type AssistantLatestSummaryOrderByWithAggregationInput = {
+    id?: SortOrder
+    claimedAt?: SortOrder
+    eventIds?: SortOrder
+    _count?: AssistantLatestSummaryCountOrderByAggregateInput
+    _max?: AssistantLatestSummaryMaxOrderByAggregateInput
+    _min?: AssistantLatestSummaryMinOrderByAggregateInput
+  }
+
+  export type AssistantLatestSummaryScalarWhereWithAggregatesInput = {
+    AND?: AssistantLatestSummaryScalarWhereWithAggregatesInput | AssistantLatestSummaryScalarWhereWithAggregatesInput[]
+    OR?: AssistantLatestSummaryScalarWhereWithAggregatesInput[]
+    NOT?: AssistantLatestSummaryScalarWhereWithAggregatesInput | AssistantLatestSummaryScalarWhereWithAggregatesInput[]
+    id?: StringWithAggregatesFilter<"AssistantLatestSummary"> | string
+    claimedAt?: DateTimeWithAggregatesFilter<"AssistantLatestSummary"> | Date | string
+    eventIds?: StringNullableListFilter<"AssistantLatestSummary">
+  }
+
   export type AssistantEventWhereInput = {
     AND?: AssistantEventWhereInput | AssistantEventWhereInput[]
     OR?: AssistantEventWhereInput[]
@@ -57767,6 +58966,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -57795,6 +58995,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -57823,6 +59024,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -57851,6 +59053,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -60833,6 +62036,47 @@ export namespace Prisma {
     endedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   }
 
+  export type AssistantLatestSummaryCreateInput = {
+    claimedAt: Date | string
+    eventIds?: AssistantLatestSummaryCreateeventIdsInput | string[]
+    user: UserCreateNestedOneWithoutLatestSummaryInput
+  }
+
+  export type AssistantLatestSummaryUncheckedCreateInput = {
+    id: string
+    claimedAt: Date | string
+    eventIds?: AssistantLatestSummaryCreateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryUpdateInput = {
+    claimedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    eventIds?: AssistantLatestSummaryUpdateeventIdsInput | string[]
+    user?: UserUpdateOneRequiredWithoutLatestSummaryNestedInput
+  }
+
+  export type AssistantLatestSummaryUncheckedUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    claimedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    eventIds?: AssistantLatestSummaryUpdateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryCreateManyInput = {
+    id: string
+    claimedAt: Date | string
+    eventIds?: AssistantLatestSummaryCreateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryUpdateManyMutationInput = {
+    claimedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    eventIds?: AssistantLatestSummaryUpdateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryUncheckedUpdateManyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    claimedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    eventIds?: AssistantLatestSummaryUpdateeventIdsInput | string[]
+  }
+
   export type AssistantEventCreateInput = {
     deliveryLinkId?: string | null
     delivery?: string
@@ -61391,6 +62635,11 @@ export namespace Prisma {
     every?: AssistantTaskWhereInput
     some?: AssistantTaskWhereInput
     none?: AssistantTaskWhereInput
+  }
+
+  export type AssistantLatestSummaryNullableScalarRelationFilter = {
+    is?: AssistantLatestSummaryWhereInput | null
+    isNot?: AssistantLatestSummaryWhereInput | null
   }
 
   export type AssistantMemoryListRelationFilter = {
@@ -63197,6 +64446,22 @@ export namespace Prisma {
     attempt?: SortOrder
   }
 
+  export type AssistantLatestSummaryCountOrderByAggregateInput = {
+    id?: SortOrder
+    claimedAt?: SortOrder
+    eventIds?: SortOrder
+  }
+
+  export type AssistantLatestSummaryMaxOrderByAggregateInput = {
+    id?: SortOrder
+    claimedAt?: SortOrder
+  }
+
+  export type AssistantLatestSummaryMinOrderByAggregateInput = {
+    id?: SortOrder
+    claimedAt?: SortOrder
+  }
+
   export type AssistantEventTaskIdKeyCompoundUniqueInput = {
     taskId: string
     key: string
@@ -63565,6 +64830,12 @@ export namespace Prisma {
     connect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
   }
 
+  export type AssistantLatestSummaryCreateNestedOneWithoutUserInput = {
+    create?: XOR<AssistantLatestSummaryCreateWithoutUserInput, AssistantLatestSummaryUncheckedCreateWithoutUserInput>
+    connectOrCreate?: AssistantLatestSummaryCreateOrConnectWithoutUserInput
+    connect?: AssistantLatestSummaryWhereUniqueInput
+  }
+
   export type AssistantMemoryCreateNestedManyWithoutUserInput = {
     create?: XOR<AssistantMemoryCreateWithoutUserInput, AssistantMemoryUncheckedCreateWithoutUserInput> | AssistantMemoryCreateWithoutUserInput[] | AssistantMemoryUncheckedCreateWithoutUserInput[]
     connectOrCreate?: AssistantMemoryCreateOrConnectWithoutUserInput | AssistantMemoryCreateOrConnectWithoutUserInput[]
@@ -63687,6 +64958,12 @@ export namespace Prisma {
     connectOrCreate?: AssistantTaskCreateOrConnectWithoutUserInput | AssistantTaskCreateOrConnectWithoutUserInput[]
     createMany?: AssistantTaskCreateManyUserInputEnvelope
     connect?: AssistantTaskWhereUniqueInput | AssistantTaskWhereUniqueInput[]
+  }
+
+  export type AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput = {
+    create?: XOR<AssistantLatestSummaryCreateWithoutUserInput, AssistantLatestSummaryUncheckedCreateWithoutUserInput>
+    connectOrCreate?: AssistantLatestSummaryCreateOrConnectWithoutUserInput
+    connect?: AssistantLatestSummaryWhereUniqueInput
   }
 
   export type AssistantMemoryUncheckedCreateNestedManyWithoutUserInput = {
@@ -63928,6 +65205,16 @@ export namespace Prisma {
     update?: AssistantTaskUpdateWithWhereUniqueWithoutUserInput | AssistantTaskUpdateWithWhereUniqueWithoutUserInput[]
     updateMany?: AssistantTaskUpdateManyWithWhereWithoutUserInput | AssistantTaskUpdateManyWithWhereWithoutUserInput[]
     deleteMany?: AssistantTaskScalarWhereInput | AssistantTaskScalarWhereInput[]
+  }
+
+  export type AssistantLatestSummaryUpdateOneWithoutUserNestedInput = {
+    create?: XOR<AssistantLatestSummaryCreateWithoutUserInput, AssistantLatestSummaryUncheckedCreateWithoutUserInput>
+    connectOrCreate?: AssistantLatestSummaryCreateOrConnectWithoutUserInput
+    upsert?: AssistantLatestSummaryUpsertWithoutUserInput
+    disconnect?: AssistantLatestSummaryWhereInput | boolean
+    delete?: AssistantLatestSummaryWhereInput | boolean
+    connect?: AssistantLatestSummaryWhereUniqueInput
+    update?: XOR<XOR<AssistantLatestSummaryUpdateToOneWithWhereWithoutUserInput, AssistantLatestSummaryUpdateWithoutUserInput>, AssistantLatestSummaryUncheckedUpdateWithoutUserInput>
   }
 
   export type AssistantMemoryUpdateManyWithoutUserNestedInput = {
@@ -64172,6 +65459,16 @@ export namespace Prisma {
     update?: AssistantTaskUpdateWithWhereUniqueWithoutUserInput | AssistantTaskUpdateWithWhereUniqueWithoutUserInput[]
     updateMany?: AssistantTaskUpdateManyWithWhereWithoutUserInput | AssistantTaskUpdateManyWithWhereWithoutUserInput[]
     deleteMany?: AssistantTaskScalarWhereInput | AssistantTaskScalarWhereInput[]
+  }
+
+  export type AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput = {
+    create?: XOR<AssistantLatestSummaryCreateWithoutUserInput, AssistantLatestSummaryUncheckedCreateWithoutUserInput>
+    connectOrCreate?: AssistantLatestSummaryCreateOrConnectWithoutUserInput
+    upsert?: AssistantLatestSummaryUpsertWithoutUserInput
+    disconnect?: AssistantLatestSummaryWhereInput | boolean
+    delete?: AssistantLatestSummaryWhereInput | boolean
+    connect?: AssistantLatestSummaryWhereUniqueInput
+    update?: XOR<XOR<AssistantLatestSummaryUpdateToOneWithWhereWithoutUserInput, AssistantLatestSummaryUpdateWithoutUserInput>, AssistantLatestSummaryUncheckedUpdateWithoutUserInput>
   }
 
   export type AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput = {
@@ -65169,6 +66466,29 @@ export namespace Prisma {
     upsert?: AssistantTaskUpsertWithoutRunsInput
     connect?: AssistantTaskWhereUniqueInput
     update?: XOR<XOR<AssistantTaskUpdateToOneWithWhereWithoutRunsInput, AssistantTaskUpdateWithoutRunsInput>, AssistantTaskUncheckedUpdateWithoutRunsInput>
+  }
+
+  export type AssistantLatestSummaryCreateeventIdsInput = {
+    set: string[]
+  }
+
+  export type UserCreateNestedOneWithoutLatestSummaryInput = {
+    create?: XOR<UserCreateWithoutLatestSummaryInput, UserUncheckedCreateWithoutLatestSummaryInput>
+    connectOrCreate?: UserCreateOrConnectWithoutLatestSummaryInput
+    connect?: UserWhereUniqueInput
+  }
+
+  export type AssistantLatestSummaryUpdateeventIdsInput = {
+    set?: string[]
+    push?: string | string[]
+  }
+
+  export type UserUpdateOneRequiredWithoutLatestSummaryNestedInput = {
+    create?: XOR<UserCreateWithoutLatestSummaryInput, UserUncheckedCreateWithoutLatestSummaryInput>
+    connectOrCreate?: UserCreateOrConnectWithoutLatestSummaryInput
+    upsert?: UserUpsertWithoutLatestSummaryInput
+    connect?: UserWhereUniqueInput
+    update?: XOR<XOR<UserUpdateToOneWithWhereWithoutLatestSummaryInput, UserUpdateWithoutLatestSummaryInput>, UserUncheckedUpdateWithoutLatestSummaryInput>
   }
 
   export type AssistantTaskCreateNestedOneWithoutEventsInput = {
@@ -66368,6 +67688,21 @@ export namespace Prisma {
     skipDuplicates?: boolean
   }
 
+  export type AssistantLatestSummaryCreateWithoutUserInput = {
+    claimedAt: Date | string
+    eventIds?: AssistantLatestSummaryCreateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryUncheckedCreateWithoutUserInput = {
+    claimedAt: Date | string
+    eventIds?: AssistantLatestSummaryCreateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryCreateOrConnectWithoutUserInput = {
+    where: AssistantLatestSummaryWhereUniqueInput
+    create: XOR<AssistantLatestSummaryCreateWithoutUserInput, AssistantLatestSummaryUncheckedCreateWithoutUserInput>
+  }
+
   export type AssistantMemoryCreateWithoutUserInput = {
     id?: string
     kind: string
@@ -66945,6 +68280,27 @@ export namespace Prisma {
     updatedAt?: DateTimeFilter<"AssistantTask"> | Date | string
   }
 
+  export type AssistantLatestSummaryUpsertWithoutUserInput = {
+    update: XOR<AssistantLatestSummaryUpdateWithoutUserInput, AssistantLatestSummaryUncheckedUpdateWithoutUserInput>
+    create: XOR<AssistantLatestSummaryCreateWithoutUserInput, AssistantLatestSummaryUncheckedCreateWithoutUserInput>
+    where?: AssistantLatestSummaryWhereInput
+  }
+
+  export type AssistantLatestSummaryUpdateToOneWithWhereWithoutUserInput = {
+    where?: AssistantLatestSummaryWhereInput
+    data: XOR<AssistantLatestSummaryUpdateWithoutUserInput, AssistantLatestSummaryUncheckedUpdateWithoutUserInput>
+  }
+
+  export type AssistantLatestSummaryUpdateWithoutUserInput = {
+    claimedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    eventIds?: AssistantLatestSummaryUpdateeventIdsInput | string[]
+  }
+
+  export type AssistantLatestSummaryUncheckedUpdateWithoutUserInput = {
+    claimedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    eventIds?: AssistantLatestSummaryUpdateeventIdsInput | string[]
+  }
+
   export type AssistantMemoryUpsertWithWhereUniqueWithoutUserInput = {
     where: AssistantMemoryWhereUniqueInput
     update: XOR<AssistantMemoryUpdateWithoutUserInput, AssistantMemoryUncheckedUpdateWithoutUserInput>
@@ -66999,6 +68355,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67026,6 +68383,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67069,6 +68427,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67096,6 +68455,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67123,6 +68483,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67150,6 +68511,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67193,6 +68555,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67220,6 +68583,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67247,6 +68611,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67274,6 +68639,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67317,6 +68683,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67344,6 +68711,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67371,6 +68739,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67398,6 +68767,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67441,6 +68811,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67468,6 +68839,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67495,6 +68867,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67522,6 +68895,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67565,6 +68939,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67592,6 +68967,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67619,6 +68995,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67646,6 +69023,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67689,6 +69067,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67716,6 +69095,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67743,6 +69123,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67770,6 +69151,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67813,6 +69195,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67840,6 +69223,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67867,6 +69251,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -67894,6 +69279,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -67937,6 +69323,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -67964,6 +69351,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -67991,6 +69379,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -68018,6 +69407,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -68061,6 +69451,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -68088,6 +69479,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -68115,6 +69507,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -68142,6 +69535,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -68185,6 +69579,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -68212,6 +69607,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -68239,6 +69635,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -68266,6 +69663,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -68309,6 +69707,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -68336,6 +69735,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -68363,6 +69763,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -68390,6 +69791,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -68433,6 +69835,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -68460,6 +69863,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -68487,6 +69891,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -68514,6 +69919,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -68557,6 +69963,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -68584,6 +69991,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -68611,6 +70019,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -68638,6 +70047,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -68681,6 +70091,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -68708,6 +70119,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -69570,6 +70982,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -69597,6 +71010,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -69640,6 +71054,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -69667,6 +71082,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -70221,6 +71637,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -70248,6 +71665,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -70315,6 +71733,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -70342,6 +71761,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -70452,6 +71872,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryCreateNestedManyWithoutUserInput
   }
 
@@ -70479,6 +71900,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
     memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
   }
 
@@ -70578,6 +72000,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
   }
 
@@ -70605,6 +72028,7 @@ export namespace Prisma {
     ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
     memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
   }
 
@@ -70774,6 +72198,134 @@ export namespace Prisma {
     events?: AssistantEventUncheckedUpdateManyWithoutTaskNestedInput
   }
 
+  export type UserCreateWithoutLatestSummaryInput = {
+    id: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    gmailBackfilledAt?: Date | string | null
+    calendarBackfilledAt?: Date | string | null
+    outlookBackfilledAt?: Date | string | null
+    deletionScheduledAt?: Date | string | null
+    channelLinks?: ChannelLinkCreateNestedManyWithoutUserInput
+    emailEmbeddings?: EmailEmbeddingCreateNestedManyWithoutUserInput
+    priorityScores?: PriorityScoreCreateNestedManyWithoutUserInput
+    pendingActions?: PendingActionCreateNestedManyWithoutUserInput
+    preference?: UserPreferenceCreateNestedOneWithoutUserInput
+    snoozedThreads?: SnoozedThreadCreateNestedManyWithoutUserInput
+    scheduledEmails?: ScheduledEmailCreateNestedManyWithoutUserInput
+    followUps?: FollowUpCreateNestedManyWithoutUserInput
+    sentSamples?: SentMessageSampleCreateNestedManyWithoutUserInput
+    styleProfile?: StyleProfileCreateNestedOneWithoutUserInput
+    threadSummaries?: ThreadSummaryCreateNestedManyWithoutUserInput
+    triageFeedback?: TriageFeedbackCreateNestedManyWithoutUserInput
+    senderAffinities?: SenderAffinityCreateNestedManyWithoutUserInput
+    ruleSuggestions?: RuleSuggestionCreateNestedManyWithoutUserInput
+    meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
+    chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryCreateNestedManyWithoutUserInput
+  }
+
+  export type UserUncheckedCreateWithoutLatestSummaryInput = {
+    id: string
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    gmailBackfilledAt?: Date | string | null
+    calendarBackfilledAt?: Date | string | null
+    outlookBackfilledAt?: Date | string | null
+    deletionScheduledAt?: Date | string | null
+    channelLinks?: ChannelLinkUncheckedCreateNestedManyWithoutUserInput
+    emailEmbeddings?: EmailEmbeddingUncheckedCreateNestedManyWithoutUserInput
+    priorityScores?: PriorityScoreUncheckedCreateNestedManyWithoutUserInput
+    pendingActions?: PendingActionUncheckedCreateNestedManyWithoutUserInput
+    preference?: UserPreferenceUncheckedCreateNestedOneWithoutUserInput
+    snoozedThreads?: SnoozedThreadUncheckedCreateNestedManyWithoutUserInput
+    scheduledEmails?: ScheduledEmailUncheckedCreateNestedManyWithoutUserInput
+    followUps?: FollowUpUncheckedCreateNestedManyWithoutUserInput
+    sentSamples?: SentMessageSampleUncheckedCreateNestedManyWithoutUserInput
+    styleProfile?: StyleProfileUncheckedCreateNestedOneWithoutUserInput
+    threadSummaries?: ThreadSummaryUncheckedCreateNestedManyWithoutUserInput
+    triageFeedback?: TriageFeedbackUncheckedCreateNestedManyWithoutUserInput
+    senderAffinities?: SenderAffinityUncheckedCreateNestedManyWithoutUserInput
+    ruleSuggestions?: RuleSuggestionUncheckedCreateNestedManyWithoutUserInput
+    meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
+    chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
+    tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    memories?: AssistantMemoryUncheckedCreateNestedManyWithoutUserInput
+  }
+
+  export type UserCreateOrConnectWithoutLatestSummaryInput = {
+    where: UserWhereUniqueInput
+    create: XOR<UserCreateWithoutLatestSummaryInput, UserUncheckedCreateWithoutLatestSummaryInput>
+  }
+
+  export type UserUpsertWithoutLatestSummaryInput = {
+    update: XOR<UserUpdateWithoutLatestSummaryInput, UserUncheckedUpdateWithoutLatestSummaryInput>
+    create: XOR<UserCreateWithoutLatestSummaryInput, UserUncheckedCreateWithoutLatestSummaryInput>
+    where?: UserWhereInput
+  }
+
+  export type UserUpdateToOneWithWhereWithoutLatestSummaryInput = {
+    where?: UserWhereInput
+    data: XOR<UserUpdateWithoutLatestSummaryInput, UserUncheckedUpdateWithoutLatestSummaryInput>
+  }
+
+  export type UserUpdateWithoutLatestSummaryInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    gmailBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    calendarBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outlookBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    deletionScheduledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    channelLinks?: ChannelLinkUpdateManyWithoutUserNestedInput
+    emailEmbeddings?: EmailEmbeddingUpdateManyWithoutUserNestedInput
+    priorityScores?: PriorityScoreUpdateManyWithoutUserNestedInput
+    pendingActions?: PendingActionUpdateManyWithoutUserNestedInput
+    preference?: UserPreferenceUpdateOneWithoutUserNestedInput
+    snoozedThreads?: SnoozedThreadUpdateManyWithoutUserNestedInput
+    scheduledEmails?: ScheduledEmailUpdateManyWithoutUserNestedInput
+    followUps?: FollowUpUpdateManyWithoutUserNestedInput
+    sentSamples?: SentMessageSampleUpdateManyWithoutUserNestedInput
+    styleProfile?: StyleProfileUpdateOneWithoutUserNestedInput
+    threadSummaries?: ThreadSummaryUpdateManyWithoutUserNestedInput
+    triageFeedback?: TriageFeedbackUpdateManyWithoutUserNestedInput
+    senderAffinities?: SenderAffinityUpdateManyWithoutUserNestedInput
+    ruleSuggestions?: RuleSuggestionUpdateManyWithoutUserNestedInput
+    meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
+    chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUpdateManyWithoutUserNestedInput
+  }
+
+  export type UserUncheckedUpdateWithoutLatestSummaryInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    gmailBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    calendarBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    outlookBackfilledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    deletionScheduledAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+    channelLinks?: ChannelLinkUncheckedUpdateManyWithoutUserNestedInput
+    emailEmbeddings?: EmailEmbeddingUncheckedUpdateManyWithoutUserNestedInput
+    priorityScores?: PriorityScoreUncheckedUpdateManyWithoutUserNestedInput
+    pendingActions?: PendingActionUncheckedUpdateManyWithoutUserNestedInput
+    preference?: UserPreferenceUncheckedUpdateOneWithoutUserNestedInput
+    snoozedThreads?: SnoozedThreadUncheckedUpdateManyWithoutUserNestedInput
+    scheduledEmails?: ScheduledEmailUncheckedUpdateManyWithoutUserNestedInput
+    followUps?: FollowUpUncheckedUpdateManyWithoutUserNestedInput
+    sentSamples?: SentMessageSampleUncheckedUpdateManyWithoutUserNestedInput
+    styleProfile?: StyleProfileUncheckedUpdateOneWithoutUserNestedInput
+    threadSummaries?: ThreadSummaryUncheckedUpdateManyWithoutUserNestedInput
+    triageFeedback?: TriageFeedbackUncheckedUpdateManyWithoutUserNestedInput
+    senderAffinities?: SenderAffinityUncheckedUpdateManyWithoutUserNestedInput
+    ruleSuggestions?: RuleSuggestionUncheckedUpdateManyWithoutUserNestedInput
+    meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
+    chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
+    tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    memories?: AssistantMemoryUncheckedUpdateManyWithoutUserNestedInput
+  }
+
   export type AssistantTaskCreateWithoutEventsInput = {
     id?: string
     conversationId?: string | null
@@ -70907,6 +72459,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryCreateNestedOneWithoutUserInput
   }
 
   export type UserUncheckedCreateWithoutMemoriesInput = {
@@ -70934,6 +72487,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedCreateNestedManyWithoutUserInput
     chatConversations?: ChatConversationUncheckedCreateNestedManyWithoutUserInput
     tasks?: AssistantTaskUncheckedCreateNestedManyWithoutUserInput
+    latestSummary?: AssistantLatestSummaryUncheckedCreateNestedOneWithoutUserInput
   }
 
   export type UserCreateOrConnectWithoutMemoriesInput = {
@@ -70977,6 +72531,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUpdateOneWithoutUserNestedInput
   }
 
   export type UserUncheckedUpdateWithoutMemoriesInput = {
@@ -71004,6 +72559,7 @@ export namespace Prisma {
     meetingSummaries?: MeetingSummaryUncheckedUpdateManyWithoutUserNestedInput
     chatConversations?: ChatConversationUncheckedUpdateManyWithoutUserNestedInput
     tasks?: AssistantTaskUncheckedUpdateManyWithoutUserNestedInput
+    latestSummary?: AssistantLatestSummaryUncheckedUpdateOneWithoutUserNestedInput
   }
 
   export type CorsairAccountCreateManyIntegrationInput = {

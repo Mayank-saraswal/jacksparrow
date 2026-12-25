@@ -21,6 +21,7 @@ const baseline = new Map(
 const additions = [
   "assistant_tasks",
   "assistant_events",
+  "assistant_latest_summaries",
   "assistant_runs",
   "assistant_memories",
 ];

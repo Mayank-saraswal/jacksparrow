@@ -3,6 +3,7 @@ import type { QuietRequest } from "@/lib/quiet-hours";
 import { db } from "@/server/db";
 import type { UserPreference } from "../../../generated/prisma";
 import type { Identity } from "./goals";
+import { latestSummary } from "./latest-summary";
 
 export const quietPrefix = "Quiet hours · ";
 
@@ -23,6 +24,8 @@ export async function quietHours(
   > | null,
 ) {
   const hi = request.hinglish;
+  if (request.action === "details")
+    return quietPrefix + (await latestSummary({ userId, timeZone }, request));
   if (request.action === "clarify")
     return hi
       ? "Do alag time HH:MM mein batao. Jaise “Quiet hours 22:00 se 07:00 tak set karo”."
@@ -62,8 +65,8 @@ export async function quietHours(
     return (
       quietPrefix +
       (hi
-        ? "Summary on. Ab quiet hours mein aane wale naye alerts ka sirf unread count baad mein selected chat mein jayega. Details Activity mein rahengi. Band karne ke liye “Quiet hours summary band karo” likho."
-        : "Summary on. If a chat is selected, new alerts during quiet hours will be grouped there afterwards with unread counts only. Details stay in Activity. Say “Turn off quiet hours summary” to stop.")
+        ? "Summary on. Quiet hours ke naye alerts ka sirf unread count selected chat mein jayega. Yahan “Latest quiet hours summary dikhao” ya “Quiet hours summary band karo” likho."
+        : "Summary on. Your selected chat will get unread counts for new alerts after quiet hours. Here, say “Show my latest quiet hours summary” or “Turn off quiet hours summary”.")
     );
   }
   if (request.action === "off" || request.action === "summary") {
