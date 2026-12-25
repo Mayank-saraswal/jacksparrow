@@ -901,7 +901,19 @@ After asking for two openings, say “Hold the second slot” or “Dusra slot b
 * Expo asked for a choice without reading the calendar. Answering “First” after reconnect with one minute remaining preserved the initial deadline. Telegram and WhatsApp each checked only 1 to 1:30 PM after lunch for the second option. A different link produced no draft or lookup.
 * Tests covered the only opening, unsolicited and repeated answers, expiry, unrelated turns and old numbers after a conflict or replacement. A newly busy selection produced no draft and waited for “Find another slot” before searching.
 
-**Next evaluation.** After “Is the second one still free?” returns a verified free time, test “Hold this slot” against that rechecked interval. Keep the original deadline and reject stale answers. A provider-side race between the final check and insert remains possible. Live delivery, provider latency and physical phones were not measured.
+## Holding a rechecked Calendar option
+
+After “Is the second one still free?” gets a free answer, reply “Hold this slot” or “Ye slot book kar do”. Hedwigs checks that exact time again and offers a guest-free draft for review. If it just became busy, you can ask for a different time inside the original window. A free answer by itself creates no draft.
+
+**Research and decision, 25 December 2026.** Firecrawl verified [Grok Bot’s guidance on reviewing inputs](https://docs.grok.com/grok-bot/approvals-security-and-privacy#review-an-action) and Google Calendar’s separate [FreeBusy query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [insert operation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert). Hedwigs keeps the selection in the [server’s follow-up state](../src/server/agent/calendar-range.ts) for just the next message. It preserves the original account, position and deadline. An approval still requires an independent availability check before the worker writes.
+
+**Evidence.** Four of five targeted [application cases](../tests/assistant.integration.ts) failed on the previous behavior. All five passed among 125 focused integration tests with mocked providers and a fresh local PostgreSQL database.
+
+* Web rechecked the second opening with one minute left, reconnected and kept the original deadline. Two requests produced one draft for 9:30 to 10 AM in Kolkata. Two worker wakes after approval produced one verified mock insert. No model stream ran.
+* Expo kept the first opening after a range clarification. Linked Telegram and WhatsApp chats each drafted the rechecked afternoon opening from a Hinglish request.
+* Another position, a bare ordinal, a replacement request, a repeated question, an intervening turn and expiry produced no extra availability read or draft. A new conflict prompted for a separate search, which excluded both previous suggestions.
+
+**Next evaluation.** Test “Hold this slot” after a request for just one opening. Today the [source](../src/server/agent/brief-sources.ts) returns selectable positions for a two-option search, even if only one fits. A race between the provider’s final check and insert remains possible. Live providers and physical devices were outside this test.
 
 ## Approved Google Calendar bookings
 

@@ -39,6 +39,9 @@ const calendarTurn = z.strictObject({
   hinglish: z.boolean(),
   holdStart: instant.optional(),
   choosingHold: z.literal(true).optional(),
+  // A free recheck offers a hold on that position alone. Keep the pair
+  // for exclusions if the selected interval later becomes busy.
+  recheckedIndex: z.int().min(0).max(1).optional(),
   // Only checked pair results carry starts. A question cannot be rechecked
   // and a list of suggestions cannot start a new range search.
   starts: z.array(instant).min(1).max(2).optional(),
@@ -156,9 +159,10 @@ async function previousCalendarTurn(
 ) {
   const turn = await readCalendarTurn(identity, scope, incomingId);
   if (!turn) return turn;
-  // A replacement offers just one hold. It is not an hours question or a
-  // new pair of options, and cannot be used for another search.
-  if (turn.state.holdStart === undefined) return turn.state;
+  // A replacement or a free recheck can only continue as a hold.
+  const { holdStart, recheckedIndex } = turn.state;
+  if (holdStart === undefined && recheckedIndex === undefined)
+    return turn.state;
 }
 
 export async function answerCalendarRange(
@@ -284,8 +288,23 @@ export async function recheckCalendarOption(
     " " +
     status +
     (hinglish ? ". Kuch book nahi kiya." : ". Nothing booked.");
-  if (result !== "busy" || !state.bounds) return text;
-  return conflictPrompt(state, incomingId, index, hinglish, text);
+  if (result === "busy")
+    return state.bounds
+      ? conflictPrompt(state, incomingId, index, hinglish, text)
+      : text;
+  return prompt(
+    text +
+      (hinglish
+        ? " Draft dekhne ke liye “Ye slot book kar do” likho."
+        : " Reply “Hold this slot” to review a draft."),
+    {
+      ...state,
+      requestId: incomingId,
+      choosingHold: undefined,
+      recheckedIndex: index,
+      hinglish,
+    },
+  );
 }
 
 function conflictPrompt(
@@ -304,6 +323,7 @@ function conflictPrompt(
       ...state,
       requestId: incomingId,
       choosingHold: undefined,
+      recheckedIndex: undefined,
       replacement: true,
       conflictIndex: index,
     },
@@ -589,7 +609,15 @@ export async function draftCalendarHold(
   // Only the separate replacement carries holdStart. Do not renumber
   // it as the first option or substitute it for an unavailable second.
   const choices = replacementOnly ? undefined : state.starts;
-  const index = request.index ?? (choices?.length === 1 ? 0 : undefined);
+  const { recheckedIndex } = state;
+  if (
+    recheckedIndex !== undefined &&
+    (replacementOnly ||
+      (request.index !== undefined && request.index !== recheckedIndex))
+  )
+    return;
+  const index =
+    recheckedIndex ?? request.index ?? (choices?.length === 1 ? 0 : undefined);
   if (index === undefined && choices?.length === 2 && !state.choosingHold) {
     return prompt(
       hinglish
