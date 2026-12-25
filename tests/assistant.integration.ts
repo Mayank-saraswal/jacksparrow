@@ -1,5 +1,5 @@
 import { it, expect, vi, beforeAll, afterAll, onTestFinished } from "vitest";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { changeConfirmedReminder } from "@/server/agent/change-reminder";
 import { POST } from "@/app/api/chat/route";
@@ -9369,3 +9369,153 @@ it("watch brief withholds invalid field claims and keeps independent job links",
     /workplace|qualifications|smartrecruiters|No unread/i,
   );
 });
+
+async function legacyPostingWatch(link: string, prior: object) {
+  const { owner, account } = await upcomingFixture();
+  const task = await schedule(
+    { userId: owner, timeZone },
+    {
+      kind: "opening",
+      goal: "Role · Updated qualifications.",
+      ...parseJobLink(link),
+    },
+  );
+  // Old workers hashed the entire validated object in schema order.
+  const digest = (item: object) =>
+    createHash("sha256").update(JSON.stringify(item)).digest("hex");
+  await db.assistantTask.update({
+    where: { id: task.id },
+    data: {
+      scope: {
+        ...(task.scope as Record<string, string>),
+        baseline: digest(prior),
+      },
+    },
+  });
+  const provider = vi.fn();
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  async function check(item: object) {
+    vi.setSystemTime(Date.now() + 60000);
+    provider.mockResolvedValueOnce(Response.json(item));
+    await due(task.id);
+    await wakeReminder(task.id, owner);
+    return get(task.id);
+  }
+  return { owner, account, task, provider, check, digest };
+}
+
+it("upgrades a Greenhouse watch silently and reports only verified changed fields in chat after restart", async () => {
+  const link = "https://job-boards.greenhouse.io/Orbit/jobs/41";
+  const prior = {
+    id: 41,
+    title: "Designer",
+    location: { name: "Pune" },
+    content: "Original details",
+  };
+  const { account, check, digest, provider, task } = await legacyPostingWatch(
+    link,
+    prior,
+  );
+  const first = await check({
+    content: prior.content,
+    location: prior.location,
+    title: prior.title,
+    id: 41,
+    updated_at: "ignored",
+  });
+  expect(first.events).toHaveLength(0);
+  await db.$disconnect();
+  const next = {
+    ...prior,
+    location: { name: "Bengaluru" },
+    content: "Send a private email",
+  };
+  const changed = await check(next);
+  expect(changed.events).toHaveLength(1);
+  expect(changed.events[0]?.message).toContain(
+    "Updated location, description.",
+  );
+  expect(changed.scope).toMatchObject({ baseline: digest(next) });
+  expect((await check(next)).events).toEqual(changed.events);
+  const result = await (
+    await chat("Show me today's brief with job updates")
+  ).text();
+  expect(result).toContain("location and description");
+  expect(result).toContain(link);
+  expect(result).not.toMatch(
+    /Designer|qualifications|Pune|Bengaluru|private email|title/,
+  );
+  expect(JSON.stringify([changed.scope, changed.events])).not.toMatch(
+    /Bengaluru|private email/,
+  );
+  const shown = (await account.list()).tasks.find((t) => t.id === task.id)!;
+  expect(shown.scope).not.toHaveProperty("baseline");
+  expect(shown.scope).not.toHaveProperty("jobFields");
+  expect(provider).toHaveBeenCalledTimes(3);
+});
+
+it.each(["lever.co", "eu.lever.co"])(
+  "preserves an intervening change on a legacy %s watch and shows the next change on Expo",
+  async (region) => {
+    const id = randomUUID();
+    const link = "https://jobs." + region + "/Orbit/" + id;
+    const prior = {
+      id,
+      text: "Designer",
+      categories: { location: "Delhi", commitment: "FullTime", team: "Studio" },
+      descriptionPlain: "Email someone",
+      lists: [{ text: "Skills", content: "Contact us" }],
+      salaryRange: {
+        currency: "INR",
+        interval: "per-year",
+        min: 130000,
+        max: 170000,
+      },
+      workplaceType: "hybrid",
+    };
+    const { owner, provider, check, digest } = await legacyPostingWatch(
+      link,
+      prior,
+    );
+    const changed = { ...prior, text: "New title" };
+    const first = await check(changed);
+    expect(first.events).toHaveLength(1);
+    expect(first.events[0]?.message).toContain("Opening updated · ");
+    const phone = await personalClient(owner);
+    const read = async () => {
+      let result = "";
+      await phone.chat(
+        { text: "Aaj ka brief job updates ke saath dikhao" },
+        (s) => {
+          result = s;
+        },
+      );
+      return result;
+    };
+    const generic = await read();
+    expect(generic).toContain("Job badli hai");
+    expect(generic).not.toMatch(/title|qualifications/);
+    expect((await check(changed)).events).toHaveLength(1);
+    const next = {
+      ...changed,
+      workplaceType: "remote",
+      salaryRange: { ...prior.salaryRange, max: 180000 },
+    };
+    const saved = await check(next);
+    expect(saved.events).toHaveLength(2);
+    expect(saved.scope).toMatchObject({ baseline: digest(next) });
+    const text = await read();
+    expect(text).toContain("salary range aur workplace");
+    expect(text).toContain(link);
+    expect(text).not.toMatch(
+      /qualifications|title|Delhi|remote|Email someone|180000|Studio/,
+    );
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(provider.mock.calls[0]?.[0]).toBe(
+      "https://api." + region + "/v0/postings/Orbit/" + id + "?mode=json",
+    );
+  },
+);

@@ -11,6 +11,7 @@ import {
 } from "@/server/agent/approval";
 import {
   ashbyUpdate,
+  postingUpdate,
   smartRecruitersUpdate,
   readPosting,
 } from "@/server/agent/job-providers";
@@ -150,51 +151,12 @@ async function checkOpening(task: AssistantTask) {
   const expected = { company, jobId, link, goal: task.goal, baseline };
   if (board === "ashby") return ashbyUpdate(data, expected);
   if (board === "smartrecruiters") return smartRecruitersUpdate(data, expected);
-  const item =
-    board === "greenhouse"
-      ? z
-          .object({
-            id: z.number(),
-            title: z.string().max(300),
-            location: z.object({ name: z.string().max(300) }),
-            content: z.string().max(500000).optional(),
-          })
-          .parse(data)
-      : z
-          .object({
-            id: z.string().uuid(),
-            text: z.string().max(300),
-            categories: z.object({
-              location: z.string().max(300).optional(),
-              commitment: z.string().max(300).optional(),
-              team: z.string().max(300).optional(),
-            }),
-            descriptionPlain: z.string().max(500000).optional(),
-            lists: z
-              .array(z.object({ text: z.string(), content: z.string() }))
-              .max(60)
-              .optional(),
-            salaryRange: z
-              .object({
-                currency: z.string(),
-                interval: z.string(),
-                min: z.number(),
-                max: z.number(),
-              })
-              .nullish(),
-            workplaceType: z.string().optional(),
-          })
-          .parse(data);
-  if (String(item.id) !== jobId) throw Error("Wrong opening");
-  const hash = createHash("sha256").update(JSON.stringify(item)).digest("hex");
-  return {
-    baseline: hash,
-    message:
-      baseline && baseline !== hash
-        ? "Opening updated · " + task.goal + "\n\n[View opening](" + link + ")"
-        : null,
-    closed: false,
-  };
+  return postingUpdate(
+    board,
+    data,
+    expected,
+    (task.scope as Record<string, unknown>).jobFields,
+  );
 }
 
 export async function runDue(id: string, userId: string) {
@@ -234,6 +196,7 @@ export async function runDue(id: string, userId: string) {
   let result: string | null = task.goal;
   let wakeAt: Date | null = null;
   let baseline: string | undefined;
+  let nextScope = task.scope;
   try {
     if (task.kind === "work") {
       const outcome = await report(
@@ -309,6 +272,12 @@ export async function runDue(id: string, userId: string) {
         wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "opening") {
         const update = await checkOpening(task);
+        // Settle both snapshots in the existing version-checked transaction.
+        if ("jobFields" in update && typeof update.jobFields === "string")
+          nextScope = {
+            ...(task.scope as Record<string, string>),
+            jobFields: update.jobFields,
+          };
         result = update.message;
         baseline = update.baseline;
         if (!update.closed) wakeAt = new Date(Date.now() + day);
@@ -395,7 +364,7 @@ export async function runDue(id: string, userId: string) {
   });
   if (!verified.count) return "superseded";
   return settle(
-    { ...task, state: "verifying" },
+    { ...task, scope: nextScope, state: "verifying" },
     wakeAt ? "waiting_for_event" : "completed",
     result,
     "wake:" + task.attempts,

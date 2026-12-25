@@ -376,7 +376,18 @@ In personal web or Expo chat, ask **“Aaj ka brief job updates ke saath dikhao�
 * Expo showed only the latest change after reconnect. Dismissing it kept older changes hidden. A fabricated field list inside a task label did not appear.
 * Invalid provider fields produced an uncertainty notice without hiding a valid Greenhouse link. Tests also rejected reordered, duplicate and unknown fields and a mismatched posting URL. The initial Ashby test fixture nested secondary locations. Matching the existing flat, sorted representation confirmed a returning listing with reordered secondary locations stays silent.
 
-**Next evaluation.** Greenhouse and Lever save one digest for the whole posting. Evaluate field comparisons for them using an unchanged posting to verify the transition from older digests without a false notification. A generic change should still be reported if the posting changes during that transition.
+### Greenhouse and Lever field changes
+
+Ask **“Aaj ka brief job updates ke saath dikhao”** in personal chat. For example, “Job mein badlav · salary range aur workplace” means the last unread check found changes in both fields. Follow the verified link for the actual figures and terms. The daily check saves hashes and names the fields in the alert. Reading the brief does not contact the job board.
+
+**Public sources reviewed with Firecrawl on 25 December 2026.** The [Grok Bot briefing example](https://docs.grok.com/grok-bot/use-cases) highlights changes. The [Greenhouse Job Board API](https://developers.greenhouse.io/job-board.html) supplies the title, location name and content. The [Lever Postings API](https://github.com/lever/postings-api) documents global and EU endpoints, title, location, commitment, team, description, lists, pay range and workplace type. Hedwigs compares these fields locally.
+
+**Evidence.** All three new [worker and chat scenarios](../tests/assistant.integration.ts) reproduced generic alerts before the fix. Afterward, 21 focused integration tests passed on a fresh local PostgreSQL database with mocked providers. The 81 focused unit tests included [provider checks](../src/server/agent/job-providers.test.ts) for stale or incomplete snapshots, optional pay, incorrect posting IDs and invalid field lists.
+
+* Greenhouse stayed silent on reordered JSON with an unchanged legacy digest. After a database reconnect, web chat identified location and description. An identical check added no second event. Neither the posting text nor the internal hashes appeared in the task list.
+* Lever global and EU each preserved one generic alert when the posting had already changed before the first field comparison. The next change named pay and workplace in Expo chat. A label imitating an update supplied no fields. Both brief reads together added zero provider calls.
+
+**Limits and next evaluation.** An old digest alone cannot identify individual changes. If it differs, the worker sends a generic alert and starts the next comparison from the new snapshot. A formatting edit to HTML can count as a content change. Evaluate Lever secondary locations next, including reordered and repeated locations that should stay silent.
 
 ## Morning briefs and local deadlines
 

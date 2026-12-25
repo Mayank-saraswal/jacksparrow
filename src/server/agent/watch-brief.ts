@@ -1,6 +1,6 @@
 import "server-only";
 import { watchBriefPrefix, type BriefWatches } from "@/lib/brief-request";
-import { githubRepository, jobLink } from "@/lib/goal";
+import { githubRepository, jobLink, type Goal } from "@/lib/goal";
 import { db } from "@/server/db";
 import { changedJobFields } from "./job-providers";
 import { releaseMessage } from "./releases";
@@ -11,7 +11,7 @@ type Kind = "opening" | "release";
 type Change = {
   source: string | null;
   watchKey: string | null;
-  board: string | null;
+  board: NonNullable<Goal["board"]> | null;
   company: string | null;
   jobId: string | null;
   repository: string | null;
@@ -59,11 +59,18 @@ function opening(row: Change, hi: boolean) {
     row.watchKey !== "opening:" + url
   )
     return;
+  const board = row.board ?? "greenhouse";
+  const supportsLegacy = board !== "ashby" && board !== "smartrecruiters";
   let status: string;
   if (row.message === "This opening is no longer listed. " + url) {
     status = hi ? "Ab listed nahi hai" : "No longer listed";
-  } else if (row.board === "ashby" || row.board === "smartrecruiters") {
-    const fields = changedJobFields(row.board, row.message, url);
+  } else if (supportsLegacy && row.message.startsWith("Opening updated · ")) {
+    // A legacy goal may itself end in a plausible list of changed fields.
+    if (!row.message.endsWith("\n\n[View opening](" + url + ")")) return;
+    status = hi ? "Job badli hai" : "Opening updated";
+  } else {
+    if (supportsLegacy && !row.message.startsWith("Job · ")) return;
+    const fields = changedJobFields(board, row.message, url);
     if (!fields) return;
     const list =
       fields.length === 1
@@ -72,15 +79,6 @@ function opening(row: Change, hi: boolean) {
           (hi ? " aur " : " and ") +
           fields.at(-1);
     status = (hi ? "Job mein badlav · " : "Updated · ") + list;
-  } else {
-    // Greenhouse and Lever compare the whole posting. Even a label that
-    // resembles a field list cannot establish which part changed.
-    if (
-      !row.message.startsWith("Opening updated · ") ||
-      !row.message.endsWith("\n\n[View opening](" + url + ")")
-    )
-      return;
-    status = hi ? "Job badli hai" : "Opening updated";
   }
   return (
     status +

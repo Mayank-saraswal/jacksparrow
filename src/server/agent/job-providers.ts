@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { parseJobLink } from "@/lib/goal";
+import { parseJobLink, type Goal } from "@/lib/goal";
 
 const short = z.string().trim().max(300);
 const section = z.object({ text: z.string().max(500000) }).nullish();
@@ -55,13 +55,33 @@ const ashbyFields = [
   "employment type",
   "description",
 ] as const;
+const greenhouseFields = ["title", "location", "description"] as const;
+const leverFields = [
+  "title",
+  "location",
+  "employment type",
+  "team",
+  "description",
+  "additional details",
+  "salary range",
+  "workplace",
+] as const;
+type Board = NonNullable<Goal["board"]>;
+const byBoard = {
+  ashby: ashbyFields,
+  smartrecruiters: smartFields,
+  greenhouse: greenhouseFields,
+  lever: leverFields,
+  "lever-eu": leverFields,
+} satisfies Record<Board, readonly string[]>;
+
 const marker = " · Updated ";
 const footer = (link: string) => ".\n\n[View opening](" + link + ")";
 
 // Labels before the final marker are user editable and may imitate an alert.
 // Return only names from the worker's list, never substrings from the message.
 export function changedJobFields(
-  provider: "ashby" | "smartrecruiters",
+  provider: Board,
   message: string,
   link: string,
 ) {
@@ -69,7 +89,7 @@ export function changedJobFields(
   const start = message.lastIndexOf(marker);
   if (start <= 0 || !message.endsWith(end)) return;
   const saved = message.slice(start + marker.length, -end.length);
-  const names = provider === "ashby" ? ashbyFields : smartFields;
+  const names: readonly string[] = byBoard[provider];
   const fields = saved.split(", ");
   const verified = names.filter((name) => fields.includes(name));
   if (verified.length && verified.join(", ") === saved) return verified;
@@ -184,6 +204,110 @@ export function ashbyUpdate(data: unknown, expected: Target) {
     workplace: job.workplaceType,
     "employment type": job.employmentType,
     description: job.descriptionPlain,
+  });
+}
+
+// Keep schema order and optional fields identical to the original worker.
+// The legacy digest is computed on this validated object, never raw JSON.
+const greenhouse = z.object({
+  id: z.number(),
+  title: z.string().max(300),
+  location: z.object({ name: z.string().max(300) }),
+  content: z.string().max(500000).optional(),
+});
+const lever = z.object({
+  id: z.string().uuid(),
+  text: z.string().max(300),
+  categories: z.object({
+    location: z.string().max(300).optional(),
+    commitment: z.string().max(300).optional(),
+    team: z.string().max(300).optional(),
+  }),
+  descriptionPlain: z.string().max(500000).optional(),
+  lists: z
+    .array(z.object({ text: z.string(), content: z.string() }))
+    .max(60)
+    .optional(),
+  salaryRange: z
+    .object({
+      currency: z.string(),
+      interval: z.string(),
+      min: z.number(),
+      max: z.number(),
+    })
+    .nullish(),
+  workplaceType: z.string().optional(),
+});
+
+function comparePosting<K extends string>(
+  expected: Target,
+  item: { id: string | number },
+  saved: unknown,
+  names: readonly K[],
+  fields: Record<K, unknown>,
+) {
+  if (String(item.id) !== expected.jobId) throw Error("Wrong opening");
+  const hash = createHash("sha256").update(JSON.stringify(item)).digest("hex");
+  // Older workers may still update the whole digest. Only compare individual
+  // fields when the snapshot belongs to that same posting revision.
+  const prefix = "v1:" + expected.baseline + ":";
+  const prior =
+    typeof saved === "string" && saved.startsWith(prefix)
+      ? saved.slice(prefix.length).split(".")
+      : undefined;
+  const valid =
+    prior?.length === names.length &&
+    prior.every((d) => /^[0-9a-f]{64}$/.test(d));
+  const detail = compare(
+    {
+      ...expected,
+      goal: "Job · " + expected.goal,
+      baseline: valid ? prior.join(".") : undefined,
+    },
+    names,
+    fields,
+  );
+  const changed = expected.baseline && expected.baseline !== hash;
+  return {
+    closed: false,
+    baseline: hash,
+    jobFields: "v1:" + hash + ":" + detail.baseline,
+    message: !changed
+      ? null
+      : valid
+        ? detail.message
+        : "Opening updated · " +
+          expected.goal +
+          "\n\n[View opening](" +
+          expected.link +
+          ")",
+  };
+}
+
+export function postingUpdate(
+  provider: "greenhouse" | "lever" | "lever-eu",
+  data: unknown,
+  expected: Target,
+  saved?: unknown,
+) {
+  if (provider === "greenhouse") {
+    const job = greenhouse.parse(data);
+    return comparePosting(expected, job, saved, greenhouseFields, {
+      title: job.title,
+      location: job.location.name,
+      description: job.content,
+    });
+  }
+  const job = lever.parse(data);
+  return comparePosting(expected, job, saved, leverFields, {
+    title: job.text,
+    location: job.categories.location,
+    "employment type": job.categories.commitment,
+    team: job.categories.team,
+    description: job.descriptionPlain,
+    "additional details": job.lists,
+    "salary range": job.salaryRange,
+    workplace: job.workplaceType,
   });
 }
 
