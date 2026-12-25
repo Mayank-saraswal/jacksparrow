@@ -174,6 +174,10 @@ For [Lever global and EU](grok-bot-capabilities.md#lever-secondary-locations), t
 
 The worker accepts up to 250 nonblank strings of at most 300 characters each, including the primary. If the list is absent, malformed, oversized or missing the primary, the worker still checks other fields. It retains the last complete set digest while the primary is unchanged and resets it when the primary changes without a complete list.
 
+The [explicit job request parser](../src/lib/goal.ts) supports [one-time Lever location alerts](grok-bot-capabilities.md#one-time-lever-city-alerts). Only the chat path proposes `scope.cityAlert` with the requested label and mode. The model tool schema omits this condition. The existing owner and workspace lock deduplicates by canonical URL, mode and normalized label. The activation preview includes the condition in the stop rule independently of the editable title.
+
+The [worker](../src/inngest/jobs/assistant.ts) verifies the source and watch key before reading the posting. The city check keeps only `city:waiting` or `city:seen` in the existing baseline. A removal needs a previous match and a valid list containing its primary. Primary presence alone can confirm a listing. Title, salary and unrelated location changes stay silent. Settlement atomically records the outcome and clears the next wake on success. The personal brief checks the watch key and exact receipt before displaying the requested label. Older workers lack this condition, so update workers before accepting city requests and pause these watches before rolling workers back.
+
 ### Optional renewal total
 
 The [one-time request parser](../src/lib/brief-request.ts) separates a request for weekly renewal estimates from an exclusion and from the existing recurring morning brief command. For an explicit inclusion the [turn handler](../src/server/agent/runtime.ts) requires an authenticated personal web or Expo session without an attachment. It also checks the stored thread scope and rejects linked conversations. Gmail and Calendar require their own explicit selection. No preference, task, worker input or delivery grant records this choice.

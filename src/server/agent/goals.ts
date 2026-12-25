@@ -6,7 +6,16 @@ import { isIncomingGmail } from "@/server/mail/gmail-reply";
 import { createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
-import { goalInput, jobLink, localParts, zone, type Goal } from "@/lib/goal";
+import {
+  cityAlertInput,
+  goalInput,
+  jobLink,
+  localParts,
+  openingKey,
+  zone,
+  type CityAlert,
+  type Goal,
+} from "@/lib/goal";
 import { nextLocalRun, nextReminder } from "@/lib/routine";
 import { reportGroups, clearReportNotes } from "./report-plan";
 import {
@@ -41,13 +50,23 @@ export function routineKey(
 
 export async function schedule(
   identity: Identity,
-  input: Goal,
+  input: Goal & { cityAlert?: CityAlert },
   review = false,
 ) {
   const { userId } = identity;
   zone.parse(identity.timeZone);
   const spec = goalInput.parse(input);
   const { kind, goal, threadId, company, jobId, cents } = spec;
+  // Only the explicit chat command supplies this condition. Keep it out of
+  // the model tool schema and require the usual activation before polling.
+  const cityAlert = cityAlertInput.optional().parse(input.cityAlert);
+  if (
+    cityAlert &&
+    (!review ||
+      kind !== "opening" ||
+      (spec.board !== "lever" && spec.board !== "lever-eu"))
+  )
+    throw Error("Activate a location alert for one Lever opening.");
   const now = Date.now();
   const expiresAt = new Date(spec.until ?? now + maxAge);
   if (expiresAt.getTime() <= now || expiresAt.getTime() > now + maxAge)
@@ -123,7 +142,7 @@ export async function schedule(
             )
             .digest("hex")
         : kind === "opening"
-          ? "opening:" + jobLink(spec.board, company, jobId)
+          ? openingKey(jobLink(spec.board, company, jobId)!, cityAlert)
           : kind === "release"
             ? "release:" + spec.repository
             : kind === "document"
@@ -140,10 +159,16 @@ export async function schedule(
   const scope = {
     watchKey,
     ...spec,
+    cityAlert,
     source,
     account,
-    stop:
-      kind === "document" && spec.phrase
+    stop: cityAlert
+      ? (cityAlert.mode === "listed"
+          ? "first listing in "
+          : "verified removal from ") +
+        cityAlert.label +
+        ", closure or expiry"
+      : kind === "document" && spec.phrase
         ? "first phrase match or expiry"
         : kind === "opening"
           ? "closed or expired"

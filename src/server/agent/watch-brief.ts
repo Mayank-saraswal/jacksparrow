@@ -1,8 +1,14 @@
 import "server-only";
 import { watchBriefPrefix, type BriefWatches } from "@/lib/brief-request";
-import { githubRepository, jobLink, type Goal } from "@/lib/goal";
+import {
+  cityAlertInput,
+  githubRepository,
+  jobLink,
+  openingKey,
+  type Goal,
+} from "@/lib/goal";
 import { db } from "@/server/db";
-import { changedJobFields } from "./job-providers";
+import { changedJobFields, cityReceipt } from "./job-providers";
 import { releaseMessage } from "./releases";
 import { day, type Identity } from "./goals";
 
@@ -14,6 +20,7 @@ type Change = {
   board: NonNullable<Goal["board"]> | null;
   company: string | null;
   jobId: string | null;
+  cityAlert: unknown;
   repository: string | null;
   createdAt: Date;
   message: string;
@@ -27,6 +34,7 @@ function latest(userId: string, kind: Kind, now: Date) {
     SELECT t.scope->>'source' AS source, t.scope->>'watchKey' AS "watchKey",
            t.scope->>'board' AS board, t.scope->>'company' AS company,
            t.scope->>'jobId' AS "jobId", t.scope->>'repository' AS repository,
+           t.scope->'cityAlert' AS "cityAlert",
            e."createdAt", e.message
     FROM assistant_tasks t
     CROSS JOIN LATERAL (
@@ -53,10 +61,14 @@ const boards: Record<string, string> = {
 
 function opening(row: Change, hi: boolean) {
   const url = jobLink(row.board, row.company, row.jobId);
+  const parsed = cityAlertInput.nullable().safeParse(row.cityAlert);
+  if (!parsed.success) return;
+  const city = parsed.data ?? undefined;
   if (
     !url ||
     row.source !== (row.board ?? "greenhouse") ||
-    row.watchKey !== "opening:" + url
+    (city && row.board !== "lever" && row.board !== "lever-eu") ||
+    row.watchKey !== openingKey(url, city)
   )
     return;
   const board = row.board ?? "greenhouse";
@@ -64,6 +76,12 @@ function opening(row: Change, hi: boolean) {
   let status: string;
   if (row.message === "This opening is no longer listed. " + url) {
     status = hi ? "Ab listed nahi hai" : "No longer listed";
+  } else if (city) {
+    if (row.message !== cityReceipt(city, url)) return;
+    const listed = city.mode === "listed";
+    status = hi
+      ? city.label + (listed ? " mein listed hai" : " mein ab listed nahi hai")
+      : (listed ? "Listed in " : "No longer listed in ") + city.label;
   } else if (supportsLegacy && row.message.startsWith("Opening updated · ")) {
     // A legacy goal may itself end in a plausible list of changed fields.
     if (!row.message.endsWith("\n\n[View opening](" + url + ")")) return;

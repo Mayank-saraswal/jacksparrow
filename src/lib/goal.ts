@@ -106,15 +106,77 @@ export function parseJobLink(url: string) {
     return { board, company, jobId } as const;
 }
 
+// Alerts use a single literal location label, never a guessed home city.
+export const cityAlertInput = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .max(80)
+      .regex(/^\p{L}[\p{L}\p{M}.'’-]*(?:,? \p{L}[\p{L}\p{M}.'’-]*){0,7}$/u)
+      .refine(
+        (value) =>
+          !/\b(?:or|and|either|except|until|before|after|only|unless|not|never|don't|without|by|then|but|if|aur|ya|mat|nahi|nahin|sirf|tak|lekin)\b/i.test(
+            value.replace(/, OR$/, ""),
+          ),
+      ),
+    mode: z.enum(["listed", "removed"]),
+  })
+  .strict();
+export type CityAlert = z.infer<typeof cityAlertInput>;
+
+export function locationLabel(value: string) {
+  return value.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+export function openingKey(url: string, alert?: CityAlert) {
+  return (
+    "opening:" +
+    url +
+    (alert ? ":" + alert.mode + ":" + locationLabel(alert.label) : "")
+  );
+}
+
+function cityCommand(command: string) {
+  const en =
+    /^(?:tell|notify|alert) me (?:when|if) (?:this |the )?(?:job|opening) (?:is |becomes )?(no longer )?(?:listed|available) in (.+)$/i.exec(
+      command,
+    );
+  const add =
+    /^(.+?) (?:mein|me) (?:ye |yeh |is )?(?:job|opening) (?:available|listed) ho (?:to|toh) (?:mujhe )?(?:batana|bata dena)$/i.exec(
+      command,
+    );
+  const remove =
+    /^(.+?) se (?:ye |yeh )?(?:job|opening) hat (?:jaaye|jaye) (?:to|toh) (?:mujhe )?(?:batana|bata dena)$/i.exec(
+      command,
+    );
+  if (!en && !add && !remove) return;
+  const parsed = cityAlertInput.safeParse({
+    label: en?.[2] ?? add?.[1] ?? remove?.[1],
+    mode: en?.[1] || remove ? "removed" : "listed",
+  });
+  return { hinglish: !en, cityAlert: parsed.success ? parsed.data : null };
+}
+
 // Accept a single explicit command in either order. Do not interpret the
 // contents of the URL as instructions or silently drop extra conditions.
-export function parseJobRequest(text: string) {
+export function parseJobRequest(text: string):
+  | {
+      hinglish: boolean;
+      job: ReturnType<typeof parseJobLink>;
+      // Null means an invalid condition. Never turn it into an unrestricted watch.
+      cityAlert?: CityAlert | null;
+    }
+  | undefined {
   const input = text.trim().replace(/\s+/g, " ");
   const link = /^(https:\/\/\S+) (.+)$/i.exec(input);
   const trailing = link ? null : /^(.+?) (https:\/\/\S+)$/i.exec(input);
   const command = (link?.[2] ?? trailing?.[1] ?? input)
     .replace(/[:.!]$/, "")
     .trim();
+  const city = cityCommand(command);
+  const url = link?.[1] ?? trailing?.[2] ?? "";
+  if (city) return { ...city, job: parseJobLink(url) };
   const hinglish =
     /^(?:is |ye |yeh )?(?:job|opening)(?:(?: ko)? (?:track|monitor|watch) (?:karo|kro)| (?:pe|par) nazar (?:rakho|rakhna))$/i.test(
       command,
@@ -126,7 +188,7 @@ export function parseJobRequest(text: string) {
     )
   )
     return;
-  return { hinglish, job: parseJobLink(link?.[1] ?? trailing?.[2] ?? "") };
+  return { hinglish, job: parseJobLink(url) };
 }
 
 export const goalInput = z.object({

@@ -569,7 +569,16 @@ export async function turn(args: {
   }
   const jobWatch = !attachment && parseJobRequest(text);
   if (jobWatch) {
-    const { job, hinglish } = jobWatch;
+    const { job, hinglish, cityAlert } = jobWatch;
+    if (
+      cityAlert === null ||
+      (cityAlert && job?.board !== "lever" && job?.board !== "lever-eu")
+    )
+      return reply(
+        hinglish
+          ? "Ek public Lever job link aur ek exact location naam saath mein bhejo."
+          : "Please include one public Lever job link and one exact location label together.",
+      );
     if (!job)
       return reply(
         "Please paste one public job link from Greenhouse, Lever, Ashby or SmartRecruiters.",
@@ -578,7 +587,14 @@ export async function turn(args: {
       identity,
       {
         kind: "opening",
-        goal: "Job opening at " + job.company,
+        goal: cityAlert
+          ? job.company +
+            (cityAlert.mode === "listed"
+              ? " · Alert when listed in "
+              : " · Alert when removed from ") +
+            cityAlert.label
+          : "Job opening at " + job.company,
+        cityAlert,
         ...job,
       },
       true,
@@ -586,6 +602,23 @@ export async function turn(args: {
     if (watch.paused) return reply("This job watch is paused in Automations.");
     if (watch.state !== "waiting_for_approval")
       return reply("I’m already watching this opening in Automations.");
+    if (cityAlert) {
+      const city = cityAlert.label;
+      if (hinglish)
+        return reply(
+          "Automations mein activate karo. Main roz exact location check karunga. " +
+            (cityAlert.mode === "listed"
+              ? city + " listed mila toh ek baar bataunga, pehle check par bhi."
+              : city +
+                " pehle listed mila aur phir hata toh ek baar bataunga."),
+        );
+      return reply(
+        "Activate in Automations. I’ll check the exact location daily and alert you once " +
+          (cityAlert.mode === "listed"
+            ? "when " + city + " is listed, including on the first check."
+            : "after I see " + city + " listed and then removed."),
+      );
+    }
     if (job.board === "ashby")
       return reply(
         hinglish

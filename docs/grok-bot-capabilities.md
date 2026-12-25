@@ -400,7 +400,26 @@ If a posting still lists Pune as its primary location but adds Bengaluru, the wa
 * Across eight worker checks per region, adding and then removing one city produced exactly two alerts. Reordering, repeating a city, missing data and an identical check produced none. Each web and Expo brief used the saved result without another provider call, including after a database reconnect.
 * A title change survived an incomplete list. Simultaneous title and location changes named each field once. A new primary was detected even with the same set. A damaged location digest reinitialized silently when the old whole-posting digest still matched.
 
-**Limits and next evaluation.** Comparison starts with the first complete list containing the primary. Alerts identify the field only. Spelling and capitalization differences can still count as changes. Evaluate an opt-in alert for a requested city appearing or disappearing, including ambiguous city names, without inferring a preferred location from memory.
+**Limits.** Comparison starts with the first complete list containing the primary. General alerts identify the field only. Spelling and capitalization differences can still count as changes.
+
+### One-time Lever city alerts
+
+Include one public Lever posting link before or after the request. Activate the proposed watch in Automations. The first check is due on activation, then daily for up to 366 checks within a year. A match ends the watch. A closed posting ends it separately.
+
+| Example | When the alert fires |
+|---|---|
+| “Bengaluru mein ye job available ho toh mujhe batana” | The first check that lists Bengaluru, including an immediate primary match. |
+| “Tell me when this job is no longer listed in York” | A check verified York earlier, then a complete list omitted it. An initial absence or a missing list stays silent. |
+
+**Sources checked with Firecrawl on 25 December 2026.** The [Lever Postings API](https://github.com/lever/postings-api) identifies the global and EU endpoints and includes the primary location in the full list. [Grok Bot examples](https://docs.grok.com/grok-bot/use-cases) illustrate following a watch and briefing users on relevant changes. Hedwigs checks the one linked posting locally. The requested city is never sent as a provider search or inferred from memory.
+
+**Evidence.** The first three [integration scenarios](../tests/assistant.integration.ts) initially fell through to the mocked model. With the change, 27 focused integration tests passed on fresh local PostgreSQL and 95 focused unit tests passed, including the [request examples](../src/lib/job-request.test.ts).
+
+* Web, Telegram and WhatsApp requests for the same location produced one inactive watch. Before activation and on another user's wake there were zero provider calls. Two checks with duplicate dispatch and a database reconnect produced one completed match and one event. A personal brief added no model call, provider read or send.
+* Expo used the EU watch. “New York” did not match “York”. Six checks including missing, malformed and incomplete lists produced one removal alert. The Hinglish brief dropped it after dismissal.
+* A primary match worked on the first check. A mismatched city receipt was withheld and an inconsistent stored condition failed before fetching. General, listing and removal watches stayed separate. Canceled watches performed no reads.
+
+**Limits and next evaluation.** Use the full label displayed on Lever, such as “Portland, OR”. Matching ignores case, extra spaces and equivalent Unicode forms. “Bengaluru, India” and “Bengaluru” are distinct. A daily poll can miss a short-lived listing. Evaluate asking the user to choose among similar labels from the authorized posting when an exact label remains unmatched.
 
 ## Morning briefs and local deadlines
 

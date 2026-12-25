@@ -11,6 +11,7 @@ import {
 } from "@/server/agent/approval";
 import {
   ashbyUpdate,
+  checkCity,
   postingUpdate,
   smartRecruitersUpdate,
   readPosting,
@@ -23,7 +24,13 @@ import { report } from "@/server/agent/runtime";
 import { day, settle, wakeReport } from "@/server/agent/goals";
 import { readBrief } from "@/server/agent/briefing";
 import { reminderWindow } from "@/lib/routine";
-import { goalInput, jobLink, nextRenewal } from "@/lib/goal";
+import {
+  cityAlertInput,
+  goalInput,
+  jobLink,
+  nextRenewal,
+  openingKey,
+} from "@/lib/goal";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
 
 function due(now: Date): Prisma.AssistantTaskWhereInput {
@@ -104,6 +111,15 @@ async function checkOpening(task: AssistantTask) {
   const { board = "greenhouse", company, jobId } = goalInput.parse(task.scope);
   const link = jobLink(board, company, jobId);
   if (!link || !company || !jobId) throw Error("Incomplete scope");
+  const scope = task.scope as Record<string, unknown>;
+  const city = cityAlertInput.optional().parse(scope.cityAlert);
+  if (
+    (city &&
+      (scope.source !== board ||
+        (board !== "lever" && board !== "lever-eu"))) ||
+    ((city || scope.watchKey) && scope.watchKey !== openingKey(link, city))
+  )
+    throw Error("Inconsistent job watch");
   const url = {
     smartrecruiters:
       "https://api.smartrecruiters.com/v1/companies/" +
@@ -149,6 +165,7 @@ async function checkOpening(task: AssistantTask) {
   if (!res.ok) throw Error("Provider unavailable");
   const data: unknown = await readPosting(res);
   const expected = { company, jobId, link, goal: task.goal, baseline };
+  if (city) return checkCity(data, expected, city);
   if (board === "ashby") return ashbyUpdate(data, expected);
   if (board === "smartrecruiters") return smartRecruitersUpdate(data, expected);
   return postingUpdate(

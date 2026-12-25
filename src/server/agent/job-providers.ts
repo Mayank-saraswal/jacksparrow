@@ -1,7 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { parseJobLink, type Goal } from "@/lib/goal";
+import {
+  locationLabel,
+  parseJobLink,
+  type CityAlert,
+  type Goal,
+} from "@/lib/goal";
 
 const short = z.string().trim().max(300);
 const section = z.object({ text: z.string().max(500000) }).nullish();
@@ -248,7 +253,7 @@ const lever = z.object({
 
 // Lever repeats the primary location in allLocations. Validate the optional
 // list separately so old whole-posting digests keep their original meaning.
-function leverLocationDigest(list: unknown, primary?: string) {
+function leverLocations(list: unknown, primary?: string) {
   if (!primary || !Array.isArray(list) || list.length > 250) return;
   const places = new Set<string>();
   for (const value of list) {
@@ -257,7 +262,36 @@ function leverLocationDigest(list: unknown, primary?: string) {
     places.add(value.trim().normalize("NFC"));
   }
   if (!places.has(primary.trim().normalize("NFC"))) return;
-  return fingerprint([...places].sort());
+  return [...places].sort();
+}
+
+export function cityReceipt(alert: CityAlert, link: string) {
+  return (
+    (alert.mode === "listed" ? "Listed in " : "No longer listed in ") +
+    alert.label +
+    footer(link)
+  );
+}
+
+// A primary match alone is positive evidence. Absence requires a complete
+// list and a previous positive observation on this same watch.
+export function checkCity(data: unknown, expected: Target, alert: CityAlert) {
+  const job = lever.parse(data);
+  if (job.id !== expected.jobId) throw Error("Wrong opening");
+  const { location, allLocations } = job.categories;
+  const places = leverLocations(allLocations, location);
+  const target = locationLabel(alert.label);
+  const present =
+    locationLabel(location ?? "") === target ||
+    places?.some((value) => locationLabel(value) === target) === true;
+  const seen = expected.baseline === "city:seen";
+  const matched =
+    alert.mode === "listed" ? present : seen && !!places && !present;
+  return {
+    baseline: seen || present ? "city:seen" : "city:waiting",
+    closed: matched,
+    message: matched ? cityReceipt(alert, expected.link) : null,
+  };
 }
 
 function postingSnapshot(
@@ -356,6 +390,7 @@ export function postingUpdate(
   }
   const job = lever.parse(data);
   const { allLocations, ...categories } = job.categories;
+  const places = leverLocations(allLocations, categories.location);
   return comparePosting(
     expected,
     { ...job, categories },
@@ -371,7 +406,7 @@ export function postingUpdate(
       "salary range": job.salaryRange,
       workplace: job.workplaceType,
     },
-    leverLocationDigest(allLocations, categories.location),
+    places && fingerprint(places),
   );
 }
 
