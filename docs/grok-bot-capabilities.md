@@ -15,7 +15,7 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 |---|---|---|
 | “Remind me every weekday at 8:30 AM to check my priorities” | Web, linked chat and Expo use the same turn handler. Daily, weekday and named-weekday reminders preserve local time across daylight-saving changes. Personal web and Expo chats show [remaining reminders this week](#remaining-reminders-this-week). The planner can preview three concrete dates and generate a calendar file on the device. | Compare device and account time zones in real sessions. [Outage recovery](#recurring-reminders-after-downtime) now covers competing workers. Measure delivery lag and duplicates with a live queue and an opted-in device. A calendar import is independent of future edits to a server task. |
 | Prepare my day and highlight urgent messages | [Scheduled and on-demand briefs](#morning-briefs-and-local-deadlines) surface time-sensitive reviews and alerts together. [Explicit calendar briefs](#calendar-overlaps-in-a-personal-brief) flag the first timed overlap. [Explicit Gmail briefs](#gmail-priorities-in-a-personal-brief) add recent unread priority links alongside the calendar. [Optional renewal totals](#optional-renewal-total-in-a-personal-brief) cover saved plans through Sunday. [Unread watch updates](#unread-watch-updates-in-a-personal-brief) link to recent job and release changes. Multi-source reports checkpoint read stages. | A unified daily digest with changes since the last acknowledged brief and verified source links is incomplete. Test omissions and irrelevant notices using synthetic calendars, inboxes and files. |
-| Find an opening on my calendar today or tomorrow | [Personal free time](#personal-free-time) checks the first whole-minute opening on the primary Google Calendar today or [tomorrow](#free-time-tomorrow) in English or Hinglish, optionally [within requested hours](#requested-hours-for-free-time). | [Saved working hours](#saved-working-hours) support [weekdays only](#weekday-working-hours), [split shifts](#split-working-hours) and a one-time override. Test custom workweeks. [Booking checks](#approved-google-calendar-bookings) now cover a slot filling after the suggestion. |
+| Find an opening on my calendar today or tomorrow | [Personal free time](#personal-free-time) checks the first whole-minute opening on the primary Google Calendar today or [tomorrow](#free-time-tomorrow) in English or Hinglish, optionally [within requested hours](#requested-hours-for-free-time). | [Saved working hours](#saved-working-hours) support [weekdays only](#weekday-working-hours), [split shifts](#split-working-hours) [custom workweeks](#custom-working-days) and a one-time override. Test a day with shorter hours. [Booking checks](#approved-google-calendar-bookings) now cover a slot filling after the suggestion. |
 | Prepare for my next meeting | [Calendar prep](#next-meeting-prep) checks timing, replies and conflicts. [Optional Gmail context](#guest-inbox-context) links one matching incoming message and skips mail marked as automatic or identified as a [calendar response](#calendar-responses-in-gmail). | Distinguish a reply from a new topic before suggesting any follow-up. |
 | Keep track of changes while I am away | Reply watches, [weekly renewal estimates](#weekly-subscription-estimates), [Greenhouse, Lever, SmartRecruiters and Ashby job changes](#public-job-monitoring), public GitHub stable releases and targeted Docs watches. Gmail has a bounded cached replay path. [Automatic replies](#automatic-mail-and-reply-watches) with explicit submission markers and [recognized RSVPs](#calendar-responses-in-gmail) leave the watch open. | Expose opt-in, event-specific Slack, issue and PR triggers with replay protection. Test duplicates, disconnections, edits, stale deliveries and tenant changes for each. |
 | Draft a reply, schedule a meeting, update a CRM or ticket | Existing registry covers corresponding proposals and scoped reads. Approval binds exact drafts. Gmail checks the [individual Sent message](#checking-gmail-sent) and supports one explicit recheck. [Interrupted scheduled sends](#interrupted-scheduled-gmail) can recover a matching receipt. [Primary Calendar bookings](#approved-google-calendar-bookings) recheck availability after approval. Plain and Meet bookings can [recover a missing receipt](#recovering-a-lost-calendar-receipt), [resume verification after a crash](#interrupted-calendar-bookings) and [check once more on request](#checking-a-booking-again). | Exercise real consent and revocation in isolated provider accounts. Add uncertain-outcome reconciliation per provider before expanding write permissions. |
@@ -611,7 +611,7 @@ Ask “Find me a 30-minute slot on my Google Calendar tomorrow between 2 PM and 
 
 ## Saved working hours
 
-Set a daily or Monday–Friday window in a personal Hedwigs web or Expo chat without an attachment. It follows the time zone of each request and applies to explicit availability questions about today or tomorrow. It also narrows those questions on linked Telegram and WhatsApp chats. Saving the preference leaves Google Calendar unchanged.
+Set daily hours or [choose your working days](#custom-working-days) in a personal Hedwigs web or Expo chat without an attachment. It follows the time zone of each request and applies to explicit availability questions about today or tomorrow. It also narrows those questions on linked Telegram and WhatsApp chats. Saving the preference leaves Google Calendar unchanged.
 
 | What to say | Effect |
 |---|---|
@@ -648,7 +648,7 @@ Set a daily or Monday–Friday window in a personal Hedwigs web or Expo chat wit
 
 ## Split working hours
 
-Save two shifts in a personal web or Expo chat to leave a break between them. Both shifts use the chat’s local time and apply daily or Monday through Friday. A meeting must fit entirely in one shift.
+Save two shifts in a personal web or Expo chat to leave a break between them. Both shifts use the chat’s local time and apply on the [selected days](#custom-working-days). A meeting must fit entirely in one shift.
 
 | Request | Expected behavior |
 |---|---|
@@ -668,7 +668,27 @@ Save one continuous range to remove the break. Changing just the times keeps the
 * Changed hours, revocation, mismatched coverage and an account switch stopped the second lookup. A calendar error on the second shift produced an uncertainty message. Two verified busy shifts produced a no-opening response.
 * A missing or repeated New York clock time in the second shift invalidated the full request before the first read.
 
-**Limits and next evaluation.** Test a Sunday–Thursday workweek with Friday off and an explicit Friday override. Arbitrary workdays, different shifts by day, holidays, overnight shifts and shared availability remain open. No live provider or physical phone was used.
+## Custom working days
+
+Set the whole workweek in one personal web or Expo message. The same one or two shifts apply on each selected day. Hedwigs uses the local date in the requesting chat, including linked Telegram and WhatsApp conversations. An off-day answer names the day and says the calendar was not checked.
+
+| Example | Effect |
+|---|---|
+| “Mere working hours Sunday se Thursday tak 9 AM se 5 PM set karo” | Saves 09:00–17:00 Sun–Thu. “Ravivaar se Guruvaar” works too. |
+| “Remember my working hours are 9 AM to 5 PM on Monday, Wednesday and Friday” | Replaces the selection with Mon, Wed, Fri. A later time-only edit keeps these three days. |
+| “Set my working hours to 09:00–12:00, 13:00–17:00 Thu–Mon” | Keeps the break and includes Thursday through Monday, crossing Sunday. |
+| “Find me a 30-minute slot on my Google Calendar tomorrow between 10 AM and 11 AM” | Overrides the saved days and hours once, including on a day off. |
+| “Mere working hours roz 9 AM se 5 PM tak set karo” | Returns to daily hours. “Forget my working hours” clears the preference. |
+
+**Design and sources.** Firecrawl checked [Grok Bot’s public calendar use case](https://docs.grok.com/grok-bot/use-cases), [Google Calendar’s day and shift settings](https://support.google.com/calendar/answer/7638168?hl=en), [FreeBusy query bounds](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [JavaScript weekday numbering](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/getUTCDay) on 25 December 2026. Hedwigs applies its own preference before any connector access. It does not import or update Google settings.
+
+**Evidence.** All three new [application tests](../tests/assistant.integration.ts) failed before the change and passed with mocked providers on fresh local PostgreSQL in a focused run of 23 integration tests. The [working hours parser tests](../src/server/agent/working-hours.test.ts) and calendar and request suites passed 187 focused unit tests. The parser preserved all 127 nonempty selections after formatting and reloading two shifts.
+
+* The Expo client saved a Sunday–Thursday schedule. After reconnect, both linked channels skipped Friday. An explicit Friday check queried only 10:00–11:00. The next default request still skipped Friday. At the same instant, tomorrow was Sunday in Kolkata and Saturday in Los Angeles. Only Kolkata requested availability.
+* Chat and Settings kept nonconsecutive days across time edits. A misspelled or repeated day left the prior selection intact. An explicit daily reset restored Tuesday.
+* Changing only the selected days during the morning lookup stopped the afternoon read and suppressed the stale answer.
+
+**Limits and next evaluation.** One schedule applies across the chosen days. Test a shorter Friday without changing the other days or widening access on a day off. Holidays, overnight hours and shared availability remain open. No live account or physical phone was used.
 
 ## Approved Google Calendar bookings
 

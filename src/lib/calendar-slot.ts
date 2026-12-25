@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { calendarClock, endOfLocalDay } from "./calendar-brief";
 import { localParts } from "./goal";
+import { dayNames } from "./workdays";
 
 const minute = 60_000;
 // Date.parse loses sub-millisecond precision. Never round a busy end down.
@@ -94,7 +95,7 @@ type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
   tomorrow?: boolean;
-  hours?: Shift & { weekdaysOnly?: boolean; second?: Shift };
+  hours?: Shift & { workdays?: readonly number[]; second?: Shift };
 };
 
 // This key represents a civil date, never the instant of local midnight.
@@ -121,14 +122,12 @@ export function openingWindows(
       : "That date is skipped in this time zone. Please choose another day.";
   // dateKey already represents the requested local date, even when the
   // corresponding UTC instant falls on a different day of the week.
-  if (hours?.weekdaysOnly) {
-    const weekday = new Date(date).getUTCDay();
-    if (weekday === 0 || weekday === 6) {
-      const weekend = weekday === 0 ? "Sunday" : "Saturday";
-      return hinglish
-        ? `${weekend} ko working hours nahi hain. Calendar check nahi kiya. Sirf is baar ke liye time range ke saath dobara poochho.`
-        : `${weekend} is outside your working hours. I didn’t check your calendar. Ask again with a time range to check just this once.`;
-    }
+  const weekday = new Date(date).getUTCDay();
+  if (hours?.workdays && !hours.workdays.includes(weekday)) {
+    const name = dayNames[weekday]!;
+    return hinglish
+      ? `${name} ko working hours nahi hain. Calendar check nahi kiya. Sirf is baar ke liye time range ke saath dobara poochho.`
+      : `${name} is outside your working hours. I didn’t check your calendar. Ask again with a time range to check just this once.`;
   }
   const start = Math.floor(+day / 1000) * 1000;
   const window = (lower: number, upper: number): CalendarWindow => ({

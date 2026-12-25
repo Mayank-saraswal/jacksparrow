@@ -28,7 +28,7 @@ it.each([
   const hours = {
     from: "09:00",
     to: "17:00",
-    weekdaysOnly: true,
+    workdays: [1, 2, 3, 4, 5],
     label: "09:00–17:00 Mon–Fri",
   };
   expect(workingHoursRequest(text)).toMatchObject({ action: "set", hours });
@@ -45,7 +45,7 @@ it.each([
     from: "09:00",
     to: "12:00",
     second: { from: "13:00", to: "17:00" },
-    weekdaysOnly: true,
+    workdays: [1, 2, 3, 4, 5],
     label: "09:00–12:00, 13:00–17:00 Mon–Fri",
   };
   expect(workingHoursRequest(text)).toMatchObject({ action: "set", hours });
@@ -56,16 +56,56 @@ it.each(["daily", "every day", "roz"])(
   "allows an explicit %s reset",
   (days) => {
     expect(parseHours("09:00–17:00 " + days)).toMatchObject({
-      weekdaysOnly: false,
+      workdays: [0, 1, 2, 3, 4, 5, 6],
       label: "09:00–17:00",
     });
   },
 );
 
 it.each([
+  ["Monday to Thursday 09:00–17:00", "Mon–Thu"],
+  ["09:00–17:00 on Sunday through Thursday", "Sun–Thu"],
+  ["Friday se Monday tak 9 AM se 5 PM tak", "Fri–Mon"],
+  ["09:00–17:00 Saturday aur Sunday", "Sat–Sun"],
+  ["09:00–17:00 on Mondays, Wednesdays and Fridays", "Mon, Wed, Fri"],
+  ["Ravivaar se Guruvaar tak 9 AM se 5 PM", "Sun–Thu"],
+  ["Somvar, Budhvar aur Shukravar 9 AM se 5 PM", "Mon, Wed, Fri"],
+  ["09:00–17:00 Shanivaar se Mangalvaar", "Sat–Tue"],
+  ["on Tuesday, Thursday and Saturday from 9 AM to 5 PM", "Tue, Thu, Sat"],
+  ["09:00–17:00 sirf Wednesday", "Wed"],
+  ["Sun–Thu, 9 AM to 5 PM", "Sun–Thu"],
+])("normalizes the complete workweek in %s", (range, label) => {
+  expect(parseHours(range)?.label).toBe("09:00–17:00 " + label);
+});
+
+it("saves and reloads all 127 nonempty selections without adding or dropping a day", () => {
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  for (let mask = 1; mask < 128; mask++) {
+    const selected = names.filter((_, index) => (mask & (1 << index)) !== 0);
+    const parsed = parseHours(
+      selected.join(", ") + " 09:00–12:00, 13:00–17:00",
+    );
+    expect(parsed).toBeDefined();
+    const stored = parseHours("Working hours " + parsed!.label);
+    expect(stored?.label).toBe(parsed!.label);
+    const active = names.filter(
+      (_, day) => !stored!.workdays || stored!.workdays.includes(day),
+    );
+    expect(active).toEqual(selected);
+  }
+});
+
+it.each([
   "9 to 5",
   "09:00–17:00 weekends",
-  "Monday to Thursday 09:00–17:00",
+  "09:00–17:00 Tuesday through Tuesday",
+  "09:00–17:00 Tue, Tuesday",
+  "09:00–17:00 Sunday aur Ravivaar",
+  "Monday to Thursdey 09:00–17:00",
+  "Mon, Wed, 09:00–17:00 Fri",
+  "09:00–17:00 Fri–Mon except Sunday",
+  "Monday 09:00–12:00, Friday 13:00–17:00",
+  "09:00–17:00 Sun–Thu and email the team",
   "weekdays 09:00–17:00 except Monday",
   "weekdays 09:00–17:00 daily",
   "09:00 weekdays to 17:00",

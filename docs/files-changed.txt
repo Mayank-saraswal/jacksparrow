@@ -239,6 +239,7 @@ A	src/lib/routine.ts
 A	src/lib/summary-reminder.test.ts
 A	src/lib/summary-reminder.ts
 D	src/lib/supabase.ts
+A	src/lib/workdays.ts
 M	src/middleware.ts
 A	src/server/agent/approval.ts
 A	src/server/agent/attention.ts

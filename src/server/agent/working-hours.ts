@@ -1,5 +1,6 @@
 import "server-only";
 import { clockMinutes } from "@/lib/calendar-slot";
+import { parseWorkdays, workdayLabel } from "@/lib/workdays";
 import { db } from "@/server/db";
 
 // A dedicated scope keeps the preference out of semantic recall. A plain
@@ -12,11 +13,6 @@ function clockLabel(minutes: number) {
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
 }
-
-// Allow one day qualifier before or after the entire range. Leave any
-// unrecognized exceptions in place so clock validation rejects them.
-const days =
-  /(?:^|,? )((?:on |sirf )?weekdays(?: only| pe| par)?|monday (?:to|through|se) friday(?: tak)?|mon[-–]fri|daily|every day|roz)(?=,? |$)/;
 
 function parseShift(range: string) {
   const match = /^(?:from )?(.+?)(?: to | se |\s*[-–]\s*)(.+?)(?: tak)?$/.exec(
@@ -33,64 +29,69 @@ type Shift = NonNullable<ReturnType<typeof parseShift>>;
 
 // The full label participates in the post-read check, including changes
 // to just the break or the working days. Single ranges keep their format.
-function normalizedHours(first: Shift, second?: Shift, weekdaysOnly?: boolean) {
+function normalizedHours(
+  first: Shift,
+  second?: Shift,
+  workdays?: readonly number[],
+) {
+  const days = workdayLabel(workdays);
   return {
     from: first.from,
     to: first.to,
     second,
-    weekdaysOnly,
+    workdays,
     label:
       first.from +
       "–" +
       first.to +
       (second ? ", " + second.from + "–" + second.to : "") +
-      (weekdaysOnly ? " Mon–Fri" : ""),
+      (days ? " " + days : ""),
   };
 }
 
 export function parseHours(text: string) {
-  if (text.length > 100) return;
-  let range = text
+  if (text.length > 160) return;
+  const range = text
     .trim()
     .toLowerCase()
     .replace(/^working hours /, "")
     .replace(/ hain?$/, "");
-  const qualifier = days.exec(range);
-  let weekdaysOnly: boolean | undefined;
-  if (qualifier) {
-    const end = qualifier.index + qualifier[0].length;
-    if (qualifier.index !== 0 && end !== range.length) return;
-    weekdaysOnly = !["daily", "every day", "roz"].includes(qualifier[1]!);
-    range =
-      qualifier.index === 0
-        ? range.slice(end).replace(/^,? (?:to )?/, "")
-        : range.slice(0, qualifier.index);
-  }
-  const parts = range.split(/,\s*| and | aur /);
+  // Both the shift list and day list can use commas, “and” or “aur”.
+  // Only clocks contain digits. A single day selector can flank the entire
+  // clock span, never an individual shift. Validate both pieces in full.
+  const clocks =
+    /(?:^|,? )((?:from )?\d.*\d(?: ?[ap]m)?(?: tak)?)(?=,? |$)/.exec(range);
+  if (!clocks) return;
+  const before = range.slice(0, clocks.index).replace(/ to$/, "");
+  const after = range
+    .slice(clocks.index + clocks[0].length)
+    .replace(/^,? /, "");
+  if (before && after) return;
+  const workdays = parseWorkdays(before || after);
+  if ((before || after) && !workdays) return;
+  const parts = clocks[1]!.split(/,\s*| and | aur /);
   if (parts.length > 2) return;
   const first = parseShift(parts[0]!);
   if (!first) return;
   const second = parts.length === 2 ? parseShift(parts[1]!) : undefined;
   // Zero-padded, same-day clocks must have a real gap in the given order.
   if (parts.length === 2 && (!second || first.to >= second.from)) return;
-  return normalizedHours(first, second, weekdaysOnly);
+  return normalizedHours(first, second, workdays);
 }
 
 type Hours = ReturnType<typeof normalizedHours>;
 
-// Only an explicit “daily” or “roz” should turn weekend reads back on.
+// A time-only edit retains the exact day selection in chat and Settings.
 export function withSavedDays(hours: Hours, previous?: string) {
-  if (
-    hours.weekdaysOnly === undefined &&
-    previous &&
-    parseHours(previous)?.weekdaysOnly
-  )
-    return normalizedHours(hours, hours.second, true);
+  if (!hours.workdays && previous)
+    return normalizedHours(hours, hours.second, parseHours(previous)?.workdays);
   return hours;
 }
 
 function displayHours(hours: Hours, hi: boolean) {
-  return hours.label + (hours.weekdaysOnly ? "" : hi ? " roz" : " daily");
+  return (
+    hours.label + (workdayLabel(hours.workdays) ? "" : hi ? " roz" : " daily")
+  );
 }
 
 export function workingHoursRequest(text: string) {
@@ -178,8 +179,8 @@ export async function manageHours(
   const hours = request.hours;
   if (!hours)
     return hi
-      ? "Ek din ke liye ek ya do alag time ranges batao, har ek kam se kam 5 minute ka. Jaise 9 AM se 12 PM aur 1 PM se 5 PM."
-      : "Choose one or two same-day ranges of at least 5 minutes each. Leave a gap between shifts, like 9 AM to 12 PM and 1 PM to 5 PM.";
+      ? "Ek ya do alag shifts batao, kam se kam 5 minute ki. Din ek baar likho, jaise Sunday se Thursday 9 AM se 12 PM aur 1 PM se 5 PM."
+      : "Choose one or two same-day shifts of at least 5 minutes each. List the days once, like Sunday to Thursday 9 AM to 12 PM and 1 PM to 5 PM.";
   // Serialize concurrent first saves without replacing unrelated preferences.
   const saved = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
