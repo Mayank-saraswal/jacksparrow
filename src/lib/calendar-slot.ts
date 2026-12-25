@@ -93,7 +93,7 @@ type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
   tomorrow?: boolean;
-  hours?: { from: string; to: string };
+  hours?: { from: string; to: string; weekdaysOnly?: boolean };
 };
 
 // This key represents a civil date, never the instant of local midnight.
@@ -118,6 +118,17 @@ export function openingWindow(
     return hinglish
       ? "Time zone badalne se kal ki date skip ho rahi hai. Doosri date chuno."
       : "That date is skipped in this time zone. Please choose another day.";
+  // dateKey already represents the requested local date, even when the
+  // corresponding UTC instant falls on a different day of the week.
+  if (hours?.weekdaysOnly) {
+    const weekday = new Date(date).getUTCDay();
+    if (weekday === 0 || weekday === 6) {
+      const weekend = weekday === 0 ? "Sunday" : "Saturday";
+      return hinglish
+        ? `${weekend} ko working hours nahi hain. Calendar check nahi kiya. Sirf is baar ke liye time range ke saath dobara poochho.`
+        : `${weekend} is outside your working hours. I didn’t check your calendar. Ask again with a time range to check just this once.`;
+    }
+  }
   let start = Math.floor(+day / 1000) * 1000;
   let end: number;
   if (hours) {

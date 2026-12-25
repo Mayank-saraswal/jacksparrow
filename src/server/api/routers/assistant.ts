@@ -11,7 +11,11 @@ import { nextReminder } from "@/lib/routine";
 import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
-import { hoursScope, parseHours } from "@/server/agent/working-hours";
+import {
+  hoursScope,
+  parseHours,
+  withSavedDays,
+} from "@/server/agent/working-hours";
 
 const text = z.string().trim().min(1).max(500);
 export const assistantRouter = createTRPCRouter({
@@ -321,22 +325,32 @@ export const assistantRouter = createTRPCRouter({
       const userId = ctx.userId;
       const data = { text: input.text, kind: input.kind, source: "settings" };
       if (input.id) {
-        const { scope } = await ctx.db.assistantMemory.findUniqueOrThrow({
+        const current = await ctx.db.assistantMemory.findUniqueOrThrow({
           where: {
             id: input.id,
             userId,
             ...(ctx.orgId && { scope: { not: hoursScope } }),
           },
-          select: { scope: true },
+          select: { scope: true, text: true },
         });
+        const { scope } = current;
         if (scope === hoursScope) {
           const hours = parseHours(input.text);
-          if (!hours) throw Error("Use working hours like 09:00–17:00.");
+          if (!hours)
+            throw Error(
+              "Use hours like 09:00–17:00 Mon–Fri or 09:00–17:00 daily.",
+            );
           data.kind = "preference";
-          data.text = "Working hours " + hours.label;
+          data.text =
+            "Working hours " + withSavedDays(hours, current.text).label;
         }
         return ctx.db.assistantMemory.update({
-          where: { id: input.id, userId, scope },
+          where: {
+            id: input.id,
+            userId,
+            scope,
+            ...(scope === hoursScope && { text: current.text }),
+          },
           data,
         });
       }

@@ -13,19 +13,65 @@ function clockLabel(minutes: number) {
     .join(":");
 }
 
+// Allow one day qualifier before or after the entire range. Leave any
+// unrecognized exceptions in place so clock validation rejects them.
+const days =
+  /(?:^|,? )((?:on |sirf )?weekdays(?: only| pe| par)?|monday (?:to|through|se) friday(?: tak)?|mon[-–]fri|daily|every day|roz)(?=,? |$)/;
+
+// Keep the original daily representation. The label also participates
+// in the post-read check, including when only the working days changed.
+function normalizedHours(from: string, to: string, weekdaysOnly?: boolean) {
+  return {
+    from,
+    to,
+    weekdaysOnly,
+    label: from + "–" + to + (weekdaysOnly ? " Mon–Fri" : ""),
+  };
+}
+
 export function parseHours(text: string) {
   if (text.length > 64) return;
-  const match =
-    /^(?:working hours )?(?:from )?(.+?)(?: to | se |\s*[-–]\s*)(.+?)(?: tak)?(?: hain?)?$/.exec(
-      text.trim().toLowerCase(),
-    );
+  let range = text
+    .trim()
+    .toLowerCase()
+    .replace(/^working hours /, "")
+    .replace(/ hain?$/, "");
+  const qualifier = days.exec(range);
+  let weekdaysOnly: boolean | undefined;
+  if (qualifier) {
+    const end = qualifier.index + qualifier[0].length;
+    if (qualifier.index !== 0 && end !== range.length) return;
+    weekdaysOnly = !["daily", "every day", "roz"].includes(qualifier[1]!);
+    range =
+      qualifier.index === 0
+        ? range.slice(end).replace(/^,? (?:to )?/, "")
+        : range.slice(0, qualifier.index);
+  }
+  const match = /^(?:from )?(.+?)(?: to | se |\s*[-–]\s*)(.+?)(?: tak)?$/.exec(
+    range,
+  );
   if (!match) return;
   const start = clockMinutes(match[1]!);
   const end = clockMinutes(match[2]!);
   if (start === undefined || end === undefined || end - start < 5) return;
-  const from = clockLabel(start),
-    to = clockLabel(end);
-  return { from, to, label: from + "–" + to };
+  return normalizedHours(clockLabel(start), clockLabel(end), weekdaysOnly);
+}
+
+type Hours = ReturnType<typeof normalizedHours>;
+
+// Only an explicit “daily” or “roz” should turn weekend reads back on.
+export function withSavedDays(hours: Hours, previous?: string) {
+  if (
+    hours.weekdaysOnly === undefined &&
+    previous &&
+    parseHours(previous)?.weekdaysOnly
+  )
+    return normalizedHours(hours.from, hours.to, true);
+  return hours;
+}
+
+function displayHours(hours: Hours, hi: boolean) {
+  return hours.label + (hours.weekdaysOnly ? "" : hi ? " roz" : " daily");
 }
 
 export function workingHoursRequest(text: string) {
@@ -106,39 +152,40 @@ export async function manageHours(
     if (!hours)
       return hi ? "Working hours save nahi hain." : "No saved working hours.";
     return (
-      hours.label +
-      (hi
-        ? " roz, chat ke local time mein."
-        : " daily, in the chat’s local time.")
+      displayHours(hours, hi) +
+      (hi ? ", chat ke local time mein." : ", in the chat’s local time.")
     );
   }
-  if (!request.hours)
+  const hours = request.hours;
+  if (!hours)
     return hi
-      ? "Roz ke liye kam se kam 5 minute ka time range batao, jaise 9 AM se 5 PM."
-      : "Choose one daily range of at least 5 minutes within the same day. Use AM/PM or 24-hour times, like 09:00–17:00.";
-  const { label } = request.hours;
-  const data = {
-    kind: "preference",
-    text: "Working hours " + label,
-    source: "web/" + incomingId,
-  };
+      ? "Kam se kam 5 minute ka ek time range batao, jaise 9 AM se 5 PM. Sirf weekdays ke liye Monday se Friday bhi likho."
+      : "Choose one same-day range of at least 5 minutes. Use AM/PM or 24-hour times, like 09:00–17:00. Add “on weekdays” to skip weekends.";
   // Serialize concurrent first saves without replacing unrelated preferences.
-  await db.$transaction(async (tx) => {
+  const saved = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
     const existing = await tx.assistantMemory.findFirst({
       where,
-      select: { id: true },
+      select: { id: true, text: true },
     });
+    const updated = withSavedDays(hours, existing?.text);
+    const data = {
+      kind: "preference",
+      text: "Working hours " + updated.label,
+      source: "web/" + incomingId,
+    };
     if (existing)
       await tx.assistantMemory.update({
-        where: { ...where, id: existing.id },
+        where: { ...where, id: existing.id, text: existing.text },
         data,
       });
     else await tx.assistantMemory.create({ data: { ...where, ...data } });
+    return updated;
   });
-  return hi
-    ? label +
-        " save ho gaya. Calendar par free slot poochhne par roz chat ke local time mein ye hours use honge, linked chats mein bhi. Alag time bataoge toh sirf us baar badlega."
-    : label +
-        " saved. I’ll use these daily hours in each chat’s local time when you ask for calendar openings, including in linked chats. Specify other hours for a one-time change.";
+  return (
+    displayHours(saved, hi) +
+    (hi
+      ? " save ho gaya. Free slot ke liye har chat ka local time use hoga, linked chats mein bhi. Alag time bataoge toh sirf us baar badlega."
+      : " saved. I’ll use each chat’s local time for calendar openings, including in linked chats. Give a time range to override once.")
+  );
 }
