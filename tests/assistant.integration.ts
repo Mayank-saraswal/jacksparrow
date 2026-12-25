@@ -7379,3 +7379,186 @@ it.each([true, false])(
     expect((await get(event.taskId)).events[0]!.seen).toBe(false);
   },
 );
+
+const nextEn = "When will that reminder go off next?";
+const nextHi = "Woh reminder agli baar kab aayega?";
+
+async function routineChat(
+  now: string,
+  command: string,
+  zone = "America/New_York",
+) {
+  const { owner, account } = await recapOwner();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(now));
+  const response = await chat(command, undefined, zone);
+  const thread = response.headers.get("x-conversation-id")!;
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { userId: owner, conversationId: thread },
+  });
+  const ask = async (text: string) => (await chat(text, thread)).text();
+  return { owner, account, thread, task, ask };
+}
+
+it("recurring status follows a paused and resumed schedule across spring DST from web to Expo", async () => {
+  const calls = () =>
+    [fake.stream, fake.answer, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const initial = calls();
+  const { owner, account, thread, task, ask } = await routineChat(
+    "2027-03-14T06:55Z",
+    "Remind me daily at 1:58 AM to call Kavi",
+  );
+  expect(await ask(nextEn)).toContain(
+    "Mar 14, 2027, 1:58 AM (America/New_York, GMT-5)",
+  );
+  await account.change({ id: task.id, version: 0, action: "pause" });
+  const paused = await ask(statusHi);
+  expect(paused).toContain("pause par hai");
+  expect(paused).not.toContain("1:58");
+  vi.setSystemTime(new Date("2027-03-14T07:02Z"));
+  expect(await runDue(task.id, owner)).toBe("skipped");
+  await account.change({ id: task.id, version: 1, action: "resume" });
+  const before = await get(task.id);
+  expect(before.wakeAt).toEqual(new Date("2027-03-15T05:58Z"));
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat({ text: nextHi, conversationId: thread }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("Agla alert");
+  expect(answer).toContain("Mar 15, 2027, 1:58 AM (America/New_York, GMT-4)");
+  expect(answer).not.toMatch(/Kavi|reminder:v1/);
+  expect(await get(task.id)).toEqual(before);
+  expect(await ask(cancelEnglish)).toContain("Activity");
+  expect(await get(task.id)).toEqual(before);
+  expect(calls()).toEqual(initial);
+});
+
+it("recurring status after a worker wake shows the next day once across the repeated fall hour", async () => {
+  const { owner, task, ask } = await routineChat(
+    "2027-11-07T05:28Z",
+    "Remind me every day at 1:30 AM to read a private note",
+  );
+  vi.setSystemTime(new Date("2027-11-07T05:30Z"));
+  await Promise.all([
+    wakeReminder(task.id, owner),
+    wakeReminder(task.id, owner),
+  ]);
+  await db.$disconnect();
+  const answer = await ask(nextEn);
+  expect(answer).toContain("Activity");
+  expect(answer).toContain("Nov 8, 2027, 1:30 AM (America/New_York, GMT-5)");
+  expect(answer).not.toMatch(/private note|sent|delivered/i);
+  expect(await ask(moveEnglish)).toContain("Activity");
+  vi.setSystemTime(new Date("2027-11-07T06:30Z"));
+  expect(await runDue(task.id, owner)).toBe("skipped");
+  const saved = await get(task.id);
+  expect(saved.events).toMatchObject([{ seen: false, delivery: "in_app" }]);
+  expect(saved.runs).toHaveLength(1);
+});
+
+it("recurring status skips a missing Sunday slot and keeps its original fifteen minute deadline", async () => {
+  const { ask, task } = await routineChat(
+    "2027-03-14T06:50Z",
+    "Remind me every Sunday at 2:30 AM to stretch",
+  );
+  vi.setSystemTime(Date.now() + 14 * 60000);
+  const answer = await ask(nextEn);
+  expect(answer).toContain("Every Sunday");
+  expect(answer).toContain("Mar 21, 2027, 2:30 AM (America/New_York, GMT-4)");
+  vi.setSystemTime(Date.now() + 60000);
+  expect(await ask(nextEn)).toContain("expired");
+  expect(await get(task.id)).toMatchObject({
+    version: 0,
+    events: [],
+    runs: [],
+  });
+});
+
+it("recurring status reflects a weekday edit and cancellation without borrowing another thread or linked chat", async () => {
+  const command = "Har weekday subah 8 baje yaad dilana ki yoga";
+  const { owner, ask, account, task, thread } = await routineChat(
+    "2027-03-12T05:00Z",
+    command,
+    timeZone,
+  );
+  const duplicate = await chat(command);
+  const otherThread = duplicate.headers.get("x-conversation-id")!;
+  expect(otherThread).not.toBe(thread);
+  expect(await (await chat(nextEn, otherThread)).text()).toContain(
+    "couldn’t verify",
+  );
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, nextHi)).text).toContain(
+      "personal chat",
+    );
+  fake.user = other;
+  expect((await chat(nextEn, thread)).status).toBe(404);
+  fake.user = owner;
+  await account.change({
+    id: task.id,
+    version: 0,
+    action: "edit",
+    at: "2027-03-15T04:45:00.000Z",
+  });
+  const answer = await ask(nextEn);
+  expect(answer).toContain("Weekdays");
+  expect(answer).toContain("Mar 15, 2027, 10:15 AM (Asia/Kolkata, GMT+5:30)");
+  await account.change({ id: task.id, version: 1, action: "cancel" });
+  expect(await ask(statusEn)).toContain("canceled");
+  expect(await get(task.id)).toMatchObject({
+    version: 2,
+    state: "canceled",
+    runs: [],
+    events: [],
+  });
+});
+
+it("recurring status never promises a run after the schedule ends", async () => {
+  const { owner, task, ask } = await routineChat(
+    "2027-03-12T05:00Z",
+    "Remind me daily at 11 AM to read",
+    timeZone,
+  );
+  await db.assistantTask.update({
+    where: { id: task.id },
+    data: { budget: 1 },
+  });
+  vi.setSystemTime(task.wakeAt!);
+  await wakeReminder(task.id, owner);
+  const answer = await ask(nextEn);
+  expect(answer).toContain("ended");
+  expect(answer).toContain("Activity");
+  expect(answer).not.toContain("11:00");
+  expect(await get(task.id)).toMatchObject({
+    state: "completed",
+    wakeAt: null,
+    events: [{ seen: false }],
+  });
+});
+
+it("recurring status never substitutes a worker retry for a scheduled reminder", async () => {
+  const { task, ask } = await routineChat(
+    "2027-03-12T05:25Z",
+    "Roz subah 11 baje yaad dilana ki walk",
+    timeZone,
+  );
+  vi.setSystemTime(task.wakeAt!);
+  expect(await ask(nextEn)).toContain("unconfirmed");
+  const retryAt = new Date(+task.wakeAt! + 60_000);
+  await db.assistantTask.update({
+    where: { id: task.id },
+    data: { wakeAt: retryAt },
+  });
+  const answer = await ask(nextEn);
+  expect(answer).toContain("couldn’t verify");
+  expect(answer).not.toMatch(/11:01|walk/);
+  expect(await get(task.id)).toMatchObject({
+    wakeAt: retryAt,
+    events: [],
+    runs: [],
+  });
+});

@@ -487,6 +487,7 @@ export function settle(
     });
     if (!count) return 0;
     const privateReminder = task.id.startsWith(summaryReminderPrefix);
+    const scope = task.scope as { stop?: string; cadence?: string } | null;
     if (message) {
       // Pin the delivery mode at creation. Serialize with preference changes
       // so an opt-out can retire every held item in its transaction.
@@ -534,15 +535,14 @@ export function settle(
                 // A fired reminder may be the latest chat turn. This receipt
                 // can only answer a status question, never authorize a write.
                 summaryAfterId:
-                  state === "completed" &&
+                  (state === "completed" || state === "waiting_for_event") &&
                   task.kind === "reminder" &&
                   !task.workspace &&
                   !conv.workspace &&
                   !conv.title.startsWith("channel:") &&
                   key === "wake:" + task.attempts &&
                   message.startsWith("Reminder · ") &&
-                  (task.scope as { stop?: string } | null)?.stop ===
-                    "first delivery"
+                  (scope?.stop === "first delivery" || scope?.cadence)
                     ? reminderCursor(
                         { id: task.id, version: task.version + 1 },
                         "status",

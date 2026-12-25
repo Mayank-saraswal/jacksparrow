@@ -1,5 +1,6 @@
 import "server-only";
-import { zone } from "@/lib/goal";
+import { goalInput, zone } from "@/lib/goal";
+import { nextReminder, routineLabel } from "@/lib/routine";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import type { TaskState } from "../../../generated/prisma";
@@ -11,6 +12,9 @@ type Snapshot = {
   wakeAt: Date | null;
   timeZone: string;
   delivery: string | null;
+  cadence: string | null;
+  anchor: string | null;
+  withinLimits: boolean | null;
 };
 
 function completed(delivery: string, hi: boolean) {
@@ -62,8 +66,17 @@ function completed(delivery: string, hi: boolean) {
 }
 
 function describe(task: Snapshot, hi: boolean) {
-  if (task.state === "completed")
-    return task.delivery ? completed(task.delivery, hi) : undefined;
+  const parsed = goalInput.shape.cadence.safeParse(task.cadence ?? undefined);
+  if (!parsed.success) return;
+  const cadence = parsed.data;
+  if (task.state === "completed") {
+    if (!task.delivery) return;
+    const receipt = completed(task.delivery, hi);
+    if (!cadence) return receipt;
+    return (
+      receipt + (hi ? " Schedule khatam ho gaya." : " The schedule has ended.")
+    );
+  }
   if (task.state === "failed")
     return hi
       ? "Reminder fail ho gaya. Activity dekho."
@@ -79,20 +92,51 @@ function describe(task: Snapshot, hi: boolean) {
       ? "Reminder process ho raha hai. Delivery confirm nahi hui."
       : "This reminder is being processed. Delivery is unconfirmed.";
   if (task.state !== "waiting_for_event" || !task.wakeAt) return;
-  if (task.wakeAt.getTime() <= Date.now())
+  const now = Date.now();
+  if (task.wakeAt.getTime() <= now) {
+    // An overdue routine may skip missed slots. Only the worker can say
+    // which alert ran and save the next wake.
+    if (cadence)
+      return hi
+        ? "Schedule ka check baaki hai. Agla alert abhi confirm nahi hua."
+        : "A schedule check is due. The next alert is unconfirmed.";
     return hi
       ? "Reminder ka time ho gaya hai. Abhi process hona baaki hai."
       : "This reminder is due and waiting to run.";
-  if (!zone.safeParse(task.timeZone).success) return;
-  const when =
-    task.wakeAt.toLocaleString("en-US", {
+  }
+  if (!task.withinLimits || !zone.safeParse(task.timeZone).success) return;
+  const date = task.wakeAt.toLocaleString("en-US", {
+    timeZone: task.timeZone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  if (cadence) {
+    // The worker also saves retry times in wakeAt. Verify the next local
+    // occurrence, respecting a future start chosen in Automations.
+    const anchor = goalInput.shape.at.safeParse(task.anchor);
+    if (!anchor.success || !anchor.data) return;
+    const slot = nextReminder(
+      cadence,
+      anchor.data,
+      task.timeZone,
+      new Date(Math.max(now, Date.parse(anchor.data) - 1)),
+    );
+    if (+slot !== +task.wakeAt) return;
+    const offset = new Intl.DateTimeFormat("en-US", {
       timeZone: task.timeZone,
-      dateStyle: "medium",
-      timeStyle: "short",
-    }) +
-    " (" +
-    task.timeZone +
-    ")";
+      timeZoneName: "shortOffset",
+    })
+      .formatToParts(task.wakeAt)
+      .find((p) => p.type === "timeZoneName")?.value;
+    const when =
+      date + " (" + task.timeZone + (offset ? ", " + offset : "") + ")";
+    const label = routineLabel(cadence);
+    const next = hi
+      ? label + " · Agla alert " + when + " par hai."
+      : label + " · Next alert on " + when + ".";
+    return task.delivery ? next + "\n\n" + completed(task.delivery, hi) : next;
+  }
+  const when = date + " (" + task.timeZone + ")";
   return hi
     ? "Reminder active hai. Agla alert " + when + "."
     : "This reminder is scheduled for " + when + ".";
@@ -108,6 +152,8 @@ export async function reminderStatus(
 ) {
   const [task] = await db.$queryRaw<Snapshot[]>`
     SELECT t.state::text, t.paused, t."wakeAt", t."timeZone", e.delivery,
+      t.scope->>'cadence' AS cadence, t.scope->>'at' AS anchor,
+      t."wakeAt" < t."expiresAt" AND t.attempts < t.budget AS "withinLimits",
       CASE WHEN t.state = 'canceled' THEN t.result IS NOT DISTINCT FROM 'Expired'
         ELSE t."expiresAt" <= ${new Date()}::timestamptz END AS expired
     FROM assistant_tasks t
@@ -117,8 +163,11 @@ export async function reminderStatus(
     WHERE t.id = ${id} AND t.user_id = ${userId} AND t.conversation_id = ${conversationId}
       AND t.workspace IS NULL AND t.kind = 'reminder'
       AND t.scope->>'kind' = 'reminder' AND t.scope->>'source' = 'clock'
-      AND t.scope->>'stop' = 'first delivery'
-      AND NOT (t.scope ?| ARRAY['cadence','everyHours'])`;
+      AND NOT (t.scope ? 'everyHours')
+      AND ((t.scope->>'stop' = 'first delivery' AND NOT (t.scope ? 'cadence'))
+        OR (t.scope->>'stop' = 'expiry or check limit'
+          AND jsonb_typeof(t.scope->'cadence') = 'string'
+          AND jsonb_typeof(t.scope->'at') = 'string'))`;
   const answer = task && describe(task, hi);
   return answer && reminderStatusPrefix + answer;
 }

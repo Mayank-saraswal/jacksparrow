@@ -11,7 +11,7 @@ import { moveRequest } from "@/lib/move-reminder";
 import { reminderStatusRequest } from "@/lib/reminder-status";
 import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import { changeConfirmedReminder } from "./change-reminder";
-import { confirmedReminder } from "./follow-up";
+import { confirmedReminder, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, publicRepoFromUrl, parseJobRequest } from "@/lib/goal";
 import {
@@ -582,14 +582,20 @@ export async function turn(args: {
       cadence: routine.cadence,
       at: at.toISOString(),
     });
-    if (task.paused || task.state === "waiting_for_approval")
-      return reply("That routine is inactive. Review it in Automations.");
-    return reply(
-      routineLabel(routine.cadence) +
-        " · " +
-        confirmation(task.wakeAt!, task.timeZone) +
-        " Manage it in Automations. It stops within a year or when canceled.",
-    );
+    const answer =
+      task.paused || task.state === "waiting_for_approval"
+        ? "That routine is inactive. Review it in Automations."
+        : routineLabel(routine.cadence) +
+          " · " +
+          confirmation(task.wakeAt!, task.timeZone) +
+          " Manage it in Automations. It stops within a year or when canceled.";
+    // Deduplication can return a routine from a different conversation.
+    if (
+      task.conversationId !== conversationId ||
+      task.state === "waiting_for_approval"
+    )
+      return reply(answer);
+    return reply({ text: answer, cursor: reminderCursor(task, "status") });
   }
   const timed = attachment ? undefined : reminderTime(text, timeZone);
   if (timed) {

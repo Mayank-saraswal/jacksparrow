@@ -98,7 +98,9 @@ The reader uses the message immediately before the incoming turn so that a later
 
 ### Checking a reminder in chat
 
-The [status reader](../src/server/agent/reminder-status.ts) reads the bound one-time task and its current attempt’s matching wake in one PostgreSQL statement. It checks the owner, personal conversation, task kind and clock scope. An edit elsewhere can change the answer. The original version and deadline still govern writes. A worker notice issues a fresh read-only reference for 15 minutes. Asking about status during an AM/PM choice disarms the pending choice. The transcript keeps the answer, while model history and rolling summaries omit it.
+The [status reader](../src/server/agent/reminder-status.ts) reads the bound reminder and its current attempt’s matching wake in one PostgreSQL statement. It checks the owner, personal conversation, task kind and clock scope. An edit elsewhere can change the answer. The original version and deadline still govern writes. A worker notice issues a fresh read-only reference for 15 minutes. Asking about status during an AM/PM choice disarms the pending choice. The transcript keeps the answer, while model history and rolling summaries omit it.
+
+Calendar reminders use the same reference in read-only mode, both after confirmation in the originating chat and after a worker alert. A duplicate in a different conversation grants no reference. For daily, weekday and named-day schedules, the reader verifies the saved wake against [the worker’s calendar calculation](../src/lib/routine.ts), the start date, expiry and attempt budget. This keeps retry times out of the answer. The displayed GMT offset belongs to the upcoming occurrence. An overdue check stays unconfirmed until the worker records the outcome. The reader does not advance the schedule or mark alerts read.
 
 The follow-up reader rejects tied predecessors. If two incoming messages share a timestamp and both explicitly cancel that reminder, they may use the same unambiguous earlier confirmation. Only one conditional update can succeed. Different simultaneous intents cannot use that exception.
 

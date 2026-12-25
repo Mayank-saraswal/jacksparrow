@@ -225,7 +225,24 @@ Ask **“Is that reminder still active?”** or **“Woh reminder abhi bhi activ
 | Direct send, count-only summary, private reminder | Distinguished all three outcomes without quoting the reminder. A send provides no evidence that a person read it. |
 | Mixed requests and scope boundaries | Tied cancellation duplicates used one conditional write. Mixed tied requests, a different chat or owner, linked channels, attachments and organizations could not use the private reference. |
 
-**Limits and next evaluation.** Older turns and recurring schedules still need Activity or Automations. The worker receipt starts a read-only window. The fixtures cannot measure live provider latency. Next, evaluate a specific recurring reminder’s next occurrence after a pause and resume across a daylight-saving change.
+**Limits.** Older turns still need Activity or Automations. The worker receipt starts a read-only window. The fixtures cannot measure live provider latency.
+
+## Next occurrence of a recurring reminder
+
+Ask **“Woh reminder agli baar kab aayega?”** or **“When will that reminder run again?”** in the originating personal web or Expo conversation. Daily, weekday and named-day reminders support this check directly after confirmation or an alert. The reference is read-only for 15 minutes. Rechecking keeps the original deadline.
+
+**Research on 25 December 2026.** Firecrawl retrieved [Grok Bot’s routine controls](https://docs.grok.com/grok-bot/skills-routines-and-automations), which show the schedule or paused state. [RFC 5545 §3.3.10](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.10) skips nonexistent local times. [EventBridge Scheduler](https://docs.aws.amazon.com/scheduler/latest/UserGuide/schedule-types.html#daylist-savings-time) describes how calendar schedules differ from fixed 24-hour intervals across clock changes. Hedwigs reuses its own calendar worker and verifies the persisted next alert before displaying the offset at that instant.
+
+**Verification.** All five initial [integration scenarios](../tests/assistant.integration.ts) returned the mock model’s fallback before implementation. Six new cases passed in a focused run of 45 with isolated PostgreSQL and mock providers. The [language](../src/lib/reminder-status.test.ts) and [calendar](../src/lib/routine.test.ts) suites passed 29 tests together.
+
+| Scenario | Observed result |
+|---|---|
+| Web pause before New York’s spring change, then resume and reconnect via Expo | The paused slot was skipped. The next alert stayed at 1:58 AM, moving from GMT−5 to GMT−4. The status check used no model or notification calls. |
+| Missing and repeated hours | The missing Sunday 2:30 AM skipped to the following Sunday. The repeated 1:30 AM produced one event across duplicate worker dispatches. Chat named the next day. |
+| Weekday edit and cancellation | Reported the revised time at GMT+5:30, then cancellation. Linked channels, another owner and a duplicate in a different conversation had no private reference. |
+| Stop conditions and retries | The final budgeted run showed the series had ended. A due check made no delivery claim. A synthetic retry one minute off schedule produced no invented alert time. |
+
+**Limits and next evaluation.** Use Automations to edit the series. Fixed-interval checks and unrelated chats cannot use this reference. Next, test a separate personal question, “When is my next reminder?”, across multiple schedules with paused, expired and due items excluded from future results.
 
 ## Morning briefs and local deadlines
 
