@@ -52,6 +52,7 @@ export async function schedule(
   identity: Identity,
   input: Goal & { cityAlert?: CityAlert },
   review = false,
+  fromCityWatch?: { id: string; version: number },
 ) {
   const { userId } = identity;
   zone.parse(identity.timeZone);
@@ -60,6 +61,8 @@ export async function schedule(
   // Only the explicit chat command supplies this condition. Keep it out of
   // the model tool schema and require the usual activation before polling.
   const cityAlert = cityAlertInput.optional().parse(input.cityAlert);
+  if (fromCityWatch && (!cityAlert || identity.workspace))
+    throw Error("Invalid city choice.");
   if (
     cityAlert &&
     (!review ||
@@ -194,6 +197,17 @@ export async function schedule(
     return db.assistantTask.create({ data });
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${userId} FOR UPDATE`;
+    if (fromCityWatch) {
+      // Hold the originating version until the inactive proposal is saved.
+      const at = new Date();
+      const [watch] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM assistant_tasks WHERE user_id=${userId}
+          AND id=${fromCityWatch.id} AND version=${fromCityWatch.version}
+          AND workspace IS NULL AND kind='opening' AND NOT paused
+          AND state='waiting_for_event' AND "expiresAt" > ${at} AND "wakeAt" > ${at}
+        FOR SHARE`;
+      if (!watch) throw Error("The source watch changed.");
+    }
     const existing = await tx.assistantTask.findFirst({
       where: {
         userId,

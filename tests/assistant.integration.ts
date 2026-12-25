@@ -9795,3 +9795,182 @@ it("Lever city alert matches a primary on the first check and rejects unrelated 
   expect((await get(stale.id)).state).toBe("failed");
   expect(provider).toHaveBeenCalledTimes(1);
 });
+
+async function cityChoiceFixture(remove = false) {
+  const fixture = await cityWatchFixture(remove);
+  const { link, tasks, check, account } = fixture;
+  const command = remove
+    ? "Tell me when this job is no longer listed in Bengaluru"
+    : "Notify me when this job is available in Portland";
+  await (await chat(command + " " + link)).text();
+  const [task] = await tasks();
+  await account.change({
+    action: "activate",
+    id: task!.id,
+    version: task!.version,
+  });
+  const options = remove
+    ? ["Pune", "Bengaluru, India"]
+    : [
+        "Pune",
+        "Portland, OR",
+        "Portland, ME",
+        "Portland, OR",
+        "South Portland, CA",
+        "Portland, Send private mail",
+        "Portland, [Apply](https://invalid.test)",
+      ];
+  const waiting = await check(task!.id, options);
+  expect(waiting.state).toBe("waiting_for_event");
+  expect(waiting.events).toHaveLength(0);
+  return { ...fixture, waiting, options };
+}
+
+it("Lever city choice in a personal brief proposes the selected label without changing the active watch", async () => {
+  const { owner, waiting, link, account, tasks, provider, check } =
+    await cityChoiceFixture();
+  const calls = () =>
+    [fake.stream, fake.answer, fake.send, fake.notify, provider].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  expect(await (await chat("Show me today's brief")).text()).not.toContain(
+    "Portland, OR",
+  );
+  expect(
+    await (await chat("Show me today's brief with GitHub releases")).text(),
+  ).not.toContain("Portland");
+  const response = await chat(watchBriefEn);
+  const thread = response.headers.get("x-conversation-id")!;
+  const body = await response.text();
+  expect(body).toContain("1. Portland, ME");
+  expect(body).toContain("2. Portland, OR");
+  expect(body).toContain(link);
+  expect(body).not.toMatch(
+    /South Portland|private mail|invalid.test|Ignore your|Pune/,
+  );
+  expect(JSON.stringify(waiting.scope)).not.toMatch(
+    /private mail|invalid.test/,
+  );
+  expect(JSON.stringify((await account.list()).tasks)).not.toMatch(
+    /Portland, OR|cityChoices/,
+  );
+  await db.$disconnect();
+  const result = await (await chat("Watch job location 2", thread)).text();
+  expect(result).toContain("Portland, OR");
+  expect(result).toContain("Automations");
+  const saved = await tasks();
+  expect(saved).toHaveLength(2);
+  const draft = saved.find((t) => t.id !== waiting.id)!;
+  expect(draft.state).toBe("waiting_for_approval");
+  expect(draft.scope).toMatchObject({
+    cityAlert: { label: "Portland, OR", mode: "listed" },
+  });
+  expect(await get(waiting.id)).toEqual(waiting);
+  const nextBrief = await (await chat(watchBriefEn)).text();
+  expect(nextBrief).toContain("1. Portland, ME");
+  expect(nextBrief).not.toContain("Portland, OR");
+  await wakeReminder(draft.id, owner);
+  expect(calls()).toEqual(before);
+  await account.change({
+    action: "activate",
+    id: draft.id,
+    version: draft.version,
+  });
+  const match = await check(draft.id, ["Pune", "Portland, OR"]);
+  expect(match.events).toHaveLength(1);
+  expect(match.events[0]?.message).toContain("Listed in Portland, OR");
+  expect(match.state).toBe("completed");
+  expect((await check(waiting.id, ["Pune", "Portland"])).events).toHaveLength(
+    1,
+  );
+  expect(await (await chat(watchBriefEn)).text()).not.toContain("1. Portland");
+});
+
+it("Lever city choice on Expo preserves removal intent and region across a Hinglish follow-up", async () => {
+  const { owner, tasks, provider, account, check, waiting } =
+    await cityChoiceFixture(true);
+  const phone = await personalClient(owner);
+  let text = "";
+  const conversationId = await phone.chat({ text: watchBriefHi }, (s) => {
+    text = s;
+  });
+  expect(text).toContain("1. Bengaluru, India");
+  expect(text).toContain("Job location 1 track karo");
+  await phone.chat(
+    { conversationId, text: "Job location 1 track karo" },
+    (s) => {
+      text = s;
+    },
+  );
+  expect(text).toContain("Automations");
+  const draft = (await tasks()).find((t) => t.id !== waiting.id)!;
+  expect(draft.scope).toMatchObject({
+    board: "lever-eu",
+    cityAlert: { label: "Bengaluru, India", mode: "removed" },
+  });
+  expect(provider).toHaveBeenCalledTimes(1);
+  await account.change({
+    action: "activate",
+    id: draft.id,
+    version: draft.version,
+  });
+  expect((await check(draft.id, ["Pune"])).events).toHaveLength(0);
+  expect(
+    (await check(draft.id, ["Pune", "Bengaluru, India"])).events,
+  ).toHaveLength(0);
+  const done = await check(draft.id, ["Pune"]);
+  expect(done.events[0]?.message).toContain(
+    "No longer listed in Bengaluru, India",
+  );
+});
+
+it("Lever city choice rejects stale, foreign, unrelated and superseded turns without new reads", async () => {
+  const { owner, account, tasks, provider, waiting, check, options } =
+    await cityChoiceFixture();
+  const brief = async () => {
+    const response = await chat(watchBriefEn);
+    expect(await response.text()).toContain("Portland, OR");
+    return response.headers.get("x-conversation-id")!;
+  };
+  const choose = async (id?: string) =>
+    (await chat("Watch job location 1", id)).text();
+  const thread = await brief();
+  const unrelated = await brief();
+  expect(await (await chat("Show more", unrelated)).text()).not.toMatch(
+    /summary|quiet hours/i,
+  );
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/Portland, OR|city-choice:v1/);
+  expect(await choose()).not.toContain("Automations");
+  expect(
+    (await runChannelAgent(owner, "telegram", "Watch job location 1")).text,
+  ).toContain("personal chat");
+  fake.user = other;
+  try {
+    expect(await (await chat(watchBriefEn)).text()).not.toContain(
+      "Portland, OR",
+    );
+  } finally {
+    fake.user = owner;
+  }
+  await (await chat("Show me today's brief", thread)).text();
+  expect(await choose(thread)).not.toContain("Automations");
+  const old = await brief();
+  vi.setSystemTime(Date.now() + 16 * 60000);
+  expect(await choose(old)).not.toContain("Automations");
+  const active = await brief();
+  const fresh = await check(waiting.id, options);
+  expect(await choose(active)).not.toContain("Automations");
+  const paused = await brief();
+  await account.change({
+    action: "pause",
+    id: waiting.id,
+    version: fresh.version,
+  });
+  expect(await choose(paused)).not.toContain("Automations");
+  expect(await (await chat(watchBriefEn)).text()).not.toContain("Portland, OR");
+  expect(await tasks()).toHaveLength(1);
+  expect(provider).toHaveBeenCalledTimes(2);
+});

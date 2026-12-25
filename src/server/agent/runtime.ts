@@ -38,6 +38,11 @@ import { attentionRequest } from "@/lib/attention-request";
 import { receiptCheckCommand } from "./receipt-check";
 import { readBrief } from "./briefing";
 import { watchBrief } from "./watch-brief";
+import {
+  cityChoiceRequest,
+  chooseCity,
+  cityChoicesForBrief,
+} from "./city-choices";
 import { briefSources } from "./brief-sources";
 import { briefRequest } from "@/lib/brief-request";
 import { endOfLocalDay } from "@/lib/calendar-brief";
@@ -405,6 +410,7 @@ export async function turn(args: {
     return { conversationId, drafts, response: new Response(answer) };
   }
   const repeat = summaryReminderRequest(text);
+  const cityPick = cityChoiceRequest(text);
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??
@@ -418,6 +424,7 @@ export async function turn(args: {
   const watches =
     todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
   const followUp =
+    cityPick ??
     repeat ??
     change ??
     upcoming ??
@@ -432,6 +439,7 @@ export async function turn(args: {
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
     );
+  if (cityPick) return reply(await chooseCity(identity, incoming.id, cityPick));
   if (renewals) return reply(await weeklyRenewals(identity, renewals.hinglish));
   if (agenda) return reply(await reminderAgenda(identity, agenda));
   if (upcoming)
@@ -530,10 +538,13 @@ export async function turn(args: {
     if (watches || estimate?.include) {
       // Read after any slow connector work so a dismissal during a fetch is
       // respected. Both prefixes keep the entire snapshot out of later prompts.
-      const [changes, total] = await Promise.all([
+      const [changes, total, choices] = await Promise.all([
         watches && watchBrief(identity, watches),
         estimate?.include &&
           weeklyRenewals(identity, estimate.hinglish, "brief"),
+        watches?.jobs
+          ? cityChoicesForBrief(userId, watches.hinglish)
+          : undefined,
       ]);
       if (Date.now() >= +endOfLocalDay(now, timeZone))
         return reply(
@@ -541,9 +552,10 @@ export async function turn(args: {
             ? "Din badal gaya hai. Aaj ka brief dobara maango."
             : "The local date changed. Ask again for today’s brief.",
         );
-      return reply(
-        [total, changes, summary, ...sections].filter(Boolean).join("\n\n"),
-      );
+      const body = [total, changes, summary, ...sections, choices?.text]
+        .filter(Boolean)
+        .join("\n\n");
+      return reply(choices ? { text: body, cursor: choices.cursor } : body);
     }
     return reply([summary, ...sections].join("\n\n"));
   }

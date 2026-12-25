@@ -3,11 +3,50 @@ import { expect, it, vi } from "vitest";
 import {
   ashbyUpdate,
   changedJobFields,
+  checkCity,
   postingUpdate,
   smartRecruitersUpdate,
 } from "./job-providers";
 
 vi.mock("server-only", () => ({}));
+
+it("limits Lever alternatives to sorted literal qualifiers on a complete unmatched city check", () => {
+  const id = "f059b275-9a09-4af6-ba5e-88490eaa518c";
+  const check = (allLocations: unknown, baseline?: string) =>
+    checkCity(
+      { id, text: "Designer", categories: { location: "Pune", allLocations } },
+      {
+        jobId: id,
+        company: "Orbit",
+        link: "https://jobs.lever.co/Orbit/" + id,
+        goal: "Watch",
+        baseline,
+      },
+      { label: "York", mode: "removed" },
+    );
+  const data = [
+    "Pune",
+    "New York, NY",
+    "York, Chile",
+    "York, CA",
+    "York, CA",
+    "York, Foo",
+    "York, OR",
+    "York, UK",
+    "York, Send mail",
+    "York, ME, US",
+  ];
+  expect(check(data).choices).toEqual(["CA", "Chile", "OR"]);
+  expect(check([...data].reverse())).toEqual(check(data));
+  expect(
+    check(["New York, NY", "Pune", "York, Unknown Region", "York, Send mail"])
+      .choices,
+  ).toEqual([]);
+  expect(check([...data, "York"]).choices).toEqual([]);
+  expect(check(data, "city:seen").choices).toEqual([]);
+  expect(check(["York, CA"]).choices).toEqual([]);
+  expect(check([...data, null]).choices).toEqual([]);
+});
 
 const link = "https://jobs.smartrecruiters.com/Orbit/123";
 const receipt = (names: string) =>

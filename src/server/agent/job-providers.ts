@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  cityAlertInput,
   locationLabel,
   parseJobLink,
   type CityAlert,
@@ -273,6 +274,57 @@ export function cityReceipt(alert: CityAlert, link: string) {
   );
 }
 
+// Only suggest a qualification of the exact requested city. Never interpret
+// a neighborhood, substring, job description or region code as a city alias.
+// Build a bounded local vocabulary only if a posting has a named qualifier.
+// A two-letter label stays literal (e.g. CA could have different meanings).
+let regionNames: Set<string> | undefined;
+function knownRegion(suffix: string) {
+  if (/^[A-Z]{2}$/.test(suffix)) return true;
+  if (!regionNames) {
+    const names = new Intl.DisplayNames("en", {
+      type: "region",
+      fallback: "none",
+    });
+    const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    regionNames = new Set<string>();
+    for (const a of letters)
+      for (const b of letters) {
+        const code = a + b;
+        const name = names.of(code);
+        if (name && code !== "ZZ") regionNames.add(name);
+      }
+  }
+  return regionNames.has(suffix);
+}
+
+export function qualifiedCity(alert: CityAlert, suffix: string) {
+  if (alert.label.includes(",") || !knownRegion(suffix)) return;
+  const result = cityAlertInput.safeParse({
+    mode: alert.mode,
+    label: alert.label + ", " + suffix,
+  });
+  if (result.success) return result.data;
+}
+
+function cityChoices(alert: CityAlert, places: string[]) {
+  const target = locationLabel(alert.label);
+  if (target.includes(",")) return [];
+  const choices = new Set<string>();
+  for (const place of places) {
+    const [name, suffix, extra] = place.split(", ");
+    if (
+      !name ||
+      !suffix ||
+      extra !== undefined ||
+      locationLabel(name) !== target
+    )
+      continue;
+    if (qualifiedCity(alert, suffix)) choices.add(suffix);
+  }
+  return [...choices].sort().slice(0, 3);
+}
+
 // A primary match alone is positive evidence. Absence requires a complete
 // list and a previous positive observation on this same watch.
 export function checkCity(data: unknown, expected: Target, alert: CityAlert) {
@@ -289,6 +341,7 @@ export function checkCity(data: unknown, expected: Target, alert: CityAlert) {
     alert.mode === "listed" ? present : seen && !!places && !present;
   return {
     baseline: seen || present ? "city:seen" : "city:waiting",
+    choices: !seen && !present && places ? cityChoices(alert, places) : [],
     closed: matched,
     message: matched ? cityReceipt(alert, expected.link) : null,
   };

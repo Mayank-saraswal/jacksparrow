@@ -295,6 +295,18 @@ export async function runDue(id: string, userId: string) {
             ...(task.scope as Record<string, string>),
             jobFields: update.jobFields,
           };
+        // The version after settlement invalidates suggestions on edits,
+        // pause/resume, retries or another wake. Never send these as alerts.
+        if ("choices" in update && Array.isArray(update.choices))
+          nextScope = {
+            ...(task.scope as Record<string, string>),
+            cityChoices: update.choices.length
+              ? {
+                  version: task.version + 1,
+                  suffixes: z.array(z.string()).max(3).parse(update.choices),
+                }
+              : null,
+          };
         result = update.message;
         baseline = update.baseline;
         if (!update.closed) wakeAt = new Date(Date.now() + day);

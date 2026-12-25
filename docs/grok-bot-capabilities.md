@@ -419,7 +419,21 @@ Include one public Lever posting link before or after the request. Activate the 
 * Expo used the EU watch. “New York” did not match “York”. Six checks including missing, malformed and incomplete lists produced one removal alert. The Hinglish brief dropped it after dismissal.
 * A primary match worked on the first check. A mismatched city receipt was withheld and an inconsistent stored condition failed before fetching. General, listing and removal watches stayed separate. Canceled watches performed no reads.
 
-**Limits and next evaluation.** Use the full label displayed on Lever, such as “Portland, OR”. Matching ignores case, extra spaces and equivalent Unicode forms. “Bengaluru, India” and “Bengaluru” are distinct. A daily poll can miss a short-lived listing. Evaluate asking the user to choose among similar labels from the authorized posting when an exact label remains unmatched.
+**Limits.** Matching ignores case, extra spaces and equivalent Unicode forms. “Bengaluru, India” and “Bengaluru” are distinct. A daily poll can miss a short-lived listing.
+
+### Lever location choices
+
+If a watch for Portland has never matched, ask “Show me today's brief with job updates” in personal web or Expo chat. When the watched posting lists “Portland, ME” and “Portland, OR”, the brief can offer both with a source link. Reply immediately in the same chat within 15 minutes, for example “Watch job location 2” or “Job location 2 track karo”. Review and activate the separate alert in Automations. The original watch keeps running.
+
+**Research and design, 25 December 2026.** Firecrawl retrieved the [Lever location contract](https://github.com/lever/postings-api), [Grok Bot briefing examples](https://docs.grok.com/grok-bot/use-cases) and [MDN's region name reference](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames/of). Lever includes the primary location in the full list. Hedwigs uses that list and requires the same city followed by a comma, a space and either a literal two-letter uppercase code or an English region name recognized locally. It never guesses what a code means. Only an explicit personal brief with job updates offers choices. No extra provider search, automatic activation or unsolicited notification occurs.
+
+**Evidence.** Three [chat and worker regressions](../tests/assistant.integration.ts) first reproduced missing choices. Two further assertions exposed a repeated suggestion and a collision with “Show more”. After the fixes, 27 focused integration cases passed on fresh PostgreSQL and 96 [provider](../src/server/agent/job-providers.test.ts), job and brief unit tests passed.
+
+* Web restored the selection after a database reconnect. The new watch made zero provider calls before activation and recorded one event on a match. The original alert still matched independently.
+* Expo kept the EU board and removal condition in Hinglish. An initial absence stayed silent. A verified presence followed by absence fired once.
+* A different owner, Telegram, a new thread, an intervening reply, timeout, a later poll and a paused source could not create a watch from the list. An unrelated follow-up kept the options out of the model prompt.
+
+**Next evaluation.** The brief considers one latest eligible posting and up to three sorted labels before excluding saved watches. An exhausted list can hide choices on older postings. Test a bounded fallback to the next posting without changing what a previously displayed number selects.
 
 ## Morning briefs and local deadlines
 

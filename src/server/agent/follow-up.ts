@@ -3,6 +3,7 @@ import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import type { Prisma } from "../../../generated/prisma";
 
 export const reminderTag = "reminder:v1:";
+export const cityChoiceTag = "city-choice:v1:";
 
 // The existing assistant-only cursor distinguishes a reminder confirmation
 // from a summary page. Never infer identity from the reply text.
