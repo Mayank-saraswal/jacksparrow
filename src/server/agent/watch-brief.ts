@@ -2,6 +2,7 @@ import "server-only";
 import { watchBriefPrefix, type BriefWatches } from "@/lib/brief-request";
 import { githubRepository, jobLink } from "@/lib/goal";
 import { db } from "@/server/db";
+import { changedJobFields } from "./job-providers";
 import { releaseMessage } from "./releases";
 import { day, type Identity } from "./goals";
 
@@ -58,16 +59,29 @@ function opening(row: Change, hi: boolean) {
     row.watchKey !== "opening:" + url
   )
     return;
-  const closed = row.message === "This opening is no longer listed. " + url;
-  if (!closed && !row.message.endsWith("\n\n[View opening](" + url + ")"))
-    return;
-  const status = closed
-    ? hi
-      ? "Ab listed nahi hai"
-      : "No longer listed"
-    : hi
-      ? "Job badli hai"
-      : "Opening updated";
+  let status: string;
+  if (row.message === "This opening is no longer listed. " + url) {
+    status = hi ? "Ab listed nahi hai" : "No longer listed";
+  } else if (row.board === "ashby" || row.board === "smartrecruiters") {
+    const fields = changedJobFields(row.board, row.message, url);
+    if (!fields) return;
+    const list =
+      fields.length === 1
+        ? fields[0]
+        : fields.slice(0, -1).join(", ") +
+          (hi ? " aur " : " and ") +
+          fields.at(-1);
+    status = (hi ? "Job mein badlav · " : "Updated · ") + list;
+  } else {
+    // Greenhouse and Lever compare the whole posting. Even a label that
+    // resembles a field list cannot establish which part changed.
+    if (
+      !row.message.startsWith("Opening updated · ") ||
+      !row.message.endsWith("\n\n[View opening](" + url + ")")
+    )
+      return;
+    status = hi ? "Job badli hai" : "Opening updated";
+  }
   return (
     status +
     " · [" +

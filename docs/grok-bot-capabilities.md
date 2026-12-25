@@ -362,7 +362,21 @@ Ask **“Aaj ka brief job aur release updates ke saath dikhao”** or **“Show 
 | Mixed brief | Five releases yielded the three most recent and an Activity hint. The job update and requested renewal estimate still appeared. |
 | Untrusted or unavailable evidence | An unusual release tag linked to the repository releases page. A mismatched destination or failed read produced an uncertainty notice while retaining independent information. |
 
-**Limits and next evaluation.** This snapshot may lag the public posting or release page until the worker runs. Scheduled briefs remain unchanged. Next, evaluate including the changed fields for Ashby and SmartRecruiters updates using only verified field names, with no raw job text or new access.
+**Limits.** This snapshot may lag the public posting or release page until the worker runs. Scheduled briefs remain unchanged.
+
+### What changed in a job posting
+
+In personal web or Expo chat, ask **“Aaj ka brief job updates ke saath dikhao”** or **“Show me today’s brief with job updates”**. For example, an Ashby change can say “Job mein badlav · location aur workplace” with a link to the posting. SmartRecruiters can show “Updated · employment type and qualifications”. These are the fields that changed in the latest saved unread update. Open the source for the current values.
+
+**Primary sources reviewed with Firecrawl on 25 December 2026.** [Grok Bot’s morning briefing](https://docs.grok.com/grok-bot/use-cases) suggests highlighting changes. [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api) documents primary and secondary locations, workplace type, employment type and description. [SmartRecruiters](https://developers.smartrecruiters.com/docs/objects#jobad) documents employment type and separate description, qualifications and additional information sections. The field selection and evidence checks are Hedwigs decisions.
+
+**Local evidence.** The two new positive [application tests](../tests/assistant.integration.ts) initially returned generic updates. After the change, 18 focused integration tests on fresh local PostgreSQL and 76 focused unit tests passed, including the [saved baseline cases](../src/server/agent/job-providers.test.ts).
+
+* Web retained the saved field names after a rename and a repeat check. A closure replaced them. Reading the brief left the alert unread and caused no new provider request, model call or send.
+* Expo showed only the latest change after reconnect. Dismissing it kept older changes hidden. A fabricated field list inside a task label did not appear.
+* Invalid provider fields produced an uncertainty notice without hiding a valid Greenhouse link. Tests also rejected reordered, duplicate and unknown fields and a mismatched posting URL. The initial Ashby test fixture nested secondary locations. Matching the existing flat, sorted representation confirmed a returning listing with reordered secondary locations stays silent.
+
+**Next evaluation.** Greenhouse and Lever save one digest for the whole posting. Evaluate field comparisons for them using an unchanged posting to verify the transition from older digests without a false notification. A generic change should still be reported if the posting changes during that transition.
 
 ## Morning briefs and local deadlines
 

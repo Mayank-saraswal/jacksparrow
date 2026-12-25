@@ -253,6 +253,7 @@ M	src/server/agent/execute.ts
 A	src/server/agent/follow-up.ts
 A	src/server/agent/gmail-receipt.ts
 A	src/server/agent/goals.ts
+A	src/server/agent/job-providers.test.ts
 A	src/server/agent/job-providers.ts
 A	src/server/agent/latest-summary.ts
 A	src/server/agent/mail-review.ts

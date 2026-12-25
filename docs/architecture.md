@@ -166,6 +166,8 @@ An explicit personal [brief request](../src/lib/brief-request.ts) selects job up
 
 Source links derive from the validated board and posting ID or repository and matching worker receipt. Only simple numeric versions go into direct release links. The [context builder](../src/server/agent/context.ts) omits these snapshots from both later prompts and rolling summaries. The read leaves delivery, dismissal and scheduled briefs unchanged.
 
+The [job comparison code](../src/server/agent/job-providers.ts) shares the ordered Ashby and SmartRecruiters field names with the brief reader. The order preserves the meaning of saved field digests. After validating the watch and source URL, the reader checks the final worker suffix against that provider’s ordered names. It renders only those names. Unknown fields, duplicates, unexpected order and mismatched links yield an uncertainty notice. A renamed goal or a label imitating a change cannot supply field names. Closed postings and whole-posting comparisons have separate messages. This adds no storage or provider requests.
+
 ### Optional renewal total
 
 The [one-time request parser](../src/lib/brief-request.ts) separates a request for weekly renewal estimates from an exclusion and from the existing recurring morning brief command. For an explicit inclusion the [turn handler](../src/server/agent/runtime.ts) requires an authenticated personal web or Expo session without an attachment. It also checks the stored thread scope and rejects linked conversations. Gmail and Calendar require their own explicit selection. No preference, task, worker input or delivery grant records this choice.

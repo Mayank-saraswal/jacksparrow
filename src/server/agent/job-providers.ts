@@ -37,6 +37,44 @@ type Target = {
   goal: string;
   baseline?: string;
 };
+
+// These positions also define the stored digest order. Preserve them when
+// reading older watches, including the first check after an Ashby omission.
+const smartFields = [
+  "title",
+  "location",
+  "employment type",
+  "description",
+  "qualifications",
+  "additional details",
+] as const;
+const ashbyFields = [
+  "title",
+  "location",
+  "workplace",
+  "employment type",
+  "description",
+] as const;
+const marker = " · Updated ";
+const footer = (link: string) => ".\n\n[View opening](" + link + ")";
+
+// Labels before the final marker are user editable and may imitate an alert.
+// Return only names from the worker's list, never substrings from the message.
+export function changedJobFields(
+  provider: "ashby" | "smartrecruiters",
+  message: string,
+  link: string,
+) {
+  const end = footer(link);
+  const start = message.lastIndexOf(marker);
+  if (start <= 0 || !message.endsWith(end)) return;
+  const saved = message.slice(start + marker.length, -end.length);
+  const names = provider === "ashby" ? ashbyFields : smartFields;
+  const fields = saved.split(", ");
+  const verified = names.filter((name) => fields.includes(name));
+  if (verified.length && verified.join(", ") === saved) return verified;
+}
+
 export function smartRecruitersUpdate(data: unknown, expected: Target) {
   const job = posting.parse(data);
   const target = parseJobLink(job.postingUrl);
@@ -50,24 +88,27 @@ export function smartRecruitersUpdate(data: unknown, expected: Target) {
     throw Error("Posting mismatch");
 
   const sections = job.jobAd?.sections;
-  const fields = {
+  return compare(expected, smartFields, {
     title: job.name,
     location: job.location,
     "employment type": job.typeOfEmployment?.id,
     description: sections?.jobDescription?.text,
     qualifications: sections?.qualifications?.text,
     "additional details": sections?.additionalInformation?.text,
-  };
-  return compare(expected, fields);
+  });
 }
 
-function compare(expected: Target, fields: Record<string, unknown>) {
+function compare<K extends string>(
+  expected: Target,
+  names: readonly K[],
+  fields: Record<K, unknown>,
+) {
   const previous = expected.baseline?.replace(/^missing:/, "").split(".");
   const changed: string[] = [];
-  const baseline = Object.entries(fields)
-    .map(([label, value], index) => {
+  const baseline = names
+    .map((label, index) => {
       const digest = createHash("sha256")
-        .update(JSON.stringify(value ?? null))
+        .update(JSON.stringify(fields[label] ?? null))
         .digest("hex");
       if (previous && previous[index] !== digest) changed.push(label);
       return digest;
@@ -77,12 +118,7 @@ function compare(expected: Target, fields: Record<string, unknown>) {
     closed: false,
     baseline,
     message: changed.length
-      ? expected.goal +
-        " · Updated " +
-        changed.join(", ") +
-        ".\n\n[View opening](" +
-        expected.link +
-        ")"
+      ? expected.goal + marker + changed.join(", ") + footer(expected.link)
       : null,
   };
 }
@@ -139,7 +175,7 @@ export function ashbyUpdate(data: unknown, expected: Target) {
     };
   }
   const job = listedJob.parse(row);
-  return compare(expected, {
+  return compare(expected, ashbyFields, {
     title: job.title,
     location: [
       job.location,
