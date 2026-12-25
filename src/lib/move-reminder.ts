@@ -18,6 +18,7 @@ export function moveRequest(text: string) {
   if (!match) return;
   const [, date, clock] = match;
   return {
+    action: "move" as const,
     hinglish: Boolean(hi),
     time: hi
       ? (date ?? "aaj") + " " + clock + " yaad dilana"

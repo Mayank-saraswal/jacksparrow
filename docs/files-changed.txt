@@ -215,6 +215,8 @@ A	src/lib/calendar-file.test.ts
 A	src/lib/calendar-file.ts
 A	src/lib/calendar-slot.test.ts
 A	src/lib/calendar-slot.ts
+A	src/lib/cancel-reminder.test.ts
+A	src/lib/cancel-reminder.ts
 A	src/lib/goal.ts
 M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
@@ -241,6 +243,7 @@ A	src/server/agent/brief-sources.ts
 A	src/server/agent/briefing.ts
 A	src/server/agent/calendar-conflict.ts
 A	src/server/agent/calendar-receipt.ts
+A	src/server/agent/change-reminder.ts
 A	src/server/agent/context.ts
 M	src/server/agent/execute.ts
 A	src/server/agent/follow-up.ts
@@ -249,7 +252,6 @@ A	src/server/agent/goals.ts
 A	src/server/agent/job-providers.ts
 A	src/server/agent/latest-summary.ts
 A	src/server/agent/mail-review.ts
-A	src/server/agent/move-reminder.ts
 M	src/server/agent/pending.ts
 A	src/server/agent/people-and-slides.ts
 A	src/server/agent/policy.ts

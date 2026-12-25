@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import type { CancelReminderRequest } from "@/lib/cancel-reminder";
 import { moveTime, type MoveRequest } from "@/lib/move-reminder";
 import { db } from "@/server/db";
 import { previousReply, reminderTag } from "./follow-up";
@@ -10,6 +11,7 @@ const binding = z.object({
   id: z.string().min(1),
   version: z.number().int().nonnegative(),
   until: z.number().int(),
+  phase: z.enum(["clarifying", "moved", "canceled"]).optional(),
   options: z
     .object({
       am: z.string().datetime(),
@@ -28,10 +30,10 @@ function readBinding(cursor?: string | null) {
   }
 }
 
-export async function moveReminder(
+export async function changeConfirmedReminder(
   { userId, conversationId, workspace }: Identity,
   incomingId: string,
-  request: MoveRequest | undefined,
+  request: MoveRequest | CancelReminderRequest | undefined,
   choice: "am" | "pm" | undefined,
 ) {
   if (!conversationId || workspace || (!request && !choice)) return;
@@ -42,20 +44,48 @@ export async function moveReminder(
   const stale = hi
     ? "Kaunsa reminder badalna hai, ye confirm nahi ho paya. Activity mein check karo."
     : "I couldn’t verify that reminder. Check Activity for its current status.";
-  if (!ref || !previous) return stale;
+  if (!ref || !previous?.cursor) return stale;
   const now = new Date();
   if (previous.expired || ref.until <= now.getTime())
     return hi
-      ? "15 minute ho gaye. Activity se reminder ka time badlo."
-      : "The 15-minute window expired. Open Activity to change the reminder.";
+      ? "15 minute ho gaye. Activity mein reminder dekho."
+      : "The 15-minute window expired. Check Activity for this reminder.";
 
-  const where = {
-    id: ref.id,
-    version: ref.version,
+  const { id, version, until, phase } = ref;
+  const privateTask = id.startsWith(summaryReminderPrefix);
+  const prefix = privateTask ? quietPrefix : "";
+  const target = {
+    id,
+    version,
     userId,
     conversationId,
     workspace: null,
     kind: "reminder",
+  };
+  // After a move, only cancellation is available. A cancellation receipt
+  // authorizes a read of the saved result, never another state transition.
+  if (
+    (phase === "moved" || phase === "canceled") &&
+    request?.action !== "cancel"
+  )
+    return stale;
+  if (phase === "canceled") {
+    const saved = await db.assistantTask.findFirst({
+      where: { ...target, state: "canceled" },
+      select: { id: true },
+    });
+    if (!saved) return stale;
+    return {
+      text:
+        prefix +
+        (hi
+          ? "Ye reminder pehle hi cancel ho chuka hai."
+          : "That reminder is already canceled."),
+      cursor: previous.cursor,
+    };
+  }
+  const where = {
+    ...target,
     state: "waiting_for_event" as const,
     paused: false,
     wakeAt: { gt: now },
@@ -78,15 +108,22 @@ export async function moveReminder(
     scope.stop !== "first delivery"
   )
     return stale;
-  const privateTask = ref.id.startsWith(summaryReminderPrefix);
-  const prefix = privateTask ? quietPrefix : "";
-  const { id, version, until } = ref;
+  function receipt(text: string, phase: "moved" | "canceled") {
+    return {
+      text: prefix + text,
+      cursor:
+        reminderTag +
+        JSON.stringify({ id, version: version + 1, until, phase }),
+    };
+  }
   // Follow-up questions keep the original deadline and version. The old
   // reminder stays live until an unambiguous change wins the update.
   function retry(text: string, options?: z.infer<typeof binding>["options"]) {
     return {
       text: prefix + text,
-      cursor: reminderTag + JSON.stringify({ id, version, until, options }),
+      cursor:
+        reminderTag +
+        JSON.stringify({ id, version, until, phase: "clarifying", options }),
     };
   }
   const zone = task.timeZone;
@@ -99,6 +136,34 @@ export async function moveReminder(
     " (" +
     zone +
     ")";
+  if (request?.action === "cancel") {
+    if (phase === "clarifying" || ref.options)
+      return hi
+        ? "Time nahi badla. Reminder cancel karne ke liye Activity kholo."
+        : "The original time is still active. To cancel the reminder, open Activity.";
+    const checkedAt = new Date();
+    if (checkedAt.getTime() >= until) return stale;
+    // Only an unclaimed one-shot can be canceled here. A worker that
+    // already claimed it owns a different version and may be delivering.
+    const { count } = await db.assistantTask.updateMany({
+      where: {
+        ...where,
+        attempts: 0,
+        leaseUntil: null,
+        wakeAt: { equals: task.wakeAt, gt: checkedAt },
+        expiresAt: { gt: checkedAt },
+      },
+      data: { state: "canceled", version: { increment: 1 } },
+    });
+    if (!count) return stale;
+    const when = format(task.wakeAt);
+    return receipt(
+      hi
+        ? when + " wala reminder cancel kar diya."
+        : "Canceled the reminder for " + when + ".",
+      "canceled",
+    );
+  }
   const result = request
     ? moveTime(request, task.wakeAt, zone, now)
     : choice && ref.options
@@ -156,13 +221,13 @@ export async function moveReminder(
   const moved = hi
     ? "Reminder ka naya time " + format(at) + " hai."
     : "Reminder moved to " + format(at) + ".";
-  return (
-    prefix +
+  return receipt(
     moved +
-    (privateTask
-      ? hi
-        ? " Sirf Activity aur is chat mein."
-        : " In Activity and this chat only."
-      : "")
+      (privateTask
+        ? hi
+          ? " Sirf Activity aur is chat mein."
+          : " In Activity and this chat only."
+        : ""),
+    "moved",
   );
 }

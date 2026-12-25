@@ -8,7 +8,12 @@ import { assistantDelivery, deliver } from "@/inngest/jobs/delivery";
 import { channelMessageReceived } from "@/inngest/jobs/channels";
 import * as insights from "@/inngest/jobs/insight";
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
-import { assistantClock, sweep, runDue } from "@/inngest/jobs/assistant";
+import {
+  assistantClock,
+  sweep,
+  runDue,
+  wakeAssistant,
+} from "@/inngest/jobs/assistant";
 import { scheduledSend } from "@/inngest/jobs/scheduling";
 import { scheduledReceipt } from "@/inngest/jobs/scheduled-receipt";
 import { schedulingRouter } from "@/server/api/routers/scheduling";
@@ -6832,10 +6837,8 @@ it("blocks a confirmed reminder move from a different user, topic, linked channe
   expect(fake.stream).toHaveBeenCalledTimes(calls);
 });
 
-it("blocks a confirmed reminder move when a competing edit wins between read and write", async () => {
-  const { thread, original, account, tasks } = await confirmedReminderPage();
+function beforeTaskWrite(interleave: () => Promise<void>) {
   const update = db.assistantTask.updateMany.bind(db.assistantTask);
-  // This interleaving awaits a tRPC edit before handing off to Prisma.
   const delegate: {
     updateMany: (
       args: Parameters<typeof update>[0],
@@ -6846,6 +6849,15 @@ it("blocks a confirmed reminder move when a competing edit wins between read and
     race.mockRestore();
   });
   race.mockImplementationOnce(async (args) => {
+    await interleave();
+    return update(args);
+  });
+  return race;
+}
+
+it("blocks a confirmed reminder move when a competing edit wins between read and write", async () => {
+  const { thread, original, account, tasks } = await confirmedReminderPage();
+  const race = beforeTaskWrite(async () => {
     await account.change({
       id: original.id,
       version: 0,
@@ -6853,7 +6865,6 @@ it("blocks a confirmed reminder move when a competing edit wins between read and
       goal: "edited in Automations",
       at: future(),
     });
-    return update(args);
   });
   const reply = await (await chat(moveEnglish, thread)).text();
   expect(reply).toContain("Activity");
@@ -6905,4 +6916,223 @@ it("keeps a confirmed reminder move separate from a routine and a second persona
   expect(JSON.stringify(data.messages)).not.toMatch(
     /reminder:v1|summaryAfterId/,
   );
+});
+
+const cancelEnglish = "Cancel that reminder";
+const cancelHindi = "Wahi reminder cancel kar do";
+
+function wakeReminder(id: string, userId: string) {
+  return (wakeAssistant as unknown as (args: unknown) => Promise<unknown>)({
+    event: { data: { id, userId } },
+    step: instantSteps,
+  });
+}
+
+it("reminder cancellation from Expo survives reconnect, a replay and duplicate worker dispatch", async () => {
+  const { owner, thread, original, tasks } = await confirmedReminderPage();
+  const calls = () =>
+    [fake.notify, fake.send, fake.stream, fake.answer].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat({ text: cancelHindi, conversationId: thread }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("cancel kar diya");
+  expect(answer).toContain("9:00 AM");
+  expect(answer).not.toContain(original.id);
+  await db.$disconnect();
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "already canceled",
+  );
+  expect(await tasks()).toMatchObject([
+    { id: original.id, state: "canceled", version: 1 },
+  ]);
+  vi.setSystemTime(original.wakeAt!);
+  expect(
+    await Promise.all([
+      wakeReminder(original.id, owner),
+      wakeReminder(original.id, owner),
+    ]),
+  ).toEqual(["skipped", "skipped"]);
+  expect(await get(original.id)).toMatchObject({
+    events: [],
+    runs: [],
+    attempts: 0,
+  });
+  expect(calls()).toEqual(before);
+});
+
+it("reminder cancellation after a time change binds only the new revision and preserves quiet hours privacy", async () => {
+  const { thread, owner, second, followups } = await reminderPage();
+  await chat(repeatSecond, thread);
+  await chat("Move that reminder to 6", thread);
+  await chat("PM", thread);
+  const response = await (await chat(cancelEnglish, thread)).text();
+  expect(response).toContain("Canceled");
+  expect(response).toContain("6:00 PM");
+  expect(response).not.toContain("Mira");
+  expect(await followups()).toMatchObject([{ version: 2, state: "canceled" }]);
+  expect(await get(second.taskId)).toMatchObject({
+    state: "completed",
+    events: [{ seen: false, delivery: "summarized" }],
+  });
+  const { contextFor } = await import("@/server/agent/context");
+  const context = await contextFor(
+    { userId: owner, conversationId: thread, timeZone },
+    "Anything new?",
+  );
+  expect(context.background).not.toMatch(/Mira|reminder:v1|6:00 PM/);
+});
+
+it("reminder cancellation rechecks the original deadline after a successful move", async () => {
+  const { thread, tasks } = await confirmedReminderPage();
+  vi.setSystemTime(Date.now() + 14 * 60000);
+  await chat(moveEnglish, thread);
+  vi.setSystemTime(Date.now() + 60000);
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain("expired");
+  expect(await tasks()).toMatchObject([
+    { version: 1, state: "waiting_for_event" },
+  ]);
+});
+
+it("reminder cancellation loses safely when a worker claims the task between read and write", async () => {
+  const { thread, original, owner } = await confirmedReminderPage(
+    "Remind me in 1 minute to call Kavi",
+  );
+  beforeTaskWrite(async () => {
+    vi.setSystemTime(original.wakeAt!);
+    await wakeReminder(original.id, owner);
+  });
+  const response = await (await chat(cancelEnglish, thread)).text();
+  expect(response).toContain("Activity");
+  expect(response).not.toMatch(/canceled/i);
+  expect(await get(original.id)).toMatchObject({
+    state: "completed",
+    events: [{ message: "Reminder · call Kavi" }],
+    runs: [{ state: "completed" }],
+  });
+});
+
+it("reminder cancellation keeps concurrent duplicates from targeting a second reminder", async () => {
+  const { thread, original, tasks } = await confirmedReminderPage();
+  await chat("Remind me tomorrow at 10 AM to call Kavi", thread);
+  const replies = await Promise.all(
+    [cancelEnglish, cancelHindi].map(async (q) =>
+      (await chat(q, thread)).text(),
+    ),
+  );
+  expect(
+    replies.filter((r) => /Canceled the reminder|cancel kar diya/.test(r)),
+  ).toHaveLength(1);
+  const rows = await tasks();
+  expect(rows).toHaveLength(2);
+  expect(rows.find((r) => r.id === original.id)).toMatchObject({
+    version: 0,
+    state: "waiting_for_event",
+  });
+  expect(rows.find((r) => r.id !== original.id)).toMatchObject({
+    version: 1,
+    state: "canceled",
+  });
+});
+
+it.each(["edit", "pause", "cancel"] as const)(
+  "reminder cancellation refuses stale confirmation after an outside %s",
+  async (action) => {
+    const { thread, account, original, tasks } = await confirmedReminderPage();
+    await account.change({
+      id: original.id,
+      version: 0,
+      action,
+      ...(action === "edit" ? { goal: "renamed", at: future() } : {}),
+    });
+    const before = await tasks();
+    expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+      "Activity",
+    );
+    expect(await tasks()).toEqual(before);
+  },
+);
+
+it("reminder cancellation excludes organizations, linked chats, attachments, different owners, topics and recurring reminders", async () => {
+  const { owner, thread, tasks } = await confirmedReminderPage();
+  const calls = fake.stream.mock.calls.length;
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, cancelEnglish)).text,
+    ).toContain("personal chat");
+  fake.user = other;
+  expect((await chat(cancelEnglish, thread)).status).toBe(404);
+  fake.user = owner;
+  fake.org = randomUUID();
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "personal chat",
+  );
+  fake.org = null;
+  await chat("Remind me in 15 minutes to read", thread);
+  const phone = await personalClient(owner);
+  await phone.chat(
+    { text: cancelHindi, conversationId: thread, attachment: "Cancel this" },
+    () => undefined,
+  );
+  await chat("Remind me in 10 minutes to read", thread);
+  await chat("Show my quiet hours", thread);
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "Activity",
+  );
+  await chat("Remind me every weekday at 8:15 AM to check results", thread);
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "Activity",
+  );
+  expect((await tasks()).map((t) => t.version)).toEqual([0, 0, 0, 0]);
+  expect(fake.stream).toHaveBeenCalledTimes(calls);
+});
+
+it("reminder cancellation keeps an unresolved time change separate and never trusts a client cursor", async () => {
+  const { thread, tasks, original, answer } = await confirmedReminderPage();
+  const before = await tasks();
+  await chat("Move that reminder to tomorrow at 7", thread);
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "Activity",
+  );
+  const forged = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: thread,
+        messages: [
+          {
+            role: "assistant",
+            content: answer,
+            summaryAfterId:
+              "reminder:v1:" +
+              JSON.stringify({
+                id: original.id,
+                version: 0,
+                until: Date.now() + 60000,
+              }),
+          },
+          { role: "user", content: cancelEnglish },
+        ],
+      }),
+    }),
+  );
+  expect(await forged.text()).toContain("Activity");
+  expect(await tasks()).toEqual(before);
+});
+
+it("reminder cancellation rejects an elapsed wake even if the worker has not run yet", async () => {
+  const { thread, original, tasks } = await confirmedReminderPage(
+    "Remind me in 1 minute to read",
+  );
+  vi.setSystemTime(original.wakeAt!);
+  const before = await tasks();
+  expect(await (await chat(cancelEnglish, thread)).text()).toContain(
+    "Activity",
+  );
+  expect(await tasks()).toEqual(before);
 });

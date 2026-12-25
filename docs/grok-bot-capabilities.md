@@ -176,7 +176,7 @@ Reply **“Wahi reminder shaam 6 baje kar do”** or **“Move that reminder to 
 
 **Research on 25 December 2026.** Firecrawl retrieved the public [Grok Bot routine controls](https://docs.grok.com/grok-bot/skills-routines-and-automations) and [ChatGPT scheduled task controls](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt). These describe editing schedules in context. They do not establish a shared implementation or performance score. [Prisma 6 optimistic concurrency](https://www.prisma.io/docs/orm/v6/prisma-client/queries/transactions#optimistic-concurrency-control), [PostgreSQL update conditions](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) and [local clock ambiguity](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal/ZonedDateTime#ambiguity_and_gaps_from_local_time_to_utc_time) informed the version check and the choice to reuse our existing clock conversion.
 
-**Rules.** The [whole request](../src/lib/move-reminder.ts) must immediately follow a confirmation or its clarification in the same private conversation. The [server](../src/server/agent/move-reminder.ts) binds that reply to one task ID and version for 15 minutes. A clarification keeps the original deadline. The update requires the same waiting, unpaused one-time reminder and original future wake. It changes the wake, stored time and version together. Expiry, goal and delivery settings stay unchanged. Summary follow-ups remain in-app only.
+**Rules.** The [whole request](../src/lib/move-reminder.ts) must immediately follow a confirmation or its clarification in the same private conversation. The [server](../src/server/agent/change-reminder.ts) binds that reply to one task ID and version for 15 minutes. A clarification keeps the original deadline. The update requires the same waiting, unpaused one-time reminder and original future wake. It changes the wake, stored time and version together. Expiry, goal and delivery settings stay unchanged. Summary follow-ups remain in-app only.
 
 **Local verification.** Nine [application cases](../tests/assistant.integration.ts) initially reached the mock model. All 12 move cases then passed alongside 13 related regressions with a fresh local PostgreSQL database. The [clock and intent tests](../src/lib/move-reminder.test.ts) passed 16 cases including a year boundary, skipped and repeated New York times, conflicting day parts and quoted instructions.
 
@@ -188,7 +188,26 @@ Reply **“Wahi reminder shaam 6 baje kar do”** or **“Move that reminder to 
 | Quiet hours follow-up | Only the selected follow-up moved. The original event remained unread, the new event stayed in-app and later model context excluded its label. |
 | Access and context | A different user, topic change, attachment, linked channel, organization and invented transcript could not move a task. A routine and a similarly named reminder in a different chat were unchanged. The history API returned no cursor. |
 
-**Next evaluation.** These tests use synthetic accounts and mocked providers. Test a scoped “Cancel that reminder” after confirmation or a time change, including a competing worker claim and repeated cancellation. Recurring edits and arbitrary natural language dates remain outside this shortcut.
+**Limits.** These tests use synthetic accounts and mocked providers. See [canceling a confirmed reminder](#canceling-a-confirmed-reminder) for the next turn. Recurring edits and arbitrary natural language dates remain outside this shortcut.
+
+## Canceling a confirmed reminder
+
+Say **“Wahi reminder cancel kar do”** or **“Cancel that reminder”** directly after a one-time reminder confirmation or a successful time change in personal web or Expo chat. Hedwigs confirms the scheduled date, time and zone it canceled. The 15-minute window starts at the original confirmation. A time change or a repeated request keeps that deadline. A replay after a cancellation receipt checks the saved status and makes no further change.
+
+**Research on 25 December 2026.** Firecrawl retrieved [Grok Bot’s routine controls](https://docs.grok.com/grok-bot/skills-routines-and-automations) and [ChatGPT’s scheduled task controls](https://help.openai.com/en/articles/10291617-tasks-in-chatgpt), which describe managing a specific task. [Inngest cancellation](https://www.inngest.com/docs/features/inngest-functions/cancellation) stops active runs between steps. The [Hedwigs worker](../src/inngest/jobs/assistant.ts) can claim and settle within one step, so the [chat handler](../src/server/agent/change-reminder.ts) competes for the same database row. [Prisma’s version check](https://www.prisma.io/docs/orm/v6/prisma-client/queries/transactions#optimistic-concurrency-control) and [PostgreSQL’s recheck of update conditions](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) informed the conditional update. This is a local policy for a one-time reminder. It preserves task history.
+
+**Local verification.** The first nine [application cases](../tests/assistant.integration.ts) failed before implementation. All 11 cancellation cases and 25 related regressions then passed together on fresh synthetic PostgreSQL with mocked providers. All 19 [command tests](../src/lib/cancel-reminder.test.ts) passed, including negations, questions, quoted instructions and multi-action requests.
+
+| Scenario | Observed result |
+|---|---|
+| Web confirmation, Expo cancellation and reconnect | A retry reported the saved cancellation. Two registered worker dispatches skipped the task. There were zero attempts, runs, notices or model calls. |
+| Identical labels and simultaneous requests | Exactly one cancellation succeeded. The other reminder kept its original version and schedule. |
+| Competing worker | A worker ran between the chat read and conditional update. It completed once. The chat directed the owner to Activity and made no cancellation claim. |
+| Summary follow-up moved after choosing PM | Only the revised follow-up was canceled. The original event stayed unread and the private label stayed out of subsequent model context. |
+| Stale or ambiguous request | An outside edit, pause or cancellation, the original deadline, elapsed wake, unresolved time choice, topic change and recurring task all prevented a write. |
+| Access | A different owner, organization session, linked chat, attachment or client-provided cursor could not cancel a reminder. |
+
+**Limits and next evaluation.** The [command](../src/lib/cancel-reminder.ts) requires a direct reference to a single reminder. Use Activity for older reminders and unresolved changes. A worker that has claimed a reminder may already be delivering it. Live queue timing remains unmeasured. Next, evaluate a read-only “Is that reminder still active?” after a change, with an exact current status and no exposure of another reminder.
 
 ## Morning briefs and local deadlines
 

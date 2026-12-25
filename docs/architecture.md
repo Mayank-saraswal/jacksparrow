@@ -92,7 +92,9 @@ A single source uses a single bounded report. For multiple independent groups th
 
 ### Changing a confirmed reminder
 
-The [follow-up reader](../src/server/agent/follow-up.ts) uses the existing assistant-only chat cursor. The history API omits it. Personal web and Expo replies can target one directly confirmed reminder for 15 minutes, including reminders created after an AM/PM choice or selected from a quiet hours summary. The [update](../src/server/agent/move-reminder.ts) checks the original task version and wake while writing the revised time. The worker checks the stored wake on claim, so an old queued dispatch cannot deliver early. No migration or additional queue is needed. After a successful move, further changes are available in Automations.
+The [follow-up reader](../src/server/agent/follow-up.ts) uses the existing assistant-only chat cursor. The history API omits it. Personal web and Expo replies can target one directly confirmed reminder for 15 minutes, including reminders created after an AM/PM choice or selected from a quiet hours summary. The [update](../src/server/agent/change-reminder.ts) checks the original task version and wake while writing the revised time. The worker checks the stored wake on claim, so an old queued dispatch cannot deliver early. No migration or additional queue is needed. After a successful move, the new version allows [cancellation](grok-bot-capabilities.md#canceling-a-confirmed-reminder) until the original deadline. Further time changes are available in Automations.
+
+The reader uses the message immediately before the incoming turn so that a later duplicate cannot hide the original confirmation. A direct cancellation atomically matches the user, private conversation, task, revision, future wake and active state. It requires zero attempts and no lease. It sets the task to `canceled` and increments its version. This excludes the task from future claims while retaining its history. A worker claim also changes the version. If the worker wins, chat reports uncertainty. A cancellation receipt permits only a status check against that exact canceled version.
 
 ### Private summary reminders
 

@@ -8,7 +8,8 @@ import { db } from "@/server/db";
 import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
 import { meridianReply, reminderTime } from "@/lib/reminder-time";
 import { moveRequest } from "@/lib/move-reminder";
-import { moveReminder } from "./move-reminder";
+import { cancelReminderRequest } from "@/lib/cancel-reminder";
+import { changeConfirmedReminder } from "./change-reminder";
 import { confirmedReminder } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, publicRepoFromUrl, parseJobRequest } from "@/lib/goal";
@@ -394,8 +395,8 @@ export async function turn(args: {
     return { conversationId, drafts, response: new Response(answer) };
   }
   const repeat = summaryReminderRequest(text);
-  const move = moveRequest(text);
-  const followUp = repeat ?? move;
+  const change = moveRequest(text) ?? cancelReminderRequest(text);
+  const followUp = repeat ?? change;
   if (followUp && (!personal || attachment))
     return reply(
       followUp.hinglish
@@ -409,9 +410,14 @@ export async function turn(args: {
       quietPrefix,
     );
   const choice = meridianReply(text);
-  if (personal && !attachment && (move || choice)) {
-    const moved = await moveReminder(identity, incoming.id, move, choice);
-    if (moved) return reply(moved);
+  if (personal && !attachment && (change || choice)) {
+    const result = await changeConfirmedReminder(
+      identity,
+      incoming.id,
+      change,
+      choice,
+    );
+    if (result) return reply(result);
   }
   if (existing && !attachment) {
     const resolution =

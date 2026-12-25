@@ -27,8 +27,8 @@ export async function previousReply(
   conversationId: string,
   incomingId: string,
 ) {
-  // Never search past an intervening turn or trust client history. If
-  // another turn arrived first, ask for an explicit label instead.
+  // Read the predecessor of this request. A later retry must not hide it.
+  // Never skip an intervening turn. Equal timestamps cannot prove order.
   const [previous] = await client.$queryRaw<
     {
       cursor: string | null;
@@ -45,6 +45,7 @@ export async function previousReply(
       JOIN chat_messages m ON m.conversation_id=c.id AND m.id <> incoming.id
       WHERE c.id=${conversationId} AND c.user_id=${userId} AND c.workspace IS NULL
         AND incoming.id=${incomingId} AND incoming.role='user'
+        AND m.created_at <= incoming.created_at
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1`;
   return previous?.earlier ? previous : undefined;
 }
