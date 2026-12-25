@@ -12,6 +12,12 @@ import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
 import {
+  daysOffLabel,
+  daysOffScope,
+  parseDaysOff,
+} from "@/server/agent/days-off";
+import {
+  calendarScopes,
   hoursScope,
   parseHours,
   withSavedDays,
@@ -308,7 +314,7 @@ export const assistantRouter = createTRPCRouter({
     ctx.db.assistantMemory.findMany({
       where: {
         userId: ctx.userId,
-        ...(ctx.orgId && { scope: { not: hoursScope } }),
+        ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
       },
       orderBy: { updatedAt: "desc" },
     }),
@@ -329,11 +335,20 @@ export const assistantRouter = createTRPCRouter({
           where: {
             id: input.id,
             userId,
-            ...(ctx.orgId && { scope: { not: hoursScope } }),
+            ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
           },
           select: { scope: true, text: true },
         });
         const { scope } = current;
+        if (scope === daysOffScope) {
+          const dates = parseDaysOff(input.text);
+          if (!dates)
+            throw Error(
+              "Use up to 32 dates in YYYY-MM-DD format, separated by commas.",
+            );
+          data.kind = "preference";
+          data.text = daysOffLabel(dates);
+        }
         if (scope === hoursScope) {
           const hours = parseHours(input.text);
           if (!hours)
@@ -353,7 +368,7 @@ export const assistantRouter = createTRPCRouter({
             id: input.id,
             userId,
             scope,
-            ...(scope === hoursScope && { text: current.text }),
+            ...(calendarScopes.includes(scope) && { text: current.text }),
           },
           data,
         });
@@ -370,7 +385,7 @@ export const assistantRouter = createTRPCRouter({
       where: {
         id: input,
         userId: ctx.userId,
-        ...(ctx.orgId && { scope: { not: hoursScope } }),
+        ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
       },
     }),
   ),

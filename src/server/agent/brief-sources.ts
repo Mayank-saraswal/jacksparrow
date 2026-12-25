@@ -1,7 +1,11 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { formatOpening, openingWindows } from "@/lib/calendar-slot";
+import {
+  calendarDate,
+  formatOpening,
+  openingWindows,
+} from "@/lib/calendar-slot";
 import type { briefRequest } from "@/lib/brief-request";
 import {
   endOfLocalDay,
@@ -12,7 +16,7 @@ import { cachedGuestMail, cachedGmailPriorities } from "@/inngest/jobs/insight";
 import { getTenant } from "@/server/corsair";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
-import { hoursPrefix, savedHours } from "./working-hours";
+import { hoursPrefix, savedAvailability } from "./working-hours";
 import type { Identity } from "./goals";
 
 function mailLink(timeZone: string, threadId: string, timestamp: Date) {
@@ -112,14 +116,19 @@ export async function briefSources(
     const changed = request.hinglish
       ? "Working hours badal gaye ya verify nahi hue. Dobara poochho ya time range batao."
       : "Working hours changed or couldn’t be verified. Ask again or specify a time range.";
-    const saved = request.hours
+    const preferences = request.hours
       ? null
-      : await savedHours(userId).catch(() => undefined);
-    if (saved === undefined) return [changed];
-    const effective = saved ? { ...request, hours: saved } : request;
-    const prefix = saved
-      ? hoursPrefix + saved.label + " · " + timeZone + "\n\n"
-      : "";
+      : await savedAvailability(userId).catch(() => undefined);
+    if (preferences === undefined) return [changed];
+    const saved = preferences?.hours;
+    const date = calendarDate(now, timeZone, request.tomorrow ? 1 : 0);
+    const dayOff = preferences?.daysOff.includes(date) ? date : undefined;
+    const effective = { ...request, hours: saved ?? request.hours, dayOff };
+    const prefix = dayOff
+      ? hoursPrefix + timeZone + "\n\n"
+      : saved
+        ? hoursPrefix + saved.label + " · " + timeZone + "\n\n"
+        : "";
     // Ask only for busy intervals. A partial agenda cannot prove an opening.
     const windows = openingWindows(now, timeZone, effective);
     if (typeof windows === "string") return [prefix + windows];
@@ -149,11 +158,12 @@ export async function briefSources(
       if (!result.verified || result.found === undefined)
         return [unavailable("Google Calendar")];
       if (!request.hours) {
-        const current = await savedHours(userId).catch(() => undefined);
+        const current = await savedAvailability(userId).catch(() => undefined);
         if (
           current === undefined ||
-          current?.id !== saved?.id ||
-          current?.label !== saved?.label
+          current.hours?.id !== saved?.id ||
+          current.hours?.label !== saved?.label ||
+          current.daysOff.includes(date)
         )
           return [changed];
       }

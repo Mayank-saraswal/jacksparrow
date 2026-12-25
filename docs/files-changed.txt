@@ -251,6 +251,7 @@ A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/change-reminder.ts
 A	src/server/agent/city-choices.ts
 A	src/server/agent/context.ts
+A	src/server/agent/days-off.ts
 M	src/server/agent/execute.ts
 A	src/server/agent/follow-up.ts
 A	src/server/agent/gmail-receipt.ts

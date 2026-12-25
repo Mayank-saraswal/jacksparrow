@@ -2,10 +2,17 @@ import "server-only";
 import { clockMinutes } from "@/lib/calendar-slot";
 import { dayNames, parseWorkdays, workdayLabel } from "@/lib/workdays";
 import { db } from "@/server/db";
+import {
+  dayOffRequest,
+  daysOffScope,
+  manageDaysOff,
+  verifiedDaysOff,
+} from "./days-off";
 
 // A dedicated scope keeps the preference out of semantic recall. A plain
 // memory with identical text can never change a calendar query.
 export const hoursScope = "calendar-hours";
+export const calendarScopes = [hoursScope, daysOffScope];
 export const hoursPrefix = "Working hours · ";
 
 function clockLabel(minutes: number) {
@@ -152,6 +159,9 @@ export function workingHoursRequest(text: string) {
     .toLowerCase()
     .replace(/[.?!]$/, "")
     .replace(/\s+/g, " ");
+  const daysOff = dayOffRequest(query);
+  if (daysOff && (daysOff.op === "list" || !text.trim().endsWith("?")))
+    return { action: "daysOff", hinglish: daysOff.hinglish, daysOff } as const;
   if (
     /^(?:what are my (?:saved )?working hours|show my working hours|mere working hours (?:kya hain?|batao))$/.test(
       query,
@@ -195,31 +205,37 @@ export function workingHoursRequest(text: string) {
     } as const;
 }
 
-export async function savedHours(userId: string) {
+export async function savedAvailability(userId: string) {
   const rows = await db.assistantMemory.findMany({
-    where: { userId, scope: hoursScope },
-    select: { id: true, text: true, kind: true },
-    take: 2,
+    where: { userId, scope: { in: calendarScopes } },
+    select: { id: true, text: true, kind: true, scope: true },
+    take: 3,
   });
-  const [row] = rows;
-  if (!row) return null;
+  if (new Set(rows.map((r) => r.scope)).size !== rows.length)
+    throw Error("Duplicate calendar preference");
+  const daysOff = verifiedDaysOff(rows.find((r) => r.scope === daysOffScope));
+  if (!daysOff) throw Error("Cannot verify saved days off");
+  const row = rows.find((r) => r.scope === hoursScope);
+  if (!row) return { daysOff, hours: null };
   const hours = parseHours(row.text);
   if (
-    rows.length !== 1 ||
     row.kind !== "preference" ||
     !hours ||
     row.text !== "Working hours " + hours.label
   )
     throw Error("Cannot verify working hours");
-  return { id: row.id, ...hours };
+  return { daysOff, hours: { id: row.id, ...hours } };
 }
 
 export async function manageHours(
   userId: string,
   incomingId: string,
   request: NonNullable<ReturnType<typeof workingHoursRequest>>,
+  timeZone: string,
 ) {
   const { hinglish: hi } = request;
+  if (request.action === "daysOff")
+    return manageDaysOff(userId, incomingId, timeZone, request.daysOff);
   const where = { userId, scope: hoursScope };
   if (request.action === "clear") {
     await db.assistantMemory.deleteMany({ where });
@@ -228,7 +244,9 @@ export async function manageHours(
       : "Removed your saved working hours.";
   }
   if (request.action === "show") {
-    const hours = await savedHours(userId).catch(() => undefined);
+    const hours = await savedAvailability(userId)
+      .then((s) => s.hours)
+      .catch(() => undefined);
     if (hours === undefined)
       return hi
         ? "Working hours verify nahi hue. Settings mein check karo."

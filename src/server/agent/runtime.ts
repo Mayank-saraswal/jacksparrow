@@ -443,7 +443,10 @@ export async function turn(args: {
       repeat ? quietPrefix : "",
     );
   if (hours)
-    return reply(await manageHours(userId, incoming.id, hours), hoursPrefix);
+    return reply(
+      await manageHours(userId, incoming.id, hours, timeZone),
+      hoursPrefix,
+    );
   // A missing membership or resuming a personal thread from an organization
   // must not reveal the user's availability or saved hours.
   if (

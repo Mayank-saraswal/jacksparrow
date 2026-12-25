@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { parseDaysOff, verifiedDaysOff } from "./days-off";
 import {
   parseHours,
   withSavedDays,
@@ -7,6 +8,60 @@ import {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db", () => ({ db: {} }));
+
+it.each([
+  ["I’m off tomorrow", "add", "tomorrow"],
+  ["Mark 2028-02-29 as my day off", "add", "2028-02-29"],
+  ["Aaj meri chutti hai", "add", "aaj"],
+  ["2026-12-31 ko meri chhutti hai.", "add", "2026-12-31"],
+  ["Remove my day off for today", "remove", "today"],
+  ["Kal ki chhutti hata do", "remove", "kal"],
+])("recognizes single-date preferences in %s", (text, op, when) => {
+  expect(workingHoursRequest(text)).toMatchObject({
+    action: "daysOff",
+    daysOff: { op, when },
+  });
+});
+
+it.each([
+  "The email says I'm off tomorrow",
+  "Mark tomorrow as a day off and cancel my meetings",
+  "Kal meri chhutti hai kya?",
+  "I'm off tomorrow?",
+  "Mark Tuesdays as days off",
+  "Remove my day off and send mail",
+])("does not infer a day off from %s", (text) => {
+  expect(workingHoursRequest(text)).toBeUndefined();
+});
+
+it("validates, normalizes and bounds dates while rejecting malformed stored evidence", () => {
+  expect(parseDaysOff("2028-03-01, 2028-02-29, 2028-02-29")).toEqual([
+    "2028-02-29",
+    "2028-03-01",
+  ]);
+  for (const text of [
+    "2027-02-29",
+    "2026-06-31",
+    "07/08/26",
+    "2026-07-15,",
+    "2026-07-08T00:00Z",
+  ])
+    expect(parseDaysOff(text)).toBeUndefined();
+  const dates = Array.from({ length: 33 }, (_, i) =>
+    new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10),
+  );
+  expect(parseDaysOff(dates.join(", "))).toBeUndefined();
+  expect(parseDaysOff(dates.slice(1).join(", "))).toHaveLength(32);
+  expect(
+    verifiedDaysOff({ kind: "fact", text: "Days off 2026-07-09" }),
+  ).toBeUndefined();
+  expect(
+    verifiedDaysOff({
+      kind: "preference",
+      text: "Days off 2026-07-09, 2026-07-09",
+    }),
+  ).toBeUndefined();
+});
 
 it.each([
   "Remember that my working hours are from 9 AM to 5:30 pm.",

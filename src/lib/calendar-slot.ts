@@ -96,6 +96,7 @@ type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
   tomorrow?: boolean;
+  dayOff?: string;
   hours?: DayHours | { groups: DayHours[] };
 };
 
@@ -105,10 +106,14 @@ function dateKey(at: Date, timeZone: string, days = 0) {
   return Date.UTC(year, month - 1, day + days);
 }
 
+export function calendarDate(at: Date, timeZone: string, days = 0) {
+  return new Date(dateKey(at, timeZone, days)).toISOString().slice(0, 10);
+}
+
 export function openingWindows(
   now: Date,
   timeZone: string,
-  { minutes, hinglish, tomorrow, hours: requested }: OpeningRequest,
+  { minutes, hinglish, tomorrow, hours: requested, dayOff }: OpeningRequest,
 ): CalendarWindow[] | string {
   if (minutes < 5 || minutes > 240)
     return hinglish
@@ -121,6 +126,12 @@ export function openingWindows(
     return hinglish
       ? "Time zone badalne se kal ki date skip ho rahi hai. Doosri date chuno."
       : "That date is skipped in this time zone. Please choose another day.";
+  if (dayOff)
+    return hinglish
+      ? dayOff +
+          " ko chhutti hai. Calendar check nahi kiya. Sirf is baar check karne ke liye time range batao."
+      : dayOff +
+          " is a saved day off. I didn’t check your calendar. Ask with a time range to check just this once.";
   // dateKey already represents the requested local date, even when the
   // corresponding UTC instant falls on a different day of the week.
   const weekday = new Date(date).getUTCDay();
