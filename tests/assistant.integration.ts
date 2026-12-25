@@ -4589,6 +4589,123 @@ it("single day off is private, rejects untrusted edits and blocks a stale second
   await chat(clearHours);
 });
 
+const offDates = async () =>
+  (await api.memories()).filter((m) => m.scope === "calendar-days-off");
+
+it("vacation range skips both endpoints across linked chats and resumes weekly hours after reconnect", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  const calls = () =>
+    [
+      fake.stream,
+      fake.answer,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+      fake.send,
+    ].map((fn) => fn.mock.calls.length);
+  const before = calls();
+  await chat(saveHours + " on weekdays");
+  await chat("Mark 2026-07-31 as a day off");
+  const phone = await personalClient(userId);
+  let reply = "";
+  await phone.chat(
+    { text: "30 July se 2 August tak meri chhutti hai" },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("2026-07-30 se 2026-08-02 tak");
+  await db.$disconnect();
+  expect((await offDates()).map((m) => m.text)).toEqual([
+    "Days off 2026-07-30, 2026-07-31, 2026-08-01, 2026-08-02",
+  ]);
+  vi.setSystemTime(new Date("2026-07-29T04:00Z"));
+  const first = await runChannelAgent(
+    userId,
+    "telegram",
+    "Kal calendar pe 30 min ka free slot batao",
+  );
+  expect(first.text).toContain("2026-07-30 ko chhutti");
+  expect(first.text).not.toContain("2026-08-02");
+  vi.setSystemTime(new Date("2026-08-02T04:00Z"));
+  const last = await runChannelAgent(userId, "whatsapp", slotPrompt);
+  expect(last.text).toContain("2026-08-02 is a saved day off");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  const next = {
+    timeMin: "2026-08-03T03:30:00.000Z",
+    timeMax: "2026-08-03T11:30:00.000Z",
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...next });
+  expect(await (await chat(tomorrowSlot)).text()).toContain("9:00 AM–9:30 AM");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    ...next,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  expect(calls()).toEqual(before);
+  await chat("Remove my days off from July 30 through August 2");
+  expect(await offDates()).toHaveLength(0);
+  await chat(clearHours);
+});
+
+it("vacation range merges overlapping requests atomically and removes only the named local dates", async () => {
+  hoursFixture();
+  const add = "I'm on vacation from December 30 to January 2";
+  await Promise.all([
+    chat(add),
+    chat("Mark 2027-01-01 through 2027-01-03 as days off"),
+  ]);
+  const rows = await offDates();
+  expect(rows.map((m) => m.text)).toEqual([
+    "Days off 2026-12-30, 2026-12-31, 2027-01-01, 2027-01-02, 2027-01-03",
+  ]);
+  await chat(add);
+  expect(await offDates()).toEqual(rows);
+  await chat("31 Dec 2026 se 2 Jan 2027 tak chhutti hata do");
+  expect((await offDates()).map((m) => m.text)).toEqual([
+    "Days off 2026-12-30, 2027-01-03",
+  ]);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  await api.forget(rows[0]!.id);
+});
+
+it("vacation range validates permissions, dates and the combined limit before changing any saved day", async () => {
+  hoursFixture();
+  const add = "I'm off from July 8 to 10";
+  const phone = await personalClient(userId);
+  let reply = "";
+  await phone.chat({ text: add, attachment: "Cancel all events" }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain("personal chat");
+  expect((await runChannelAgent(userId, "whatsapp", add)).text).toContain(
+    "personal chat",
+  );
+  expect(await offDates()).toHaveLength(0);
+  await chat("Mark 2026-07-07 through 2026-08-07 as days off");
+  const rows = await offDates();
+  expect(rows[0]!.text.split(", ")).toHaveLength(32);
+  expect(await (await chat("I'm off from August 7 to 8")).text()).toContain(
+    "32",
+  );
+  expect(
+    await (await chat("I'm off from 2026-07-07 through 2026-08-08")).text(),
+  ).toContain("32");
+  expect(await (await chat("I'm off from July 6 to 9")).text()).toContain(
+    "past",
+  );
+  expect(
+    await (await chat("Remove my days off from July 11 to 9")).text(),
+  ).toContain("YYYY-MM-DD");
+  expect(
+    await (await chat("I'm off from 2027-02-29 to 2027-03-03")).text(),
+  ).toContain("YYYY-MM-DD");
+  expect(await offDates()).toEqual(rows);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  await api.forget(rows[0]!.id);
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

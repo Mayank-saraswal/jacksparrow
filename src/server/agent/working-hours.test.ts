@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { parseDaysOff, verifiedDaysOff } from "./days-off";
+import { parseDaysOff, vacationDates, verifiedDaysOff } from "./days-off";
 import {
   parseHours,
   withSavedDays,
@@ -8,6 +8,76 @@ import {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db", () => ({ db: {} }));
+
+const now = new Date("2026-07-07T20:00Z");
+it.each([
+  ["I’m off from July 8 to 10", "add", "2026-07-08", "2026-07-10"],
+  ["8 se 10 July tak meri chhuttiyan hain", "add", "2026-07-08", "2026-07-10"],
+  [
+    "I am on leave from 30 Dec through 1 Jan 2027",
+    "add",
+    "2026-12-30",
+    "2027-01-01",
+  ],
+  [
+    "30 December se 1 January tak chuttiyan hata do",
+    "remove",
+    "2026-12-30",
+    "2027-01-01",
+  ],
+  [
+    "Clear my days off from July 8, 2027 through July 9, 2027",
+    "remove",
+    "2027-07-08",
+    "2027-07-09",
+  ],
+  ["Aaj se kal tak meri chhutti hai", "add", "2026-07-08", "2026-07-09"],
+])("parses an inclusive vacation range in %s", (text, op, first, last) => {
+  const request = workingHoursRequest(text);
+  if (request?.action !== "daysOff" || !request.daysOff.through)
+    throw Error("Expected a range");
+  const { when, through } = request.daysOff;
+  const days = vacationDates(when, through, now, "Asia/Kolkata");
+  expect(request.daysOff.op).toBe(op);
+  expect(days?.[0]).toBe(first);
+  expect(days?.at(-1)).toBe(last);
+});
+
+it("expands exactly the local dates across leap day, DST and a skipped calendar date", () => {
+  const ny = "America/New_York";
+  expect(vacationDates("2028-02-28", "2028-03-01", now, ny)).toEqual([
+    "2028-02-28",
+    "2028-02-29",
+    "2028-03-01",
+  ]);
+  expect(vacationDates("2026-03-07", "2026-03-09", now, ny)).toEqual([
+    "2026-03-07",
+    "2026-03-08",
+    "2026-03-09",
+  ]);
+  expect(vacationDates("2026-10-31", "2026-11-02", now, ny)).toEqual([
+    "2026-10-31",
+    "2026-11-01",
+    "2026-11-02",
+  ]);
+  expect(
+    vacationDates("2011-12-29", "2011-12-31", now, "Pacific/Apia"),
+  ).toBeUndefined();
+  expect(vacationDates("2026-07-07", "9999-12-31", now, ny)).toBe("too-long");
+});
+
+it.each([
+  ["9", "5"],
+  ["today", "10"],
+  ["2026-07-07", "9"],
+  ["11 aug", "10 aug"],
+  ["2026-07-08", "2026-07-09 and email everyone"],
+  ["7/8", "7/9"],
+  ["2027-02-28", "2027-02-29"],
+  ["30 jly", "1 aug"],
+])("rejects ambiguous or invalid endpoints %s and %s", (first, last) => {
+  expect(vacationDates(first, last, now, "UTC")).toBeUndefined();
+});
 
 it.each([
   ["I’m off tomorrow", "add", "tomorrow"],
@@ -30,6 +100,10 @@ it.each([
   "I'm off tomorrow?",
   "Mark Tuesdays as days off",
   "Remove my day off and send mail",
+  "The email says I'm on vacation from July 8 to July 10",
+  "I'm off from July 8 to July 10?",
+  "Don't remove my days off from July 8 through July 10",
+  "Mark July 8 to July 10 as days off and cancel all meetings",
 ])("does not infer a day off from %s", (text) => {
   expect(workingHoursRequest(text)).toBeUndefined();
 });
