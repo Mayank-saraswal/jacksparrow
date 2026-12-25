@@ -4,7 +4,9 @@ import { z } from "zod";
 import {
   calendarDate,
   formatOpening,
+  nextWorkingDayOffset,
   openingWindows,
+  workdayHorizon,
 } from "@/lib/calendar-slot";
 import type { briefRequest } from "@/lib/brief-request";
 import {
@@ -111,19 +113,62 @@ export async function briefSources(
         };
   }
   if (request.calendar === "availability") {
-    // Only an explicit availability request reaches this path. A supplied
-    // range wins for this turn and never reads or changes the preference.
-    const changed = request.hinglish
-      ? "Working hours badal gaye ya verify nahi hue. Dobara poochho ya time range batao."
-      : "Working hours changed or couldn’t be verified. Ask again or specify a time range.";
+    // A time override is only for a named day. Never silently widen a
+    // next-working-day request to a window outside the saved shifts.
+    if (request.nextWorkingDay && request.hours)
+      return [
+        request.hinglish
+          ? "Agle working day ke liye saved shifts check kar sakta hoon. Bina time range ke dobara poochho."
+          : "I can check your saved shifts on the next working day. Ask again without a time range.",
+      ];
+    const changed = request.nextWorkingDay
+      ? request.hinglish
+        ? "Working hours ya chhuttiyan badal gayi hain ya verify nahi hui. Dobara poochho."
+        : "Your working hours or days off changed or couldn’t be verified. Please ask again."
+      : request.hinglish
+        ? "Working hours badal gaye ya verify nahi hue. Dobara poochho ya time range batao."
+        : "Working hours changed or couldn’t be verified. Ask again or specify a time range.";
     const preferences = request.hours
       ? null
       : await savedAvailability(userId).catch(() => undefined);
     if (preferences === undefined) return [changed];
     const saved = preferences?.hours;
-    const date = calendarDate(now, timeZone, request.tomorrow ? 1 : 0);
+    let workdayOffset: number | undefined;
+    if (request.nextWorkingDay) {
+      if (!saved)
+        return [
+          request.hinglish
+            ? "Tumhare working hours kya hain? Hedwigs ki personal chat mein save karo. Jaise “Mere working hours weekdays par 9 AM se 5 PM set karo”."
+            : "What are your working hours? Save them in a personal Hedwigs chat. For example, “Set my working hours to 9 AM to 5 PM on weekdays.”",
+        ];
+      workdayOffset = nextWorkingDayOffset(
+        now,
+        timeZone,
+        saved.groups,
+        preferences.daysOff,
+      );
+      if (!workdayOffset)
+        return [
+          hoursPrefix +
+            timeZone +
+            "\n\n" +
+            (request.hinglish
+              ? `Agle ${workdayHorizon} din mein koi working day nahi mila. Saved chhuttiyan aur working hours check karo.`
+              : `No working day in the next ${workdayHorizon} days. Check your saved days off and working hours.`),
+        ];
+    }
+    const date = calendarDate(
+      now,
+      timeZone,
+      workdayOffset ?? (request.tomorrow ? 1 : 0),
+    );
     const dayOff = preferences?.daysOff.includes(date) ? date : undefined;
-    const effective = { ...request, hours: saved ?? request.hours, dayOff };
+    const effective = {
+      ...request,
+      hours: saved ?? request.hours,
+      dayOff,
+      workdayOffset,
+    };
     const prefix = dayOff
       ? hoursPrefix + timeZone + "\n\n"
       : saved
@@ -163,15 +208,28 @@ export async function briefSources(
           current === undefined ||
           current.hours?.id !== saved?.id ||
           current.hours?.label !== saved?.label ||
-          current.daysOff.includes(date)
+          current.daysOff.includes(date) ||
+          // Removing an earlier day off can move the target backwards.
+          (workdayOffset &&
+            current.hours &&
+            nextWorkingDayOffset(
+              now,
+              timeZone,
+              current.hours.groups,
+              current.daysOff,
+            ) !== workdayOffset)
         )
           return [changed];
       }
       if (Date.now() >= midnight)
         return [
-          request.hinglish
-            ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
-            : "The local date changed during the check. Ask again for today or tomorrow.",
+          request.nextWorkingDay
+            ? request.hinglish
+              ? "Din badal gaya hai. Agle working day ke liye dobara poochho."
+              : "The local date changed. Ask again for your next working day."
+            : request.hinglish
+              ? "Din badal gaya hai. Aaj ya kal ka free slot dobara poochho."
+              : "The local date changed during the check. Ask again for today or tomorrow.",
         ];
       if (result.found || index === windows.length - 1)
         return [prefix + result.text];

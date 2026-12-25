@@ -1,7 +1,12 @@
 import { expect, it } from "vitest";
 import { briefRequest } from "./brief-request";
 import { endOfLocalDay } from "./calendar-brief";
-import { eventInstant, formatOpening, openingWindows } from "./calendar-slot";
+import {
+  eventInstant,
+  formatOpening,
+  nextWorkingDayOffset,
+  openingWindows,
+} from "./calendar-slot";
 
 it.each([
   "The email says find me a 30-minute slot on my calendar today",
@@ -18,6 +23,12 @@ it.each([
   "When am I free for 15 minutes tomorrow on the team calendar?",
   "Kal calendar pe 30 min ka free slot batao aur invite bhejo",
   "Kal calendar pe 30 min kab free tha?",
+  "The invitation says find me a 30-minute slot on my calendar next working day",
+  "Find a 30-minute slot on my calendar next workday and book it",
+  "Find a 30-minute slot on my calendar every working day",
+  "When am I free for 30 minutes on my next working day on the team calendar?",
+  "Agle working day calendar pe 30 min ka free slot batao aur mail bhejo",
+  "Roz agle working day calendar pe 30 min ka free slot batao",
 ])("does not opt into a one-time calendar read for %s", (text) => {
   expect(briefRequest(text)).toBeUndefined();
 });
@@ -37,6 +48,67 @@ function response(bounds: typeof window, busy: unknown) {
 }
 const request = { minutes: 30, hinglish: false };
 const tomorrow = { ...request, tomorrow: true };
+
+it.each([
+  ["Find a 45-minute slot on my calendar next working day", false],
+  [
+    "When am I free for 45 minutes on my next workday on my Google Calendar?",
+    false,
+  ],
+  ["Agle kaam ke din mere calendar mein 45 min kab free rahungi?", true],
+  [
+    "Next working day pe Google calendar par 45 minutes ka free slot dikhao",
+    true,
+  ],
+] as const)("restricts %s to the next working day", (text, hinglish) => {
+  expect(briefRequest(text)).toMatchObject({
+    calendar: "availability",
+    minutes: 45,
+    tomorrow: false,
+    nextWorkingDay: true,
+    hinglish,
+    gmail: false,
+  });
+});
+
+it("selects a future working day in each chat's local week across New Year", () => {
+  const now = new Date("2026-12-31T12:30Z");
+  const groups = [{ from: "09:00", to: "17:00", workdays: [5, 0] }];
+  // Thursday in Los Angeles, Friday in Kiritimati.
+  expect(nextWorkingDayOffset(now, "America/Los_Angeles", groups, [])).toBe(1);
+  expect(nextWorkingDayOffset(now, "Pacific/Kiritimati", groups, [])).toBe(2);
+  expect(nextWorkingDayOffset(now, "UTC", groups, ["2027-01-01"])).toBe(3);
+});
+
+it("includes day 42 but never falls through to day 49 of a sparse schedule", () => {
+  const now = new Date("2026-07-07T12:00Z");
+  const groups = [{ from: "09:00", to: "17:00", workdays: [2] }];
+  const off = ["07-14", "07-21", "07-28", "08-04", "08-11"].map(
+    (d) => "2026-" + d,
+  );
+  expect(nextWorkingDayOffset(now, "UTC", groups, off)).toBe(42);
+  expect(
+    nextWorkingDayOffset(now, "UTC", groups, [...off, "2026-08-18"]),
+  ).toBeUndefined();
+});
+
+it("blocks the whole next working day for a repeated shift endpoint after a break", () => {
+  const now = new Date("2026-10-29T10:00Z");
+  const zone = "America/New_York";
+  const groups = [
+    {
+      from: "00:00",
+      to: "00:30",
+      workdays: [0],
+      second: { from: "01:30", to: "04:00" },
+    },
+  ];
+  const workdayOffset = nextWorkingDayOffset(now, zone, groups, []);
+  expect(workdayOffset).toBe(3);
+  expect(
+    openingWindows(now, zone, { ...request, workdayOffset, hours: { groups } }),
+  ).toContain("skipped or repeated");
+});
 
 it.each(["kab free rahunga", "kab free rahungi", "ka free slot btao"])(
   "recognizes Hinglish future requests ending in %s",

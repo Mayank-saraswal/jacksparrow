@@ -2,16 +2,22 @@
 // separately so ambiguous hours can be clarified before any connector call.
 const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
 const between = `(?: between (?<from>${clock}) and (?<to>${clock}))?$`;
+const englishDay =
+  "(?:(?<day>today|tomorrow)|(?<workday>(?:on )?(?:my |the )?next (?:working day|workday)))";
 const findSlot = new RegExp(
-  String.raw`^find (?:me )?a (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar (?<day>today|tomorrow)` +
+  String.raw`^find (?:me )?a (?<minutes>\d{1,4})[- ](?:minute|min) (?:free )?slot (?:on|in) my (?:google )?calendar ` +
+    englishDay +
     between,
 );
 const whenFree = new RegExp(
-  String.raw`^when am i free for (?<minutes>\d{1,4}) (?:minutes?|mins?) (?<day>today|tomorrow) on my (?:google )?calendar` +
+  String.raw`^when am i free for (?<minutes>\d{1,4}) (?:minutes?|mins?) ` +
+    englishDay +
+    " on my (?:google )?calendar" +
     between,
 );
 const hindiSlot = new RegExp(
-  `^(?<day>aaj|kal) (?:mere )?(?:google )?calendar (?:mein|me|pe|par) ` +
+  "^(?:(?<day>aaj|kal)|(?<workday>(?:agle|next) (?:working day|workday)(?: pe| par)?|agle kaam ke din)) " +
+    "(?:mere )?(?:google )?calendar (?:mein|me|pe|par) " +
     `(?:(?<from>${clock}) se (?<to>${clock}) (?:ke beech|tak) )?` +
     String.raw`(?<minutes>\d{1,4}) (?:minutes?|mins?) (?:kab free (?:hai|hain|hoon|hu|rahunga|rahungi)|ka free slot (?:ba?tao|dikhao))$`,
 );
@@ -31,16 +37,14 @@ export function briefRequest(text: string) {
     .replace(/[.!?]$/, "")
     .toLowerCase()
     .replace(/\s+/g, " ");
-  const slot = (
-    findSlot.exec(request) ??
-    whenFree.exec(request) ??
-    hindiSlot.exec(request)
-  )?.groups;
+  const english = findSlot.exec(request) ?? whenFree.exec(request);
+  const slot = (english ?? hindiSlot.exec(request))?.groups;
   if (slot)
     return {
       calendar: "availability",
       minutes: Number(slot.minutes),
-      hinglish: slot.day === "aaj" || slot.day === "kal",
+      hinglish: !english,
+      nextWorkingDay: !!slot.workday,
       tomorrow: slot.day === "tomorrow" || slot.day === "kal",
       hours:
         slot.from && slot.to ? { from: slot.from, to: slot.to } : undefined,

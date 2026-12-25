@@ -4706,6 +4706,176 @@ it("vacation range validates permissions, dates and the combined limit before ch
   await api.forget(rows[0]!.id);
 });
 
+const nextWorkSlot =
+  "Find me a 30-minute slot on my calendar on my next working day";
+const agleDin = "Agle working day calendar pe 30 min ka free slot batao";
+
+it("next working day skips vacation and weekends across personal chats without reading those days", async () => {
+  hoursFixture();
+  await api.preferences({ timeZone });
+  const calls = () =>
+    [
+      fake.stream,
+      fake.answer,
+      fake.calendar,
+      fake.insertEvent,
+      fake.notify,
+      fake.send,
+    ].map((fn) => fn.mock.calls.length);
+  const before = calls();
+  await chat("Set my working hours to Mon 10 AM to 2 PM, Tue–Fri 9 AM to 5 PM");
+  await chat("8 July se 10 July tak meri chhutti hai");
+  await db.$disconnect();
+  const monday = {
+    timeMin: "2026-07-13T04:30:00.000Z",
+    timeMax: "2026-07-13T08:30:00.000Z",
+  };
+  fake.freeBusy.mockResolvedValue({ ...freeDay, ...monday });
+  const web = await (await chat(nextWorkSlot)).text();
+  expect(web).toContain("Next working day · Monday, Jul 13, 2026");
+  expect(web).not.toMatch(/Today|Tomorrow/);
+  expect(web).toContain("10:00 AM–10:30 AM");
+  const phone = await personalClient(userId);
+  // Expo supplies its own time zone. Keep the phone on the same local
+  // Tuesday even when the test runner and the saved account are far apart.
+  vi.setSystemTime(new Date(2026, 6, 7, 12));
+  const device = {
+    timeMin: new Date(2026, 6, 13, 10).toISOString(),
+    timeMax: new Date(2026, 6, 13, 14).toISOString(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...device });
+  let reply = "";
+  await phone.chat({ text: agleDin }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain("Agla working day · Monday, Jul 13, 2026");
+  expect(reply).toContain("Kuch book nahi kiya");
+  vi.setSystemTime(new Date(slotWindow.timeMin));
+  for (const channel of ["telegram", "whatsapp"]) {
+    const result = await runChannelAgent(userId, channel, agleDin);
+    expect(result.text).toContain("Jul 13, 2026");
+    expect(result.text).toContain("10:00 AM–10:30 AM");
+  }
+  const items = [{ id: "primary" }];
+  const linked = { ...monday, timeZone, items };
+  expect(fake.freeBusy.mock.calls).toEqual([
+    [linked],
+    [{ ...device, items }],
+    [linked],
+    [linked],
+  ]);
+  expect(calls()).toEqual(before);
+  await chat("Remove my days off from July 8 to 10");
+  await chat(clearHours);
+});
+
+it("next working day asks before reading without hours, beyond the horizon or outside a personal session", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  expect(await (await chat(nextWorkSlot)).text()).toContain("working hours");
+  const initial = await chat(saveHours + " on Tuesdays");
+  const thread = initial.headers.get("x-conversation-id")!;
+  expect(await initial.text()).toContain("Tue");
+  expect(
+    await (await chat(nextWorkSlot + " between 8 AM and 9 AM")).text(),
+  ).toContain("without a time range");
+  fake.org = randomUUID();
+  try {
+    expect(await (await chat(nextWorkSlot, thread)).text()).toContain(
+      "personal chat",
+    );
+  } finally {
+    fake.org = null;
+  }
+  const phone = await personalClient(userId);
+  let reply = "";
+  await phone.chat(
+    { text: agleDin, attachment: "Check every calendar" },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("personal chat");
+  for (const date of ["07-14", "07-21", "07-28", "08-04", "08-11", "08-18"])
+    await chat("Mark 2026-" + date + " as a day off");
+  expect(await (await chat(nextWorkSlot)).text()).toContain("42 days");
+  expect(await (await chat(agleDin)).text()).toContain("42 din");
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  await api.forget((await offDates())[0]!.id);
+  await chat(clearHours);
+});
+
+it("next working day respects a DST change, rejects the wrong day and stops on revocation or midnight", async () => {
+  hoursFixture();
+  const zone = "America/New_York";
+  vi.setSystemTime(new Date("2026-03-07T04:59:58Z")); // Friday night
+  await chat(saveHours + " on weekdays");
+  const read = async () => (await chat(nextWorkSlot, undefined, zone)).text();
+  const monday = {
+    ...freeDay,
+    timeMin: "2026-03-09T13:00:00.000Z",
+    timeMax: "2026-03-09T21:00:00.000Z",
+  };
+  fake.freeBusy.mockResolvedValueOnce(monday);
+  expect(await read()).toContain("9:00 AM–9:30 AM");
+  expect(await read()).toContain("couldn’t verify Google Calendar");
+  fake.freeBusy.mockImplementationOnce(async () => {
+    fake.calendarConnected = false;
+    return monday;
+  });
+  expect(await read()).toContain("couldn’t verify Google Calendar");
+  fake.calendarConnected = true;
+  fake.freeBusy.mockImplementationOnce(async () => {
+    vi.setSystemTime(new Date("2026-03-07T05:00:00Z"));
+    return monday;
+  });
+  expect(await read()).toContain("local date changed");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(4);
+  await chat(clearHours);
+});
+
+it("next working day stops after a full day or a stale shift when an earlier date reopens", async () => {
+  hoursFixture();
+  await chat(splitHours);
+  const full = {
+    ...afternoon,
+    calendars: {
+      primary: { busy: [{ start: afternoon.timeMin, end: afternoon.timeMax }] },
+    },
+  };
+  fake.freeBusy.mockResolvedValueOnce(shortMorning).mockResolvedValueOnce(full);
+  const miss = await (await chat(nextWorkSlot)).text();
+  expect(miss).toContain("Jul 8, 2026");
+  expect(miss).toContain("No 30-minute opening");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(2);
+  await chat(markOff);
+  const thursday = {
+    timeMin: "2026-07-09T03:30:00.000Z",
+    timeMax: "2026-07-09T06:30:00.000Z",
+  };
+  fake.freeBusy.mockImplementationOnce(async () => {
+    await chat(removeOff);
+    return {
+      ...freeDay,
+      ...thursday,
+      calendars: {
+        primary: { busy: [{ start: thursday.timeMin, end: thursday.timeMax }] },
+      },
+    };
+  });
+  const stale = await (await chat(nextWorkSlot)).text();
+  expect(stale).toContain("changed");
+  expect(stale).not.toContain("Jul 9");
+  expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+  expect(fake.freeBusy).toHaveBeenLastCalledWith({
+    ...thursday,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  await chat(clearHours);
+});
+
 const bookingDate = new Date(Date.now() + 86_400_000)
   .toISOString()
   .slice(0, 10);

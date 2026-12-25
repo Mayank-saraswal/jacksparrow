@@ -96,6 +96,7 @@ type OpeningRequest = {
   minutes: number;
   hinglish: boolean;
   tomorrow?: boolean;
+  workdayOffset?: number;
   dayOff?: string;
   hours?: DayHours | { groups: DayHours[] };
 };
@@ -110,17 +111,46 @@ export function calendarDate(at: Date, timeZone: string, days = 0) {
   return new Date(dateKey(at, timeZone, days)).toISOString().slice(0, 10);
 }
 
+export const workdayHorizon = 42;
+
+// Walk civil dates starting tomorrow. Resolve shift clocks only on the
+// selected day, so weekends and vacations cost no provider reads.
+export function nextWorkingDayOffset(
+  now: Date,
+  timeZone: string,
+  groups: readonly DayHours[],
+  daysOff: readonly string[],
+) {
+  const cursor = new Date(dateKey(now, timeZone));
+  for (let offset = 1; offset <= workdayHorizon; offset++) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const day = cursor.getUTCDay();
+    if (
+      groups.some((g) => !g.workdays || g.workdays.includes(day)) &&
+      !daysOff.includes(cursor.toISOString().slice(0, 10))
+    )
+      return offset;
+  }
+}
+
 export function openingWindows(
   now: Date,
   timeZone: string,
-  { minutes, hinglish, tomorrow, hours: requested, dayOff }: OpeningRequest,
+  {
+    minutes,
+    hinglish,
+    tomorrow,
+    workdayOffset,
+    hours: requested,
+    dayOff,
+  }: OpeningRequest,
 ): CalendarWindow[] | string {
   if (minutes < 5 || minutes > 240)
     return hinglish
       ? "Kitne minute chahiye? 5 se 240 minute tak batao."
       : "How much time do you need? Choose 5 to 240 minutes.";
   const day = tomorrow ? endOfLocalDay(now, timeZone) : now;
-  const date = dateKey(day, timeZone);
+  const date = dateKey(day, timeZone, workdayOffset);
   // A change of date line can skip a whole date. Never read the following day.
   if (tomorrow && date !== dateKey(now, timeZone, 1))
     return hinglish
@@ -197,7 +227,7 @@ export function openingWindows(
 export function formatOpening(
   raw: unknown,
   window: CalendarWindow,
-  { minutes, hinglish, tomorrow, hours }: OpeningRequest,
+  { minutes, hinglish, tomorrow, workdayOffset, hours }: OpeningRequest,
   now: number,
 ) {
   const intervals = checkedBusyTimes(raw, window);
@@ -220,14 +250,21 @@ export function formatOpening(
   }
   const { timeZone } = window;
   const displayDate = (at: number) =>
-    new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "medium" }).format(
-      at,
-    );
-  const label = tomorrow
-    ? (hinglish ? "Kal" : "Tomorrow") + " · " + displayDate(timeMin)
-    : hinglish
-      ? "Aaj"
-      : "Today";
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      weekday: workdayOffset ? "long" : undefined,
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }).format(at);
+  let label = hinglish ? "Aaj" : "Today";
+  if (workdayOffset)
+    label =
+      (hinglish ? "Agla working day" : "Next working day") +
+      " · " +
+      displayDate(timeMin);
+  else if (tomorrow)
+    label = (hinglish ? "Kal" : "Tomorrow") + " · " + displayDate(timeMin);
   const heading = `Primary Google Calendar · ${label} · ${timeZone}\n\n`;
   const end = start + length;
   if (end > timeMax) {
