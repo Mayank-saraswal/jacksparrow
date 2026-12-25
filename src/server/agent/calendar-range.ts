@@ -1,15 +1,20 @@
 import "server-only";
+import { tool } from "ai";
 import { z } from "zod";
 import { calendarClock, endOfLocalDay } from "@/lib/calendar-brief";
 import {
+  type CalendarWindow,
   calendarDate,
   clockMinutes,
+  findOpenings,
   openingWindows,
 } from "@/lib/calendar-slot";
+import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { briefSources } from "./brief-sources";
 import { checkPrimaryInterval } from "./calendar-conflict";
+import { gateTools } from "./policy";
 import { savedAvailability } from "./working-hours";
 import { previousReply, rangeTag } from "./follow-up";
 import type { Identity } from "./goals";
@@ -17,6 +22,7 @@ import type { Identity } from "./goals";
 type Thread = Identity & { conversationId: string };
 type Scope = "personal" | { channel: string; linkId: string };
 
+const instant = z.int().min(0).max(8640000000000000);
 const calendarTurn = z.strictObject({
   requestId: z.string(),
   linkId: z.string().nullable(),
@@ -28,11 +34,14 @@ const calendarTurn = z.strictObject({
   hinglish: z.boolean(),
   // Only checked pair results carry starts. A question cannot be rechecked
   // and a list of suggestions cannot start a new range search.
-  starts: z
-    .array(z.int().min(0).max(8640000000000000))
+  starts: z.array(instant).min(1).max(2).optional(),
+  // Older offers can still be rechecked, but have no replacement scope.
+  bounds: z
+    .array(z.strictObject({ start: instant, end: instant }))
     .min(1)
     .max(2)
     .optional(),
+  replacement: z.literal(true).optional(),
 });
 
 async function active(userId: string, scope: Scope) {
@@ -201,7 +210,7 @@ export async function recheckCalendarOption(
 ) {
   const state = await previousCalendarTurn(identity, scope, incomingId);
   const start = state?.starts?.[index];
-  if (!state || start === undefined) return;
+  if (!state || state.replacement || start === undefined) return;
   const { userId, timeZone } = identity;
   const end = start + state.minutes * 60_000;
   const eligible = async () =>
@@ -228,7 +237,7 @@ export async function recheckCalendarOption(
     : result === "free"
       ? "is still free"
       : "is now busy";
-  return (
+  const text =
     "Primary Google Calendar · " +
     state.date +
     " · " +
@@ -237,6 +246,167 @@ export async function recheckCalendarOption(
     range +
     " " +
     status +
-    (hinglish ? ". Kuch book nahi kiya." : ". Nothing booked.")
+    (hinglish ? ". Kuch book nahi kiya." : ". Nothing booked.");
+  if (result !== "busy" || !state.bounds) return text;
+  return prompt(
+    text +
+      (hinglish
+        ? "\n\nIsi range mein naya time chahiye? “Koi aur slot batao” likho."
+        : "\n\nFor a different time in the same window, reply “Find another slot”."),
+    {
+      ...state,
+      requestId: incomingId,
+      replacement: true,
+    },
+  );
+}
+
+// Intersect the original search with current shifts. Never join across a
+// break or read either suggested interval again, even if it has since cleared.
+function remainingWindows(
+  state: z.infer<typeof calendarTurn>,
+  prefs: Awaited<ReturnType<typeof savedAvailability>>,
+  now: number,
+) {
+  const { bounds, starts, date, timeZone, minutes } = state;
+  if (!bounds || !starts || prefs.daysOff.includes(date)) return;
+  const duration = minutes * 60_000;
+  const day = (at: number) => calendarDate(new Date(at), timeZone);
+  if (
+    bounds.some(
+      ({ start, end }, i) =>
+        start >= end ||
+        day(start) !== date ||
+        day(end - 1) !== date ||
+        start < (bounds[i - 1]?.end ?? 0),
+    )
+  )
+    return;
+  const shifts = prefs.hours
+    ? openingWindows(new Date(bounds[0]!.start), timeZone, {
+        minutes,
+        hinglish: false,
+        hours: prefs.hours,
+      })
+    : undefined;
+  if (shifts !== undefined && !Array.isArray(shifts)) return;
+  const windows: CalendarWindow[] = [];
+  for (const bound of bounds) {
+    for (const shift of shifts ?? [undefined]) {
+      let cursor = Math.max(
+        bound.start,
+        now,
+        shift ? Date.parse(shift.timeMin) : 0,
+      );
+      const end = Math.min(
+        bound.end,
+        shift ? Date.parse(shift.timeMax) : bound.end,
+      );
+      const append = (until: number) => {
+        const start = Math.ceil(cursor / 60_000) * 60_000;
+        if (start + duration <= until)
+          windows.push({
+            timeMin: new Date(start).toISOString(),
+            timeMax: new Date(until).toISOString(),
+            timeZone,
+          });
+      };
+      for (const start of starts) {
+        append(Math.min(start, end));
+        cursor = Math.max(cursor, start + duration);
+      }
+      append(end);
+    }
+  }
+  return windows;
+}
+
+async function readReplacement(
+  userId: string,
+  googlecalendar: string,
+  window: CalendarWindow,
+  minutes: number,
+) {
+  const tools = gateTools(
+    {
+      calendarBrief: tool({
+        inputSchema: z.strictObject({}),
+        execute: async () => {
+          const raw = await getTenant(
+            userId,
+          ).googlecalendar.api.calendar.getAvailability({
+            ...window,
+            items: [{ id: "primary" }],
+          });
+          return findOpenings(raw, window, { minutes }, Date.now()).starts;
+        },
+      }),
+    },
+    userId,
+    null,
+    true,
+    { googlecalendar },
+  );
+  const raw: unknown = await tools.calendarBrief?.execute?.(
+    {},
+    { toolCallId: "calendarBrief", messages: [] },
+  );
+  return z.array(instant).max(1).safeParse(raw).data;
+}
+
+export async function replaceCalendarOption(
+  identity: Thread,
+  scope: Scope,
+  incomingId: string,
+  hinglish: boolean,
+) {
+  const state = await previousCalendarTurn(identity, scope, incomingId);
+  if (!state?.replacement) return;
+  const { userId, timeZone } = identity;
+  const { minutes, date, account } = state;
+  const prefs = await savedAvailability(userId).catch(() => null);
+  if (!prefs) return;
+  const windows = remainingWindows(state, prefs, Date.now());
+  if (!windows) return;
+  const title = "Primary Google Calendar · " + date + " · " + timeZone + "\n\n";
+  // Splitting at two previously shown slots can create more fragments
+  // than a normal two-shift search. Preserve the two-read limit.
+  if (!(await active(userId, scope)) || Date.now() >= state.until) return;
+  for (const window of windows.slice(0, 2)) {
+    const result = await readReplacement(userId, account, window, minutes);
+    if (!result) return;
+    const latest = await savedAvailability(userId).catch(() => null);
+    if (
+      JSON.stringify(latest) !== JSON.stringify(prefs) ||
+      !(await active(userId, scope)) ||
+      Date.now() >= state.until
+    )
+      return;
+    const start = result[0];
+    if (start === undefined) continue;
+    if (start <= Date.now()) return;
+    const end = start + minutes * 60_000;
+    const clock = calendarClock(timeZone, start - 86400000, end + 86400000);
+    return (
+      title +
+      (hinglish
+        ? minutes + " min ka naya free slot"
+        : "Another " + minutes + "-minute opening") +
+      " · " +
+      clock.format(start) +
+      "–" +
+      clock.format(end) +
+      (hinglish ? "\n\nKuch book nahi kiya." : "\n\nNothing booked.")
+    );
+  }
+  if (windows.length > 2)
+    return hinglish
+      ? "Puri range check nahi hui. Chhoti range ke saath dobara poochho."
+      : "I couldn’t check the entire window. Ask again with a narrower range.";
+  return (
+    title +
+    (hinglish
+      ? "Is range mein " + minutes + " min ka koi aur slot nahi mila."
+      : "No other " + minutes + "-minute opening fits in that window.")
   );
 }

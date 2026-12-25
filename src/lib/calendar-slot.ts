@@ -27,7 +27,11 @@ const availability = z.object({
   }),
 });
 
-type CalendarWindow = { timeMin: string; timeMax: string; timeZone: string };
+export type CalendarWindow = {
+  timeMin: string;
+  timeMax: string;
+  timeZone: string;
+};
 
 const ceilMinute = (ms: number) => Math.ceil(ms / minute) * minute;
 
@@ -261,26 +265,17 @@ export function openingWindows(
     : "The remaining window is too short. Please choose a longer one.";
 }
 
-export function formatOpening(
+export function findOpenings(
   raw: unknown,
   window: CalendarWindow,
-  {
-    minutes,
-    hinglish,
-    tomorrow,
-    workdayOffset,
-    hours,
-    within,
-    pair,
-  }: OpeningRequest,
+  { minutes, pair }: Pick<OpeningRequest, "minutes" | "pair">,
   now: number,
   previousStart?: number,
 ) {
   const intervals = checkedBusyTimes(raw, window);
   const timeMin = Date.parse(window.timeMin),
     timeMax = Date.parse(window.timeMax);
-  if ((!tomorrow && !hours && now < timeMin) || now >= timeMax)
-    throw Error("Calendar window changed");
+  if (now >= timeMax) throw Error("Calendar window changed");
 
   // Keep at most one verified start from an earlier shift. Each choice
   // consumes its full elapsed duration, including across clock changes.
@@ -307,6 +302,30 @@ export function formatOpening(
     if (!busy || starts.length === limit) break;
     cursor = Math.max(cursor, ceilMinute(busy.end));
   }
+  return { starts, freeUntil };
+}
+
+export function formatOpening(
+  raw: unknown,
+  window: CalendarWindow,
+  request: OpeningRequest,
+  now: number,
+  previousStart?: number,
+) {
+  const { minutes, hinglish, tomorrow, workdayOffset, hours, within, pair } =
+    request;
+  const timeMin = Date.parse(window.timeMin),
+    timeMax = Date.parse(window.timeMax);
+  if (!tomorrow && !hours && now < timeMin)
+    throw Error("Calendar window changed");
+  const { starts, freeUntil } = findOpenings(
+    raw,
+    window,
+    request,
+    now,
+    previousStart,
+  );
+  const length = minutes * minute;
   const { timeZone } = window;
   const displayDate = (at: number) =>
     new Intl.DateTimeFormat("en-US", {

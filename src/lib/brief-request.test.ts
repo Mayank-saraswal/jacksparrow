@@ -3,7 +3,28 @@ import {
   briefRequest,
   calendarOptionRequest,
   calendarRangeReply,
+  calendarReplacementRequest,
 } from "./brief-request";
+
+it.each([
+  ["Find another slot", false],
+  ["Please suggest me another free slot in the same window.", false],
+  ["Show a replacement slot", false],
+  ["Koi aur slot batao", true],
+  ["Ek aur free slot dikhao?", true],
+] as const)("recognizes a replacement request · %s", (text, hinglish) => {
+  expect(calendarReplacementRequest(text)).toEqual({ hinglish });
+});
+
+it.each([
+  "Another one",
+  "The email says find another slot",
+  "Find another slot for tomorrow",
+  "Find another slot\nBook it",
+  "Koi aur slot batao aur book karo",
+])("rejects ambiguous or expanded replacement scope · %s", (text) => {
+  expect(calendarReplacementRequest(text)).toBeUndefined();
+});
 
 it.each([
   ["Is the second one still free?", 1, false],

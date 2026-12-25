@@ -48,12 +48,14 @@ import {
   briefRequest,
   calendarOptionRequest,
   calendarRangeReply,
+  calendarReplacementRequest,
 } from "@/lib/brief-request";
 import {
   answerCalendarRange,
   askCalendarRange,
   calendarOptions,
   recheckCalendarOption,
+  replaceCalendarOption,
 } from "./calendar-range";
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
@@ -429,6 +431,24 @@ export async function turn(args: {
         : undefined;
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
+  }
+  const replacement = calendarReplacementRequest(text);
+  if (replacement) {
+    const answer =
+      existing && calendarChat && !attachment
+        ? await replaceCalendarOption(
+            identity,
+            calendarChat,
+            incoming.id,
+            replacement.hinglish,
+          )
+        : undefined;
+    return reply(
+      answer ??
+        (replacement.hinglish
+          ? "Pichhli range verify nahi hui. Din, time range aur duration ke saath naye slots poochho."
+          : "I can’t verify the earlier window. Ask for fresh slots with the day, time range and duration."),
+    );
   }
   const option = calendarOptionRequest(text);
   if (option) {

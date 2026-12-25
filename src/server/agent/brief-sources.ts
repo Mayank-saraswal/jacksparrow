@@ -263,6 +263,10 @@ export async function briefSources(
         return {
           text: prefix + result.text,
           starts: result.starts,
+          bounds: windows.map((w) => ({
+            start: Date.parse(w.timeMin),
+            end: Date.parse(w.timeMax),
+          })),
           minutes: request.minutes,
           hinglish: request.hinglish,
           account: pin,

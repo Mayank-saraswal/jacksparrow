@@ -2,13 +2,29 @@
 // separately so ambiguous hours can be clarified before any connector call.
 const clock = String.raw`\d{1,2}(?::\d{1,2})?(?: ?[ap]m)?`;
 
-// Only an explicit question about one ordinal can recheck a shown interval.
-export function calendarOptionRequest(text: string) {
-  const value = text
+function normalizeFollowUp(text: string) {
+  return text
     .trim()
     .toLowerCase()
     .replace(/[.!?]$/, "")
     .replace(/[ \t]+/g, " ");
+}
+
+export function calendarReplacementRequest(text: string) {
+  const value = normalizeFollowUp(text);
+  if (
+    /^(?:please )?(?:find|show|suggest) (?:me )?(?:another|a replacement) (?:free )?slot(?: in the same window)?$/.test(
+      value,
+    )
+  )
+    return { hinglish: false };
+  if (/^(?:koi|ek) aur (?:free )?slot (?:batao|dikhao|dhundo)$/.test(value))
+    return { hinglish: true };
+}
+
+// Only an explicit question about one ordinal can recheck a shown interval.
+export function calendarOptionRequest(text: string) {
+  const value = normalizeFollowUp(text);
   const english =
     /^is (?:(?:the|my) )?(first|second|1st|2nd) (?:one|slot|option) still (?:free|available)$/.exec(
       value,
@@ -35,11 +51,7 @@ const replyRanges = [
 // Syntax alone never grants a read. Keep arithmetic like "9-5" out of chat
 // continuations and leave endpoint validation to the calendar window parser.
 export function calendarRangeReply(text: string) {
-  const value = text
-    .trim()
-    .toLowerCase()
-    .replace(/[.!?]$/, "")
-    .replace(/[ \t]+/g, " ");
+  const value = normalizeFollowUp(text);
   if (/^\d+ ?[–—-] ?\d+$/.test(value)) return;
   for (const pattern of replyRanges) {
     const match = pattern.exec(value);
