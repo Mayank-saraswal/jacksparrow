@@ -44,6 +44,7 @@ const calendarTurn = z.strictObject({
   minutes: z.int().min(5).max(240),
   hinglish: z.boolean(),
   holdStart: instant.optional(),
+  recheckedReplacement: z.literal(true).optional(),
   choosingHold: z.literal(true).optional(),
   choosingRecheck: z.literal(true).optional(),
   // A free recheck offers a hold on that position alone. Keep the list
@@ -164,13 +165,15 @@ async function previousCalendarTurn(
   identity: Thread,
   scope: Scope,
   incomingId: string,
+  purpose: "search" | "recheck" = "search",
 ) {
   const turn = await readCalendarTurn(identity, scope, incomingId);
   if (!turn) return turn;
-  // A replacement or a free recheck can only continue as a hold.
-  const { holdStart, recheckedIndex } = turn.state;
-  if (holdStart === undefined && recheckedIndex === undefined)
-    return turn.state;
+  // A free recheck can only continue as a hold. A replacement cannot
+  // reopen the original search, even via a bare time range.
+  const { holdStart, recheckedIndex, recheckedReplacement } = turn.state;
+  if (recheckedIndex !== undefined || recheckedReplacement) return;
+  if (holdStart === undefined || purpose === "recheck") return turn.state;
 }
 
 export async function answerCalendarRange(
@@ -255,10 +258,35 @@ export async function recheckCalendarOption(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  { index, hinglish }: { index: number | undefined; hinglish: boolean },
+  {
+    index,
+    hinglish,
+    replacementOnly,
+  }: {
+    index: number | undefined;
+    hinglish: boolean;
+    replacementOnly?: boolean;
+  },
 ) {
-  const state = await previousCalendarTurn(identity, scope, incomingId);
-  if (!state?.starts || state.replacement) return;
+  const state = await previousCalendarTurn(
+    identity,
+    scope,
+    incomingId,
+    "recheck",
+  );
+  if (!state || state.replacement) return;
+  if (state.holdStart !== undefined) {
+    if (index !== undefined || state.starts || state.bounds) return;
+    return checkShownSlot(
+      identity,
+      scope,
+      incomingId,
+      state,
+      "replacement",
+      hinglish,
+    );
+  }
+  if (!state.starts || replacementOnly) return;
   if (index === undefined && state.starts.length === 2) {
     if (state.choosingRecheck)
       return {
@@ -295,10 +323,11 @@ async function checkShownSlot(
   scope: Scope,
   incomingId: string,
   state: z.infer<typeof calendarTurn>,
-  index: number,
+  index: number | "replacement",
   hinglish: boolean,
 ) {
-  const start = state.starts?.[index];
+  const start =
+    index === "replacement" ? state.holdStart : state.starts?.[index];
   if (start === undefined) return;
   const { userId, timeZone } = identity;
   const end = start + state.minutes * 60_000;
@@ -337,7 +366,7 @@ async function checkShownSlot(
     status +
     (hinglish ? ". Kuch book nahi kiya." : ". Nothing booked.");
   if (result === "busy")
-    return state.bounds
+    return index !== "replacement" && state.bounds
       ? conflictPrompt(state, incomingId, index, hinglish, text)
       : text;
   return prompt(
@@ -350,7 +379,9 @@ async function checkShownSlot(
       requestId: incomingId,
       choosingHold: undefined,
       choosingRecheck: undefined,
-      recheckedIndex: index,
+      ...(index === "replacement"
+        ? { recheckedReplacement: true }
+        : { recheckedIndex: index }),
       hinglish,
     },
   );

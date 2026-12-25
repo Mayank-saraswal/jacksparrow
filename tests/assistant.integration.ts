@@ -5731,6 +5731,26 @@ it("calendar replacement on Expo uses the clarified range and rounds a new busy 
   await say(replaceSlot);
   expect(answer).toContain("10:06 AM–10:36 AM");
   expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  const timeMin = stamp(10, 6);
+  const timeMax = stamp(10, 36);
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...freeDay,
+    timeMin,
+    timeMax,
+    calendars: { primary: { busy: [{ start: timeMin, end: timeMax }] } },
+  });
+  await say("Is the replacement slot still free?");
+  expect(answer).toContain("10:06 AM–10:36 AM is now busy");
+  await say("Hold this slot");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin,
+    timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  });
+  expect(
+    await db.pendingAction.count({ where: { userId, conversationId } }),
+  ).toBe(0);
 });
 
 it("calendar replacement on linked chats honors split shifts, language and the exact link", async () => {
@@ -5776,6 +5796,16 @@ it("calendar replacement on linked chats honors split shifts, language and the e
         { timeMin, timeMax, timeZone, items: [{ id: "primary" }] },
       ]),
     );
+    fake.freeBusy.mockClear().mockResolvedValueOnce(secondHalf);
+    expect(await say("Ye naya slot abhi bhi free hai?")).toContain(
+      "1:00 PM–1:30 PM abhi bhi free hai",
+    );
+    expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+      timeMin: secondHalf.timeMin,
+      timeMax: secondHalf.timeMax,
+      timeZone: "UTC",
+      items: [{ id: "primary" }],
+    });
     await db.channelLink.delete({ where: { id: link.id } });
   }
   await chat(clearHours);
@@ -7165,6 +7195,104 @@ it("selected hold stops on a new conflict and waits for a separate replacement r
   expect(fake.freeBusy).toHaveBeenCalledTimes(2);
   expect(
     await db.pendingAction.count({ where: { userId, conversationId: id } }),
+  ).toBe(0);
+});
+
+it("replacement recheck survives reconnect without extending the approval window", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  const deadline = Date.now() + 15 * 60_000;
+  const conversationId = await offerHold();
+  const say = async (text: string) => (await chat(text, conversationId)).text();
+  vi.setSystemTime(deadline - 60_000);
+  await db.$disconnect();
+  fake.freeBusy.mockResolvedValue(holdSlot);
+  expect(await say(thisSlot)).toContain("10:00 AM–10:30 AM is still free");
+  const where = { userId, conversationId };
+  expect(await db.pendingAction.count({ where })).toBe(0);
+  const { timeMin, timeMax } = holdSlot;
+  const query = {
+    timeMin,
+    timeMax,
+    timeZone: "UTC",
+    items: [{ id: "primary" }],
+  };
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith(query);
+  expect(await say("Hold the replacement slot")).toContain("approval");
+  const action = await db.pendingAction.findFirstOrThrow({ where });
+  expect(action.expiresAt).toEqual(new Date(deadline));
+  expect(action.draftPayload).toMatchObject({
+    start: timeMin,
+    end: timeMax,
+    attendees: [],
+  });
+  expect(fake.freeBusy.mock.calls).toEqual([[query], [query]]);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+  await pending.reject({ id: action.id });
+});
+
+it("replacement recheck cannot repeat, revive an ordinal or reopen the search", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  for (const followUp of [thisSlot, firstCheck, chooseSecond, replaceSlot]) {
+    const conversationId = await offerHold();
+    fake.freeBusy.mockResolvedValueOnce(holdSlot);
+    const answer = await chat(
+      "Is the replacement slot still free?",
+      conversationId,
+    );
+    expect(await answer.text()).toContain("10:00 AM–10:30 AM is still free");
+    fake.freeBusy.mockClear();
+    await chat(followUp, conversationId);
+    expect(fake.freeBusy).not.toHaveBeenCalled();
+    expect(
+      await db.pendingAction.count({ where: { userId, conversationId } }),
+    ).toBe(0);
+  }
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("replacement recheck refuses an ordinary offer, an ordinal, account changes and expiry", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const before = fake.stream.mock.calls.length;
+  const ordinary = await showSingle();
+  const numbered = await offerHold();
+  const switched = await offerHold();
+  const expired = await offerHold();
+  const narrowed = await offerHold();
+  await chat(shortRange, narrowed);
+  await chat("Is this new time still available?", ordinary);
+  await chat(firstCheck, numbered);
+  const binding = await import("@/server/agent/binding");
+  const spy = vi
+    .spyOn(binding, "accountKey")
+    .mockResolvedValue("different calendar");
+  try {
+    await chat(thisSlot, switched);
+  } finally {
+    spy.mockRestore();
+  }
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  await chat(yeSlot, expired);
+  expect(fake.freeBusy).not.toHaveBeenCalled();
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("replacement recheck closes the offer if the provider returns different bounds", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const conversationId = await offerHold();
+  fake.freeBusy.mockResolvedValueOnce(optionTwo);
+  expect(await (await chat(thisSlot, conversationId)).text()).toContain(
+    "couldn’t verify",
+  );
+  await chat(holdRequest, conversationId);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  expect(
+    await db.pendingAction.count({ where: { userId, conversationId } }),
   ).toBe(0);
 });
 

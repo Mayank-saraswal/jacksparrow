@@ -937,7 +937,19 @@ Immediately after Hedwigs suggests a time, ask “Is this slot still free?” or
 * Telegram and WhatsApp each checked the first interval before lunch. A mismatched link made no lookup. Expo found a new conflict for the only displayed time without selecting a replacement or drafting a booking.
 * A clear-day summary, repeated ambiguity and expiry produced no calendar lookup or model stream. No live provider or physical phone was used.
 
-**Next evaluation.** A replacement after a conflict is a separate offer. Test rechecking that time without reviving the old options or extending the deadline.
+## Rechecking a replacement slot
+
+After a conflict, ask for another time. When Hedwigs suggests one, ask “Is this slot still free?” or “Ye naya slot abhi bhi free hai?” The [shared handler](../src/server/agent/calendar-range.ts) checks just that time on the same primary calendar. “New” and “replacement” refer only to a replacement offer. A free answer lets you request a hold for review. It does not reserve the slot or extend the deadline.
+
+**Sources checked via Firecrawl on 25 December 2026.** Google documents RFC 3339 bounds and inclusive starts and exclusive ends for [FreeBusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query). [Event creation](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert) is a separate operation. [Grok Bot’s review guidance](https://docs.grok.com/grok-bot/approvals-security-and-privacy) describes showing the operation and inputs before approval. Hedwigs limits this follow-up to one check and drops the earlier options.
+
+**Evidence.** Before the change, three parser cases and six [application regressions](../tests/assistant.integration.ts) failed. All six passed among 146 focused integration tests using fresh local PostgreSQL databases and mocked providers. The [request parser](../src/lib/brief-request.test.ts) and slot suites passed 256 unit tests.
+
+* Web reconnected with one minute left, read only 10 to 10:30 AM in Kolkata, and created no draft. A separate hold request checked the same interval again and kept the original expiry. Neither turn called the model.
+* Telegram and WhatsApp each checked only 1 to 1:30 PM after lunch in response to a Hinglish question. Expo found the rounded 10:06 to 10:36 AM replacement busy. A subsequent hold request caused no further read or draft.
+* A changed account, expiry, old positions and a repeated check made no new provider read. A response covering different times ended the offer without a draft.
+
+**Next evaluation.** A second conflict ends this exchange. Test whether users can start a fresh search with a new day and duration after that conflict without carrying over earlier hours or reviving the last hold. Live provider latency and physical phones remain unmeasured.
 
 ## Approved Google Calendar bookings
 

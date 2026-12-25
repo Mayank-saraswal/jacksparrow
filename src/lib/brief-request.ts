@@ -144,6 +144,18 @@ export function calendarReplacementRequest(
 // the preceding offer or ask for a choice before touching the calendar.
 export function calendarOptionRequest(text: string) {
   const value = normalizeFollowUp(text);
+  if (
+    /^is (?:the|this|that) (?:replacement|new) (?:slot|time) still (?:free|available)$/.test(
+      value,
+    )
+  )
+    return { index: undefined, hinglish: false, replacementOnly: true };
+  if (
+    /^(?:kya )?(?:(?:ye|yeh|wo|woh) )?(?:naya|replacement) (?:slot|time) abhi bhi (?:free|available) hai$/.test(
+      value,
+    )
+  )
+    return { index: undefined, hinglish: true, replacementOnly: true };
   if (/^is (?:this|that) (?:slot|time) still (?:free|available)$/.test(value))
     return { index: undefined, hinglish: false };
   if (

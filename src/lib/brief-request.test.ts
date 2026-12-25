@@ -210,7 +210,22 @@ it.each([
 });
 
 it.each([
+  ["Is the replacement slot still free?", false],
+  ["Is this new time still available?", false],
+  ["Kya ye naya slot abhi bhi free hai?", true],
+] as const)("asks specifically about a replacement · %s", (text, hinglish) => {
+  expect(calendarOptionRequest(text)).toEqual({
+    index: undefined,
+    hinglish,
+    replacementOnly: true,
+  });
+});
+
+it.each([
   "Is that still free?",
+  "Is the new time still free? Book it.",
+  "They asked is the replacement slot still free?",
+  "Ye naya slot abhi bhi free hai toh book kar do",
   "Is this slot still free? Hold it.",
   "Is this slot still free on Sam's calendar?",
   "Email says is that time still free?",
