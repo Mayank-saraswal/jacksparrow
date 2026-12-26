@@ -104,6 +104,64 @@ const latest = {
   explainLatest: true,
 } as const;
 
+it("keeps the requested environment visible on empty and ready results", () => {
+  const request = {
+    ...latest,
+    target: "production",
+    project: deployment.name,
+  } as const;
+  const empty = developerDisplay(request, {
+    deployments: [],
+    ignoredBuildStep: false,
+  });
+  expect(empty).toContain("Production");
+  expect(empty).toContain(deployment.name);
+  const ready = developerDisplay(request, {
+    deployments: [{ ...deployment, state: "READY", environment: "production" }],
+    ignoredBuildStep: false,
+  });
+  expect(ready).toContain("Production");
+  expect(ready).toContain("READY (traffic unverified)");
+  expect(ready).not.toMatch(/serving|live|Ignored Build Step/i);
+  const list = {
+    plugin: "vercel",
+    target: "production",
+    hinglish: true,
+  } as const;
+  expect(
+    developerDisplay(list, {
+      deployments: [
+        { ...deployment, state: "READY", environment: "production" },
+      ],
+    }),
+  ).toContain("traffic verify nahi hua");
+});
+
+it("withholds the page or reason if any environment evidence is missing or wrong", () => {
+  const list = { plugin: "vercel", target: "preview", hinglish: true } as const;
+  const rows = Array.from({ length: 5 }, () => ({
+    ...deployment,
+    environment: "preview",
+  }));
+  for (const row of [
+    deployment,
+    { ...deployment, environment: "production" },
+  ]) {
+    expect(() =>
+      developerDisplay(list, { deployments: [...rows, row] }),
+    ).toThrow();
+    expect(() =>
+      developerDisplay(
+        { ...latest, target: "preview" },
+        {
+          deployments: [row],
+          ignoredBuildStep: true,
+        },
+      ),
+    ).toThrow();
+  }
+});
+
 it("names the selected project even if there are no matching deployments", () => {
   const project = "a".repeat(96) + "-web";
   const list = {

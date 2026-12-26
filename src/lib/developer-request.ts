@@ -1,6 +1,7 @@
 import { parseReleaseRequest, releaseStatusRequest } from "./release-request";
 
 export const developerPrefix = "Developer · ";
+export const deploymentTargets = ["production", "preview"] as const;
 export const deploymentStates = [
   "BUILDING",
   "READY",
@@ -15,6 +16,7 @@ export type DeveloperRequest =
       plugin: "github" | "railway" | "vercel";
       hinglish: boolean;
       project?: never;
+      target?: never;
       state?: never;
       explainLatest?: never;
     }
@@ -22,6 +24,7 @@ export type DeveloperRequest =
       plugin: "vercel";
       hinglish: boolean;
       project?: string;
+      target?: (typeof deploymentTargets)[number];
       state?: (typeof deploymentStates)[number];
       explainLatest?: never;
     }
@@ -29,25 +32,39 @@ export type DeveloperRequest =
       plugin: "vercel";
       hinglish: boolean;
       project?: string;
+      target?: (typeof deploymentTargets)[number];
       state?: never;
       explainLatest: true;
     };
 
-function deploymentList(
+function deploymentRequest(
   subject: string,
   hinglish: boolean,
+  latest = false,
 ): DeveloperRequest | undefined {
   const words = hinglish
     ? subject.replace(/\bvercel k[ei] /, "vercel ")
     : subject;
-  // The state may precede or follow the provider, never both. Do not
-  // downgrade an unknown or conflicting filter to an unrestricted list.
-  const match = /^(?:([a-z]+) vercel|vercel(?: ([a-z]+))?) deployments$/.exec(
-    words,
-  );
-  if (!match) return;
-  const word = match[1] ?? match[2];
-  if (!word) return { plugin: "vercel", hinglish };
+  const parts = words.split(" ");
+  if (parts.pop() !== (latest ? "deployment" : "deployments")) return;
+  // Consume one provider and at most one target. Duplicate or conflicting
+  // selectors remain in the phrase and cannot be mistaken for a state.
+  const provider = parts.indexOf("vercel");
+  if (provider < 0 || parts.length > 3) return;
+  parts.splice(provider, 1);
+  const target = deploymentTargets.find((value) => parts.includes(value));
+  if (target) parts.splice(parts.indexOf(target), 1);
+  const read = {
+    plugin: "vercel",
+    hinglish,
+    ...(target && { target }),
+  } as const;
+  // Filtering to CANCELED could select an older deployment.
+  if (latest)
+    return parts.length ? undefined : { ...read, explainLatest: true };
+  if (!parts.length) return read;
+  const [word] = parts;
+  if (parts.length !== 1 || !word) return;
   const canonical =
     word === "failed"
       ? "ERROR"
@@ -55,7 +72,7 @@ function deploymentList(
         ? "CANCELED"
         : word.toUpperCase();
   const state = deploymentStates.find((value) => value === canonical);
-  if (state) return { plugin: "vercel", hinglish, state };
+  if (state) return { ...read, state };
 }
 
 // The API also accepts project IDs. Only pass explicit, URL-free names.
@@ -72,7 +89,7 @@ export function isVercelProjectName(value: string): boolean {
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const input = text.trim().replace(/[ \t]+/g, " ");
   const en =
-    /^(.+ vercel deployments?) for project (\S+?)( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
+    /^(.+ deployments?) for project (\S+?)( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
       input,
     );
   const hi = /^mere project (\S+) k([aei]) (.+)$/i.exec(input);
@@ -88,20 +105,15 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
 
 function baseRequest(input: string): DeveloperRequest | undefined {
   const request = input.toLowerCase().replace(/[.!?]$/, "");
-  // Filtering to CANCELED could select an older deployment.
-  if (
-    /^why was my (?:latest|last) vercel deployment cancell?ed$/.test(request) ||
-    /^why did my (?:latest|last) vercel deployment get cancell?ed$/.test(
+  const why =
+    /^why was my (?:latest|last) (.+) cancell?ed$/.exec(request)?.[1] ??
+    /^why did my (?:latest|last) (.+) get cancell?ed$/.exec(request)?.[1];
+  if (why) return deploymentRequest(why, false, true);
+  const kyu =
+    /^mer[ai] (?:latest|last) (.+) (?:cancel (?:kyu|kyun|kyon)|(?:kyu|kyun|kyon) cancel) hu[ai]$/.exec(
       request,
-    )
-  )
-    return { plugin: "vercel", hinglish: false, explainLatest: true };
-  if (
-    /^mer[ai] (?:latest|last) vercel deployment (?:cancel (?:kyu|kyun|kyon)|(?:kyu|kyun|kyon) cancel) hu[ai]$/.test(
-      request,
-    )
-  )
-    return { plugin: "vercel", hinglish: true, explainLatest: true };
+    )?.[1];
+  if (kyu) return deploymentRequest(kyu, true, true);
 
   const en =
     /^(?:(?:can|could) you )?(?:please )?(?:show(?: me)?|list|display) (?:my )?(.+)$/.exec(
@@ -112,7 +124,7 @@ function baseRequest(input: string): DeveloperRequest | undefined {
       return { plugin: "github", hinglish: false };
     if (en === "railway projects")
       return { plugin: "railway", hinglish: false };
-    return deploymentList(en, false);
+    return deploymentRequest(en, false);
   }
   const hi =
     /^(?:mujhe )?(?:mer[iae] )?(.+) (?:dikhao|dikha do|batao|list karo)$/.exec(
@@ -123,7 +135,7 @@ function baseRequest(input: string): DeveloperRequest | undefined {
       return { plugin: "github", hinglish: true };
     if (/^railway (?:ke )?projects$/.test(hi))
       return { plugin: "railway", hinglish: true };
-    return deploymentList(hi, true);
+    return deploymentRequest(hi, true);
   }
 }
 
@@ -154,6 +166,16 @@ export function developerTurn(text: string) {
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon)\b/i.test(
       words,
     );
+  if (
+    /\bvercel\b/i.test(words) &&
+    /\b(?:production|preview|staging)\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf ek environment poochho, production ya preview. Jaise “Mere project sample-web ke preview Vercel deployments dikhao”."
+        : "No apps accessed. Choose production or preview, for example “Show my preview Vercel deployments for project sample-web”.",
+    };
   if (
     /\bvercel\b/i.test(words) &&
     /\b(?:project|deployments? for)\b/i.test(words)

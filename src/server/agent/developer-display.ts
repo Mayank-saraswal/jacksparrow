@@ -75,17 +75,32 @@ export function developerDisplay(
           stamp.format(Date.parse(repo.updated_at)),
       );
   } else if (plugin === "vercel") {
-    const { project, state } = request;
+    const { project, state, target } = request;
     // Two valid names may differ only past the normal 80-character label limit.
     if (project !== undefined && !isVercelProjectName(project))
       throw Error("Invalid project name");
-    const source = project ? "Vercel · `" + project + "`" : "Vercel";
+    const source = [
+      "Vercel",
+      project && "`" + project + "`",
+      target && (target === "production" ? "Production" : "Preview"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const describe = (deployment: z.infer<typeof deploymentSummary>) => {
       // Every row, including the sixth overflow entry, goes through this check.
       if (project !== undefined && deployment.name !== project)
         throw Error("Unexpected deployment project");
+      if (target !== undefined && deployment.environment !== target)
+        throw Error("Unexpected deployment environment");
+      // READY alone cannot establish that Vercel promoted a build.
+      const traffic =
+        target === "production" && deployment.state === "READY"
+          ? hi
+            ? " (traffic verify nahi hua)"
+            : " (traffic unverified)"
+          : "";
       const status =
-        deployment.state + " · " + stamp.format(deployment.created);
+        deployment.state + traffic + " · " + stamp.format(deployment.created);
       return project ? status : label(deployment.name, hi) + " · " + status;
     };
     if (request.explainLatest) {

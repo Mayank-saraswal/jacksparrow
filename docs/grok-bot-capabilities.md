@@ -73,7 +73,21 @@ On 26 December 2026 Firecrawl checked [Grok Bot app access](https://docs.grok.co
 
 **Local evidence.** Two [display regressions](../src/server/agent/developer-display.test.ts) reproduced the missing project on empty results and acceptance of an unrelated project. Both passed after the fix. 154 focused unit cases and 12 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed using mocked providers and fresh local Postgres. A mismatched sixth entry withheld the entire list. A different project's cancellation triggered no detail request. The selected name stayed out of the next model prompt.
 
-**Remaining gap.** A project can have preview and production deployments on several branches. Environment and branch filters need separate verification. Manual and superseded cancellations still need distinct provider evidence.
+### Vercel production and preview deployments
+
+Use one environment per request in personal web or Expo chat. Mention a project to narrow the results further. Without a project the reader looks across the connected installation.
+
+| Example | Expected result |
+| --- | --- |
+| “Show my failed production Vercel deployments for project orchid-web” | Only production builds in the ERROR state for that project. |
+| “Show my Vercel preview deployments” | Preview deployments across authorized projects. |
+| “Mere project orchid-web ka latest preview Vercel deployment cancel kyu hua?” | Check the newest preview of that project across all states. A more recent production build cannot supply the answer. |
+
+Firecrawl checked [Grok Bot app connections](https://docs.grok.com/grok-bot/computer-and-apps), [Vercel's environment options](https://vercel.com/docs/cli/list), the [CLI query](https://github.com/vercel/vercel/blob/1171826449869b98c484b5932583f70cace3f924/internals/cli-core/src/commands/list/index.ts#L213-L215), [list filters](https://vercel.com/docs/rest-api/deployments/list-deployments) and [deployment fields](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url) on 26 December 2026. The [reader](../src/server/plugins/developer-read.ts) sends the requested target with the original filters. It checks each response against that target. A production build marked READY can still be waiting for promotion, so the answer leaves traffic unverified.
+
+**Local verification.** Two [display tests](../src/server/agent/developer-display.test.ts) reproduced a missing environment on empty results and acceptance of mismatched evidence. Both passed after the change. 175 focused unit cases and 13 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed with mocked providers and fresh local Postgres. One conversation switched from a production error list on web to a preview cancellation on Expo. A conflicting production detail then withheld the explanation. Those three requests made five provider GETs and created no draft.
+
+**Remaining gaps.** Branch filters, custom environments and actual traffic promotion still need separate verification. Manual and superseded cancellations still need distinct provider evidence.
 
 ## Microsoft read-only connectors
 

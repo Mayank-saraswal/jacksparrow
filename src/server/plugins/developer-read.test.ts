@@ -215,6 +215,102 @@ const detail = {
   errorMessage: "private",
 };
 
+it("sends target with project and state, allowing separate projects in an account-wide preview list", async () => {
+  const { request, tenant } = fixture();
+  const production = {
+    ...deployment,
+    target: "production",
+    environment: "preview",
+  };
+  const preview = { ...deployment, target: null };
+  const second = {
+    ...preview,
+    projectId: "prj_Api",
+    name: "api",
+    uid: "dpl_Api",
+  };
+  request
+    .mockResolvedValueOnce(Response.json(installation))
+    .mockResolvedValueOnce(Response.json({ deployments: [production] }))
+    .mockResolvedValueOnce(Response.json(installation))
+    .mockResolvedValueOnce(Response.json({ deployments: [preview, second] }));
+  expect(
+    await tenant.vercel.api.items.list({
+      state: "CANCELED",
+      project: row.name,
+      target: "production",
+    }),
+  ).toEqual({ deployments: [{ ...row, environment: "production" }] });
+  expect(await tenant.vercel.api.items.list({ target: "preview" })).toEqual({
+    deployments: [
+      { ...row, environment: "preview" },
+      { ...row, name: "api", environment: "preview" },
+    ],
+  });
+  expect(request.mock.calls[1]?.[0]).toMatch(
+    /&state=CANCELED&projectId=sample&target=production$/,
+  );
+  expect(request.mock.calls[3]?.[0]).toMatch(/&target=preview$/);
+});
+
+it("rejects a missing, custom, wrong or foreign preview target even in row six without retrying", async () => {
+  const { request, tenant } = fixture();
+  const preview = { ...deployment, target: null };
+  for (const other of [
+    { ...deployment, environment: "preview" },
+    { ...deployment, target: "preview" },
+    { ...deployment, target: "production" },
+    { ...deployment, target: "staging" },
+    { ...deployment, target: false },
+    { ...preview, customEnvironment: { slug: "test" } },
+    { ...preview, ownerId: "team_Other" },
+  ]) {
+    const deployments = [...Array.from({ length: 5 }, () => preview), other];
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json({ deployments }));
+    await expect(
+      tenant.vercel.api.items.list({ target: "preview" }),
+    ).rejects.toThrow("Could not verify reader results");
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("requires target evidence on both reads before explaining the latest cancellation", async () => {
+  const { request, tenant } = fixture();
+  const read = (target: string | null, match = detail) => {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(
+        Response.json({ deployments: [{ ...deployment, target }] }),
+      )
+      .mockResolvedValueOnce(Response.json(match));
+    return tenant.vercel.api.items.list({ ...latest, target: "preview" });
+  };
+  const preview = { ...detail, target: null };
+  expect(await read(null, preview)).toEqual({
+    deployments: [{ ...row, environment: "preview" }],
+    ignoredBuildStep: true,
+  });
+  expect(request.mock.calls[1]?.[0]).toMatch(
+    /limit=1&teamId=team_Example123&target=preview$/,
+  );
+  for (const mismatch of [
+    detail,
+    { ...detail, target: "production" },
+    { ...preview, customEnvironment: { id: "env_Example" } },
+  ])
+    await expect(read(null, mismatch)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  await expect(read("production", preview)).rejects.toThrow(
+    "Could not verify reader results",
+  );
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it("binds the named project to lists, filtered lists and the latest lookup", async () => {
   const { request, tenant } = fixture();
   const project = row.name;
@@ -394,6 +490,11 @@ it("rejects mismatched or unavailable details and never follows or echoes a look
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { target: undefined },
+    { project: "sample", target: undefined },
+    { ...latest, target: "staging" },
+    { target: "preview&teamId=team_Other" },
+    { target: "production", state: "ERROR", ...latest },
     { project: undefined },
     { state: "READY", project: undefined },
     { ...latest, project: "" },

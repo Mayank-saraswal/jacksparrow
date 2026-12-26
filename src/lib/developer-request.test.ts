@@ -69,7 +69,55 @@ it.each([
 );
 
 it.each([
+  ["Show my Vercel preview deployments", false, { target: "preview" }],
+  [
+    "Meri Vercel ki production failed deployments dikhao",
+    true,
+    { target: "production", state: "ERROR" },
+  ],
+  [
+    "Why did my last Vercel production deployment get cancelled?",
+    false,
+    { target: "production", explainLatest: true },
+  ],
+  [
+    "List Vercel deployments for project preview",
+    false,
+    { project: "preview" },
+  ],
+] as const)(
+  "distinguishes the environment from the project in %s",
+  (text, hinglish, filters) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "vercel",
+      hinglish,
+      ...filters,
+    });
+  },
+);
+
+it.each([
   ["Show my Vercel deployments for project orchid-web", false, {}],
+  [
+    "Show my failed production Vercel deployments for project orchid-web",
+    false,
+    { state: "ERROR", target: "production" },
+  ],
+  [
+    "Mere project orchid-web ke preview Vercel deployments dikhao",
+    true,
+    { target: "preview" },
+  ],
+  [
+    "Why was my latest production Vercel deployment for project orchid-web canceled?",
+    false,
+    { explainLatest: true, target: "production" },
+  ],
+  [
+    "Mere project orchid-web ka latest preview Vercel deployment cancel kyu hua?",
+    true,
+    { explainLatest: true, target: "preview" },
+  ],
   [
     "Show my failed Vercel deployments for project orchid-web?",
     false,
@@ -160,7 +208,23 @@ it("clarifies a Hinglish cancellation and fix request without granting a read", 
   );
 });
 
+it("asks for a single environment without widening a mixed request", () => {
+  expect(
+    developerTurn("Show my production and preview Vercel deployments"),
+  ).toHaveProperty(
+    "clarification",
+    expect.stringContaining("production or preview"),
+  );
+});
+
 it.each([
+  "Show my staging Vercel deployments",
+  "Show my production preview Vercel deployments",
+  "Show my production Vercel production deployments for project one",
+  "Show my failed production Vercel deployments and redeploy",
+  "Meri Vercel ki preview deployments mat dikhao",
+  "Why was my latest canceled production Vercel deployment canceled?",
+  "Mere project one ka latest preview production Vercel deployment cancel kyu hua?",
   "Show my failed Vercel deployments for project one and project two",
   "Show my Vercel deployments for project one and redeploy",
   "Show failed and canceled Vercel deployments for project one",

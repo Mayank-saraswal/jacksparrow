@@ -57,6 +57,8 @@ The [latest cancellation question](grok-bot-capabilities.md#why-vercel-canceled-
 
 Both Vercel lists and cancellation questions can specify [one project](grok-bot-capabilities.md#vercel-deployments-for-one-project). The chat handler and Corsair reader share a strict [input schema](../src/server/plugins/deployment-summary.ts). The reader sends the name as `projectId` and the team from the installation grant. It checks the exact project name on every result and rejects inconsistent owner or project IDs before any detail request. The display also verifies the requested name, including on the overflow row. A failed lookup never retries without the project filter.
 
+An optional [Vercel environment](grok-bot-capabilities.md#vercel-production-and-preview-deployments) maps to `target=production` or `target=preview`. The response must contain the literal `"production"` or an explicit `null`, respectively. Missing targets, staging and custom environments fail the check. The reader validates the list and any cancellation detail before passing a normalized environment to the display. It does not infer the environment from a branch, a project name or a provider-supplied label.
+
 ### Personal Microsoft readers
 
 The [request matcher](../src/lib/microsoft-request.ts) resolves a single operation before the general report planner can infer Outlook mail or Google Calendar. The runtime requires a personal, attachment-free web or Expo turn. Each [reader](../src/server/agent/personal-reader.ts) exposes one operation through the existing read-only tool gate. It verifies the connected account fingerprint before and after execution. A changed, missing or ambiguous binding withholds the result. No reader is offered to the model or the background report worker.

@@ -125,10 +125,13 @@ const deploymentIdentity = z.object({
   ownerId: z.string().min(1).optional(),
   team: z.object({ id: team.unwrap() }).optional(),
   projectId: z.string().min(1).optional(),
+  target: z.unknown().optional(),
+  customEnvironment: z.unknown().optional(),
 });
-function checkOwner(
+function checkScope(
   row: z.infer<typeof deploymentIdentity>,
   teamId: string | null,
+  target: z.infer<typeof deploymentSummary>["environment"],
 ) {
   if (
     (row.team && row.team.id !== teamId) ||
@@ -136,12 +139,19 @@ function checkOwner(
       (teamId ? row.ownerId !== teamId : row.ownerId.startsWith("team_")))
   )
     throw Error("Unexpected deployment owner");
+  // Vercel returns explicit null for preview. A missing target is ambiguous.
+  if (
+    target &&
+    (row.customEnvironment != null ||
+      row.target !== (target === "preview" ? null : "production"))
+  )
+    throw Error("Unexpected deployment target");
 }
 const checkedPage = z.object({
   ...noErrors,
   deployments: z
     .array(
-      deploymentSummary.extend({
+      deploymentSummary.omit({ environment: true }).extend({
         ...deploymentIdentity.shape,
         id: deploymentId.optional(),
         uid: deploymentId.optional(),
@@ -156,6 +166,9 @@ const checkedPage = z.object({
 
 async function readVercel(key: string, input: ListInput<"vercel">) {
   const args = vercelInput.parse(input);
+  const { project, target } = args;
+  const state = "state" in args ? args.state : undefined;
+  const latest = "explainLatest" in args;
   const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
   const options = {
     ...requestOptions,
@@ -168,38 +181,39 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   };
   const get = async (path: string) =>
     readPage(await fetch("https://api.vercel.com" + path, options));
-  const query = new URLSearchParams({
-    limit: "explainLatest" in args ? "1" : "6",
-  });
+  const query = new URLSearchParams({ limit: latest ? "1" : "6" });
   if (teamId) query.set("teamId", teamId);
-  if ("state" in args) query.set("state", args.state);
-  if ("project" in args) query.set("projectId", args.project);
+  if (state) query.set("state", state);
+  if (project) query.set("projectId", project);
+  if (target) query.set("target", target);
   const page = await get("/v7/deployments?" + query.toString());
-  if (!("project" in args) && !("explainLatest" in args)) return page;
+  if (!target && !project && !latest) return page;
 
   const { deployments: rows, pagination } = checkedPage.parse(page);
   let ownerId: string | undefined;
   let projectId: string | undefined;
   const deployments = rows.map((row) => {
-    checkOwner(row, teamId);
+    checkScope(row, teamId, target);
     ownerId ??= row.ownerId;
     projectId ??= row.projectId;
     const summary = deploymentSummary.parse({
       ...row,
+      ...(target && { environment: target }),
       state: row.readyState ?? row.state,
     });
     if (
-      ("project" in args && row.name !== args.project) ||
-      ("state" in args && summary.state !== args.state) ||
+      (project &&
+        (row.name !== project ||
+          (row.projectId && row.projectId !== projectId))) ||
+      (state && summary.state !== state) ||
       (row.ownerId && row.ownerId !== ownerId) ||
-      (row.projectId && row.projectId !== projectId) ||
       (row.createdAt !== undefined && row.createdAt !== summary.created) ||
       (row.state && row.state !== summary.state)
     )
       throw Error("Inconsistent deployment");
     return summary;
   });
-  if (!("explainLatest" in args)) return { deployments, pagination };
+  if (!latest) return { deployments, pagination };
 
   // The latest in this scope can be READY even after a previous cancellation.
   const [row] = rows;
@@ -230,7 +244,7 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
     .parse(
       await get("/v13/deployments/" + id + (teamId ? "?teamId=" + teamId : "")),
     );
-  checkOwner(detail, teamId);
+  checkScope(detail, teamId, target);
   if (
     (row.ownerId && detail.ownerId && row.ownerId !== detail.ownerId) ||
     (row.projectId && detail.projectId && row.projectId !== detail.projectId)
