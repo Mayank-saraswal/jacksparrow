@@ -36,6 +36,18 @@ Open [Chat](http://localhost:3000/dashboard) and [Inngest](http://localhost:8288
 
 Enable the Google People and Slides APIs before requesting those grants. Register `{APP_URL}/api/integrations/googlecontacts/callback` and `{APP_URL}/api/integrations/googleslides/callback`. Confirm the app requests only `contacts.readonly` and `presentations.readonly` for these connectors. Each user must grant access. Run the setup script only for the intended environment. An empty Neon database has no connector records.
 
+### Personal Microsoft readers
+
+Register a separate Microsoft Entra **Web** application for each reader you enable. Keep the existing Outlook mail client separate. Match the redirect URI exactly and use delegated permissions only. The [authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) also requests [offline_access](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc) to refresh a connection. Corsair stores the grant per tenant and plugin. The Microsoft resource server enforces the grant on each read.
+
+| App | Callback under `{APP_URL}/api/integrations/` | Setup environment prefix | Data scope |
+| --- | --- | --- | --- |
+| OneDrive | `onedrive/callback` | `ONEDRIVE` | `Files.Read` |
+| Outlook Calendar | `outlookcalendar/callback` | `OUTLOOKCALENDAR` | `Calendars.ReadBasic` |
+| Power BI | `powerbi/callback` | `POWERBI` | `https://analysis.windows.net/powerbi/api/Workspace.Read.All` |
+
+Graph readers use the common Microsoft sign-in endpoint. Power BI uses the organizations endpoint and requires a work or school account. An administrator may need to allow the requested scope. Supply the matching `_CLIENT_ID` and `_CLIENT_SECRET` pair to the authorized setup process described above. Leave both unset for unused readers. Sign in separately under **Connectors** and try the [personal chat examples](grok-bot-capabilities.md#microsoft-read-only-connectors). Local tests use synthetic credentials and mocked providers.
+
 ## Hosting
 
 Vercel is the selected host. Review the [branch-specific setup and readiness checks](vercel-gateway.md). Keep Inngest environments separate for preview and production. A reachable web build alone cannot run offline reminders.

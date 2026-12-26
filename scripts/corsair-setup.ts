@@ -16,6 +16,7 @@ import { Pool } from "pg";
 import { createCorsair } from "corsair";
 import { setupCorsair } from "corsair/setup";
 import { googleReaders } from "../src/server/plugins/google-read";
+import { microsoftReaders } from "../src/server/plugins/microsoft-read";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
 import { hubspot } from "@corsair-dev/hubspot";
@@ -64,6 +65,7 @@ async function main() {
       gmail(),
       googlecalendar(),
       ...googleReaders(),
+      ...microsoftReaders(),
       outlook(),
       slack({
         authType: "oauth_2",
@@ -121,6 +123,9 @@ async function main() {
 
   // Phase 2 integrations — optional, registered only when both vars are set.
   const phase2: [string, string?, string?][] = [
+    ["onedrive", process.env.ONEDRIVE_CLIENT_ID, process.env.ONEDRIVE_CLIENT_SECRET],
+    ["outlookcalendar", process.env.OUTLOOKCALENDAR_CLIENT_ID, process.env.OUTLOOKCALENDAR_CLIENT_SECRET],
+    ["powerbi", process.env.POWERBI_CLIENT_ID, process.env.POWERBI_CLIENT_SECRET],
     ["hubspot", process.env.HUBSPOT_CLIENT_ID, process.env.HUBSPOT_CLIENT_SECRET],
     ["notion", process.env.NOTION_CLIENT_ID, process.env.NOTION_CLIENT_SECRET],
     ["linear", process.env.LINEAR_CLIENT_ID, process.env.LINEAR_CLIENT_SECRET],

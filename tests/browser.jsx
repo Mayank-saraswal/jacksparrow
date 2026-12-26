@@ -4,6 +4,7 @@ import "@/styles/globals.css";
 import "@/app/landing.css";
 import { Landing } from "@/app/_components/landing";
 import Layout from "@/app/(app)/layout";
+import { IntegrationsList } from "@/app/(app)/integrations/_components/integrations-list";
 import { DashboardChat } from "@/app/(app)/dashboard/_components/dashboard-chat";
 import Subscriptions from "@/app/(app)/subscriptions/page";
 import Automations from "@/app/(app)/automations/page";
@@ -22,7 +23,12 @@ createRoot(document.getElementById("root")).render(
     />
   ) : (
     <Layout>
-      {route === "/settings" ? (
+      {route === "/integrations" ? (
+        <main className="mx-auto w-full max-w-3xl px-6 py-12 sm:py-16">
+          <h1 className="mb-8 text-2xl font-bold">Connectors</h1>
+          <IntegrationsList />
+        </main>
+      ) : route === "/settings" ? (
         <main className="mx-auto max-w-2xl p-5">
           <Personal />
         </main>

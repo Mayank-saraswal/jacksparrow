@@ -3,6 +3,7 @@
 import { Pool } from "pg";
 import { createCorsair } from "corsair";
 import { googleReaders } from "./plugins/google-read";
+import { microsoftReaders } from "./plugins/microsoft-read";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
 import { outlook } from "@corsair-dev/outlook";
@@ -41,6 +42,7 @@ function createCorsairInstance() {
       gmail(),
       googlecalendar(),
       ...googleReaders(),
+      ...microsoftReaders(),
       outlook(),
       slack({
         authType: "oauth_2",
@@ -85,6 +87,9 @@ export const SUPPORTED_PLUGINS = [
   "googlesheets",
   "googlecontacts",
   "googleslides",
+  "onedrive",
+  "outlookcalendar",
+  "powerbi",
   "outlook",
   "slack",
   "hubspot",
@@ -120,6 +125,9 @@ export const USER_PLUGINS = [
   "googlesheets",
   "googlecontacts",
   "googleslides",
+  "onedrive",
+  "outlookcalendar",
+  "powerbi",
   "outlook",
   "notion",
   "zoom",

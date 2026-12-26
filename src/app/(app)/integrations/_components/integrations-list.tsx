@@ -10,6 +10,7 @@ import {
 } from "@phosphor-icons/react";
 
 import { api } from "@/trpc/react";
+import type { USER_PLUGINS } from "@/server/corsair";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -20,22 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-type SupportedPlugin =
-  | "gmail"
-  | "googlecalendar"
-  | "googledrive"
-  | "googledocs"
-  | "googlesheets"
-  | "googlecontacts"
-  | "googleslides"
-  | "outlook"
-  | "notion"
-  | "zoom"
-  | "cal"
-  | "calendly"
-  | "fireflies"
-  | "todoist"
-  | "asana";
+type SupportedPlugin = (typeof USER_PLUGINS)[number];
 
 const BACKFILL_PLUGINS = ["gmail", "googlecalendar", "outlook"] as const;
 type BackfillPlugin = (typeof BACKFILL_PLUGINS)[number];
@@ -46,7 +32,7 @@ function isBackfillPlugin(p: string): p is BackfillPlugin {
 
 const PLUGIN_META: Record<
   SupportedPlugin,
-  { name: string; description: string; logo: string }
+  { name: string; description: string; logo: string; example?: string }
 > = {
   gmail: {
     name: "Gmail",
@@ -82,6 +68,24 @@ const PLUGIN_META: Record<
     name: "Google Slides",
     description: "Read text from a presentation you select.",
     logo: "/logo/slides-reader.svg",
+  },
+  onedrive: {
+    name: "OneDrive",
+    description: "List files and folders at the top of your drive. Read-only.",
+    logo: "/logo/onedrive-reader.svg",
+    example: "Show my OneDrive files",
+  },
+  outlookcalendar: {
+    name: "Outlook Calendar",
+    description: "See your next 24 hours of events. Read-only.",
+    logo: "/logo/outlook-calendar-reader.svg",
+    example: "Show my Outlook calendar",
+  },
+  powerbi: {
+    name: "Power BI",
+    description: "Read-only workspace list for work or school accounts.",
+    logo: "/logo/powerbi-reader.svg",
+    example: "Show my Power BI workspaces",
   },
   outlook: {
     name: "Outlook",
@@ -212,9 +216,9 @@ export function IntegrationsList() {
                 transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
               />
             )}
-            <Card className="rounded-xl border-transparent bg-transparent shadow-none">
+            <Card className="h-full rounded-xl border-transparent bg-transparent shadow-none">
               <CardHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <span className="flex size-9 items-center justify-center rounded-lg border border-[#E8E8E8] bg-white p-1.5 shadow-sm">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -272,6 +276,10 @@ export function IntegrationsList() {
                     <CircleNotch className="size-3.5 animate-spin text-[#262626] dark:text-neutral-300" />
                     Syncing your inbox… this runs in the background.
                   </p>
+                ) : synced && meta.example ? (
+                  <p className="text-muted-foreground text-xs">
+                    In personal chat, ask “{meta.example}”.
+                  </p>
                 ) : synced ? (
                   <p className="text-muted-foreground text-xs">
                     Last synced {formatSyncedAt(backfilledAt)}.
@@ -283,11 +291,12 @@ export function IntegrationsList() {
                 )}
               </CardContent>
 
-              <CardFooter className="gap-2">
+              <CardFooter className="mt-auto gap-2">
                 {connected ? (
                   <>
                     <a
                       href={`/api/integrations/${plugin}/connect`}
+                      aria-label={`Reconnect ${meta.name}`}
                       className="inline-flex items-center rounded-md border border-transparent bg-[rgba(0,0,0,0.04)] px-3 py-1.5 text-sm font-medium text-[#262626] transition-colors hover:border-[rgba(0,0,0,0.06)] hover:bg-[rgba(0,0,0,0.08)] dark:bg-white/5 dark:text-neutral-200 dark:hover:border-neutral-800 dark:hover:bg-white/10"
                     >
                       Reconnect
@@ -322,7 +331,12 @@ export function IntegrationsList() {
                   </button>
                 ) : (
                   <a
-                    href={`/api/integrations/${plugin}/connect`}
+                    href={
+                      missingCreds
+                        ? undefined
+                        : `/api/integrations/${plugin}/connect`
+                    }
+                    aria-label={`Connect ${meta.name}`}
                     aria-disabled={missingCreds}
                     className={
                       "inline-flex items-center rounded-md border border-transparent bg-[rgba(0,0,0,0.04)] px-3 py-1.5 text-sm font-medium text-[#262626] transition-colors hover:border-[rgba(0,0,0,0.06)] hover:bg-[rgba(0,0,0,0.08)] dark:bg-white/5 dark:text-neutral-200 dark:hover:border-neutral-800 dark:hover:bg-white/10 " +

@@ -92,6 +92,11 @@ if (review)
     version: 1,
   });
 const data = {
+  "integrations.status": [
+    { plugin: "onedrive", state: "connected" },
+    { plugin: "outlookcalendar", state: "not_connected" },
+    { plugin: "powerbi", state: "missing_credentials" },
+  ],
   "feed.getInsights": [
     {
       id: "first",

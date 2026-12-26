@@ -43,14 +43,15 @@ export default async function IntegrationsPage({
           Connectors
         </h1>
         <p className="text-muted-foreground mt-2 max-w-md text-sm">
-          Connect your accounts to power your inbox. We pull your recent mail
-          and calendar in the background as soon as you connect.
+          Choose which accounts Hedwigs can use. Gmail, Outlook mail and Google
+          Calendar sync in the background. Read-only Microsoft apps run when you
+          ask.
         </p>
       </header>
 
       {connected && (
         <div className="mb-5 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">
-          {connected} connected successfully — syncing your data now.
+          Account connected. Check its status below.
         </div>
       )}
       {errorMessage && (
