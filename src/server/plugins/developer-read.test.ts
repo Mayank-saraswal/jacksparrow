@@ -1,6 +1,7 @@
 import { createCorsair, runReadonly } from "corsair/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { developerSetup } from "../../../scripts/developer-setup";
+import { deploymentStates } from "../../lib/developer-request";
 import { developerReaders, vercelSlug } from "./developer-read";
 import { readPage } from "./reader-page";
 
@@ -161,6 +162,70 @@ it("mints a fresh installation-scoped credential for each Vercel read without pe
   }
   expect(keys.set_access_token).not.toHaveBeenCalled();
   expect(keys.set_refresh_token).not.toHaveBeenCalled();
+});
+
+it("applies the requested Vercel state to the first page within the authorized team", async () => {
+  const { request, tenant } = fixture();
+  for (const state of deploymentStates) {
+    const team = state === "CANCELED" ? null : installation.team_id;
+    const payload = { deployments: [{ state }] };
+    request
+      .mockResolvedValueOnce(Response.json({ ...installation, team_id: team }))
+      .mockResolvedValueOnce(Response.json(payload));
+    expect(await tenant.vercel.api.items.list({ state })).toEqual(payload);
+    expect(request.mock.calls.at(-1)?.[1]?.method).toBe("GET");
+    expect(request.mock.calls.at(-1)?.[0]).toBe(
+      "https://api.vercel.com/v7/deployments?limit=6" +
+        (team ? "&teamId=" + team : "") +
+        "&state=" + state,
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(2 * deploymentStates.length);
+});
+
+it("does not retry a rejected state filter without that filter", async () => {
+  const { request, tenant } = fixture();
+  request
+    .mockResolvedValueOnce(Response.json(installation))
+    .mockResolvedValueOnce(new Response("Invalid filter", { status: 400 }));
+  await expect(tenant.vercel.api.items.list({ state: "ERROR" })).rejects.toThrow(
+    "Could not verify reader results",
+  );
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1]?.[0]).toMatch(/&state=ERROR$/);
+});
+
+it("never widens malformed or unsupported filters to an unfiltered list", async () => {
+  const { request, tenant, keys } = fixture();
+  const invalid: unknown[] = [
+    { state: undefined },
+    { state: "" },
+    { state: "error" },
+    { state: "FAILED" },
+    { state: "ERROR,READY" },
+    { state: ["ERROR"] },
+    { state: "ERROR&teamId=team_Other" },
+    { state: "READY", teamId: "team_Other" },
+    { projectId: "other" },
+  ];
+  // Corsair runs the key builder before the list endpoint checks its input.
+  for (const input of invalid) {
+    request.mockResolvedValueOnce(Response.json(installation));
+    // @ts-expect-error Test untyped caller input at the endpoint boundary.
+    await expect(tenant.vercel.api.items.list(input)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  }
+  keys.get_expires_at.mockResolvedValue(String(Date.now() / 1000 + 3600));
+  const filter = { state: "ERROR" } as const;
+  for (const plugin of ["github", "railway"] as const)
+    // @ts-expect-error State is only supported by Vercel.
+    await expect(tenant[plugin].api.items.list(filter)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  expect(request.mock.calls.map(([url]) => url)).toEqual(
+    invalid.map(() => "https://api.vercel.com/v2/oauth/access_token"),
+  );
 });
 
 it("refuses invalid Vercel installations and contradictory or expanded grants before reading deployments", async () => {

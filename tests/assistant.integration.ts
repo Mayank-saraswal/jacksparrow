@@ -1661,12 +1661,12 @@ it("reads only visible Google Slides shape text from a selected deck, with no no
 
 async function readerFixture(plugin: keyof typeof fake.readers) {
   const { owner } = await upcomingFixture();
-  const connect = () =>
+  const connect = (name = plugin) =>
     db.corsairAccount.create({
       data: {
         id: randomUUID(),
         tenantId: owner,
-        integration: { create: { id: randomUUID(), name: plugin } },
+        integration: { create: { id: randomUUID(), name } },
       },
     });
   await connect();
@@ -1820,10 +1820,78 @@ it.each([
   },
 );
 
-it("Developer refuses filtered, negated and mixed requests without reading or drafting", async () => {
-  const { owner, noFallback } = await readerFixture("github");
+const failedDeployments = "Show my failed Vercel deployments";
+const canceledDeployments = "Meri Vercel ki cancelled deployments dikhao";
+
+it("Developer · Vercel applies only the requested state across web and Expo, including empty results", async () => {
+  const { owner, list, noFallback } = await readerFixture("vercel");
+  const created = Date.now();
+  list
+    .mockResolvedValueOnce({
+      deployments: [{ name: "orchid-web", state: "ERROR", created }],
+    })
+    .mockResolvedValueOnce({
+      deployments: [{ name: "orchid-api", state: "CANCELED", created }],
+    })
+    .mockResolvedValueOnce({ deployments: [] });
+  const response = await chat(failedDeployments);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toMatch(/^Developer · Vercel[^\n]*ERROR/);
+  expect(web).toContain("orchid-web");
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: canceledDeployments, conversationId }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toMatch(/^Developer · Vercel[^\n]*CANCELED/);
+  expect(mobile).toContain("orchid-api");
+  expect(mobile).not.toMatch(/orchid-web|ERROR/);
+  const empty = await (await chat(failedDeployments, conversationId)).text();
+  expect(empty).toMatch(/^Developer · Vercel[^\n]*ERROR/);
+  expect(empty).toContain("No entries found");
+  expect(empty).not.toMatch(/orchid|CANCELED/);
+  expect(list.mock.calls).toEqual([
+    [{ state: "ERROR" }],
+    [{ state: "CANCELED" }],
+    [{ state: "ERROR" }],
+  ]);
+  for (const reader of Object.values(fake.readers))
+    if (reader !== list) expect(reader).not.toHaveBeenCalled();
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/orchid-|Developer · |Vercel/i);
+});
+
+it("Developer · Vercel withholds the whole page when even the sixth deployment has the wrong state", async () => {
+  const { list, noFallback } = await readerFixture("vercel");
+  list.mockResolvedValueOnce({
+    deployments: Array.from({ length: 6 }, (_, i) => ({
+      name: "private-web-" + i,
+      state: i === 5 ? "CANCELED" : "ERROR",
+      created: Date.now(),
+    })),
+  });
+  const reply = await (await chat(failedDeployments)).text();
+  expect(reply).toContain("Connectors");
+  expect(reply).not.toMatch(
+    /private-web|CANCELED|ERROR|GMT|Partial list|No entries/,
+  );
+  expect(list).toHaveBeenCalledExactlyOnceWith({ state: "ERROR" });
+  noFallback();
+});
+
+it("Developer refuses unsupported Vercel filters, negation and mixed requests without reading or drafting", async () => {
+  const { owner, connect, noFallback } = await readerFixture("github");
+  await connect("vercel");
   for (const question of [
-    "Show my failed Vercel deployments",
+    "Show my failed Vercel deployments for sample-web",
+    "Show my failed and canceled Vercel deployments",
+    "Show my failed Vercel deployments and redeploy",
+    "Meri failed Vercel deployments mat dikhao",
     "Show my Railway projects and send them",
     "Show my GitHub repos and Vercel deployments",
     "GitHub repos mat dikhao",
@@ -1838,6 +1906,7 @@ it("Developer refuses filtered, negated and mixed requests without reading or dr
   for (const list of Object.values(fake.readers))
     expect(list).not.toHaveBeenCalled();
   expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
   noFallback();
 });
 
@@ -1879,6 +1948,17 @@ it.each([
         updated_at: "2027-03-12T12:00:00Z",
       },
     ],
+  },
+  {
+    label: "Developer · Vercel",
+    plugin: "vercel",
+    text: failedDeployments,
+    hi: canceledDeployments,
+    payload: {
+      deployments: [
+        { name: "private-web", state: "ERROR", created: 1804852800000 },
+      ],
+    },
   },
 ] as const)(
   "$label refuses non-personal reads, provider failures, revocation and ambiguous accounts",

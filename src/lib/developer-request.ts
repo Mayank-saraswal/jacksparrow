@@ -1,10 +1,47 @@
 import { parseReleaseRequest, releaseStatusRequest } from "./release-request";
 
 export const developerPrefix = "Developer · ";
-export type DeveloperRequest = {
-  plugin: "github" | "vercel" | "railway";
-  hinglish: boolean;
-};
+export const deploymentStates = [
+  "BUILDING",
+  "READY",
+  "ERROR",
+  "INITIALIZING",
+  "QUEUED",
+  "CANCELED",
+  "BLOCKED",
+] as const;
+export type DeveloperRequest =
+  | { plugin: "github" | "railway"; hinglish: boolean }
+  | {
+      plugin: "vercel";
+      hinglish: boolean;
+      state?: (typeof deploymentStates)[number];
+    };
+
+function deploymentList(
+  subject: string,
+  hinglish: boolean,
+): DeveloperRequest | undefined {
+  const words = hinglish
+    ? subject.replace(/\bvercel k[ei] /, "vercel ")
+    : subject;
+  // The state may precede or follow the provider, never both. Do not
+  // downgrade an unknown or conflicting filter to an unrestricted list.
+  const match = /^(?:([a-z]+) vercel|vercel(?: ([a-z]+))?) deployments$/.exec(
+    words,
+  );
+  if (!match) return;
+  const word = match[1] ?? match[2];
+  if (!word) return { plugin: "vercel", hinglish };
+  const canonical =
+    word === "failed"
+      ? "ERROR"
+      : word === "cancelled"
+        ? "CANCELED"
+        : word.toUpperCase();
+  const state = deploymentStates.find((value) => value === canonical);
+  if (state) return { plugin: "vercel", hinglish, state };
+}
 
 // The entire request must grant exactly one account-wide list. Do not drop
 // links or filters before matching, as that could broaden a narrower request.
@@ -21,10 +58,9 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
   if (en) {
     if (/^(?:authorized )?github (?:repositories|repos)$/.test(en))
       return { plugin: "github", hinglish: false };
-    if (en === "vercel deployments")
-      return { plugin: "vercel", hinglish: false };
     if (en === "railway projects")
       return { plugin: "railway", hinglish: false };
+    return deploymentList(en, false);
   }
   const hi =
     /^(?:mujhe )?(?:mer[iae] )?(.+) (?:dikhao|dikha do|batao|list karo)$/.exec(
@@ -33,10 +69,9 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
   if (hi) {
     if (/^github (?:k[ei] )?(?:repositories|repos)$/.test(hi))
       return { plugin: "github", hinglish: true };
-    if (/^vercel (?:k[ei] )?deployments$/.test(hi))
-      return { plugin: "vercel", hinglish: true };
     if (/^railway (?:ke )?projects$/.test(hi))
       return { plugin: "railway", hinglish: true };
+    return deploymentList(hi, true);
   }
 }
 

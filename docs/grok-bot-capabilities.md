@@ -41,6 +41,16 @@ On 26 December 2026 Firecrawl checked [Grok Bot apps](https://docs.grok.com/grok
 
 The [Connectors screen](../src/app/(app)/integrations/_components/integrations-list.tsx) reuses existing cards. [Keyboard access and disabled states](https://x.com/hooeem/status/2135683811614564405) informed the desktop and mobile checks, including 320 px. The three local SVGs from [Simple Icons 16.41.0](https://github.com/simple-icons/simple-icons/releases/tag/16.41.0) total 1,727 bytes under CC0. No new client dependency.
 
+### Vercel deployment state
+
+Ask **“Show my failed Vercel deployments”** or **“Meri Vercel ki cancelled deployments dikhao”** in personal web or Expo chat after [connecting Vercel](local_development.md#self-hosted-corsair-developer-readers). The first request selects `ERROR`. The second selects `CANCELED`. The reader also understands `BLOCKED`, `BUILDING`, `INITIALIZING`, `QUEUED` and `READY` individually. A plain list still shows recent deployments across states.
+
+Firecrawl checked [Grok Bot apps](https://docs.grok.com/grok-bot/apps) and [Vercel's list API](https://vercel.com/docs/rest-api/deployments/list-deployments) on 26 December 2026. The [reader](../src/server/plugins/developer-read.ts) sends one state with the existing installation's team when present. This finds matching entries even when the latest six deployments overall have other states. A provider error or a mismatched row, including the sixth overflow row, withholds the entire page. Hedwigs never retries without the requested filter.
+
+**Evidence.** Two new [display tests](../src/server/agent/developer-display.test.ts) first reproduced a missed mismatch and a missing state label on empty pages. Both passed after the fix. Nine focused [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed on fresh local Postgres with mocked providers. The same conversation switched from failed on web to canceled on Expo and back to an empty failed list without leaking earlier names. Negations, multiple states, project filters and redeploy requests granted no read or draft.
+
+**Remaining gap.** State alone cannot explain a cancellation. A future diagnostic needs evidence tied to the exact deployment, with a test that keeps private log lines out of chat. This reader does not access logs or trigger a deployment.
+
 ## Microsoft read-only connectors
 
 On 26 December 2026 Firecrawl retrieved Grok Bot’s [connected app guide](https://docs.grok.com/grok-bot/computer-and-apps), [use cases](https://docs.grok.com/grok-bot/use-cases) and [trigger reference](https://docs.grok.com/grok-bot/routine-triggers). They describe examples and some account requirements. They do not give an exhaustive, versioned catalog. Matching an app name does not establish matching capabilities.

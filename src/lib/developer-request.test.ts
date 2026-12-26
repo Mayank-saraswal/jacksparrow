@@ -16,8 +16,35 @@ it.each([
   ["Mere Railway projects dikhao", "railway", true],
   ["Railway ke projects list karo", "railway", true],
 ] as const)("grants one bounded list in %s", (text, plugin, hinglish) => {
-  expect(developerTurn(text)).toEqual({ plugin, hinglish });
+  expect(developerTurn(text)).toStrictEqual({ plugin, hinglish });
 });
+
+it.each([
+  ["Show my failed Vercel deployments", "ERROR", false],
+  ["List canceled Vercel deployments", "CANCELED", false],
+  ["Could you show me my cancelled Vercel deployments?", "CANCELED", false],
+  ["Show Vercel error deployments", "ERROR", false],
+  ["Please list my READY Vercel deployments.", "READY", false],
+  ["Show my building Vercel deployments", "BUILDING", false],
+  ["Display initializing Vercel deployments", "INITIALIZING", false],
+  ["List my queued Vercel deployments", "QUEUED", false],
+  ["Show blocked Vercel deployments", "BLOCKED", false],
+  ["Meri Vercel ki cancelled deployments dikhao", "CANCELED", true],
+  ["Meri failed Vercel deployments dikhao", "ERROR", true],
+  ["Meri canceled Vercel ki deployments dikhao", "CANCELED", true],
+  ["Vercel ke blocked deployments batao", "BLOCKED", true],
+  ["Mujhe Vercel ki ready deployments dikha do", "READY", true],
+  ["Vercel queued deployments list karo", "QUEUED", true],
+] as const)(
+  "binds only the requested Vercel state in %s",
+  (text, state, hinglish) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "vercel",
+      hinglish,
+      state,
+    });
+  },
+);
 
 it.each([
   "Show my GitHub repos and Vercel deployments",
@@ -28,6 +55,18 @@ it.each([
   "Don't show my Vercel deployments",
   "Show my most recent Vercel deployment",
   "Show my failed Vercel deployments and redeploy",
+  "Show my failed and canceled Vercel deployments",
+  "Meri failed Vercel cancelled deployments dikhao",
+  "Show my failed Vercel deployments for sample-web",
+  "List yesterday's failed Vercel deployments",
+  "Kal ki Vercel ki canceled deployments dikhao",
+  "Meri failed Vercel deployments mat dikhao",
+  "Don't list my canceled Vercel deployments",
+  "Vercel ki failed deployments retry karo",
+  "Show my successful Vercel deployments",
+  "Show my cancel Vercel deployments",
+  "Show my failed GitHub repositories",
+  "Mere blocked Railway projects dikhao",
   "Vercel deployment cancel karo",
   "Show my Railway projects and send them",
   "Show my GitHub repos https://github.com/Orbit/Tools",
@@ -42,6 +81,9 @@ it.each([
   "What is a GitHub repository?",
   "Latest news about railway projects in India",
   "Why do Vercel deployments fail?",
+  "What are canceled Vercel deployments?",
+  "Remind me to check my failed Vercel deployments tomorrow",
+  "Kal subah yaad dilana ki meri blocked Vercel deployments dekhni hain",
   "How do I deploy to Vercel?",
   "Remind me to check my Vercel deployments tomorrow",
   "Mujhe yaad dilana ki Railway projects dekhne hain",

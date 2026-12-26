@@ -4,6 +4,7 @@ import {
   type OAuthConfig,
 } from "corsair/core";
 import { z } from "zod";
+import { deploymentStates } from "../../lib/developer-request";
 import { readPage } from "./reader-page";
 
 // GitHub App permissions and Vercel Integration scopes are configured at
@@ -113,7 +114,17 @@ async function authorize(id: Reader, ctx: Context) {
 }
 
 const empty = z.strictObject({});
-async function fetchPage(id: Reader, key: string) {
+const filtered = z.strictObject({ state: z.enum(deploymentStates) });
+type ListInput<Id extends Reader> =
+  | z.infer<typeof empty>
+  | (Id extends "vercel" ? z.infer<typeof filtered> : never);
+
+async function fetchPage(id: Reader, key: string, input: ListInput<Reader>) {
+  // An explicit state, even undefined, must never become an unfiltered read.
+  const args =
+    id === "vercel" && "state" in input
+      ? filtered.parse(input)
+      : empty.parse(input);
   const options = { ...requestOptions, signal: AbortSignal.timeout(6000) };
   const headers = (token: string) => ({
     Authorization: "Bearer " + token,
@@ -135,7 +146,9 @@ async function fetchPage(id: Reader, key: string) {
     );
   if (id === "vercel") {
     const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
-    const query = teamId ? "&teamId=" + teamId : "";
+    const query =
+      (teamId ? "&teamId=" + teamId : "") +
+      (args.state ? "&state=" + args.state : "");
     return fetch("https://api.vercel.com/v7/deployments?limit=6" + query, {
       ...options,
       method: "GET",
@@ -179,11 +192,10 @@ function reader<Id extends Reader>(id: Id) {
     },
     endpoints: {
       items: {
-        async list({ key }: { key: string }, input: z.infer<typeof empty>) {
+        async list({ key }: { key: string }, input: ListInput<Id>) {
           try {
-            empty.parse(input);
             if (!key) throw Error("Missing authorization");
-            const page = await readPage(await fetchPage(id, key));
+            const page = await readPage(await fetchPage(id, key, input));
             if (Array.isArray(page) !== (id === "github"))
               throw Error("Invalid page");
             return page;

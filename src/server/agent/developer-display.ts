@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { DeveloperRequest } from "@/lib/developer-request";
+import {
+  deploymentStates,
+  type DeveloperRequest,
+} from "@/lib/developer-request";
 import { label } from "./reader-label";
 
 const name = z.string().trim().min(1).max(1024);
@@ -21,15 +24,7 @@ const vercel = z.object({
     .array(
       z.object({
         name,
-        state: z.enum([
-          "BUILDING",
-          "READY",
-          "ERROR",
-          "INITIALIZING",
-          "QUEUED",
-          "CANCELED",
-          "BLOCKED",
-        ]),
+        state: z.enum(deploymentStates),
         // Milliseconds, not Unix seconds. Vercel launched after 2001.
         created: z.int().min(1_000_000_000_000).max(253_402_300_799_999),
       }),
@@ -50,10 +45,11 @@ const railway = z.object({
 });
 
 export function developerDisplay(
-  { plugin, hinglish: hi }: DeveloperRequest,
+  request: DeveloperRequest,
   raw: unknown,
   timeZone?: string | null,
 ): string {
+  const { plugin, hinglish: hi } = request;
   const zone = timeZone ?? "UTC";
   const stamp = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
@@ -84,10 +80,17 @@ export function developerDisplay(
           stamp.format(Date.parse(repo.updated_at)),
       );
   } else if (plugin === "vercel") {
-    heading = hi
-      ? "Vercel · Deployments · Kab banaye gaye"
-      : "Vercel · Deployments · Created";
     const page = vercel.parse(raw);
+    const { state } = request;
+    // A mismatched page cannot establish which deployments are missing.
+    // Check even the overflow entry before disclosing any project names.
+    if (state && page.deployments.some((row) => row.state !== state))
+      throw Error("Unexpected deployment state");
+    heading = [
+      "Vercel",
+      state ?? "Deployments",
+      hi ? "Kab banaye gaye" : "Created",
+    ].join(" · ");
     more = page.pagination?.next != null;
     rows = page.deployments.map(
       (deployment) =>

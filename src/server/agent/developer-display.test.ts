@@ -59,6 +59,36 @@ it.each([
   },
 );
 
+it("checks the entire filtered Vercel page, including the sixth result", () => {
+  const request = {
+    plugin: "vercel",
+    state: "CANCELED",
+    hinglish: false,
+  } as const;
+  const five = Array.from({ length: 5 }, () => deployment);
+  const page = (state: string) => ({
+    deployments: [...five, { ...deployment, state, name: "sixth" }],
+  });
+  const reply = developerDisplay(request, page("CANCELED"));
+  expect(reply).toContain("Partial list");
+  expect(reply).not.toContain("sixth");
+  expect(() => developerDisplay(request, page("ERROR"))).toThrow();
+});
+
+it("keeps the requested state in an empty or incomplete Vercel answer", () => {
+  const request = { plugin: "vercel", state: "ERROR", hinglish: true } as const;
+  const empty = developerDisplay(request, { deployments: [] });
+  expect(empty).toContain("ERROR");
+  expect(empty).toContain("Koi entry nahi mili");
+  const partial = developerDisplay(request, {
+    deployments: [],
+    pagination: { next: 1 },
+  });
+  expect(partial).toContain("ERROR");
+  expect(partial).toContain("Adhuri list");
+  expect(partial).not.toContain("Koi entry nahi mili");
+});
+
 it("does not present a short Vercel page with continuation as a verified empty list", () => {
   const reply = show("vercel", {
     deployments: [],

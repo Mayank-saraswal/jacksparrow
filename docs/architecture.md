@@ -51,7 +51,7 @@ Google Contacts requires an explicit search string in the request and returns up
 
 The [three local plugins](../src/server/plugins/developer-read.ts) use [Corsair multi-tenancy](https://docs.corsair.dev/concepts/multi-tenancy) and Hedwigs Postgres. The [callback](../src/server/plugins/developer-auth.ts) binds Corsair state, the signed-in tenant and the exact redirect to an authenticated ten-minute cookie. GitHub and Railway use S256 PKCE. Vercel stores only the installation ID in its encrypted account slot and [obtains a short-lived token](https://vercel.com/docs/integrations/create-integration/short-lived-access-tokens) on each read. Team routing comes from the token response. The callback never follows a supplied next URL.
 
-Each plugin exposes just `items.list({})`. The [personal list handler](../src/server/agent/personal-reader.ts) verifies the account on both sides of the read, caps decoded pages at 128 KiB and displays up to five entries. The private transcript retains the answer. Developer turns stay out of model history, background runs and linked channels.
+Each plugin exposes only `items.list`. GitHub and Railway take an empty object. Vercel also accepts one optional [deployment state](grok-bot-capabilities.md#vercel-deployment-state). The server sends the filter to Vercel before pagination, then verifies every returned state before showing any names. The [personal list handler](../src/server/agent/personal-reader.ts) verifies the account on both sides of the read. The readers cap decoded pages at 128 KiB and display up to five entries. The private transcript retains the answer. Developer turns stay out of model history, background runs and linked channels.
 
 ### Personal Microsoft readers
 
