@@ -4,6 +4,7 @@ import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { retryTimeRequest } from "@/lib/retry-time-request";
 import { releaseStatusRequest } from "@/lib/release-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
+import { linkedJobRetry } from "@/lib/linked-job-retry";
 import { developerPrefix, developerTurn } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
@@ -29,6 +30,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
           retryTimeRequest(content) ||
           releaseStatusRequest(content) ||
           jobRetryRequest(content) ||
+          linkedJobRetry(content) ||
           microsoftTurn(content) ||
           developerTurn(content) ||
           savedJobRequest(content) ||

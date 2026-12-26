@@ -9,6 +9,7 @@ import { db } from "@/server/db";
 import {
   formatRetries,
   localTime,
+  scheduledCheck,
   retryLimit,
   retryContext,
   retryCursor,
@@ -344,30 +345,4 @@ async function singleStatus(
     }
   }
   return scheduledCheck(repository, wakeAt, timeZone, hi, retry);
-}
-
-function scheduledCheck(
-  target: string,
-  wakeAt: Date,
-  timeZone: string,
-  hi: boolean,
-  retry: boolean,
-) {
-  const label = target + " · ";
-  if (+wakeAt <= Date.now())
-    return (
-      label +
-      (hi
-        ? (retry ? "Retry" : "Check") + " due hai. Result pending hai."
-        : (retry ? "Retry" : "Check") + " is due. Result pending.")
-    );
-  const stamp = localTime(wakeAt, timeZone);
-  return (
-    label +
-    (hi
-      ? (retry ? "Agla retry " : "Agla check ") +
-        stamp +
-        " ke liye scheduled hai."
-      : (retry ? "Next retry" : "Next check") + " scheduled for " + stamp + ".")
-  );
 }

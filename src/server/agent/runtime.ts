@@ -24,7 +24,8 @@ import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
 import { readWatchStatus } from "./release-status";
 import { retryTimeRequest } from "@/lib/retry-time-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
-import { pendingJobRetries } from "./job-retries";
+import { linkedJobRetry } from "@/lib/linked-job-retry";
+import { linkedJobRetryStatus, pendingJobRetries } from "./job-retries";
 import { developerPrefix, developerTurn } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { readPersonalList } from "./personal-reader";
@@ -539,6 +540,7 @@ export async function turn(args: {
   const cityPick = cityChoiceRequest(text);
   const watchStatus = retryTimeRequest(text) ?? releaseStatusRequest(text);
   const jobRetries = jobRetryRequest(text);
+  const linkedRetry = linkedJobRetry(text);
   const microsoft = microsoftTurn(text);
   const developer = developerTurn(text);
   const change =
@@ -555,6 +557,7 @@ export async function turn(args: {
   const watches =
     todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
   const followUp =
+    linkedRetry ??
     hours ??
     cityPick ??
     microsoft ??
@@ -574,6 +577,11 @@ export async function turn(args: {
         ? "Bina attachment ke Hedwigs mein personal chat kholo."
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
+    );
+  if (linkedRetry)
+    return reply(
+      await linkedJobRetryStatus(identity, linkedRetry),
+      watchBriefPrefix,
     );
   const list = microsoft ?? developer;
   if (list)

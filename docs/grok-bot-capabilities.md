@@ -628,7 +628,21 @@ In personal web or Expo chat, ask “Meri pending job retries dikhao” and then
 * Changing only the location condition from listing to removal invalidated the earlier reply even with the same task version and timestamp.
 * Cross-list requests, another owner, linked Telegram and WhatsApp chats, links, intervening turns and expired references yielded no job details. Neither retry list could continue a quiet-hours summary.
 
-**Limits and next evaluation.** No live boards or physical devices were tested. Next evaluate a direct job link when a posting has several current alerts. Ask which region and condition the user means before reporting any ambiguous retry.
+**Limits.** No live boards or physical devices were tested.
+
+#### Job retry from a posting link
+
+In personal web or Expo chat, send one supported posting link before or after “Is job ka retry kab hoga?” or “When will this job retry?” The [lookup](../src/server/agent/job-retries.ts) checks the owner’s current watches for that regional posting, including those outside the five displayed retries. If several watches match, even if one is healthy or paused, Hedwigs asks which alert you mean and withholds the time. Repeat the regional link with “When will the general job watch retry?”, “When will the Pune listing alert retry?” or “Pune wale removal alert ka retry kab hoga?”
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot chat](https://docs.grok.com/grok-bot/chat-and-collaboration) supports directing a question to a particular message. Here the link identifies the subject. [Greenhouse](https://developers.greenhouse.io/job-board.html) identifies a posting by board token and job ID. [Lever](https://github.com/lever/postings-api) separates global and EU endpoints. [HTTP Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) specifies a wait before a follow-up request. A due time or a cleared retry alone cannot establish whether the job is open.
+
+**Local verification.** All four new [chat scenarios](../tests/assistant.integration.ts) initially fell through to the model. With synthetic owners and mocked providers, 699 focused unit cases including 48 [parser cases](../src/lib/linked-job-retry.test.ts) and 40 integration cases passed on the final focused run using a fresh local PostgreSQL database.
+
+* Web found the seventh posting. Expo showed the same instant after reconnect, 5:33 PM in Kolkata and 12:03 PM UTC. At the deadline the result stayed pending. After a successful worker check the retry cleared. Asking made no board, model or delivery calls and the details stayed out of later prompts.
+* Identical Lever IDs on separate hosts and three different deadlines for general, listing and removal watches resolved independently. A wrong city never selected another alert. A storage error returned an unavailable response.
+* Another owner, workspace chat, linked Telegram and WhatsApp chats, attachments, malformed links and multiple links received no private watch details.
+
+**Limits and next evaluation.** No live boards or physical devices were tested. A clarification still requires the link. Next test a short city and condition reply in the same conversation, rechecking the original watch identity and version before giving a time.
 
 #### GitHub release checks during rate limits
 
