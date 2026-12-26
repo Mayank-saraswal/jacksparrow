@@ -701,7 +701,7 @@ export async function turn(args: {
         estimate?.include &&
           weeklyRenewals(identity, estimate.hinglish, "brief"),
         watches?.jobs
-          ? cityChoicesForBrief(userId, watches.hinglish)
+          ? cityChoicesForBrief(identity, watches.hinglish)
           : undefined,
       ]);
       if (Date.now() >= +endOfLocalDay(now, timeZone))

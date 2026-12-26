@@ -480,7 +480,19 @@ In personal web or Expo chat, include one Lever link with “Show saved location
 * After a database reconnect, the Expo client chose removal in Hinglish and proposed one inactive alert for Portland, CA. Both original watches stayed unchanged. Looking up and choosing needed no extra provider call or model stream.
 * An early number, pause, expiry, different thread and intervening question produced no new alert. Another user, Telegram and WhatsApp received no saved choices. The next model prompt excluded the condition reply, location alternatives and tracking parameter.
 
-**Next evaluation.** Saved options describe the last successful check. Test showing when that observation was made in the user's timezone, including stale or missing timestamps. The current shortcut requires the exact city label. Live provider timing and physical phones remain unmeasured.
+#### Last successful Lever location check
+
+Saved location lists now show when Hedwigs checked the posting, in the reader’s local time. For example, “Aakhri check · Mar 12, 2027, 5:31 PM GMT+5:30” refers to a saved observation. Open the posting link for current availability. Looking up the saved list does not contact Lever.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot’s briefing example](https://docs.grok.com/grok-bot/use-cases) asks what changed since yesterday. [Lever](https://github.com/lever/postings-api) describes the primary location and `allLocations`. Neither establishes when Hedwigs checked the posting. The [worker](../src/inngest/jobs/assistant.ts) records its own [UTC instant](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/toISOString) on a successful check. The [chat handler](../src/server/agent/city-choices.ts) uses [Intl date formatting](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat/DateTimeFormat) with the request timezone and a short GMT offset. The 24-hour cutoff follows Hedwigs’ daily polling interval.
+
+**Verification.** Three new [integration cases](../tests/assistant.integration.ts) failed before the change. With the fix and a fourth outage case, 49 focused integration tests and 233 focused unit tests passed using synthetic data and mocked providers.
+
+* The same check appeared at 5:31 PM in Kolkata and 1:01 AM the next day in Auckland. A web list accepted an Expo selection after reconnect, creating just one inactive proposal. A Hinglish removal choice displayed only that watch’s timestamp.
+* A simulated 503 left the previous observation time unchanged and hid its list during retry. Across the New York daylight saving transition the successful checks appeared at 1:59 AM GMT-5 and 3:01 AM GMT-4. An old selection could not create a watch.
+* Legacy lists disclosed missing check times. Malformed, future and 24-hour-old timestamps produced no list. A selection crossing the age limit failed even within the 15-minute reply window.
+
+**Next evaluation.** For an exact personal link lookup during a provider outage, distinguish a pending retry from an empty result without exposing another user’s watch or polling the provider again. Live timing and physical phones remain unmeasured.
 
 ## Morning briefs and local deadlines
 

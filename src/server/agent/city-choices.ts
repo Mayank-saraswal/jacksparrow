@@ -9,12 +9,13 @@ import {
   parseJobLink,
   savedJobRequest,
   savedJobMode,
+  zone,
   type CityAlert,
 } from "@/lib/goal";
 import { db } from "@/server/db";
 import { cityChoiceTag as tag, previousReply } from "./follow-up";
 import { qualifiedCity } from "./job-providers";
-import { schedule, type Identity } from "./goals";
+import { day, schedule, type Identity } from "./goals";
 
 const windowSize = 6;
 const listSize = 3;
@@ -31,6 +32,9 @@ const marker = watchRef.extend({
   removal: watchRef.optional(),
   next: watchRef.optional(),
   hi: z.boolean(),
+  // Rebuild the displayed list in its original zone, even on another device.
+  // Older cursors predate the check-time line and omit the zone.
+  timeZone: zone.optional(),
   until: z.number().int(),
 });
 
@@ -68,17 +72,25 @@ const watchScope = z.object({
   cityAlert: cityAlertInput,
   cityChoices: z.object({
     version: z.number().int(),
+    checkedAt: z.string().length(24).datetime({ precision: 3 }).optional(),
     suffixes: z.array(z.string().max(80)).min(1).max(listSize),
   }),
 });
 
 type Watch = { id: string; version: number; scope: unknown };
 
-function posting(row: Watch) {
+function posting(row: Watch, now: number) {
   const parsed = watchScope.safeParse(row.scope);
   if (!parsed.success || parsed.data.cityChoices.version !== row.version)
     return;
   const scope = parsed.data;
+  // A task edit cannot refresh a daily observation. Allow legacy rows only
+  // through the existing version and next-wake checks.
+  const { checkedAt } = scope.cityChoices;
+  if (checkedAt) {
+    const age = now - Date.parse(checkedAt);
+    if (!Number.isFinite(age) || age < 0 || age >= day) return;
+  }
   const link = jobLink(scope.board, scope.company, scope.jobId);
   if (
     !link ||
@@ -137,7 +149,7 @@ async function available(
       AND scope->'cityChoices'->>'version'=version::text
     ORDER BY "updatedAt" DESC, id LIMIT ${2 * windowSize}`;
   const postings = rows.flatMap((row, rank) => {
-    const item = posting(row);
+    const item = posting(row, +now);
     return item ? [{ ...item, rank }] : [];
   });
   if (!postings.length) return [];
@@ -169,9 +181,32 @@ function moreHint(hi: boolean) {
     : "Another job has location options. Reply “Show locations for another job”.";
 }
 
+type Display = Pick<z.infer<typeof marker>, "hi" | "timeZone">;
+
+function checkTime(
+  checkedAt: string | undefined,
+  hi: boolean,
+  timeZone: string,
+) {
+  if (!checkedAt)
+    return hi
+      ? "Pichhle check ka waqt nahi mila."
+      : "Last check time unavailable.";
+  const time = new Date(checkedAt).toLocaleString("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "shortOffset",
+  });
+  return (hi ? "Aakhri check · " : "Last checked · ") + time;
+}
+
 function list(
   { scope, job, link, alerts }: Item,
-  hi: boolean,
+  { hi, timeZone }: Display,
   page?: "second" | "selected",
 ) {
   // Never reuse a number from the first list on a different posting.
@@ -183,6 +218,7 @@ function list(
       (hi
         ? " · “" + scope.cityAlert.label + "” ka exact match nahi mila."
         : " · No exact match for “" + scope.cityAlert.label + "”."),
+    ...(timeZone ? [checkTime(scope.cityChoices.checkedAt, hi, timeZone)] : []),
     hi
       ? listed
         ? "Kis location mein listing ka alert chahiye?"
@@ -205,12 +241,15 @@ function list(
   ].join("\n\n");
 }
 
-function firstList(item: Item, hi: boolean, hasNext: boolean) {
-  const text = list(item, hi);
-  return hasNext ? text + "\n\n" + moreHint(hi) : text;
+function firstList(item: Item, display: Display, hasNext: boolean) {
+  const text = list(item, display);
+  return hasNext ? text + "\n\n" + moreHint(display.hi) : text;
 }
 
-export async function cityChoicesForBrief(userId: string, hi: boolean) {
+export async function cityChoicesForBrief(
+  { userId, timeZone }: Identity,
+  hi: boolean,
+) {
   const items = await available(userId).catch(() => []);
   const first = items.find((item) => item.rank < windowSize);
   const next = items.find((item) => item.link !== first?.link);
@@ -224,12 +263,13 @@ export async function cityChoicesForBrief(userId: string, hi: boolean) {
     };
   }
   return {
-    text: firstList(first, hi, !!next),
+    text: firstList(first, { hi, timeZone }, !!next),
     cursor:
       tag +
       JSON.stringify({
         ...reference(first),
         next: next && reference(next),
+        timeZone,
         hi,
         until,
       }),
@@ -237,7 +277,7 @@ export async function cityChoicesForBrief(userId: string, hi: boolean) {
 }
 
 async function linkedChoices(
-  userId: string,
+  { userId, timeZone }: Identity,
   { bare, job, city, hinglish: hi }: Lookup,
 ) {
   if (bare)
@@ -281,7 +321,7 @@ async function linkedChoices(
           }),
       };
   }
-  return savedList(item, hi, until);
+  return savedList(item, hi, timeZone, until);
 }
 
 function modeQuestion(item: Item, hi: boolean) {
@@ -302,18 +342,25 @@ function modeQuestion(item: Item, hi: boolean) {
   );
 }
 
-function savedList(item: Item, hi: boolean, until: number, page?: "selected") {
+function savedList(
+  item: Item,
+  hi: boolean,
+  timeZone: string,
+  until: number,
+  page?: "selected",
+) {
   return {
     text:
       watchBriefPrefix +
       (hi ? "Is job ki saved locations" : "Saved job locations") +
       "\n\n" +
-      list(item, hi, page),
+      list(item, { hi, timeZone }, page),
     cursor:
       tag +
       JSON.stringify({
         ...reference(item),
         page,
+        timeZone,
         hi,
         until,
       }),
@@ -331,7 +378,7 @@ export async function chooseCity(
     ? "Job link ke saath saved locations dobara poochho ya job updates ke saath naya brief maango."
     : "Ask for saved locations with the job link again or request a fresh brief with job updates.";
   if (identity.workspace || !conversationId) return unavailable;
-  if (choice.index === "lookup") return linkedChoices(userId, choice);
+  if (choice.index === "lookup") return linkedChoices(identity, choice);
   const { index } = choice;
   try {
     const prior = await previousReply(db, userId, conversationId, incomingId);
@@ -364,6 +411,7 @@ export async function chooseCity(
       return savedList(
         choice.mode === "listed" ? listing : removal,
         ref.hi,
+        identity.timeZone,
         ref.until,
         "selected",
       );
@@ -390,8 +438,8 @@ export async function chooseCity(
       ref.page === "hint"
         ? moreHint(ref.hi)
         : ref.page
-          ? list(item, ref.hi, ref.page)
-          : firstList(item, ref.hi, !!ref.next);
+          ? list(item, ref, ref.page)
+          : firstList(item, ref, !!ref.next);
     if (!prior.content.endsWith("\n\n" + shown)) return unavailable;
 
     if (index === "next") {
@@ -404,12 +452,13 @@ export async function chooseCity(
           watchBriefPrefix +
           (hi ? "Job ki locations" : "Job locations") +
           "\n\n" +
-          list(next, hi, "second"),
+          list(next, { hi, timeZone: identity.timeZone }, "second"),
         cursor:
           tag +
           JSON.stringify({
             ...reference(next),
             page: "second",
+            timeZone: identity.timeZone,
             hi,
             until: ref.until,
           }),

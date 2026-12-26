@@ -303,6 +303,7 @@ export async function runDue(id: string, userId: string) {
             cityChoices: update.choices.length
               ? {
                   version: task.version + 1,
+                  checkedAt: new Date().toISOString(),
                   suffixes: z.array(z.string()).max(3).parse(update.choices),
                 }
               : null,

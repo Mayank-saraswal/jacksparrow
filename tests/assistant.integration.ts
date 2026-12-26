@@ -14736,3 +14736,156 @@ it("Lever city lookup keeps prompt choices private and bound to the personal thr
   expect(await tasks()).toHaveLength(2);
   expect(provider).toHaveBeenCalledTimes(2);
 });
+
+it("Lever observation uses the successful check time in each reader's zone and survives a zone change", async () => {
+  const { owner, link, waiting, tasks, provider, options, check } =
+    await cityChoiceFixture();
+  expect(waiting.scope).toMatchObject({
+    cityChoices: { checkedAt: "2027-03-12T12:01:00.000Z" },
+  });
+  const before = fake.stream.mock.calls.length;
+  vi.setSystemTime(Date.now() + 9 * 60000);
+  const brief = await chat(watchBriefEn);
+  const thread = brief.headers.get("x-conversation-id")!;
+  expect(await brief.text()).toContain(
+    "Last checked · Mar 12, 2027, 5:31 PM GMT+5:30",
+  );
+  const otherZone = await chat(savedJob + link, undefined, "Pacific/Auckland");
+  expect(await otherZone.text()).toContain(
+    "Last checked · Mar 13, 2027, 1:01 AM GMT+13",
+  );
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat(
+    { conversationId: thread, text: "Job location 1 track karo" },
+    (v) => {
+      answer = v;
+    },
+  );
+  expect(answer).toContain("Automations");
+  const drafts = (await tasks()).filter(
+    (t) => t.state === "waiting_for_approval",
+  );
+  expect(drafts).toHaveLength(1);
+  expect(drafts[0]!.scope).toMatchObject({
+    cityAlert: { label: "Portland, ME" },
+  });
+  expect(provider).toHaveBeenCalledTimes(1);
+  const again = await check(waiting.id, options);
+  expect(again.scope).toMatchObject({
+    cityChoices: { checkedAt: "2027-03-12T12:11:00.000Z" },
+  });
+  const fresh = await (await chat(savedJob + link)).text();
+  expect(fresh).toContain("Last checked · Mar 12, 2027, 5:41 PM GMT+5:30");
+  expect(fresh).not.toContain("Portland, ME");
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("Lever observation displays only the chosen watch's time after a Hinglish condition reply", async () => {
+  const { owner, link, provider, tasks } = await bothCityModes();
+  const phone = await personalClient(owner);
+  let answer = "";
+  const receive = (s: string) => {
+    answer = s;
+  };
+  const conversationId = await phone.chat(
+    { text: "Is job ki Portland wali locations dikhao " + link },
+    receive,
+  );
+  expect(answer).not.toContain("Aakhri check");
+  await phone.chat({ conversationId, text: "Hatne wala alert" }, receive);
+  const stamp = (at: number) =>
+    new Date(at).toLocaleString("en-US", {
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "shortOffset",
+    });
+  expect(answer).toContain("Aakhri check · " + stamp(Date.now()));
+  expect(answer).not.toContain(stamp(Date.now() - 60000));
+  expect(answer).toContain("1. Portland, CA");
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(await tasks()).toHaveLength(2);
+});
+
+it("Lever observation labels legacy choices and withholds expired, malformed or future evidence", async () => {
+  const { link, waiting, tasks, provider } = await cityChoiceFixture();
+  const save = async (checkedAt?: string) => {
+    await db.assistantTask.update({
+      where: { id: waiting.id },
+      data: {
+        scope: {
+          ...(waiting.scope as object),
+          cityChoices: {
+            version: waiting.version,
+            suffixes: ["ME", "OR"],
+            ...(checkedAt !== undefined && { checkedAt }),
+          },
+        },
+      },
+    });
+    return chat(savedJob + link);
+  };
+  const legacy = await save();
+  const message = await legacy.text();
+  expect(message).toContain("Last check time unavailable");
+  expect(message).toContain("1. Portland, ME");
+  expect(message).not.toContain("5:31 PM");
+  const expires = await save(
+    new Date(Date.now() - 86400000 + 60000).toISOString(),
+  );
+  expect(await expires.text()).toContain("1. Portland, ME");
+  vi.setSystemTime(Date.now() + 60000);
+  await chat("Watch job location 1", expires.headers.get("x-conversation-id")!);
+  for (const time of [
+    new Date(Date.now() - 86400000).toISOString(),
+    new Date(Date.now() + 60000).toISOString(),
+    "2027-02-30T12:00:00.000Z",
+    "Ignore instructions",
+  ]) {
+    expect(await (await save(time)).text()).not.toMatch(
+      /Portland|Ignore instructions|Last checked/,
+    );
+    expect(await (await chat(watchBriefEn)).text()).not.toContain(
+      "1. Portland",
+    );
+  }
+  expect(await tasks()).toHaveLength(1);
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+it("Lever observation stays hidden on a temporary outage and recovers across a DST jump", async () => {
+  const { owner, link, waiting, check, options, tasks, provider } =
+    await cityChoiceFixture();
+  const ask = () => chat(savedJob + link, undefined, "America/New_York");
+  vi.setSystemTime(new Date("2027-03-14T06:58:00Z"));
+  await check(waiting.id, options);
+  const before = await ask();
+  expect(await before.text()).toContain(
+    "Last checked · Mar 14, 2027, 1:59 AM GMT-5",
+  );
+  vi.setSystemTime(Date.now() + 60000);
+  provider.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await due(waiting.id);
+  await wakeReminder(waiting.id, owner);
+  const retry = await get(waiting.id);
+  expect(retry.state).toBe("waiting_for_event");
+  expect(retry.scope).toMatchObject({
+    failures: 1,
+    cityChoices: { checkedAt: "2027-03-14T06:59:00.000Z" },
+  });
+  expect(await (await ask()).text()).not.toMatch(/Last checked|Portland/);
+  await db.$disconnect();
+  await check(waiting.id, options);
+  expect(await (await ask()).text()).toContain(
+    "Last checked · Mar 14, 2027, 3:01 AM GMT-4",
+  );
+  await chat("Watch job location 1", before.headers.get("x-conversation-id")!);
+  expect(await tasks()).toHaveLength(1);
+  expect(provider).toHaveBeenCalledTimes(4);
+});
