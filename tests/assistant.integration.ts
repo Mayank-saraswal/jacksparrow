@@ -1825,6 +1825,7 @@ const failedDeployments = "Show my failed Vercel deployments";
 const canceledDeployments = "Meri Vercel ki cancelled deployments dikhao";
 const whyLatest = "Why was my latest Vercel deployment canceled?";
 const whyLatestHi = "Mera latest Vercel deployment cancel kyu hua?";
+const sharedSha = "0123456789abcdef0123456789abcdef01234567";
 
 async function vercelFetchFixture() {
   const { owner, list, noFallback } = await readerFixture("vercel");
@@ -1839,7 +1840,24 @@ async function vercelFetchFixture() {
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  return { owner, teamId, noFallback, provider };
+  async function verifyReads(conversationId: string, urls: string[]) {
+    expect(provider.mock.calls.map(([url]) => url)).toEqual(urls);
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
+    for (const reader of Object.values(fake.readers))
+      if (reader !== list) expect(reader).not.toHaveBeenCalled();
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+    expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).toContain("Tell me something");
+    expect(prompt).not.toMatch(
+      /Vercel|orchid|feat\/Fix-42|Ignored Build Step|dpl_|private log line/i,
+    );
+    expect(prompt.toLowerCase()).not.toContain(sharedSha);
+  }
+  return { owner, teamId, noFallback, provider, verifyReads };
 }
 
 it("Developer · Vercel checks only the latest deployment on web and Expo without exposing private detail", async () => {
@@ -2093,7 +2111,6 @@ it("Developer · Vercel separates production failures on web from the latest pre
 
 const branchWhyHi =
   "Mere project orchid-web ki branch feat/Fix-42 ka latest preview Vercel deployment cancel kyu hua?";
-const sharedSha = "0123456789abcdef0123456789abcdef01234567";
 const otherSha = sharedSha.slice(0, -1) + "8";
 const commitWhyHi = `Mere project orchid-web ke commit ${sharedSha} ka latest Vercel deployment cancel kyu hua?`;
 
@@ -2114,7 +2131,7 @@ it("Developer · Vercel treats an app name inside a branch as data only", async 
 });
 
 async function vercelGitFixture() {
-  const { owner, teamId, noFallback, provider } = await vercelFetchFixture();
+  const { owner, teamId, verifyReads, provider } = await vercelFetchFixture();
   const branch = "feat/Fix-42";
   const row = (
     id: string,
@@ -2165,21 +2182,6 @@ async function vercelGitFixture() {
       .slice(0, Number(query.get("limit")));
     return Response.json({ deployments });
   });
-  async function verifyReads(conversationId: string, urls: string[]) {
-    expect(provider.mock.calls.map(([url]) => url)).toEqual(urls);
-    for (const [, options] of provider.mock.calls)
-      expect(options?.method).toBe("GET");
-    for (const reader of Object.values(fake.readers))
-      if (reader !== fake.readers.vercel) expect(reader).not.toHaveBeenCalled();
-    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
-    expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
-    noFallback();
-    await chat("Tell me something", conversationId);
-    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
-    expect(prompt).toContain("Tell me something");
-    expect(prompt).not.toMatch(/Vercel|orchid|feat\/Fix-42|Ignored Build Step/i);
-    expect(prompt.toLowerCase()).not.toContain(sharedSha);
-  }
   const list = "https://api.vercel.com/v7/deployments?limit=";
   const scope = "&projectId=orchid-web&target=preview&branch=feat%2FFix-42";
   return { owner, detail, exact, list, scope, verifyReads };
@@ -2292,6 +2294,104 @@ it("Developer · Vercel distinguishes a shared commit from one branch's cancella
   ]);
 });
 
+const deploymentWhyHi =
+  "Mere project orchid-web ka Vercel deployment dpl_Old cancel kyu hua?";
+
+it("Developer · Vercel checks one deployment ID on web and Expo even when another build shares its commit", async () => {
+  const { owner, teamId, provider, verifyReads } = await vercelFetchFixture();
+  const ready = {
+    id: "dpl_Ready",
+    ownerId: teamId,
+    projectId: "prj_Orchid",
+    name: "orchid-web",
+    gitSource: { type: "github", ref: "main", sha: sharedSha },
+    createdAt: Date.now(),
+    readyState: "READY",
+  };
+  const canceled = {
+    ...ready,
+    id: "dpl_Old",
+    createdAt: Date.now() - 120_000,
+    readyState: "CANCELED",
+    errorLink: "https://vercel.com/docs/platform/projects#ignored-build-step",
+    errorMessage: "private log line",
+  };
+  provider.mockResolvedValueOnce(Response.json(ready));
+  const response = await chat(
+    "Show my Vercel deployment dpl_Ready for project orchid-web",
+  );
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  for (const expected of ["`dpl_Ready`", "orchid-web", "READY", "5:30 PM"])
+    expect(web).toContain(expected);
+  expect(web).toContain("Mar 12, 2027");
+  expect(web).not.toMatch(/Latest|CANCELED|Ignored Build Step/i);
+
+  provider.mockImplementation(async () => Response.json(canceled));
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: deploymentWhyHi, conversationId }, (text) => {
+    mobile = text;
+  });
+  const why =
+    "Why was my Vercel deployment dpl_Old for project orchid-web canceled?";
+  const status = "Mera Vercel deployment dpl_Old ka status batao";
+  // Expo sends the device time zone. The web fixture requests Asia/Kolkata.
+  const deviceTime = new Date(canceled.createdAt).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  expect(mobile).toContain(deviceTime);
+  const replies = [
+    await (await chat(why, conversationId)).text(),
+    await (await chat(status, conversationId)).text(),
+  ];
+  for (const reply of replies) expect(reply).toContain("Mar 12, 2027, 5:28 PM");
+  for (const reply of [mobile, ...replies]) {
+    for (const expected of ["`dpl_Old`", "orchid-web", "CANCELED"])
+      expect(reply).toContain(expected);
+    expect(reply).toMatch(/Ignored Build Step.*\b0\b/);
+    expect(reply).not.toMatch(/Latest|Sabse naya|READY|private|vercel\.com/i);
+  }
+
+  const old = { deploymentId: canceled.id, project: canceled.name };
+  const clarify = await (
+    await chat(
+      "Explain why my Vercel deployment dpl_Old was canceled",
+      conversationId,
+    )
+  ).text();
+  expect(clarify).toContain("No apps accessed");
+  const reads = [
+    { deploymentId: ready.id, project: ready.name },
+    old,
+    old,
+    { deploymentId: canceled.id },
+  ];
+  for (const bad of [
+    Response.json({ ...canceled, id: "dpl_old" }),
+    Response.json({ ...canceled, name: "other-web" }),
+    Response.json({ ...canceled, ownerId: "team_Other" }),
+    Response.json({ error: "private failure" }, { status: 403 }),
+  ]) {
+    provider.mockResolvedValueOnce(bad);
+    const reply = await (await chat(why, conversationId)).text();
+    expect(reply).toContain("Connectors");
+    expect(reply).not.toMatch(
+      /dpl_|orchid|other-web|CANCELED|Ignored Build Step|private/i,
+    );
+    reads.push(old);
+  }
+  expect(fake.readers.vercel.mock.calls).toEqual(reads.map((args) => [args]));
+  await verifyReads(
+    conversationId,
+    reads.map(
+      ({ deploymentId }) =>
+        `https://api.vercel.com/v13/deployments/${deploymentId}?teamId=${teamId}`,
+    ),
+  );
+});
+
 it("Developer · Vercel withholds the whole page when even the sixth deployment has the wrong state", async () => {
   const { list, noFallback } = await readerFixture("vercel");
   list.mockResolvedValueOnce({
@@ -2314,6 +2414,11 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
   const { owner, connect, noFallback } = await readerFixture("github");
   await connect("vercel");
   for (const question of [
+    "Why was Vercel deployment dpl_Old canceled?",
+    "Show my Vercel deployment dpl_Old?teamId=team_Other",
+    "Show my Vercel deployment dpl_Old and dpl_Ready",
+    "Show my Vercel deployment dpl_Old and redeploy",
+    "Mera Vercel deployment dpl_Old ka status mat batao",
     "Show my Vercel deployments for commit 0123456",
     `Show my Vercel deployments for commit ${sharedSha} for commit ${otherSha}`,
     `Show my Vercel deployments for commit ${sharedSha} and redeploy`,
@@ -2429,6 +2534,21 @@ it.each([
           created: 1804852800000,
         },
       ],
+    },
+  },
+  {
+    label: "Developer · Vercel deployment ID",
+    plugin: "vercel",
+    text: "Show my Vercel deployment dpl_Ready for project private-web",
+    hi: deploymentWhyHi,
+    payload: {
+      deploymentId: "dpl_Ready",
+      deployment: {
+        name: "private-web",
+        state: "READY",
+        created: 1804852800000,
+      },
+      ignoredBuildStep: false,
     },
   },
   {

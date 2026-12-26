@@ -5,6 +5,7 @@ import {
   isVercelBranchName,
   isVercelCommitSha,
   isVercelProjectName,
+  vercelDeploymentIdPattern,
 } from "./developer-request";
 
 it.each([
@@ -249,6 +250,71 @@ it.each([
   });
 });
 
+it.each([
+  ["Show my Vercel deployment dpl_R9aDy for project orchid-web", false, true],
+  ["What is the status of my Vercel deployment dpl_R9aDy?", false, false],
+  [
+    "Why was my Vercel deployment dpl_R9aDy for project orchid-web canceled?",
+    false,
+    true,
+  ],
+  ["Why did my Vercel deployment dpl_R9aDy get cancelled?", false, false],
+  ["Mera Vercel deployment dpl_R9aDy ka status batao", true, false],
+  [
+    "Mere project orchid-web ke Vercel deployment dpl_R9aDy ka status dikhao",
+    true,
+    true,
+  ],
+  [
+    "Mere project orchid-web ka Vercel deployment dpl_R9aDy cancel kyu hua?",
+    true,
+    true,
+  ],
+  ["Meri Vercel deployment dpl_R9aDy kyun cancel hui?", true, false],
+] as const)("selects one exact deployment in %s", (text, hinglish, scoped) => {
+  expect(developerTurn(text)).toStrictEqual({
+    plugin: "vercel",
+    hinglish,
+    deploymentId: "dpl_R9aDy",
+    ...(scoped && { project: "orchid-web" }),
+  });
+});
+
+it("requires a bare deployment ID without reinterpreting a branch", () => {
+  expect(
+    developerRequest("List Vercel deployments on branch dpl_Fix"),
+  ).toStrictEqual({
+    plugin: "vercel",
+    hinglish: false,
+    branch: "dpl_Fix",
+  });
+  for (const id of ["dpl_A", "dpl_" + "A".repeat(100)])
+    expect(
+      developerRequest("Show my Vercel deployment " + id)?.deploymentId,
+    ).toBe(id);
+  for (const id of [
+    "dpl_",
+    "dpl_" + "A".repeat(101),
+    "DPL_ABC",
+    "dpl_K",
+    "dpl_A_B",
+    "dpl_A/B",
+    "dpl_A?teamId=team_other",
+    "dpl_A%2Flogs",
+    "dpl_A.vercel.app",
+    "https://vercel.com/team/project/dpl_A",
+  ]) {
+    expect(vercelDeploymentIdPattern.test(id)).toBe(false);
+    expect(developerTurn("Show my Vercel deployment " + id)).toHaveProperty(
+      "clarification",
+      expect.stringContaining("dpl_"),
+    );
+  }
+  const hi = developerTurn("Mera Vercel deployment dpl_ ka status batao");
+  expect(hi?.hinglish).toBe(true);
+  expect(hi).toHaveProperty("clarification", expect.stringContaining("dpl_"));
+});
+
 const commitSha = "0123456789abcdef0123456789abcdef01234567";
 it.each([
   [`List Vercel deployments for commit ${commitSha}?`, false, {}],
@@ -418,6 +484,25 @@ it("asks for a single environment without widening a mixed request", () => {
 });
 
 it.each([
+  "Show my Vercel deployment dpl_A dpl_B",
+  "Why was Vercel deployment dpl_A canceled?",
+  "Explain why my Vercel deployment dpl_A was canceled",
+  "How do I check Vercel deployment dpl_A?",
+  "Status of Vercel deployment dpl_A",
+  "Vercel deployment dpl_A ka status kya hai?",
+  "Show my Vercel deployment dpl_A for project one for project two",
+  "Show my Vercel deployment dpl_A for project MixedCase",
+  "Show my Vercel deployment dpl_A for project one and redeploy",
+  "Show my Vercel deployment dpl_A and OneDrive files",
+  "Show my Vercel deployment dpl_A on branch main",
+  `Show my Vercel deployment dpl_A for commit ${commitSha}`,
+  "Show my failed preview Vercel deployment dpl_A",
+  "Why was my latest Vercel deployment dpl_A canceled?",
+  "Why was my Vercel deployment dpl_A not canceled?",
+  "Cancel my Vercel deployment dpl_A",
+  "Mera Vercel deployment dpl_A ka status mat batao",
+  "Mere project app.test ka Vercel deployment dpl_A cancel kyu hua?",
+  "Mera Vercel deployment dpl_A cancel kyu hua aur fix karo",
   `Show my Vercel deployments for commit ${commitSha} for commit ${commitSha}`,
   `Show my Vercel deployments for commit ${commitSha} and redeploy`,
   `Why was my latest canceled Vercel deployment for commit ${commitSha} canceled?`,
@@ -492,6 +577,9 @@ it.each([
   "What is a GitHub repository?",
   "Latest news about railway projects in India",
   "Why do Vercel deployments fail?",
+  "What is a Vercel deployment ID?",
+  "Remind me to check my Vercel deployment dpl_A",
+  "Kal yaad dilana ki mera Vercel deployment dpl_A check karna hai",
   "Why was the latest Vercel deployment canceled?",
   "Remind me to check why my latest Vercel deployment was canceled",
   "Remind me to check my Vercel deployments for project one",

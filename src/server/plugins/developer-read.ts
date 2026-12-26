@@ -5,7 +5,11 @@ import {
 } from "corsair/core";
 import { z } from "zod";
 import { isVercelBranchName } from "../../lib/developer-request";
-import { deploymentSummary, vercelInput } from "./deployment-summary";
+import {
+  deploymentId,
+  deploymentSummary,
+  vercelInput,
+} from "./deployment-summary";
 import { readPage } from "./reader-page";
 
 // GitHub App permissions and Vercel Integration scopes are configured at
@@ -46,7 +50,11 @@ const team = z
   .regex(/^team_[A-Za-z0-9]{1,100}$/)
   .nullable();
 const bearer = z.string().regex(/^[!-~]+$/);
-const vercelKey = z.strictObject({ accessToken: bearer, teamId: team });
+const vercelKey = z.strictObject({
+  accessToken: bearer,
+  teamId: team,
+  userId: z.string().min(1).optional(),
+});
 export const deploymentScope = z.enum([
   "read:deployment",
   "read:deployment read:integration-configuration",
@@ -59,6 +67,7 @@ const installationToken = z.object({
   expires_in: z.literal(3600),
   installation_id: z.string().regex(installationId),
   team_id: team,
+  user_id: z.string().nullish(),
   scope: deploymentScope,
 });
 
@@ -95,6 +104,7 @@ async function vercelAuthorization({ keys }: Context) {
   return JSON.stringify({
     accessToken: grant.access_token,
     teamId: grant.team_id,
+    ...(!grant.team_id && grant.user_id && { userId: grant.user_id }),
   });
 }
 
@@ -119,7 +129,6 @@ type ListInput<Id extends Reader> = Id extends "vercel"
   ? z.infer<typeof vercelInput>
   : z.infer<typeof empty>;
 
-const deploymentId = z.string().regex(/^dpl_[A-Za-z0-9]{1,100}$/);
 const noErrors = { error: z.never().optional(), errors: z.never().optional() };
 const deploymentIdentity = z.object({
   ...noErrors,
@@ -165,7 +174,7 @@ function gitValue(
 function checkScope(
   row: z.infer<typeof deploymentIdentity>,
   teamId: string | null,
-  { target, branch, commitSha }: z.infer<typeof vercelInput>,
+  args: z.infer<typeof vercelInput>,
 ) {
   if (
     (row.team && row.team.id !== teamId) ||
@@ -173,6 +182,8 @@ function checkScope(
       (teamId ? row.ownerId !== teamId : row.ownerId.startsWith("team_")))
   )
     throw Error("Unexpected deployment owner");
+  if ("deploymentId" in args) return;
+  const { target, branch, commitSha } = args;
   // Vercel returns explicit null for preview. A missing target is ambiguous.
   if (
     target &&
@@ -211,12 +222,22 @@ const checkedPage = z.object({
   pagination: z.object({ next: z.number().nullish() }).optional(),
 });
 
+const deploymentDetail = deploymentIdentity.extend({
+  id: deploymentId,
+  uid: deploymentId.optional(),
+  name: deploymentSummary.shape.name,
+  createdAt: deploymentSummary.shape.created,
+  created: deploymentSummary.shape.created.optional(),
+  readyState: deploymentSummary.shape.state,
+  state: deploymentSummary.shape.state.optional(),
+  status: deploymentSummary.shape.state.optional(),
+  errorLink: z.string().nullish(),
+  project: z.object({ id: z.string(), name: z.string() }).nullish(),
+});
+
 async function readVercel(key: string, input: ListInput<"vercel">) {
   const args = vercelInput.parse(input);
-  const { project, target, branch, commitSha } = args;
-  const state = "state" in args ? args.state : undefined;
-  const latest = "explainLatest" in args;
-  const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
+  const { accessToken, teamId, userId } = vercelKey.parse(JSON.parse(key));
   const options = {
     ...requestOptions,
     method: "GET",
@@ -228,6 +249,62 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   };
   const get = async (path: string) =>
     readPage(await fetch("https://api.vercel.com" + path, options));
+  const getDetail = async (id: string, withGit = false) => {
+    const query = new URLSearchParams();
+    if (teamId) query.set("teamId", teamId);
+    if (withGit) query.set("withGitRepoInfo", "true");
+    const detail = deploymentDetail.parse(
+      await get(
+        "/v13/deployments/" + id + (query.size ? "?" + query.toString() : ""),
+      ),
+    );
+    if (
+      detail.id !== id ||
+      (detail.uid && detail.uid !== id) ||
+      (detail.created !== undefined && detail.created !== detail.createdAt) ||
+      (detail.state && detail.state !== detail.readyState) ||
+      (detail.status && detail.status !== detail.readyState)
+    )
+      throw Error("Inconsistent deployment detail");
+    const ref = checkScope(detail, teamId, args);
+    // Never follow a provider link or fetch logs to infer a reason.
+    const ignoredBuildStep =
+      detail.readyState === "CANCELED" &&
+      detail.errorLink ===
+        "https://vercel.com/docs/platform/projects#ignored-build-step";
+    return { detail, ref, ignoredBuildStep };
+  };
+
+  if ("deploymentId" in args) {
+    const ownerId = teamId ?? userId;
+    if (!ownerId || /\s/.test(ownerId))
+      throw Error("Missing installation owner");
+    const { detail, ignoredBuildStep } = await getDetail(args.deploymentId);
+    // Public detail can include a team and project. Require the owner view.
+    if (
+      detail.ownerId !== ownerId ||
+      !detail.projectId ||
+      /\s/.test(detail.projectId) ||
+      (args.project && args.project !== detail.name) ||
+      (detail.project &&
+        (detail.project.id !== detail.projectId ||
+          detail.project.name !== detail.name))
+    )
+      throw Error("Unverified deployment context");
+    return {
+      deploymentId: detail.id,
+      deployment: {
+        name: detail.name,
+        state: detail.readyState,
+        created: detail.createdAt,
+      },
+      ignoredBuildStep,
+    };
+  }
+
+  const { project, target, branch, commitSha } = args;
+  const state = "state" in args ? args.state : undefined;
+  const latest = "explainLatest" in args;
   const query = new URLSearchParams({ limit: latest ? "1" : "6" });
   if (teamId) query.set("teamId", teamId);
   if (state) query.set("state", state);
@@ -281,32 +358,16 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   if (summary.state !== "CANCELED")
     return { deployments, ignoredBuildStep: false };
 
-  // Compare a provider metadata marker only. Never follow links or fetch build logs.
-  const details = new URLSearchParams();
-  if (teamId) details.set("teamId", teamId);
-  if (branch || commitSha) details.set("withGitRepoInfo", "true");
-  const detail = z
-    .object({
-      ...deploymentIdentity.shape,
-      id: z.literal(id),
-      uid: z.literal(id).optional(),
-      name: z.literal(summary.name),
-      createdAt: z.literal(summary.created),
-      created: z.literal(summary.created).optional(),
-      readyState: z.literal("CANCELED"),
-      state: z.literal("CANCELED").optional(),
-      errorLink: z.string().nullish(),
-    })
-    .parse(
-      await get(
-        "/v13/deployments/" +
-          id +
-          (details.size ? "?" + details.toString() : ""),
-      ),
-    );
+  const {
+    detail,
+    ref: detailRef,
+    ignoredBuildStep,
+  } = await getDetail(id, branch !== undefined || commitSha !== undefined);
   const [listRef] = refs;
-  const detailRef = checkScope(detail, teamId, args);
   if (
+    detail.name !== summary.name ||
+    detail.createdAt !== summary.created ||
+    detail.readyState !== summary.state ||
     (listRef !== undefined &&
       detailRef !== undefined &&
       detailRef !== listRef) ||
@@ -314,12 +375,7 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
     (row.projectId && detail.projectId && row.projectId !== detail.projectId)
   )
     throw Error("Deployment context mismatch");
-  return {
-    deployments,
-    ignoredBuildStep:
-      detail.errorLink ===
-      "https://vercel.com/docs/platform/projects#ignored-build-step",
-  };
+  return { deployments, ignoredBuildStep };
 }
 
 async function fetchPage(id: "github" | "railway", key: string) {

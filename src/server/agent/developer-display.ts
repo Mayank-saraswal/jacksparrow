@@ -8,6 +8,7 @@ import {
 import {
   deploymentSummary,
   latestDeploymentPage,
+  singleDeploymentPage,
 } from "@/server/plugins/deployment-summary";
 import { label } from "./reader-label";
 
@@ -123,17 +124,13 @@ export function developerDisplay(
         .filter(Boolean)
         .join(" · ");
     };
-    if (request.explainLatest) {
-      const { deployments, ignoredBuildStep } = latestDeploymentPage.parse(raw);
-      const latest = deployments[0];
-      if (!latest)
-        return hi
-          ? source + " par koi deployment nahi mila."
-          : "No deployments found on " + source + ".";
-      const title =
-        source + (hi ? " · Sabse naya deployment" : " · Latest deployment");
-      const summary = title + "\n\n" + describe(latest);
-      if (latest.state !== "CANCELED") return summary;
+    const details = (
+      title: string,
+      deployment: z.infer<typeof deploymentSummary>,
+      ignoredBuildStep: boolean,
+    ) => {
+      const summary = source + " · " + title + "\n\n" + describe(deployment);
+      if (deployment.state !== "CANCELED") return summary;
       if (!ignoredBuildStep)
         return (
           summary +
@@ -146,6 +143,29 @@ export function developerDisplay(
         (hi
           ? "\n\nVercel ne Ignored Build Step ka link diya hai. Is step ka exit code 0 ho toh Vercel build skip karta hai."
           : "\n\nVercel points to the Ignored Build Step. When this step returns exit code 0, Vercel skips the build.")
+      );
+    };
+    if ("deploymentId" in request) {
+      const result = singleDeploymentPage.parse(raw);
+      if (result.deploymentId !== request.deploymentId)
+        throw Error("Unexpected deployment ID");
+      return details(
+        "Deployment `" + result.deploymentId + "`",
+        result.deployment,
+        result.ignoredBuildStep,
+      );
+    }
+    if (request.explainLatest) {
+      const { deployments, ignoredBuildStep } = latestDeploymentPage.parse(raw);
+      const latest = deployments[0];
+      if (!latest)
+        return hi
+          ? source + " par koi deployment nahi mila."
+          : "No deployments found on " + source + ".";
+      return details(
+        hi ? "Sabse naya deployment" : "Latest deployment",
+        latest,
+        ignoredBuildStep,
       );
     }
     const page = vercel.parse(raw);

@@ -302,6 +302,52 @@ it("withholds both lists and reasons on any project mismatch", () => {
   }
 });
 
+const deploymentId = "dpl_AbCdEfGhIjKlMnOpQrStUvWxYz12";
+const single = { plugin: "vercel", hinglish: false, deploymentId } as const;
+const detail = { deploymentId, deployment, ignoredBuildStep: true };
+
+it("identifies one deployment without implying recency or traffic", () => {
+  const ready = developerDisplay(
+    single,
+    {
+      ...detail,
+      deployment: { ...deployment, state: "READY", environment: "production" },
+      ignoredBuildStep: false,
+    },
+    "Asia/Kolkata",
+  );
+  expect(ready).toContain("`" + deploymentId + "`");
+  expect(ready).toContain("orbit-web");
+  expect(ready).toContain("READY · Mar 12, 2027, 5:30 PM");
+  expect(ready).not.toMatch(/latest|traffic|cancel|Ignored|Untrusted|example/i);
+});
+
+it("explains only verified cancellations for the selected deployment", () => {
+  const request = { ...single, project: deployment.name, hinglish: true };
+  const canceled = developerDisplay(request, detail);
+  expect(canceled).toContain("`orbit-web`");
+  expect(canceled).toMatch(/CANCELED[\s\S]*Ignored Build Step.*exit code 0/);
+  expect(canceled).not.toMatch(/Sabse naya|Untrusted|example/);
+  const unknown = developerDisplay(request, {
+    ...detail,
+    ignoredBuildStep: false,
+  });
+  expect(unknown).toContain("verify nahi");
+  expect(unknown).not.toContain("Ignored Build Step");
+});
+
+it("withholds mismatched IDs, projects and ambiguous deployment details", () => {
+  const request = { ...single, project: deployment.name };
+  for (const page of [
+    { ...detail, deploymentId: deploymentId.toLowerCase() },
+    { ...detail, deploymentId: undefined },
+    { ...detail, deployment: { ...deployment, name: "other" } },
+    { ...detail, deployment: { ...deployment, state: "READY" } },
+    { deployments: [deployment], ignoredBuildStep: true },
+  ])
+    expect(() => developerDisplay(request, page)).toThrow();
+});
+
 it("only explains a verified Ignored Build Step on the latest canceled deployment", () => {
   const page = { deployments: [deployment], ignoredBuildStep: true };
   const reply = developerDisplay(latest, page, "Asia/Kolkata");

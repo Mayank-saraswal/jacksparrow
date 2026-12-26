@@ -5,12 +5,14 @@ import {
   isVercelBranchName,
   isVercelCommitSha,
   isVercelProjectName,
+  vercelDeploymentIdPattern,
 } from "../../lib/developer-request";
 
 const state = z.enum(deploymentStates);
 const environment = z.enum(deploymentTargets);
 const branch = z.string().refine(isVercelBranchName);
 const commitSha = z.string().refine(isVercelCommitSha);
+export const deploymentId = z.string().regex(vercelDeploymentIdPattern);
 // A present but undefined selector must never silently become an unscoped read.
 const scope = {
   project: z.string().refine(isVercelProjectName).exactOptional(),
@@ -19,6 +21,7 @@ const scope = {
   target: environment.exactOptional(),
 };
 export const vercelInput = z.union([
+  z.strictObject({ deploymentId, project: scope.project }),
   z.strictObject({ ...scope, state: state.exactOptional() }),
   z.strictObject({ ...scope, explainLatest: z.literal(true) }),
 ]);
@@ -37,6 +40,16 @@ export const deploymentSummary = z.object({
   // Milliseconds, not Unix seconds. Vercel launched after 2001.
   created: z.int().min(1_000_000_000_000).max(253_402_300_799_999),
 });
+
+export const singleDeploymentPage = z
+  .strictObject({
+    deploymentId,
+    deployment: deploymentSummary,
+    ignoredBuildStep: z.boolean(),
+  })
+  .refine(
+    (page) => !page.ignoredBuildStep || page.deployment.state === "CANCELED",
+  );
 
 export const latestDeploymentPage = z
   .strictObject({

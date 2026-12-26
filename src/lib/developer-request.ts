@@ -1,6 +1,7 @@
 import { parseReleaseRequest, releaseStatusRequest } from "./release-request";
 
 export const developerPrefix = "Developer · ";
+export const vercelDeploymentIdPattern = /^dpl_[A-Za-z0-9]{1,100}$/;
 export const deploymentTargets = ["production", "preview"] as const;
 export const deploymentStates = [
   "BUILDING",
@@ -11,10 +12,11 @@ export const deploymentStates = [
   "CANCELED",
   "BLOCKED",
 ] as const;
-export type DeveloperRequest =
+type ListRequest =
   | {
       plugin: "github" | "railway" | "vercel";
       hinglish: boolean;
+      deploymentId?: never;
       project?: never;
       branch?: never;
       commitSha?: never;
@@ -25,6 +27,7 @@ export type DeveloperRequest =
   | {
       plugin: "vercel";
       hinglish: boolean;
+      deploymentId?: never;
       project?: string;
       branch?: string;
       commitSha?: string;
@@ -35,6 +38,7 @@ export type DeveloperRequest =
   | {
       plugin: "vercel";
       hinglish: boolean;
+      deploymentId?: never;
       project?: string;
       branch?: string;
       commitSha?: string;
@@ -42,12 +46,25 @@ export type DeveloperRequest =
       state?: never;
       explainLatest: true;
     };
+export type DeveloperRequest =
+  | ListRequest
+  | {
+      plugin: "vercel";
+      hinglish: boolean;
+      deploymentId: string;
+      project?: string;
+      branch?: never;
+      commitSha?: never;
+      target?: never;
+      state?: never;
+      explainLatest?: never;
+    };
 
 function deploymentRequest(
   subject: string,
   hinglish: boolean,
   latest = false,
-): DeveloperRequest | undefined {
+): ListRequest | undefined {
   const words = hinglish
     ? subject.replace(/\bvercel k[ei] /, "vercel ")
     : subject;
@@ -114,10 +131,42 @@ export function isVercelCommitSha(value: string): boolean {
   return /^[0-9a-f]{40}$/.test(value) && value !== "0".repeat(40);
 }
 
+// Match the full request before parsing list filters. Deployment IDs are
+// case-sensitive and must come directly from the user, never from a URL.
+function exactDeployment(input: string): DeveloperRequest | undefined {
+  const request = input.replace(/[.!?]$/, "");
+  const en =
+    /^(?:show(?: me)?|what is the status of) my vercel deployment (\S+)(?: for project (\S+))?$/i.exec(
+      request,
+    ) ??
+    /^why was my vercel deployment (\S+)(?: for project (\S+))? cancell?ed$/i.exec(
+      request,
+    ) ??
+    /^why did my vercel deployment (\S+)(?: for project (\S+))? get cancell?ed$/i.exec(
+      request,
+    );
+  const hi =
+    /^(?:mer[ai]|mere project (\S+) k[aei]) vercel deployment (\S+) (?:ka status (?:batao|dikhao|kya hai)|(?:cancel (?:kyu|kyun|kyon)|(?:kyu|kyun|kyon) cancel) hu[ai])$/i.exec(
+      request,
+    );
+  const deploymentId = en?.[1] ?? hi?.[2];
+  const project = en?.[2] ?? hi?.[1];
+  if (!deploymentId || !vercelDeploymentIdPattern.test(deploymentId)) return;
+  if (project && !isVercelProjectName(project)) return;
+  return {
+    plugin: "vercel",
+    hinglish: !!hi,
+    deploymentId,
+    ...(project && { project }),
+  };
+}
+
 // Capture selectors before folding case. A question mark can end an English
 // list request, but an attached "!" could be part of a different Git ref.
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const input = text.trim().replace(/[ \t]+/g, " ");
+  const exact = exactDeployment(input);
+  if (exact) return exact;
   const en =
     /^(.+? deployments?)(?: for project (\S+?))?(?: on branch ([^\s?]+))?(?: for commit(?: sha)? ([a-f0-9]+)(?:\.$)?)?( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
       input,
@@ -147,7 +196,7 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
     };
 }
 
-function baseRequest(input: string): DeveloperRequest | undefined {
+function baseRequest(input: string): ListRequest | undefined {
   const request = input.toLowerCase().replace(/[.!?]$/, "");
   const why =
     /^why was my (?:latest|last) (.+) cancell?ed$/.exec(request)?.[1] ??
@@ -189,17 +238,23 @@ export function developerTurn(text: string) {
   // URL hosts are not app requests. Preserve public release watches, their
   // read-only status checks, reminders and general product questions.
   const words = text.trim().replace(/https?:\/\/\S+/gi, "");
+  // Even shorthand ID questions can contain a private identifier. Keep
+  // them out of the model prompt without inferring permission to read.
+  const mentionsDeploymentId =
+    /\bvercel\s+deployment\b/i.test(words) &&
+    (/\bdpl_/i.test(words) || /\bdeployment\s+https?:\/\//i.test(text));
   if (
     !/\b(?:github|vercel|railway)\b/i.test(words) ||
     !/\b(?:repos?|repositor(?:y|ies)|projects?|deployments?|deploy|redeploy|rollback)\b/i.test(
       words,
     ) ||
-    !/\b(?:my|mer[iae]|show|list|display|read|open|find|check|share|send|create|delete|edit|deploy|redeploy|rollback|cancel|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
-      words,
-    ) ||
-    /^(?:please )?(?:remind me|set (?:a )?reminder|explain|how (?:do|can) i|how to)\b/i.test(
-      words,
-    ) ||
+    (!mentionsDeploymentId &&
+      !/\b(?:my|mer[iae]|show|list|display|read|open|find|check|share|send|create|delete|edit|deploy|redeploy|rollback|cancel|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
+        words,
+      )) ||
+    /^(?:please )?(?:remind me|set (?:a )?reminder)\b/i.test(words) ||
+    (!mentionsDeploymentId &&
+      /^(?:please )?(?:explain|how (?:do|can) i|how to)\b/i.test(words)) ||
     (/^(?:mujhe )?(?:aaj|kal|\d{1,4}|yaad|remind)\b/i.test(words) &&
       /\b(?:yaad dila\w*|remind kar\w*)\b/i.test(words)) ||
     parseReleaseRequest(text) ||
@@ -207,9 +262,19 @@ export function developerTurn(text: string) {
   )
     return;
   const hinglish =
-    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon)\b/i.test(
+    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon|kya)\b/i.test(
       words,
     );
+  if (
+    mentionsDeploymentId ||
+    /\bvercel\s+deployment\b.*\bstatus\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek deployment ki ID do jo dpl_ se shuru ho, jaise “Mera Vercel deployment dpl_Example ka status batao”."
+        : "No apps accessed. Use one deployment ID starting with dpl_, for example “Show my Vercel deployment dpl_Example”.",
+    };
   if (
     /\bvercel\b/i.test(words) &&
     /\b(?:for|mere|ke)\s+(?:commits?|sha)\b/i.test(words)

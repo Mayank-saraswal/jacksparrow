@@ -119,7 +119,23 @@ In personal web or Expo chat, replace `<SHA>` with the full 40-character Git com
 
 **Local verification.** Four unit and two integration cases initially failed on the missing commit support. Review also reproduced a conflicting hidden branch and an incorrect OneDrive clarification for a short SHA on `feat/onedrive`. The final focused run passed 310 unit and 21 integration cases with mocked providers and fresh local PostgreSQL. In [four web and Expo turns](../tests/assistant.integration.ts), six GETs distinguished READY on main from CANCELED on feat/Fix-42 for the same commit. A conflicting detail withheld the answer. No draft or task was created. The next model prompt omitted the commit and results.
 
-**Next evaluation.** Multiple deployments can still share a branch and commit. Evaluate selecting one particular build by deployment ID with the same account and project checks. No live OAuth account or physical device was tested.
+**Limits.** Multiple deployments can share a branch and commit. Use a [deployment ID](#one-vercel-deployment-by-id) to distinguish them. No live OAuth account or physical device was tested.
+
+### One Vercel deployment by ID
+
+In personal web or Expo chat, replace the example ID with the full case-sensitive `dpl_` ID from Vercel. Include a project name for an extra check.
+
+| Ask | What Hedwigs checks |
+| --- | --- |
+| “Show my Vercel deployment dpl_Ready for project orchid-web” | Project, build state and creation time for that ID, even if a newer deployment exists. READY alone cannot verify production traffic. |
+| “Mera Vercel deployment dpl_Old ka status batao” | The same lookup without a project filter, still restricted to the connected owner. |
+| “Mere project orchid-web ka Vercel deployment dpl_Old cancel kyu hua?” | A CANCELED build gets an explanation only when the detail links to Vercel's Ignored Build Step. Other causes stay unverified. |
+
+**Research on 26 December 2026.** Firecrawl retrieved [Grok Bot's account-bound apps](https://docs.grok.com/grok-bot/computer-and-apps), Vercel's [installation tokens](https://vercel.com/docs/integrations/create-integration/short-lived-access-tokens), [team scope](https://vercel.com/docs/integrations/create-integration/vercel-api-integrations) and [deployment lookup](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url). Vercel's [OpenAPI schema](https://openapi.vercel.sh/) shows that a public response can include team and project objects. The [self-hosted Corsair reader](../src/server/plugins/developer-read.ts) requires the owner response with a project ID and an owner ID matching the installation's team or personal user. It makes one detail GET per authorized lookup. It never opens deployment URLs or logs, retries with a broader list, or redeploys.
+
+**Local verification.** Four unit and two integration cases reproduced missing support. The [web and Expo regression](../tests/assistant.integration.ts) distinguished two builds with the same project, branch and commit. Four valid lookups and four rejected responses made eight exact GETs. Mismatched ID, project, owner and HTTP 403 withheld details. An unsupported ID question made no read. No task or draft was created, and the next model prompt omitted the IDs and results. The test checks the device and web time zones independently. The final focused run passed 346 unit and 23 integration cases with synthetic accounts, mocked providers and fresh local PostgreSQL.
+
+**Remaining gaps.** No live OAuth installation or physical phone was exercised. The reader requires the actual deployment ID. Next evaluate safely distinguishing a ready production build from a promoted one using provider evidence.
 
 ## Microsoft read-only connectors
 

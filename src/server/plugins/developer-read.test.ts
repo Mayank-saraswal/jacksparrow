@@ -671,9 +671,105 @@ it("rejects mismatched or unavailable details and never follows or echoes a look
   }
 });
 
+const exact = { deploymentId: detail.id, project: row.name };
+const ownedDetail = {
+  ...detail,
+  ownerId: installation.team_id,
+  projectId: deployment.projectId,
+};
+
+it("checks one deployment under the installation owner and returns only verified fields", async () => {
+  const { request, tenant } = fixture();
+  for (const teamId of [installation.team_id, null]) {
+    const userId = "personal123";
+    request
+      .mockClear()
+      .mockResolvedValueOnce(
+        Response.json({ ...installation, team_id: teamId, user_id: userId }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          ...ownedDetail,
+          ownerId: teamId ?? userId,
+          project: { id: deployment.projectId, name: row.name },
+          readyState: teamId ? "CANCELED" : "READY",
+          env: ["private"],
+        }),
+      );
+    expect(
+      await runReadonly(() => tenant.vercel.api.items.list(exact)),
+    ).toEqual({
+      deploymentId: detail.id,
+      deployment: { ...row, state: teamId ? "CANCELED" : "READY" },
+      ignoredBuildStep: !!teamId,
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]).toEqual([
+      "https://api.vercel.com/v13/deployments/dpl_Example" +
+        (teamId ? "?teamId=" + teamId : ""),
+      expect.objectContaining({
+        method: "GET",
+        redirect: "error",
+        cache: "no-store",
+      }),
+    ]);
+  }
+});
+
+it("rejects reduced, contradictory or cross-account detail without a list fallback", async () => {
+  const { request, tenant } = fixture();
+  for (const change of [
+    { ownerId: undefined, team: { id: installation.team_id } },
+    { projectId: undefined },
+    { projectId: " " },
+    { team: { id: "team_Other" } },
+    { project: { id: "prj_Other", name: row.name } },
+    { project: { id: deployment.projectId, name: "other" } },
+    { uid: "dpl_Other" },
+    { status: "READY" },
+    { state: "ERROR" },
+    { created: row.created + 1 },
+    { createdAt: undefined },
+    { errors: [] },
+  ]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json({ ...ownedDetail, ...change }));
+    await expect(tenant.vercel.api.items.list(exact)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+  for (const user_id of ["someoneElse", undefined]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(
+        Response.json({ ...installation, team_id: null, user_id }),
+      );
+    if (user_id)
+      request.mockResolvedValueOnce(
+        Response.json({ ...ownedDetail, ownerId: "personal123" }),
+      );
+    await expect(tenant.vercel.api.items.list(exact)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(user_id ? 2 : 1);
+  }
+});
+
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { deploymentId: undefined },
+    { deploymentId: "dpl_Example?teamId=team_Other" },
+    { deploymentId: "https://example.org" },
+    { ...exact, state: "CANCELED" },
+    { ...exact, ...latest },
+    { ...exact, branch: "main" },
+    { ...exact, commitSha },
+    { ...exact, target: "preview" },
+    { ...exact, project: undefined },
     { commitSha: undefined },
     { commitSha: "a123456", branch: "main" },
     { commitSha: "0".repeat(40), ...latest },
@@ -725,6 +821,7 @@ it("never widens malformed or unsupported filters to an unfiltered list", async 
       { project: row.name },
       { branch: "main" },
       { commitSha },
+      exact,
     ])
       // @ts-expect-error Only Vercel supports these inputs.
       await expect(tenant[plugin].api.items.list(input)).rejects.toThrow(
