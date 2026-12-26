@@ -59,7 +59,21 @@ For a cancellation, Hedwigs compares the [deployment detail](https://vercel.com/
 
 130 focused unit cases and 11 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed with mocked providers and fresh local Postgres. The web and Expo sequence made seven GET requests across four questions. A mismatched ID withheld all details, a later READY deployment required only one request, and provider error text stayed out of replies and model history. The [adapter tests](../src/server/plugins/developer-read.test.ts) also reject conflicting ownership, project and time evidence.
 
-**Remaining gap.** Manual cancellations and superseded deployments still need distinct provider evidence. Project-specific diagnostics would need an explicit project selector and a matching result.
+### Vercel deployments for one project
+
+In personal web or Expo chat, name the project on each request. The same connected Vercel account can have newer deployments for other apps.
+
+| Ask | What Hedwigs checks |
+| --- | --- |
+| “Show my failed Vercel deployments for project orchid-web” | The latest `ERROR` entries for `orchid-web` only. |
+| “Mere project orchid-web ke Vercel deployments dikhao” | Recent deployments for that project in all states. |
+| “Mere project orchid-web ka latest Vercel deployment cancel kyu hua?” | The newest deployment of that project across all branches. A READY result stops the lookup. Only a matching CANCELED result can trigger a detail read. |
+
+On 26 December 2026 Firecrawl checked [Grok Bot app access](https://docs.grok.com/grok-bot/computer-and-apps), [Vercel project names](https://vercel.com/docs/project-configuration/general-settings#project-name) and [Vercel's list API](https://vercel.com/docs/rest-api/deployments/list-deployments). The API accepts a name in `projectId`. The [chat parser](../src/lib/developer-request.ts) accepts 1–100 lowercase ASCII letters and digits with single internal hyphens or underscores. It excludes dots, URLs and the `prj_` ID prefix to avoid ambiguous selections. An unsupported name or mixed action never authorizes a wider list.
+
+**Local evidence.** Two [display regressions](../src/server/agent/developer-display.test.ts) reproduced the missing project on empty results and acceptance of an unrelated project. Both passed after the fix. 154 focused unit cases and 12 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed using mocked providers and fresh local Postgres. A mismatched sixth entry withheld the entire list. A different project's cancellation triggered no detail request. The selected name stayed out of the next model prompt.
+
+**Remaining gap.** A project can have preview and production deployments on several branches. Environment and branch filters need separate verification. Manual and superseded cancellations still need distinct provider evidence.
 
 ## Microsoft read-only connectors
 

@@ -4,8 +4,7 @@ import {
   type OAuthConfig,
 } from "corsair/core";
 import { z } from "zod";
-import { deploymentStates } from "../../lib/developer-request";
-import { deploymentSummary } from "./deployment-summary";
+import { deploymentSummary, vercelInput } from "./deployment-summary";
 import { readPage } from "./reader-page";
 
 // GitHub App permissions and Vercel Integration scopes are configured at
@@ -115,11 +114,6 @@ async function authorize(id: Reader, ctx: Context) {
 }
 
 const empty = z.strictObject({});
-const vercelInput = z.union([
-  z.strictObject({ state: z.enum(deploymentStates) }),
-  z.strictObject({ explainLatest: z.literal(true) }),
-  empty,
-]);
 type ListInput<Id extends Reader> = Id extends "vercel"
   ? z.infer<typeof vercelInput>
   : z.infer<typeof empty>;
@@ -143,7 +137,7 @@ function checkOwner(
   )
     throw Error("Unexpected deployment owner");
 }
-const latestPage = z.object({
+const checkedPage = z.object({
   ...noErrors,
   deployments: z
     .array(
@@ -156,7 +150,7 @@ const latestPage = z.object({
         readyState: deploymentSummary.shape.state.optional(),
       }),
     )
-    .max(1),
+    .max(6),
   pagination: z.object({ next: z.number().nullish() }).optional(),
 });
 
@@ -179,32 +173,44 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   });
   if (teamId) query.set("teamId", teamId);
   if ("state" in args) query.set("state", args.state);
+  if ("project" in args) query.set("projectId", args.project);
   const page = await get("/v7/deployments?" + query.toString());
-  if (!("explainLatest" in args)) return page;
+  if (!("project" in args) && !("explainLatest" in args)) return page;
 
-  // Always check the latest overall. A state filter could select an older cancellation.
-  const {
-    deployments: [row],
-    pagination,
-  } = latestPage.parse(page);
-  if (!row) {
+  const { deployments: rows, pagination } = checkedPage.parse(page);
+  let ownerId: string | undefined;
+  let projectId: string | undefined;
+  const deployments = rows.map((row) => {
+    checkOwner(row, teamId);
+    ownerId ??= row.ownerId;
+    projectId ??= row.projectId;
+    const summary = deploymentSummary.parse({
+      ...row,
+      state: row.readyState ?? row.state,
+    });
+    if (
+      ("project" in args && row.name !== args.project) ||
+      ("state" in args && summary.state !== args.state) ||
+      (row.ownerId && row.ownerId !== ownerId) ||
+      (row.projectId && row.projectId !== projectId) ||
+      (row.createdAt !== undefined && row.createdAt !== summary.created) ||
+      (row.state && row.state !== summary.state)
+    )
+      throw Error("Inconsistent deployment");
+    return summary;
+  });
+  if (!("explainLatest" in args)) return { deployments, pagination };
+
+  // The latest in this scope can be READY even after a previous cancellation.
+  const [row] = rows;
+  const [summary] = deployments;
+  if (!row || !summary) {
     if (pagination?.next != null) throw Error("Incomplete page");
     return { deployments: [], ignoredBuildStep: false };
   }
-  checkOwner(row, teamId);
   const id = row.id ?? row.uid;
-  const summary = deploymentSummary.parse({
-    ...row,
-    state: row.readyState ?? row.state,
-  });
-  if (
-    !id ||
-    (row.uid && row.uid !== id) ||
-    (row.createdAt !== undefined && row.createdAt !== summary.created) ||
-    (row.state && row.state !== summary.state)
-  )
+  if (rows.length !== 1 || !id || (row.uid && row.uid !== id))
     throw Error("Inconsistent deployment");
-  const deployments = [summary];
   if (summary.state !== "CANCELED")
     return { deployments, ignoredBuildStep: false };
 

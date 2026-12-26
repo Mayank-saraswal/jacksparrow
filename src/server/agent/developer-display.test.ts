@@ -104,6 +104,48 @@ const latest = {
   explainLatest: true,
 } as const;
 
+it("names the selected project even if there are no matching deployments", () => {
+  const project = "a".repeat(96) + "-web";
+  const list = {
+    plugin: "vercel",
+    project,
+    state: "ERROR",
+    hinglish: true,
+  } as const;
+  const reply = developerDisplay(list, { deployments: [] });
+  expect(reply).toContain(project);
+  expect(reply).toContain("ERROR");
+  expect(reply).toContain("Koi entry nahi mili");
+  const empty = developerDisplay(
+    { ...latest, project },
+    {
+      deployments: [],
+      ignoredBuildStep: false,
+    },
+  );
+  expect(empty).toContain(project);
+  expect(empty).toContain("No deployments");
+});
+
+it("withholds both lists and reasons on any project mismatch", () => {
+  const project = deployment.name;
+  const list = { plugin: "vercel", project, hinglish: false } as const;
+  for (const name of ["orbit-worker", "orbit-web ", "ORBIT-WEB"]) {
+    const other = { ...deployment, name };
+    expect(() =>
+      developerDisplay(list, {
+        deployments: [...Array.from({ length: 5 }, () => deployment), other],
+      }),
+    ).toThrow();
+    expect(() =>
+      developerDisplay(
+        { ...latest, project },
+        { deployments: [other], ignoredBuildStep: true },
+      ),
+    ).toThrow();
+  }
+});
+
 it("only explains a verified Ignored Build Step on the latest canceled deployment", () => {
   const page = { deployments: [deployment], ignoredBuildStep: true };
   const reply = developerDisplay(latest, page, "Asia/Kolkata");

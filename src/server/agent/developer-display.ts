@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { DeveloperRequest } from "@/lib/developer-request";
+import {
+  isVercelProjectName,
+  type DeveloperRequest,
+} from "@/lib/developer-request";
 import {
   deploymentSummary,
   latestDeploymentPage,
@@ -72,22 +75,28 @@ export function developerDisplay(
           stamp.format(Date.parse(repo.updated_at)),
       );
   } else if (plugin === "vercel") {
-    const describe = (deployment: z.infer<typeof deploymentSummary>) =>
-      [
-        label(deployment.name, hi),
-        deployment.state,
-        stamp.format(deployment.created),
-      ].join(" · ");
+    const { project, state } = request;
+    // Two valid names may differ only past the normal 80-character label limit.
+    if (project !== undefined && !isVercelProjectName(project))
+      throw Error("Invalid project name");
+    const source = project ? "Vercel · `" + project + "`" : "Vercel";
+    const describe = (deployment: z.infer<typeof deploymentSummary>) => {
+      // Every row, including the sixth overflow entry, goes through this check.
+      if (project !== undefined && deployment.name !== project)
+        throw Error("Unexpected deployment project");
+      const status =
+        deployment.state + " · " + stamp.format(deployment.created);
+      return project ? status : label(deployment.name, hi) + " · " + status;
+    };
     if (request.explainLatest) {
       const { deployments, ignoredBuildStep } = latestDeploymentPage.parse(raw);
       const latest = deployments[0];
       if (!latest)
         return hi
-          ? "Vercel par koi deployment nahi mila."
-          : "No deployments found on Vercel.";
-      const title = hi
-        ? "Vercel · Sabse naya deployment"
-        : "Vercel · Latest deployment";
+          ? source + " par koi deployment nahi mila."
+          : "No deployments found on " + source + ".";
+      const title =
+        source + (hi ? " · Sabse naya deployment" : " · Latest deployment");
       const summary = title + "\n\n" + describe(latest);
       if (latest.state !== "CANCELED") return summary;
       if (!ignoredBuildStep)
@@ -105,13 +114,12 @@ export function developerDisplay(
       );
     }
     const page = vercel.parse(raw);
-    const { state } = request;
     // A mismatched page cannot establish which deployments are missing.
     // Check even the overflow entry before disclosing any project names.
     if (state && page.deployments.some((row) => row.state !== state))
       throw Error("Unexpected deployment state");
     heading = [
-      "Vercel",
+      source,
       state ?? "Deployments",
       hi ? "Kab banaye gaye" : "Created",
     ].join(" · ");

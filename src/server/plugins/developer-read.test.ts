@@ -215,6 +215,71 @@ const detail = {
   errorMessage: "private",
 };
 
+it("binds the named project to lists, filtered lists and the latest lookup", async () => {
+  const { request, tenant } = fixture();
+  const project = row.name;
+  const root = "https://api.vercel.com/v7/deployments?limit=";
+  const team = "&teamId=" + installation.team_id;
+  const auth = "https://api.vercel.com/v2/oauth/access_token";
+  for (const input of [
+    { project },
+    { project, state: "CANCELED" },
+    { project, ...latest },
+  ] as const) {
+    request
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json({ deployments: [deployment] }));
+    if ("explainLatest" in input)
+      request.mockResolvedValueOnce(Response.json(detail));
+    expect(await tenant.vercel.api.items.list(input)).toEqual({
+      deployments: [row],
+      ...("explainLatest" in input ? { ignoredBuildStep: true } : {}),
+    });
+  }
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    auth,
+    root + "6" + team + "&projectId=sample",
+    auth,
+    root + "6" + team + "&state=CANCELED&projectId=sample",
+    auth,
+    root + "1" + team + "&projectId=sample",
+    "https://api.vercel.com/v13/deployments/dpl_Example?teamId=" +
+      installation.team_id,
+  ]);
+});
+
+it("rejects a mismatched project before detail reads and checks even the overflow row", async () => {
+  const { request, tenant } = fixture();
+  const project = row.name;
+  for (const change of [
+    { name: "sample " },
+    { name: "other" },
+    { team: { id: "team_Other" } },
+    { ownerId: "team_Other" },
+    { error: "partial" },
+    { projectId: "prj_Other" },
+  ]) {
+    const last = { ...deployment, ...change };
+    const deployments = [...Array.from({ length: 5 }, () => deployment), last];
+    request
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json({ deployments }));
+    await expect(tenant.vercel.api.items.list({ project })).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  }
+  request
+    .mockClear()
+    .mockResolvedValueOnce(Response.json(installation))
+    .mockResolvedValueOnce(
+      Response.json({ deployments: [{ ...deployment, name: "other" }] }),
+    );
+  await expect(
+    tenant.vercel.api.items.list({ project, ...latest }),
+  ).rejects.toThrow("Could not verify reader results");
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it("checks one canceled deployment within the original grant and returns only the indicator and summary", async () => {
   const { request, tenant } = fixture();
   for (const team of [installation.team_id, null]) {
@@ -329,6 +394,12 @@ it("rejects mismatched or unavailable details and never follows or echoes a look
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { project: undefined },
+    { state: "READY", project: undefined },
+    { ...latest, project: "" },
+    { project: "sample&teamId=team_Other" },
+    { project: "prj_example" },
+    { project: "sample", state: "CANCELED", ...latest },
     { explainLatest: false },
     { explainLatest: undefined },
     { explainLatest: true, state: "CANCELED" },
@@ -354,7 +425,7 @@ it("never widens malformed or unsupported filters to an unfiltered list", async 
   keys.get_expires_at.mockResolvedValue(String(Date.now() / 1000 + 3600));
   const filter = { state: "ERROR" } as const;
   for (const plugin of ["github", "railway"] as const)
-    for (const input of [filter, latest])
+    for (const input of [filter, latest, { project: row.name }])
       // @ts-expect-error Only Vercel supports these inputs.
       await expect(tenant[plugin].api.items.list(input)).rejects.toThrow(
         "Could not verify reader results",

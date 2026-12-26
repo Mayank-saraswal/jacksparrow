@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { developerRequest, developerTurn } from "./developer-request";
+import {
+  developerRequest,
+  developerTurn,
+  isVercelProjectName,
+} from "./developer-request";
 
 it.each([
   ["Show my GitHub repositories", "github", false],
@@ -64,6 +68,87 @@ it.each([
   },
 );
 
+it.each([
+  ["Show my Vercel deployments for project orchid-web", false, {}],
+  [
+    "Show my failed Vercel deployments for project orchid-web?",
+    false,
+    { state: "ERROR" },
+  ],
+  [
+    "Why was my latest Vercel deployment for project orchid-web canceled?",
+    false,
+    { explainLatest: true },
+  ],
+  [
+    "Why did my last Vercel deployment for project orchid-web get cancelled?",
+    false,
+    { explainLatest: true },
+  ],
+  ["Mere project orchid-web ke Vercel deployments dikhao", true, {}],
+  [
+    "Mere project orchid-web ke failed Vercel deployments dikhao",
+    true,
+    { state: "ERROR" },
+  ],
+  [
+    "Mere project orchid-web ka latest Vercel deployment cancel kyu hua?",
+    true,
+    { explainLatest: true },
+  ],
+] as const)("keeps the project scope in %s", (text, hinglish, filter) => {
+  expect(developerTurn(text)).toStrictEqual({
+    plugin: "vercel",
+    project: "orchid-web",
+    hinglish,
+    ...filter,
+  });
+});
+
+it("accepts only unambiguous project names and never drops a malformed selector", () => {
+  for (const name of ["x", "app_1-web", "x".repeat(100)]) {
+    expect(isVercelProjectName(name)).toBe(true);
+    expect(
+      developerRequest("List Vercel deployments for project " + name)?.project,
+    ).toBe(name);
+  }
+  for (const name of [
+    "",
+    "x".repeat(101),
+    "MixedCase",
+    "K",
+    "prj_app",
+    "a.b",
+    "a.",
+    "-a",
+    "a_",
+    "a--b",
+    "a&state=READY",
+    "https://app.test",
+  ]) {
+    expect(isVercelProjectName(name)).toBe(false);
+    expect(
+      developerRequest("List Vercel deployments for project " + name),
+    ).toBeUndefined();
+  }
+});
+
+it.each([
+  [
+    "Why was my latest Vercel deployment for my-app canceled?",
+    "for project sample-web",
+  ],
+  [
+    "Mere project app.test ka latest Vercel deployment cancel kyu hua?",
+    "Mere project sample-web",
+  ],
+])("keeps project scope in the clarification for %s", (text, example) => {
+  expect(developerTurn(text)).toHaveProperty(
+    "clarification",
+    expect.stringContaining(example),
+  );
+});
+
 it("clarifies a Hinglish cancellation and fix request without granting a read", () => {
   const text = "Vercel deployment cancel Kyu kar rha hai fix kro";
   expect(developerRequest(text)).toBeUndefined();
@@ -76,6 +161,15 @@ it("clarifies a Hinglish cancellation and fix request without granting a read", 
 });
 
 it.each([
+  "Show my failed Vercel deployments for project one and project two",
+  "Show my Vercel deployments for project one and redeploy",
+  "Show failed and canceled Vercel deployments for project one",
+  "Why was my last Vercel deployment for project one not canceled?",
+  "Mere project one ke Vercel deployments mat dikhao",
+  "Mere project one ka last Vercel deployment kyun cancel hua aur fix karo",
+  "Mere project one ke GitHub repos dikhao",
+  "Mere project one ke Railway projects dikhao",
+  "Show my Railway projects for project one",
   "Why was my Vercel deployment canceled?",
   "Why was my latest Vercel deployment for sample-web canceled?",
   "Why was my latest Vercel deployment canceled? Redeploy it.",
@@ -118,6 +212,7 @@ it.each([
   "Why do Vercel deployments fail?",
   "Why was the latest Vercel deployment canceled?",
   "Remind me to check why my latest Vercel deployment was canceled",
+  "Remind me to check my Vercel deployments for project one",
   "What are canceled Vercel deployments?",
   "Remind me to check my failed Vercel deployments tomorrow",
   "Kal subah yaad dilana ki meri blocked Vercel deployments dekhni hain",

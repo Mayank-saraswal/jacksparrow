@@ -5,6 +5,7 @@ import type { DeveloperRequest } from "@/lib/developer-request";
 import { developerDisplay } from "./developer-display";
 import type { MicrosoftRequest } from "@/lib/microsoft-request";
 import { getTenant } from "@/server/corsair";
+import { vercelInput } from "@/server/plugins/deployment-summary";
 import type { Identity } from "./goals";
 import { microsoftDisplay } from "./microsoft-display";
 import { gateTools } from "./policy";
@@ -34,7 +35,7 @@ export async function readPersonalList(
   { userId, workspace, timeZone }: Identity,
   request: MicrosoftRequest | DeveloperRequest,
 ) {
-  const { plugin, hinglish } = request;
+  const { plugin, hinglish, ...filters } = request;
   const [name, label] = readers[plugin];
   const unavailable = hinglish
     ? label +
@@ -51,13 +52,7 @@ export async function readPersonalList(
       if (isDeveloperRequest(request)) {
         const raw =
           request.plugin === "vercel"
-            ? await tenant.vercel.api.items.list(
-                request.explainLatest
-                  ? { explainLatest: true }
-                  : request.state
-                    ? { state: request.state }
-                    : {},
-              )
+            ? await tenant.vercel.api.items.list(vercelInput.parse(filters))
             : await tenant[request.plugin].api.items.list({});
         return { text: developerDisplay(request, raw, timeZone) };
       }

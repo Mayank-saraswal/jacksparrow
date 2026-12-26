@@ -1963,6 +1963,55 @@ it("Developer · Vercel applies only the requested state across web and Expo, in
   expect(prompt).not.toMatch(/orchid-|Developer · |Vercel/i);
 });
 
+it("Developer · Vercel keeps a named project scoped across web lists and Expo cancellation questions", async () => {
+  const { owner, list, noFallback } = await readerFixture("vercel");
+  const project = "orchid-web";
+  const en = "Show my failed Vercel deployments for project orchid-web";
+  const hi = "Mere project orchid-web ka latest Vercel deployment cancel kyu hua?";
+  const row = { name: project, state: "ERROR", created: Date.now() };
+  const latest = (name: string) => ({
+    deployments: [{ ...row, name, state: "CANCELED" }],
+    ignoredBuildStep: true,
+  });
+  list
+    .mockResolvedValueOnce({ deployments: [row] })
+    .mockResolvedValueOnce(latest(project))
+    .mockResolvedValueOnce(latest("orchid-api"))
+    .mockResolvedValueOnce({
+      deployments: [
+        ...Array.from({ length: 5 }, () => row),
+        { ...row, name: "orchid-api" },
+      ],
+    });
+  const response = await chat(en);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toContain("ERROR");
+  expect(web).toContain(project);
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: hi, conversationId }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toContain(project);
+  expect(mobile).toContain("CANCELED");
+  expect(mobile).toContain("Ignored Build Step");
+  for (const text of [hi, en]) {
+    const mismatch = await (await chat(text, conversationId)).text();
+    expect(mismatch).toContain("Connectors");
+    expect(mismatch).not.toMatch(/orchid|Ignored Build Step|ERROR|CANCELED/i);
+  }
+  const failed = { project, state: "ERROR" };
+  const why = { project, explainLatest: true };
+  expect(list.mock.calls).toEqual([[failed], [why], [why], [failed]]);
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/orchid|Ignored Build Step|Vercel/i);
+});
+
 it("Developer · Vercel withholds the whole page when even the sixth deployment has the wrong state", async () => {
   const { list, noFallback } = await readerFixture("vercel");
   list.mockResolvedValueOnce({
@@ -1986,6 +2035,8 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
   await connect("vercel");
   for (const question of [
     "Show my failed Vercel deployments for sample-web",
+    "Show my failed Vercel deployments for project orchid-web&state=READY",
+    "Show my failed Vercel deployments for project orchid-web and redeploy",
     "Show my failed and canceled Vercel deployments",
     "Show my failed Vercel deployments and redeploy",
     "Why was my latest Vercel deployment canceled and redeploy it",

@@ -14,18 +14,21 @@ export type DeveloperRequest =
   | {
       plugin: "github" | "railway" | "vercel";
       hinglish: boolean;
+      project?: never;
       state?: never;
       explainLatest?: never;
     }
   | {
       plugin: "vercel";
       hinglish: boolean;
-      state: (typeof deploymentStates)[number];
+      project?: string;
+      state?: (typeof deploymentStates)[number];
       explainLatest?: never;
     }
   | {
       plugin: "vercel";
       hinglish: boolean;
+      project?: string;
       state?: never;
       explainLatest: true;
     };
@@ -55,16 +58,37 @@ function deploymentList(
   if (state) return { plugin: "vercel", hinglish, state };
 }
 
-// The entire request must grant exactly one supported read. Do not drop
-// links or filters before matching, as that could broaden a narrower request.
+// The API also accepts project IDs. Only pass explicit, URL-free names.
+export function isVercelProjectName(value: string): boolean {
+  return (
+    value.length <= 100 &&
+    !value.startsWith("prj_") &&
+    /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(value)
+  );
+}
+
+// Recognize the selector before folding case or removing punctuation. Parse
+// the remaining request once, so a second selector cannot replace the first.
 export function developerRequest(text: string): DeveloperRequest | undefined {
-  const request = text
-    .trim()
-    .toLowerCase()
-    .replace(/[ \t]+/g, " ")
-    .replace(/[.!?]$/, "");
-  // The latest deployment may have succeeded. Never filter to CANCELED
-  // here, which could silently select a different, older deployment.
+  const input = text.trim().replace(/[ \t]+/g, " ");
+  const en =
+    /^(.+ vercel deployments?) for project (\S+?)( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
+      input,
+    );
+  const hi = /^mere project (\S+) k([aei]) (.+)$/i.exec(input);
+  if (!en && !hi) return baseRequest(input);
+  const project = en?.[2] ?? hi?.[1];
+  if (!project || !isVercelProjectName(project)) return;
+  const read = baseRequest(
+    en ? `${en[1]}${en[3]}` : `mer${hi?.[2]} ${hi?.[3]}`,
+  );
+  if (read?.plugin === "vercel" && read.hinglish === !!hi)
+    return { ...read, plugin: "vercel", project };
+}
+
+function baseRequest(input: string): DeveloperRequest | undefined {
+  const request = input.toLowerCase().replace(/[.!?]$/, "");
+  // Filtering to CANCELED could select an older deployment.
   if (
     /^why was my (?:latest|last) vercel deployment cancell?ed$/.test(request) ||
     /^why did my (?:latest|last) vercel deployment get cancell?ed$/.test(
@@ -130,6 +154,16 @@ export function developerTurn(text: string) {
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon)\b/i.test(
       words,
     );
+  if (
+    /\bvercel\b/i.test(words) &&
+    /\b(?:project|deployments? for)\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek project ka naam do, jaise “Mere project sample-web ke Vercel deployments dikhao”."
+        : "No apps accessed. Name one project, for example “Show my Vercel deployments for project sample-web”.",
+    };
   if (
     /\bvercel\b/i.test(words) &&
     /\bcancel(?:l?ed)?\b/i.test(words) &&
