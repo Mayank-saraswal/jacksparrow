@@ -27,6 +27,20 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 
 The tests use controlled examples, a real database and synthetic providers. Measure successful outcomes, cost per successful task, first useful response, evidence fidelity, notification precision, recovery and unauthorized actions on a representative consented bilingual set. Compare like-for-like tasks under the same permission constraints. Neither provider access nor a passing fixture suite establishes equal intelligence.
 
+## Developer connections
+
+On 26 December 2026 Firecrawl checked [Grok Bot apps](https://docs.grok.com/grok-bot/apps) and the providers below. Hedwigs now registers 28 connectors, including three personal [self-hosted Corsair readers](local_development.md#self-hosted-corsair-developer-readers). Registration alone does not connect a provider. These examples cover reads only.
+
+| Personal chat example | Result |
+| --- | --- |
+| “Mere GitHub repos dikhao” | [Owned repositories](https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user) visible to the GitHub App, with visibility and last update. The public release watcher stays separate. |
+| “Show my Vercel deployments” | [Recent deployments](https://vercel.com/docs/rest-api/deployments/list-deployments) with project, state and creation time for the connected installation. A canceled state alone cannot explain the cause. |
+| “Mere Railway projects dikhao” | Names of [projects shared at consent](https://docs.railway.com/integrations/oauth/fetching-workspaces-or-projects). Partial GraphQL failures withhold the list. |
+
+**Local verification.** 74 focused unit cases and 11 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed, including existing Microsoft regressions. With synthetic inputs and a new loopback database, the developer-only setup command first registered GitHub and then added Railway and Vercel without removing GitHub or creating any user accounts. Tests exercised real Corsair encrypted storage, mocked provider exchanges, web and Expo chat, rejected mixed actions, revoked access and private-channel boundaries. No live OAuth or deployment was exercised. Next evaluate expiration, refresh and revocation with separately authorized test installations.
+
+The [Connectors screen](../src/app/(app)/integrations/_components/integrations-list.tsx) reuses existing cards. [Keyboard access and disabled states](https://x.com/hooeem/status/2135683811614564405) informed the desktop and mobile checks, including 320 px. The three local SVGs from [Simple Icons 16.41.0](https://github.com/simple-icons/simple-icons/releases/tag/16.41.0) total 1,727 bytes under CC0. No new client dependency.
+
 ## Microsoft read-only connectors
 
 On 26 December 2026 Firecrawl retrieved Grok Bot’s [connected app guide](https://docs.grok.com/grok-bot/computer-and-apps), [use cases](https://docs.grok.com/grok-bot/use-cases) and [trigger reference](https://docs.grok.com/grok-bot/routine-triggers). They describe examples and some account requirements. They do not give an exhaustive, versioned catalog. Matching an app name does not establish matching capabilities.

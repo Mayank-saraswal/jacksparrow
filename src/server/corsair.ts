@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { createCorsair } from "corsair";
 import { googleReaders } from "./plugins/google-read";
 import { microsoftReaders } from "./plugins/microsoft-read";
+import { developerReaders, vercelSlug } from "./plugins/developer-read";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
 import { outlook } from "@corsair-dev/outlook";
@@ -43,6 +44,7 @@ function createCorsairInstance() {
       googlecalendar(),
       ...googleReaders(),
       ...microsoftReaders(),
+      ...developerReaders(),
       outlook(),
       slack({
         authType: "oauth_2",
@@ -90,6 +92,9 @@ export const SUPPORTED_PLUGINS = [
   "onedrive",
   "outlookcalendar",
   "powerbi",
+  "github",
+  "vercel",
+  "railway",
   "outlook",
   "slack",
   "hubspot",
@@ -128,6 +133,9 @@ export const USER_PLUGINS = [
   "onedrive",
   "outlookcalendar",
   "powerbi",
+  "github",
+  "vercel",
+  "railway",
   "outlook",
   "notion",
   "zoom",
@@ -223,6 +231,8 @@ export async function getConnectionStatus(
   const status = await corsair.manage.connectionStatus.get({
     tenantId: tenantId(ref),
   });
+  if (ref.kind === "user" && !vercelSlug())
+    return { ...status, vercel: "missing_credentials" };
   return status;
 }
 

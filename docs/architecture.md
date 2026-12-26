@@ -47,9 +47,15 @@ Google Drive metadata, Docs plain text and Google Sheets ranges use separate rea
 
 Google Contacts requires an explicit search string in the request and returns up to five name and email matches. The Google Slides reader accepts a selected deck and reads shape text from up to three page positions. Skipped slides and speaker notes are omitted from model output. The provider SDK may retrieve more data to enumerate pages.
 
+### Developer readers on self-hosted Corsair
+
+The [three local plugins](../src/server/plugins/developer-read.ts) use [Corsair multi-tenancy](https://docs.corsair.dev/concepts/multi-tenancy) and Hedwigs Postgres. The [callback](../src/server/plugins/developer-auth.ts) binds Corsair state, the signed-in tenant and the exact redirect to an authenticated ten-minute cookie. GitHub and Railway use S256 PKCE. Vercel stores only the installation ID in its encrypted account slot and [obtains a short-lived token](https://vercel.com/docs/integrations/create-integration/short-lived-access-tokens) on each read. Team routing comes from the token response. The callback never follows a supplied next URL.
+
+Each plugin exposes just `items.list({})`. The [personal list handler](../src/server/agent/personal-reader.ts) verifies the account on both sides of the read, caps decoded pages at 128 KiB and displays up to five entries. The private transcript retains the answer. Developer turns stay out of model history, background runs and linked channels.
+
 ### Personal Microsoft readers
 
-The [request matcher](../src/lib/microsoft-request.ts) resolves a single operation before the general report planner can infer Outlook mail or Google Calendar. The runtime requires a personal, attachment-free web or Expo turn. Each [reader](../src/server/agent/microsoft.ts) exposes one operation through the existing read-only tool gate. It verifies the connected account fingerprint before and after execution. A changed, missing or ambiguous binding withholds the result. No reader is offered to the model or the background report worker.
+The [request matcher](../src/lib/microsoft-request.ts) resolves a single operation before the general report planner can infer Outlook mail or Google Calendar. The runtime requires a personal, attachment-free web or Expo turn. Each [reader](../src/server/agent/personal-reader.ts) exposes one operation through the existing read-only tool gate. It verifies the connected account fingerprint before and after execution. A changed, missing or ambiguous binding withholds the result. No reader is offered to the model or the background report worker.
 
 The [adapters](../src/server/plugins/microsoft-read.ts) use distinct Corsair OAuth registrations, fixed HTTPS destinations and one GET per read. The six-second data request has a 128 KiB decoded limit, no redirects and no continuation fetch. Six requested rows allow a five-row preview. The [formatter](../src/server/agent/microsoft-display.ts) checks the response shape, suppresses unsafe labels and normalizes UTC times before localization. The private transcript retains the visible answer. Model history and rolling summaries exclude both the request and the marked response. No schema change or data backfill is required.
 

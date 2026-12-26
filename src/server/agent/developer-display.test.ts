@@ -1,0 +1,137 @@
+import { expect, it } from "vitest";
+import type { DeveloperRequest } from "@/lib/developer-request";
+import { developerDisplay } from "./developer-display";
+
+const show = (
+  plugin: DeveloperRequest["plugin"],
+  raw: unknown,
+  hinglish = false,
+) => developerDisplay({ plugin, hinglish }, raw, "Asia/Kolkata");
+const repository = {
+  full_name: "Orbit/app_tools",
+  private: true,
+  updated_at: "2027-03-12T12:00:00Z",
+  description: "Untrusted description",
+  html_url: "https://example.test",
+};
+const deployment = {
+  name: "orbit-web",
+  state: "CANCELED",
+  created: Date.parse(repository.updated_at),
+  url: "example.test",
+  meta: { message: "Untrusted content" },
+};
+
+it("limits GitHub results to five validated names, visibility and local update times", () => {
+  const rows = Array.from({ length: 6 }, (_, n) => ({
+    ...repository,
+    full_name: repository.full_name + n,
+    private: n === 0,
+  }));
+  const reply = show("github", rows);
+  expect(reply).toContain("Orbit/app_tools0` · Private");
+  expect(reply).toContain("Orbit/app_tools1` · Public");
+  expect(reply).toContain("Mar 12, 2027, 5:30 PM");
+  expect(reply).toContain("Partial list");
+  expect(reply).not.toMatch(/app_tools5|Untrusted|example\.test/);
+});
+
+it.each([
+  "READY",
+  "ERROR",
+  "CANCELED",
+  "QUEUED",
+  "INITIALIZING",
+  "BUILDING",
+  "BLOCKED",
+])(
+  "shows only the name, verified %s status and deployment creation time",
+  (state) => {
+    const reply = show(
+      "vercel",
+      { deployments: [{ ...deployment, state }] },
+      true,
+    );
+    expect(reply).toContain("orbit-web");
+    expect(reply).toContain(state);
+    expect(reply).toContain("5:30 PM");
+    expect(reply).not.toMatch(/Untrusted|example\.test/);
+  },
+);
+
+it("does not present a short Vercel page with continuation as a verified empty list", () => {
+  const reply = show("vercel", {
+    deployments: [],
+    pagination: { next: 12345 },
+  });
+  expect(reply).toContain("Partial list");
+  expect(reply).not.toMatch(/12345|No entries/);
+});
+
+it("bounds Railway projects across workspaces without exposing workspace names or links", () => {
+  const reply = show(
+    "railway",
+    {
+      data: {
+        externalWorkspaces: [
+          {
+            name: "Secret",
+            projects: [
+              { name: "API" },
+              { name: "[visit](https://example.test)" },
+            ],
+          },
+          {
+            name: "Internal",
+            projects: Array.from({ length: 24 }, (_, n) => ({
+              name: "Demo " + n,
+            })),
+          },
+        ],
+      },
+    },
+    true,
+  );
+  expect(reply).toContain("API");
+  expect(reply).toContain("Naam chhupaya gaya");
+  expect(reply).toContain("Adhuri list");
+  expect(reply.match(/• /g)).toHaveLength(5);
+  expect(reply).not.toMatch(/Secret|Internal|https|Demo 3/);
+});
+
+it.each([
+  ["github", []],
+  ["vercel", { deployments: [] }],
+  ["railway", { data: { externalWorkspaces: [] } }],
+] as const)(
+  "distinguishes empty %s results from provider errors",
+  (plugin, raw) => {
+    expect(show(plugin, raw)).toContain("No entries found");
+    expect(show(plugin, raw, true)).toContain("Koi entry nahi mili");
+  },
+);
+
+it.each([
+  ["github", [{ ...repository, full_name: "https://example.test/file" }]],
+  ["github", [{ ...repository, full_name: "orbit/../other" }]],
+  ["github", [{ ...repository, private: "no" }]],
+  ["github", [{ ...repository, updated_at: "2027-02-29T11:00:00Z" }]],
+  ["github", Array.from({ length: 7 }, () => repository)],
+  ["vercel", { deployments: [{ ...deployment, state: "UNKNOWN" }] }],
+  [
+    "vercel",
+    { deployments: [{ ...deployment, created: deployment.created / 1000 }] },
+  ],
+  ["vercel", { deployments: Array.from({ length: 7 }, () => deployment) }],
+  ["vercel", { deployments: [], error: { message: "Denied" } }],
+  ["railway", { data: { externalWorkspaces: [{ projects: null }] } }],
+  [
+    "railway",
+    {
+      data: { externalWorkspaces: [{ projects: [{ name: "Partial" }] }] },
+      errors: [{ message: "No access" }],
+    },
+  ],
+] as const)("fails closed for malformed or partial %s data", (plugin, raw) => {
+  expect(() => show(plugin, raw)).toThrow();
+});

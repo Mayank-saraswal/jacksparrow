@@ -1,4 +1,5 @@
 import { generateOAuthUrl } from "corsair/oauth";
+import { developerRedirect, isDeveloper } from "@/server/plugins/developer-auth";
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -152,12 +153,15 @@ export async function GET(
     return response;
   }
 
-  // ── All other plugins: standard Corsair OAuth flow ──────────────────────
-  const { url, state } = await generateOAuthUrl(corsair, plugin, {
+  const developer = isDeveloper(plugin)
+    ? await developerRedirect(plugin, tenant, redirectUri).catch(() => null)
+    : undefined;
+  if (developer === null)
+    return NextResponse.json({ error: "Connector setup unavailable" }, { status: 503 });
+  const { url, state } = developer ?? await generateOAuthUrl(corsair, plugin, {
     tenantId: tenant,
     redirectUri,
   });
-
   const response = NextResponse.redirect(url);
   const cookieOpts = {
     httpOnly: true,
@@ -168,6 +172,10 @@ export async function GET(
   };
   response.cookies.set("oauth_state", state, cookieOpts);
   response.cookies.set("oauth_tenant", tenant, cookieOpts);
+  if (developer) {
+    response.headers.set("Cache-Control", "no-store");
+    response.cookies.set("oauth_developer", developer.cookie, cookieOpts);
+  }
   return response;
 }
 

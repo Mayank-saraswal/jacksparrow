@@ -36,6 +36,20 @@ Open [Chat](http://localhost:3000/dashboard) and [Inngest](http://localhost:8288
 
 Enable the Google People and Slides APIs before requesting those grants. Register `{APP_URL}/api/integrations/googlecontacts/callback` and `{APP_URL}/api/integrations/googleslides/callback`. Confirm the app requests only `contacts.readonly` and `presentations.readonly` for these connectors. Each user must grant access. Run the setup script only for the intended environment. An empty Neon database has no connector records.
 
+### Self-hosted Corsair developer readers
+
+The Corsair SDK runs inside Hedwigs with the app's [Postgres pool](https://docs.corsair.dev/concepts/database). You supply the provider apps. The [setup script](../scripts/corsair-setup.ts) stores encrypted client credentials locally. No separate Corsair service, Hub account, hosted OAuth credentials, Google client or model key is needed for this setup command. The rest of Hedwigs retains its own requirements.
+
+Use an isolated development database with the existing Corsair tables, its `DATABASE_URL` and its matching `CORSAIR_KEK`. Register the exact callback under `{APP_URL}/api/integrations/`. For each enabled row set the prefix followed by `_CLIENT_ID` and `_CLIENT_SECRET` in the setup environment. Leave the other rows empty.
+
+| Prefix | Callback suffix | Provider registration |
+| --- | --- | --- |
+| `GITHUB_READER` | `github/callback` | Dedicated [GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) with repository Metadata read only. Install on the intended repositories. Disable webhooks if unused. The app's permissions determine the grant even when OAuth scope is empty. |
+| `VERCEL_READER` | `vercel/callback` | [External integration flow](https://vercel.com/docs/integrations/create-integration/submit-integration) with Deployments read only. Set `VERCEL_READER_SLUG` to its integration slug at setup and runtime. Use the integration's redirect URL, not a Sign in with Vercel client. |
+| `RAILWAY_READER` | `railway/callback` | [Confidential web app](https://docs.railway.com/integrations/oauth/login-and-tokens) with `openid project:viewer offline_access`. Allow the user to choose projects at consent. |
+
+Run `npm run corsair:setup -- --developers` with Bun on PATH. It requires at least one complete registration and validates all supplied developer pairs before opening the database. It skips other integrations, user connections and backfill. Keep setup secrets server-side. Restart the app with the same database and KEK, then use **Connectors** on the web to authorize each personal account. The [sample questions](grok-bot-capabilities.md#developer-connections) work in personal web and Expo chat. Revoke access at the provider when finished.
+
 ### Personal Microsoft readers
 
 Register a separate Microsoft Entra **Web** application for each reader you enable. Keep the existing Outlook mail client separate. Match the redirect URI exactly and use delegated permissions only. The [authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) also requests [offline_access](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc) to refresh a connection. Corsair stores the grant per tenant and plugin. The Microsoft resource server enforces the grant on each read.

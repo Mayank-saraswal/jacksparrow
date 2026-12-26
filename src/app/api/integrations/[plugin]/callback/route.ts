@@ -1,4 +1,5 @@
 import { processOAuthCallback, decodeOAuthState } from "corsair/oauth";
+import { connectDeveloper, isDeveloper } from "@/server/plugins/developer-auth";
 import { initializeAccountDEK } from "corsair/core";
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
@@ -50,10 +51,11 @@ export async function GET(
     response.cookies.delete("oauth_state");
     response.cookies.delete("oauth_tenant");
     response.cookies.delete("oauth_zendesk_subdomain");
+    response.cookies.delete("oauth_developer");
     return response;
   };
 
-  if (oauthError) return redirectWith("error", oauthError);
+  if (oauthError) return redirectWith("error", isDeveloper(plugin) ? "access_denied" : oauthError);
   if (!code || !state) return redirectWith("error", "missing_code_or_state");
   if (!storedState || storedState !== state) {
     return redirectWith("error", "invalid_state");
@@ -82,6 +84,16 @@ export async function GET(
   const redirectUri = `${env.APP_URL}/api/integrations/${plugin}/callback`;
 
   try {
+    if (isDeveloper(plugin)) {
+      const connected = await connectDeveloper(
+        plugin, storedTenant, redirectUri, state, code,
+        request.cookies.get("oauth_developer")?.value, searchParams,
+      );
+      return connected
+        ? redirectWith("connected", plugin)
+        : redirectWith("error", "invalid_grant");
+    }
+
     // ── Zendesk: manual token exchange (subdomain-scoped) ────────────────
     if (plugin === "zendesk") {
       const subdomain = request.cookies.get("oauth_zendesk_subdomain")?.value;

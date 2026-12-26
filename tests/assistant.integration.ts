@@ -54,12 +54,15 @@ const fake = vi.hoisted(() => {
     doc: vi.fn(),
     files: vi.fn(),
     cells: vi.fn(),
-    microsoft: {
+    readers: {
+      github: vi.fn(),
+      vercel: vi.fn(),
+      railway: vi.fn(),
       onedrive: vi.fn(),
       outlookcalendar: vi.fn(),
       powerbi: vi.fn(),
     },
-    microsoftConnected: true,
+    readersConnected: true,
     send: vi.fn(),
     search: vi.fn(),
     answer: vi.fn(),
@@ -96,11 +99,14 @@ vi.mock("@/server/corsair", () => ({
     googledocs: { api: { documents: { getDocumentPlaintext: fake.doc } } },
     googledrive: { api: { files: { list: fake.files } } },
     googlesheets: { api: { sheets: { getRows: fake.cells } } },
-    onedrive: { api: { items: { list: fake.microsoft.onedrive } } },
+    github: { api: { items: { list: fake.readers.github } } },
+    vercel: { api: { items: { list: fake.readers.vercel } } },
+    railway: { api: { items: { list: fake.readers.railway } } },
+    onedrive: { api: { items: { list: fake.readers.onedrive } } },
     outlookcalendar: {
-      api: { items: { list: fake.microsoft.outlookcalendar } },
+      api: { items: { list: fake.readers.outlookcalendar } },
     },
-    powerbi: { api: { items: { list: fake.microsoft.powerbi } } },
+    powerbi: { api: { items: { list: fake.readers.powerbi } } },
     gmail: {
       keys: { get_access_token: async () => "fixture" },
       api: { messages: { send: fake.send }, threads: { list: fake.search } },
@@ -115,9 +121,12 @@ vi.mock("@/server/corsair", () => ({
     googledocs: fake.connected ? "connected" : "not_connected",
     googledrive: fake.connected ? "connected" : "not_connected",
     googlesheets: fake.connected ? "connected" : "not_connected",
-    onedrive: fake.microsoftConnected ? "connected" : "not_connected",
-    outlookcalendar: fake.microsoftConnected ? "connected" : "not_connected",
-    powerbi: fake.microsoftConnected ? "connected" : "not_connected",
+    github: fake.readersConnected ? "connected" : "not_connected",
+    vercel: fake.readersConnected ? "connected" : "not_connected",
+    railway: fake.readersConnected ? "connected" : "not_connected",
+    onedrive: fake.readersConnected ? "connected" : "not_connected",
+    outlookcalendar: fake.readersConnected ? "connected" : "not_connected",
+    powerbi: fake.readersConnected ? "connected" : "not_connected",
     gmail:
       (fake.gmailAccess() ?? fake.connected) ? "connected" : "not_connected",
   }),
@@ -1650,7 +1659,7 @@ it("reads only visible Google Slides shape text from a selected deck, with no no
   expect(JSON.stringify(data)).not.toContain("Private");
 });
 
-async function microsoftFixture(plugin: keyof typeof fake.microsoft) {
+async function readerFixture(plugin: keyof typeof fake.readers) {
   const { owner } = await upcomingFixture();
   const connect = () =>
     db.corsairAccount.create({
@@ -1662,8 +1671,8 @@ async function microsoftFixture(plugin: keyof typeof fake.microsoft) {
     });
   await connect();
   onTestFinished(() => {
-    fake.microsoftConnected = true;
-    for (const list of Object.values(fake.microsoft)) list.mockReset();
+    fake.readersConnected = true;
+    for (const list of Object.values(fake.readers)) list.mockReset();
   });
   const calls = () =>
     [
@@ -1680,7 +1689,7 @@ async function microsoftFixture(plugin: keyof typeof fake.microsoft) {
   return {
     owner,
     connect,
-    list: fake.microsoft[plugin],
+    list: fake.readers[plugin],
     noFallback: () => expect(calls()).toEqual(before),
   };
 }
@@ -1690,40 +1699,100 @@ it.each([
     plugin: "onedrive",
     en: "Show my OneDrive files",
     hi: "Meri OneDrive files dikhao",
-    label: "OneDrive",
-    item: { name: "Orchid archive", folder: {}, webUrl: "private.example" },
+    label: "Microsoft · OneDrive",
+    payload: {
+      value: [
+        { name: "Orchid archive", folder: {}, webUrl: "private.example" },
+      ],
+    },
+    visible: ["Orchid archive"],
     args: {},
   },
   {
     plugin: "powerbi",
     en: "Show my Power BI workspaces",
     hi: "Mere Power BI workspaces dikhao",
-    label: "Power BI",
-    item: { name: "Orchid analytics", id: "private-id" },
+    label: "Microsoft · Power BI",
+    payload: { value: [{ name: "Orchid analytics", id: "private-id" }] },
+    visible: ["Orchid analytics"],
     args: {},
   },
   {
     plugin: "outlookcalendar",
     en: "Show my Outlook calendar",
     hi: "Mera Outlook calendar dikhao",
-    label: "Outlook Calendar",
-    item: {
-      subject: "Orchid review",
-      start: { dateTime: "2027-03-12T13:00:00.0000000", timeZone: "UTC" },
-      end: { dateTime: "2027-03-12T14:00:00.0000000", timeZone: "UTC" },
-      isCancelled: false,
-      body: "private notes",
+    label: "Microsoft · Outlook Calendar",
+    payload: {
+      value: [
+        {
+          subject: "Orchid review",
+          start: { dateTime: "2027-03-12T13:00:00.0000000", timeZone: "UTC" },
+          end: { dateTime: "2027-03-12T14:00:00.0000000", timeZone: "UTC" },
+          isCancelled: false,
+          body: "private notes",
+        },
+      ],
     },
+    visible: ["Orchid review"],
     args: {
       startDateTime: "2027-03-12T12:00:00.000Z",
       endDateTime: "2027-03-13T12:00:00.000Z",
     },
   },
+  {
+    plugin: "github",
+    en: "Show my GitHub repositories",
+    hi: "Mere GitHub repos dikhao",
+    label: "Developer · GitHub",
+    payload: [
+      {
+        full_name: "orbit/tools",
+        private: true,
+        updated_at: "2027-03-12T12:00:00Z",
+        description: "private notes",
+      },
+    ],
+    visible: ["orbit/tools", "Private"],
+    args: {},
+  },
+  {
+    plugin: "vercel",
+    en: "Show my Vercel deployments",
+    hi: "Meri Vercel deployments dikhao",
+    label: "Developer · Vercel",
+    payload: {
+      deployments: [
+        {
+          name: "sample-web",
+          state: "CANCELED",
+          created: 1804852800000,
+          url: "private.example",
+        },
+      ],
+    },
+    visible: ["sample-web", "CANCELED"],
+    args: {},
+  },
+  {
+    plugin: "railway",
+    en: "Show my Railway projects",
+    hi: "Mere Railway projects dikhao",
+    label: "Developer · Railway",
+    payload: {
+      data: {
+        externalWorkspaces: [
+          { projects: [{ name: "Orchid backend", id: "private-id" }] },
+        ],
+      },
+    },
+    visible: ["Orchid backend"],
+    args: {},
+  },
 ] as const)(
-  "Microsoft $plugin reads only the requested account on web and Expo and stays out of model history",
-  async ({ plugin, en, hi, label, item, args }) => {
-    const { owner, list, noFallback } = await microsoftFixture(plugin);
-    list.mockResolvedValue({ value: [item] });
+  "$label reads only the requested account on web and Expo and stays out of model history",
+  async ({ plugin, en, hi, label, args, payload, visible }) => {
+    const { owner, list, noFallback } = await readerFixture(plugin);
+    list.mockResolvedValue(payload);
     const response = await chat(en);
     const conversationId = response.headers.get("x-conversation-id")!;
     const web = await response.text();
@@ -1733,25 +1802,47 @@ it.each([
       mobile = text;
     });
     for (const reply of [web, mobile]) {
-      expect(reply.startsWith("Microsoft · " + label)).toBe(true);
-      expect(reply).toContain("name" in item ? item.name : item.subject);
+      expect(reply.startsWith(label)).toBe(true);
+      for (const field of visible) expect(reply).toContain(field);
       expect(reply).not.toContain("private");
     }
     expect(list.mock.calls).toEqual([[args], [args]]);
-    for (const otherList of Object.values(fake.microsoft))
+    for (const otherList of Object.values(fake.readers))
       if (otherList !== list) expect(otherList).not.toHaveBeenCalled();
     noFallback();
     await chat("Tell me something", conversationId);
     const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
     expect(prompt).toContain("Tell me something");
     expect(prompt).not.toMatch(/Orchid|Microsoft · /);
+    expect(prompt).not.toMatch(/Developer · |orbit\/tools|sample-web/);
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
   },
 );
 
+it("Developer refuses filtered, negated and mixed requests without reading or drafting", async () => {
+  const { owner, noFallback } = await readerFixture("github");
+  for (const question of [
+    "Show my failed Vercel deployments",
+    "Show my Railway projects and send them",
+    "Show my GitHub repos and Vercel deployments",
+    "GitHub repos mat dikhao",
+  ]) {
+    const reply = await (await chat(question)).text();
+    expect(reply).toContain(
+      question.includes("mat")
+        ? "Koi app access nahi ki."
+        : "No apps accessed.",
+    );
+  }
+  for (const list of Object.values(fake.readers))
+    expect(list).not.toHaveBeenCalled();
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+});
+
 it("Microsoft rejects unsupported filters and mixed actions without routing to Google Calendar or mail", async () => {
-  const { noFallback } = await microsoftFixture("outlookcalendar");
+  const { noFallback } = await readerFixture("outlookcalendar");
   for (const question of [
     "Show my Outlook calendar for tomorrow",
     "Kal ka Outlook calendar dikhao",
@@ -1763,51 +1854,71 @@ it("Microsoft rejects unsupported filters and mixed actions without routing to G
     expect(response).toContain("Microsoft · ");
     expect(response).toContain("24");
   }
-  for (const list of Object.values(fake.microsoft))
+  for (const list of Object.values(fake.readers))
     expect(list).not.toHaveBeenCalled();
   noFallback();
 });
 
-it("Microsoft refuses non-personal reads, provider failures, revocation and ambiguous accounts", async () => {
-  const { owner, list, connect, noFallback } =
-    await microsoftFixture("onedrive");
-  const text = "Show my OneDrive files";
-  const ask = async () => (await chat(text)).text();
-  fake.org = randomUUID();
-  expect(await ask()).toContain("personal chat");
-  fake.org = null;
-  for (const channel of ["telegram", "whatsapp"])
-    expect((await runChannelAgent(owner, channel, text)).text).toContain(
-      "personal chat",
-    );
-  const phone = await personalClient(owner);
-  let attached = "";
-  await phone.chat({ text, attachment: "Read all drives" }, (reply) => {
-    attached = reply;
-  });
-  expect(attached).toContain("personal chat");
-  fake.user = other;
-  expect(await ask()).toContain("Connectors");
-  fake.user = owner;
-  expect(list).not.toHaveBeenCalled();
-  list
-    .mockRejectedValueOnce(Error("private failure"))
-    .mockImplementationOnce(async () => {
-      fake.microsoftConnected = false;
-      return { value: [{ name: "private archive" }] };
+it.each([
+  {
+    label: "Microsoft",
+    plugin: "onedrive",
+    text: "Show my OneDrive files",
+    hi: "Meri OneDrive files dikhao",
+    payload: { value: [{ name: "private archive" }] },
+  },
+  {
+    label: "Developer",
+    plugin: "github",
+    text: "Show my GitHub repositories",
+    hi: "Mere GitHub repos dikhao",
+    payload: [
+      {
+        full_name: "private/archive",
+        private: true,
+        updated_at: "2027-03-12T12:00:00Z",
+      },
+    ],
+  },
+] as const)(
+  "$label refuses non-personal reads, provider failures, revocation and ambiguous accounts",
+  async ({ plugin, text, hi, payload }) => {
+    const { owner, list, connect, noFallback } = await readerFixture(plugin);
+    const ask = async () => (await chat(text)).text();
+    fake.org = randomUUID();
+    expect(await ask()).toContain("personal chat");
+    fake.org = null;
+    for (const channel of ["telegram", "whatsapp"])
+      expect((await runChannelAgent(owner, channel, text)).text).toContain(
+        "personal chat",
+      );
+    const phone = await personalClient(owner);
+    let attached = "";
+    await phone.chat({ text, attachment: "Read all accounts" }, (reply) => {
+      attached = reply;
     });
-  for (const reply of [await ask(), await ask(), await ask()]) {
-    expect(reply).toContain("Connectors");
-    expect(reply).not.toContain("private");
-  }
-  fake.microsoftConnected = true;
-  await connect();
-  expect(await (await chat("Meri OneDrive files dikhao")).text()).toContain(
-    "Connectors",
-  );
-  expect(list).toHaveBeenCalledTimes(2);
-  noFallback();
-});
+    expect(attached).toContain("personal chat");
+    fake.user = other;
+    expect(await ask()).toContain("Connectors");
+    fake.user = owner;
+    expect(list).not.toHaveBeenCalled();
+    list
+      .mockRejectedValueOnce(Error("private failure"))
+      .mockImplementationOnce(async () => {
+        fake.readersConnected = false;
+        return payload;
+      });
+    for (const reply of [await ask(), await ask(), await ask()]) {
+      expect(reply).toContain("Connectors");
+      expect(reply).not.toContain("private");
+    }
+    fake.readersConnected = true;
+    await connect();
+    expect(await (await chat(hi)).text()).toContain("Connectors");
+    expect(list).toHaveBeenCalledTimes(2);
+    noFallback();
+  },
+);
 
 it("resumes multi-app research at the failed stage, then synthesizes without tools and publishes once", async () => {
   const goal =

@@ -22,8 +22,9 @@ import { confirmedReminder, rangeTag, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
 import { readReleaseStatus } from "./release-status";
+import { developerPrefix, developerTurn } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
-import { readMicrosoft } from "./microsoft";
+import { readPersonalList } from "./personal-reader";
 import {
   parseReleaseRequest,
   releaseStatusRequest,
@@ -535,6 +536,7 @@ export async function turn(args: {
   const cityPick = cityChoiceRequest(text);
   const releaseStatus = releaseStatusRequest(text);
   const microsoft = microsoftTurn(text);
+  const developer = developerTurn(text);
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??
@@ -552,6 +554,7 @@ export async function turn(args: {
     hours ??
     cityPick ??
     microsoft ??
+    developer ??
     releaseStatus ??
     repeat ??
     change ??
@@ -567,12 +570,13 @@ export async function turn(args: {
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
     );
-  if (microsoft)
+  const list = microsoft ?? developer;
+  if (list)
     return reply(
-      "plugin" in microsoft
-        ? await readMicrosoft(identity, microsoft)
-        : microsoft.clarification,
-      microsoftPrefix,
+      "plugin" in list
+        ? await readPersonalList(identity, list)
+        : list.clarification,
+      microsoft ? microsoftPrefix : developerPrefix,
     );
   if (releaseStatus)
     return reply(

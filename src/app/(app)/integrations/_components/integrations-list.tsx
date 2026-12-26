@@ -87,6 +87,24 @@ const PLUGIN_META: Record<
     logo: "/logo/powerbi-reader.svg",
     example: "Show my Power BI workspaces",
   },
+  github: {
+    name: "GitHub",
+    description: "See repositories you own and when they changed. Read-only.",
+    logo: "/logo/github-reader.svg",
+    example: "Show my GitHub repositories",
+  },
+  vercel: {
+    name: "Vercel",
+    description: "Check the status of recent deployments. Read-only.",
+    logo: "/logo/vercel-reader.svg",
+    example: "Show my Vercel deployments",
+  },
+  railway: {
+    name: "Railway",
+    description: "List the projects you choose to share. Read-only.",
+    logo: "/logo/railway-reader.svg",
+    example: "Show my Railway projects",
+  },
   outlook: {
     name: "Outlook",
     description: "Read, send, and organize email from your Microsoft account.",

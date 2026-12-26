@@ -38,6 +38,9 @@ export const registry = {
   findDriveFiles: policy("googledrive"),
   readGoogleDoc: policy("googledocs"),
   readSheetCells: policy("googlesheets"),
+  githubRepositories: policy("github"),
+  vercelDeployments: policy("vercel"),
+  railwayProjects: policy("railway"),
   oneDriveRoot: policy("onedrive"),
   outlookAgenda: policy("outlookcalendar"),
   powerBIWorkspaces: policy("powerbi"),
@@ -147,6 +150,9 @@ export function gateTools(
               plugin === "onedrive" ||
               plugin === "outlookcalendar" ||
               plugin === "powerbi" ||
+              plugin === "github" ||
+              plugin === "vercel" ||
+              plugin === "railway" ||
               name === "gmailBrief" ||
               name === "gmailReceipt"
             )

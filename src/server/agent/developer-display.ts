@@ -1,0 +1,120 @@
+import { z } from "zod";
+import type { DeveloperRequest } from "@/lib/developer-request";
+import { label } from "./reader-label";
+
+const name = z.string().trim().min(1).max(1024);
+const repositories = z
+  .array(
+    z.object({
+      full_name: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/i)
+        .refine((value) => !/www\./i.test(value)),
+      private: z.boolean(),
+      updated_at: z.iso.datetime({ offset: true }),
+    }),
+  )
+  .max(6);
+const vercel = z.object({
+  error: z.never().optional(),
+  deployments: z
+    .array(
+      z.object({
+        name,
+        state: z.enum([
+          "BUILDING",
+          "READY",
+          "ERROR",
+          "INITIALIZING",
+          "QUEUED",
+          "CANCELED",
+          "BLOCKED",
+        ]),
+        // Milliseconds, not Unix seconds. Vercel launched after 2001.
+        created: z.int().min(1_000_000_000_000).max(253_402_300_799_999),
+      }),
+    )
+    .max(6),
+  pagination: z.object({ next: z.number().nullish() }).optional(),
+});
+const railway = z.object({
+  // A GraphQL response can include successful partial data alongside errors.
+  errors: z.never().optional(),
+  data: z.object({
+    externalWorkspaces: z.array(
+      z.object({
+        projects: z.array(z.object({ name })),
+      }),
+    ),
+  }),
+});
+
+export function developerDisplay(
+  { plugin, hinglish: hi }: DeveloperRequest,
+  raw: unknown,
+  timeZone?: string | null,
+): string {
+  const zone = timeZone ?? "UTC";
+  const stamp = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "shortOffset",
+  });
+  let heading: string;
+  let rows: string[];
+  let more = false;
+  if (plugin === "github") {
+    heading = hi
+      ? "GitHub · Aapke repos · Aakhri update"
+      : "GitHub · Repositories you own · Last updated";
+    // Allow only validated owner/repo slugs. Inline code preserves underscores.
+    rows = repositories
+      .parse(raw)
+      .map(
+        (repo) =>
+          "`" +
+          repo.full_name +
+          "` · " +
+          (repo.private ? "Private" : "Public") +
+          " · " +
+          stamp.format(Date.parse(repo.updated_at)),
+      );
+  } else if (plugin === "vercel") {
+    heading = hi
+      ? "Vercel · Deployments · Kab banaye gaye"
+      : "Vercel · Deployments · Created";
+    const page = vercel.parse(raw);
+    more = page.pagination?.next != null;
+    rows = page.deployments.map(
+      (deployment) =>
+        label(deployment.name, hi) +
+        " · " +
+        deployment.state +
+        " · " +
+        stamp.format(deployment.created),
+    );
+  } else {
+    heading = hi
+      ? "Railway · Workspaces ke projects"
+      : "Railway · Projects across workspaces";
+    const projects = railway
+      .parse(raw)
+      .data.externalWorkspaces.flatMap((w) => w.projects);
+    more = projects.length > 5;
+    rows = projects.slice(0, 5).map((project) => label(project.name, hi));
+  }
+  const lines = [heading, ...rows.slice(0, 5).map((row) => "• " + row)];
+  if (more || rows.length > 5)
+    lines.push(
+      hi
+        ? "Adhuri list · aur entries ho sakti hain."
+        : "Partial list · more entries may be available.",
+    );
+  else if (!rows.length)
+    lines.push(hi ? "Koi entry nahi mili." : "No entries found.");
+  return lines.join("\n\n");
+}

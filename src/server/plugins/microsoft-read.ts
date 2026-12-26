@@ -1,5 +1,6 @@
 import { getOAuthAccessToken, type KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
+import { readPage } from "./reader-page";
 
 export const microsoftScopes = {
   onedrive: "Files.Read",
@@ -17,37 +18,6 @@ const calendarWindow = z
     const duration = Date.parse(endDateTime) - Date.parse(startDateTime);
     return duration > 0 && duration <= 86_400_000;
   });
-
-// Count the decoded body too. A compressed or chunked response may have no
-// useful Content-Length. Never follow a provider's continuation link.
-async function page(response: Response): Promise<unknown> {
-  const limit = 128 * 1024;
-  const reader = response.body?.getReader();
-  if (!reader) throw Error("Missing Microsoft response");
-  try {
-    if (
-      response.status !== 200 ||
-      Number(response.headers.get("content-length")) > limit
-    )
-      throw Error("Unexpected Microsoft response");
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    let text = "";
-    let bytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > limit) throw Error("Microsoft response too large");
-      text += decoder.decode(value, { stream: true });
-    }
-    const data: unknown = JSON.parse(text + decoder.decode());
-    if (!data || typeof data !== "object" || Array.isArray(data))
-      throw Error("Invalid Microsoft response");
-    return data;
-  } finally {
-    void reader.cancel().catch(() => undefined);
-  }
-}
 
 type OAuth = { authType: "oauth_2" };
 
@@ -119,7 +89,9 @@ function reader<Id extends keyof typeof microsoftScopes, Input>(
               cache: "no-store",
               signal: AbortSignal.timeout(6000),
             });
-            return await page(response);
+            const data = await readPage(response);
+            if (Array.isArray(data)) throw Error("Invalid Microsoft response");
+            return data;
           } catch {
             throw Error("Could not verify Microsoft results");
           }

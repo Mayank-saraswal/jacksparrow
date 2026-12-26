@@ -7,6 +7,9 @@
  *
  *   bun run corsair:setup
  *
+ * To configure only supplied GitHub, Vercel or Railway readers:
+ *   bun run scripts/corsair-setup.ts --developers
+ *
  * This replaces the `corsair setup --plugin=... client_id=... client_secret=...`
  * CLI command (the `corsair` npm package does not ship a CLI binary).
  */
@@ -14,9 +17,10 @@ import "dotenv/config";
 
 import { Pool } from "pg";
 import { createCorsair } from "corsair";
-import { setupCorsair } from "corsair/setup";
+import { setupCorsair, type SetupCredentials } from "corsair/setup";
 import { googleReaders } from "../src/server/plugins/google-read";
 import { microsoftReaders } from "../src/server/plugins/microsoft-read";
+import { developerSetup } from "./developer-setup";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
 import { hubspot } from "@corsair-dev/hubspot";
@@ -35,10 +39,8 @@ import { asana } from "@corsair-dev/asana";
 import { outlook } from "@corsair-dev/outlook";
 import { slack } from "@corsair-dev/slack";
 
-async function main() {
+function fullSetup() {
   const {
-    DATABASE_URL,
-    CORSAIR_KEK,
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     GMAIL_PUBSUB_TOPIC,
@@ -49,62 +51,55 @@ async function main() {
     SLACK_SIGNING_SECRET,
   } = process.env;
 
-  if (!DATABASE_URL || !CORSAIR_KEK) {
-    throw new Error("DATABASE_URL and CORSAIR_KEK must be set in .env");
-  }
   if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
     throw new Error(
       "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env before running setup.",
     );
   }
 
-  const pool = new Pool({ connectionString: DATABASE_URL });
+  const developers = developerSetup(process.env, false);
+  const plugins = [
+    gmail(),
+    googlecalendar(),
+    ...googleReaders(),
+    ...microsoftReaders(),
+    ...developers.plugins,
+    outlook(),
+    slack({
+      authType: "oauth_2",
+      signingSecret: SLACK_SIGNING_SECRET,
+    }),
+    hubspot({ authType: "oauth_2" }),
+    notion({ authType: "oauth_2" }),
+    linear({ authType: "oauth_2" }),
+    jira({ authType: "oauth_2" }),
+    zoom(),
+    teams(),
+    cal(),
+    calendly(),
+    fireflies(),
+    zendesk({ authType: "oauth_2" }),
+    intercom(),
+    todoist(),
+    asana(),
+  ];
 
-  const corsair = createCorsair({
-    plugins: [
-      gmail(),
-      googlecalendar(),
-      ...googleReaders(),
-      ...microsoftReaders(),
-      outlook(),
-      slack({
-        authType: "oauth_2",
-        signingSecret: SLACK_SIGNING_SECRET,
-      }),
-      hubspot({ authType: "oauth_2" }),
-      notion({ authType: "oauth_2" }),
-      linear({ authType: "oauth_2" }),
-      jira({ authType: "oauth_2" }),
-      zoom(),
-      teams(),
-      cal(),
-      calendly(),
-      fireflies(),
-      zendesk({ authType: "oauth_2" }),
-      intercom(),
-      todoist(),
-      asana(),
-    ],
-    database: pool,
-    kek: CORSAIR_KEK,
-    multiTenancy: true,
-  });
-
-  const credentials: Record<string, any> = {
+  const google = {
+    client_id: GOOGLE_CLIENT_ID,
+    client_secret: GOOGLE_CLIENT_SECRET,
+  };
+  const credentials: SetupCredentials = {
+    ...developers.credentials,
     gmail: {
-      client_id: GOOGLE_CLIENT_ID,
-      client_secret: GOOGLE_CLIENT_SECRET,
+      ...google,
       // Pub/Sub topic for Gmail push notifications (optional).
       ...(GMAIL_PUBSUB_TOPIC ? { topic_id: GMAIL_PUBSUB_TOPIC } : {}),
     },
-    googlecalendar: {
-      client_id: GOOGLE_CLIENT_ID,
-      client_secret: GOOGLE_CLIENT_SECRET,
-    },
+    googlecalendar: google,
   };
 
   for (const reader of googleReaders()) {
-    credentials[reader.id] = credentials.googlecalendar;
+    credentials[reader.id] = google;
   }
 
   if (MICROSOFT_CLIENT_ID && MICROSOFT_CLIENT_SECRET) {
@@ -131,7 +126,11 @@ async function main() {
     ["linear", process.env.LINEAR_CLIENT_ID, process.env.LINEAR_CLIENT_SECRET],
     ["jira", process.env.JIRA_CLIENT_ID, process.env.JIRA_CLIENT_SECRET],
     ["zoom", process.env.ZOOM_CLIENT_ID, process.env.ZOOM_CLIENT_SECRET],
-    ["teams", process.env.TEAMS_CLIENT_ID || process.env.MICROSOFT_CLIENT_ID, process.env.TEAMS_CLIENT_SECRET || process.env.MICROSOFT_CLIENT_SECRET],
+    [
+      "teams",
+      process.env.TEAMS_CLIENT_ID?.length ? process.env.TEAMS_CLIENT_ID : MICROSOFT_CLIENT_ID,
+      process.env.TEAMS_CLIENT_SECRET?.length ? process.env.TEAMS_CLIENT_SECRET : MICROSOFT_CLIENT_SECRET,
+    ],
     ["cal", process.env.CAL_CLIENT_ID, process.env.CAL_CLIENT_SECRET],
     ["calendly", process.env.CALENDLY_CLIENT_ID, process.env.CALENDLY_CLIENT_SECRET],
     ["fireflies", process.env.FIREFLIES_CLIENT_ID, process.env.FIREFLIES_CLIENT_SECRET],
@@ -146,16 +145,39 @@ async function main() {
     }
   }
 
-  await setupCorsair(corsair, {
-    // Integration-level credentials are shared across all tenants.
-    credentials,
-  });
+  return { plugins, credentials };
+}
 
-  console.log("Corsair setup completed.");
-  if (GMAIL_PUBSUB_TOPIC) {
-    console.log(`Gmail topic_id set to ${GMAIL_PUBSUB_TOPIC}`);
+async function main() {
+  const args = process.argv.slice(2);
+  const developersOnly = args.length === 1 && args[0] === "--developers";
+  if (args.length && !developersOnly) throw Error("Unknown setup options");
+  const { DATABASE_URL, CORSAIR_KEK } = process.env;
+  if (!DATABASE_URL?.trim() || !CORSAIR_KEK?.trim())
+    throw Error("DATABASE_URL and CORSAIR_KEK must be set in .env");
+
+  const { plugins, credentials } = developersOnly
+    ? developerSetup(process.env, true)
+    : fullSetup();
+  const pool = new Pool({ connectionString: DATABASE_URL });
+  try {
+    const corsair = createCorsair({
+      plugins,
+      database: pool,
+      kek: CORSAIR_KEK,
+      multiTenancy: true,
+    });
+    await setupCorsair(corsair, {
+      credentials,
+      backfill: false,
+      silent: developersOnly,
+    });
+    console.log("Corsair setup completed.");
+    if (!developersOnly && process.env.GMAIL_PUBSUB_TOPIC)
+      console.log(`Gmail topic_id set to ${process.env.GMAIL_PUBSUB_TOPIC}`);
+  } finally {
+    await pool.end();
   }
-  await pool.end();
 }
 
 main().catch(() => {

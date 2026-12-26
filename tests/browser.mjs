@@ -420,6 +420,34 @@ try {
       await page.setViewportSize({ width, height });
     }
     console.log(name, "Microsoft read-only connection states passed");
+    await page.goto("http://fixture.test/integrations?developers");
+    await cards.getByText(/Show my GitHub repositories/).waitFor();
+    await cards.getByText("Connect your account to use Vercel.").waitFor();
+    for (const [label, id] of [
+      ["Reconnect GitHub", "github"],
+      ["Connect Vercel", "vercel"],
+    ]) {
+      const link = cards.getByRole("link", { name: label });
+      assert.equal(await link.getAttribute("href"), `/api/integrations/${id}/connect`);
+      await link.focus();
+      assert(await link.evaluate((a) => document.activeElement === a));
+    }
+    const railway = cards.filter({ hasText: "Railway" });
+    await railway.getByText("Setup required").waitFor();
+    assert.equal(await railway.locator("a[href]").count(), 0);
+    assert.equal(await cards.getByText(/Read-only/).count(), 3);
+    assert.equal(await cards.getByText(/Last synced/).count(), 0);
+    await page.waitForFunction(() => {
+      const icons = document.querySelectorAll('[data-slot="card"] img');
+      return icons.length === 3 && [...icons].every((icon) => icon.naturalWidth);
+    });
+    await capture("developers");
+    if (width < 600) {
+      await page.setViewportSize({ width: 320, height });
+      await capture("developers-small");
+      await page.setViewportSize({ width, height });
+    }
+    console.log(name, "Developer read-only connection states passed");
     await page.goto("http://fixture.test/settings");
     const optIn = page.getByRole("checkbox", {
       name: "Alert me when a scheduled email needs review",
