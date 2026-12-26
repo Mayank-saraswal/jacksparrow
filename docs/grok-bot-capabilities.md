@@ -587,7 +587,19 @@ A fresh local PostgreSQL database passed 36 [focused integration cases](../tests
 * A valid retry remained visible alongside expired, exhausted, canceled, duplicate and workspace watches, inconsistent watch keys and missing or unfinished attempts. Pausing the valid watch left no verified entries.
 * Linked channels, workspace sessions, attachments and link-qualified requests never queried the private watch list. A database error produced a separate unavailable message.
 
-**Limits and next evaluation.** The list is a snapshot of current personal watches. It covers explicit English and Hinglish requests. No live provider or physical device was tested. Next test the follow-up “When did the second one last succeed?” in the original personal chat. Bind it to the repository actually shown and recheck ownership and watch identity. If the list has changed or a watch was replaced, ask for the link instead of guessing from the new order.
+#### Last successful check from a retry list
+
+In the same personal chat, follow the list with “When did the second one last succeed?” or “Doosri wali repo last successfully kab check hui thi?” Hedwigs names the repository and gives the last verified check time in the requesting device’s timezone. Positions one through five refer to the visible links, in order. If no successful check is recorded, the answer says so.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot’s chat guide](https://docs.grok.com/grok-bot/chat-and-collaboration) describes replying to a particular message. Hedwigs supports a narrower case here, the immediate follow-up to a retry list. The [lookup](../src/server/agent/release-status.ts) uses [Prisma’s transaction option](https://www.prisma.io/docs/orm/v6/prisma-client/queries/transactions) for [PostgreSQL repeatable read](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-REPEATABLE-READ) so the position and successful attempt come from one snapshot.
+
+**Local verification.** 345 focused unit cases passed, including 98 [release request tests](../src/lib/release-request.test.ts). A fresh local PostgreSQL database passed 39 [focused integration cases](../tests/assistant.integration.ts) with synthetic users and mocked providers. Three new scenarios covered the following behavior.
+
+* After a failed poll on 13 March, the second entry still reported the 12 March success at noon UTC on Expo after reconnect and 7 AM in New York on web. The first entry had no verified success. The follow-ups made no model or GitHub calls and left both watches unchanged. The client history omitted the internal reference and a later model prompt omitted the exchange.
+* Recreating the same repository with the same retry deadline, adding a visible entry or pausing the first watch made the old list unusable. Hedwigs asked for a link each time.
+* Missing positions, a different chat, changed reply text, an intervening attachment or a 15-minute delay prevented selection. Another user received HTTP 404. Workspace, Telegram and WhatsApp requests directed the user to personal chat.
+
+**Limits and next evaluation.** No live provider or physical device was tested. The reference lasts for one follow-up. Next test “When will the second one retry?” and “Doosri wali ka retry kab hoga?” against the same list. Verify that passing the deadline shows a pending result, while a worker reschedule requires a fresh list.
 
 ## Morning briefs and local deadlines
 

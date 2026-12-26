@@ -24,10 +24,35 @@ function singleCommand(command: string, repository?: string) {
     : command.replace(/^(?:aur|ya|or|and) | (?:aur|ya|or|and)$/gi, "");
 }
 
+const retryOrdinals = [
+  ["first", "1st", "pehli", "pahli"],
+  ["second", "2nd", "doosri", "dusri"],
+  ["third", "3rd", "teesri", "tisri"],
+  ["fourth", "4th", "chauthi"],
+  ["fifth", "5th", "paanchvi", "panchvi"],
+];
+
 // Timings come from a saved watch. A question cannot authorize a new one.
 export function releaseStatusRequest(text: string) {
   const { command, repository } = parts(text.trim().replace(/\?$/, ""));
   const request = singleCommand(command, repository).replace(/\?$/, "");
+  const en =
+    /^when did (?:the )?(\w+) (?:one|repo|release watch) last succeed$/i.exec(
+      request,
+    );
+  const hi =
+    /^(\w+)(?: wali)?(?: repo)? (?:last successfully kab check hui thi|ka last successful release check kab (?:hua )?tha)$/i.exec(
+      request,
+    );
+  const position = (en ?? hi)?.[1]?.toLowerCase();
+  if (position) {
+    const index = retryOrdinals.findIndex((names) => names.includes(position));
+    if (index >= 0)
+      // A link alongside an ordinal is ambiguous. Never silently strip it.
+      return /https?:\/\//i.test(text)
+        ? { hinglish: !!hi }
+        : { hinglish: !!hi, ordinal: index + 1 };
+  }
   const listEn =
     /^(?:which (?:of my )?(?:github )?release watches are (?:waiting for (?:a )?retry|pending retry|retrying)|(?:show|list)(?: me)? (?:my )?pending (?:github )?release (?:watch )?retries)$/i.test(
       request,

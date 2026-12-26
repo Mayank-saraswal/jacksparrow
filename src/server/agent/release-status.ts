@@ -1,7 +1,11 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import type { Prisma } from "../../../generated/prisma";
+import { watchBriefPrefix } from "@/lib/brief-request";
 import { githubRepository } from "@/lib/goal";
 import type { releaseStatusRequest } from "@/lib/release-request";
 import { db } from "@/server/db";
+import { previousReply } from "./follow-up";
 import type { Identity } from "./goals";
 
 type Schedule = {
@@ -30,15 +34,22 @@ function localTime(at: Date, timeZone: string) {
 }
 
 const retryLimit = 5;
-type Retry = { repository: string; wakeAt: Date; expiresAt: Date };
+type Reader = Pick<Prisma.TransactionClient, "$queryRaw">;
+type Retry = {
+  id: string;
+  version: number;
+  repository: string;
+  wakeAt: Date;
+  expiresAt: Date;
+};
 
-async function pendingRetries(userId: string, timeZone: string, hi: boolean) {
+async function retrySnapshot(client: Reader, userId: string) {
   const now = new Date();
   // Check uniqueness across all current watches before narrowing to retries.
   // A paused or healthy duplicate still makes that repository ambiguous.
-  const rows = await db.$queryRaw<Retry[]>`
+  const rows = await client.$queryRaw<Retry[]>`
     WITH watches AS (
-      SELECT id, state, paused, attempts, budget, "wakeAt", "expiresAt",
+      SELECT id, version, state, paused, attempts, budget, "wakeAt", "expiresAt",
         scope->>'repository' AS repository, scope->>'watchKey' AS key,
         scope->'failures' AS failures,
         scope->>'kind'='release' AND scope->>'source'='GitHub releases'
@@ -49,7 +60,7 @@ async function pendingRetries(userId: string, timeZone: string, hi: boolean) {
       WHERE user_id=${userId} AND workspace IS NULL AND kind='release'
         AND state NOT IN ('failed','canceled','completed') AND "expiresAt" > ${now}
     )
-    SELECT w.repository, w."wakeAt", w."expiresAt"
+    SELECT w.id, w.version, w.repository, w."wakeAt", w."expiresAt"
     FROM watches w
     JOIN assistant_runs r ON r."taskId"=w.id AND r.attempt=w.attempts
     WHERE w.valid AND w.repo_count=1 AND w.key_count=1 AND w.key='release:' || w.repository
@@ -62,24 +73,58 @@ async function pendingRetries(userId: string, timeZone: string, hi: boolean) {
     () => null,
   );
 
-  const unavailable = hi
-    ? "Abhi release retries check nahi ho paayi. Thodi der baad poochho."
-    : "I couldn’t check release retries right now. Try again shortly.";
-  if (!rows) return unavailable;
-  if (!rows.length)
+  if (!rows) return;
+  const at = Date.now();
+  const valid = rows.filter((row) => {
+    const repo = githubRepository.safeParse(row.repository);
+    return repo.success && repo.data === row.repository && +row.expiresAt > at;
+  });
+  return {
+    at,
+    shown: valid.slice(0, retryLimit),
+    more: valid.length > retryLimit || valid.length !== rows.length,
+  };
+}
+
+type Snapshot = NonNullable<Awaited<ReturnType<typeof retrySnapshot>>>;
+
+// Bind the original assistant reply to the ordered watches behind its links.
+// Reaching a deadline alone doesn't change a watch or its saved retry time.
+function retryCursor(
+  requestId: string,
+  content: string,
+  { shown, more, at }: Snapshot,
+) {
+  const refs = shown.map(({ id, version, repository, wakeAt }) => [
+    id,
+    version,
+    repository,
+    wakeAt,
+  ]);
+  const digest = createHash("sha256")
+    .update(JSON.stringify([requestId, content, refs, more, at]))
+    .digest("hex");
+  return "release-retries:v1:" + at + ":" + digest;
+}
+
+async function pendingRetries(
+  { userId, timeZone }: Identity,
+  hi: boolean,
+  incomingId: string,
+) {
+  const snapshot = await retrySnapshot(db, userId);
+  if (!snapshot || (!snapshot.shown.length && snapshot.more))
+    return hi
+      ? "Abhi release retries check nahi ho paayi. Thodi der baad poochho."
+      : "I couldn’t check release retries right now. Try again shortly.";
+  const { at, shown, more } = snapshot;
+  if (!shown.length)
     return hi
       ? "Koi verified GitHub release retry pending nahi hai."
       : "No verified GitHub release retries are pending.";
 
-  const at = Date.now();
   const lines: string[] = [];
-  let partial = false;
-  for (const row of rows) {
-    const repo = githubRepository.safeParse(row.repository);
-    if (!repo.success || repo.data !== row.repository || +row.expiresAt <= at) {
-      partial = true;
-      continue;
-    }
+  for (const row of shown) {
     const when =
       +row.wakeAt <= at
         ? hi
@@ -88,46 +133,101 @@ async function pendingRetries(userId: string, timeZone: string, hi: boolean) {
         : localTime(row.wakeAt, timeZone);
     lines.push(
       "• [" +
-        repo.data +
+        row.repository +
         "](https://github.com/" +
-        repo.data +
+        row.repository +
         "/releases) · " +
         when,
     );
   }
-  if (!lines.length) return unavailable;
   const title = hi
     ? "GitHub releases ki pending retries"
     : "Pending GitHub release retries";
-  const answer = [title + " (" + timeZone + ")", ...lines.slice(0, retryLimit)];
-  if (lines.length > retryLimit || partial)
+  const answer = [title + " (" + timeZone + ")", ...lines];
+  if (more)
     answer.push(
       hi
         ? "Baaki watches Automations mein dekho."
         : "Review the remaining watches in Automations.",
     );
-  return answer.join("\n\n");
+  const text = answer.join("\n\n");
+  return {
+    text,
+    cursor: retryCursor(incomingId, watchBriefPrefix + text, snapshot),
+  };
 }
 
 export async function readReleaseStatus(
-  { userId, timeZone }: Identity,
+  identity: Identity,
   {
     repository,
     hinglish: hi,
     last = false,
     retries,
+    ordinal,
   }: NonNullable<ReturnType<typeof releaseStatusRequest>>,
+  incomingId: string,
 ) {
   if (retries === "clarify")
     return hi
       ? "Saari pending retries ke liye bina link ke poochho."
       : "Ask without a link to see all pending release retries.";
-  if (retries === "list") return pendingRetries(userId, timeZone, hi);
-  if (!repository)
-    return hi
-      ? "Ek public GitHub repo ka link bhejo."
-      : "Send one public GitHub repository link.";
+  if (retries === "list") return pendingRetries(identity, hi, incomingId);
+  if (!ordinal)
+    return repository
+      ? singleStatus(db, identity, repository, hi, last)
+      : hi
+        ? "Ek public GitHub repo ka link bhejo."
+        : "Send one public GitHub repository link.";
 
+  const clarify = hi
+    ? "Pichhli retry list se repo confirm nahi hui. Ek public GitHub repo ka link bhejo aur saath mein poochho “Last successful release check kab hua tha?”"
+    : "I couldn’t match that position to a recent retry list. Send one public GitHub repository link with “When was the last successful release check?”";
+  const { userId, conversationId } = identity;
+  if (!conversationId || identity.workspace) return clarify;
+  // Keep the list and the success evidence in one snapshot if the worker
+  // settles a retry between the two reads.
+  return db
+    .$transaction(
+      async (tx) => {
+        const prior = await previousReply(
+          tx,
+          userId,
+          conversationId,
+          incomingId,
+        );
+        if (!prior?.requestId || prior.expired || !prior.cursor) return clarify;
+        const match = /^release-retries:v1:(\d+):[a-f0-9]{64}$/.exec(
+          prior.cursor,
+        );
+        if (!match) return clarify;
+        const at = Number(match[1]);
+        const age = Date.now() - at;
+        if (age < 0 || age >= 15 * 60_000) return clarify;
+        const current = await retrySnapshot(tx, userId);
+        if (
+          !current ||
+          prior.cursor !==
+            retryCursor(prior.requestId, prior.content, { ...current, at })
+        )
+          return clarify;
+        const selected = current.shown[ordinal - 1];
+        return selected
+          ? singleStatus(tx, identity, selected.repository, hi, true)
+          : clarify;
+      },
+      { isolationLevel: "RepeatableRead" },
+    )
+    .catch(() => clarify);
+}
+
+async function singleStatus(
+  client: Reader,
+  { userId, timeZone }: Identity,
+  repository: string,
+  hi: boolean,
+  last: boolean,
+) {
   const key = "release:" + repository;
   const label = repository + " · ";
   const unavailable = last
@@ -142,7 +242,7 @@ export async function readReleaseStatus(
 
   // One snapshot of the owner's schedule and its matching attempt. Never
   // read release text, task results, or user-entered goals for this reply.
-  const rows = await db.$queryRaw<Schedule[]>`
+  const rows = await client.$queryRaw<Schedule[]>`
     SELECT state, paused, "wakeAt", "expiresAt", attempts, budget,
       scope->'failures' AS failures,
       CASE WHEN ${last} THEN (

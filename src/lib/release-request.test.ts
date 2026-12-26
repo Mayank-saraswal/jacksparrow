@@ -192,3 +192,50 @@ it.each([
 ])("does not list retries for %s", (text) => {
   expect(releaseStatusRequest(text)?.retries).toBeUndefined();
 });
+
+it.each([
+  ["When did the first release watch last succeed?", 1, false],
+  ["When did the second one last succeed?", 2, false],
+  ["When did the 3rd repo last succeed?", 3, false],
+  ["When did the fourth one last succeed?", 4, false],
+  ["When did the 5th one last succeed?", 5, false],
+  ["Pehli wali ka last successful release check kab hua tha?", 1, true],
+  ["Doosri wali repo last successfully kab check hui thi?", 2, true],
+  ["Dusri wali ka last successful release check kab tha?", 2, true],
+  ["Teesri repo last successfully kab check hui thi?", 3, true],
+  ["Chauthi wali ka last successful release check kab hua tha?", 4, true],
+  ["Paanchvi wali repo last successfully kab check hui thi?", 5, true],
+] as const)(
+  "asks for saved success evidence at the displayed position in %s",
+  (text, ordinal, hinglish) => {
+    expect(releaseStatusRequest(text)).toEqual({ ordinal, hinglish });
+    expect(releaseTarget(text)).toBeUndefined();
+    expect(parseReleaseRequest(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "When did the first or second one last succeed?",
+  "When did the second payment last succeed?",
+  "When did the next one last succeed?",
+  "Retry the second one",
+  "When did the second one last succeed? " + link,
+  link + " Doosri wali repo last successfully kab check hui thi?",
+  "Dusri wali release watch activate karo",
+])("does not select a retry by position for %s", (text) => {
+  expect(releaseStatusRequest(text)?.ordinal).toBeUndefined();
+});
+
+it.each([
+  ["When was the last successful release check? ", false],
+  ["Last successful release check kab hua tha? ", true],
+] as const)(
+  "accepts the retry clarification example with a link in %s",
+  (text, hinglish) => {
+    expect(releaseStatusRequest(text + link)).toEqual({
+      repository: "orbit/tools",
+      last: true,
+      hinglish,
+    });
+  },
+);

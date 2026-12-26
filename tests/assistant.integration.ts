@@ -16126,3 +16126,151 @@ it("release retry list refuses linked, workspace, attachment and targeted reads 
   expect(await get(task.id)).toEqual(task);
   expect(provider).toHaveBeenCalledTimes(1);
 });
+
+const secondRetryEn = "When did the second one last succeed?";
+const secondRetryHi = "Doosri wali repo last successfully kab check hui thi?";
+
+async function retryThread() {
+  const response = await chat(releaseRetriesEn);
+  expect(await response.text()).toContain("Pending GitHub release retries");
+  return response.headers.get("x-conversation-id")!;
+}
+
+it("release retry follow-up uses the displayed repo across Expo reconnect and never presents a failed check as success", async () => {
+  const { owner, id, provider, wake, add } = await retryListFixture();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  vi.setSystemTime((await get(id)).wakeAt!);
+  provider.mockResolvedValueOnce(quotaResponse(429, { "Retry-After": "600" }));
+  await wake();
+  const early = await add("early", 60);
+  const waiting = await get(id);
+  const calls = () =>
+    [fake.answer, fake.stream, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const thread = await retryThread();
+  vi.setSystemTime(early.wakeAt!);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: secondRetryHi, conversationId: thread }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain(
+    "orbit/tools · Pichhla successful release check Mar 12, 2027, 12:00 PM GMT",
+  );
+  expect(reply).not.toMatch(
+    /orbit\/early|Mar 13|release-retries:v1|private label/,
+  );
+  const { chatRouter } = await import("@/server/api/routers/chat");
+  const data = await chatRouter
+    .createCaller(ctx(owner))
+    .getConversation({ conversationId: thread });
+  expect(JSON.stringify(data.messages)).not.toMatch(
+    /release-retries:v1|summaryAfterId/,
+  );
+  const otherThread = await phone.chat({ text: releaseRetriesHi }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain("orbit/tools/releases");
+  const answer = await (
+    await chat(secondRetryEn, otherThread, "America/New_York")
+  ).text();
+  expect(answer).toContain(
+    "orbit/tools · Last successful release check was Mar 12, 2027, 7:00 AM GMT-5",
+  );
+  expect(
+    await (
+      await chat("When did the first one last succeed?", await retryThread())
+    ).text(),
+  ).toContain("orbit/early · I can’t verify");
+  expect(await get(id)).toEqual(waiting);
+  expect(await get(early.id)).toEqual(early);
+  expect(provider).toHaveBeenCalledTimes(3);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(
+    /orbit\/tools|Doosri wali|Pichhla successful|release-retries:v1/i,
+  );
+});
+
+it("release retry follow-up refuses a changed list and an identical-looking replacement at the same position", async () => {
+  const { add, account, provider } = await retryListFixture();
+  const first = await add("early", 60);
+  const original = await add("second", 120);
+  const thread = await retryThread();
+  await account.change({
+    id: original.id,
+    version: original.version,
+    action: "cancel",
+  });
+  const replacement = await add("second", 120);
+  expect(replacement.id).not.toBe(original.id);
+  expect(replacement.wakeAt).toEqual(original.wakeAt);
+  const refuse = async (conversationId: string) => {
+    const answer = await (await chat(secondRetryEn, conversationId)).text();
+    expect(answer).toContain("Send one public GitHub repository link");
+    expect(answer).not.toContain("orbit/");
+  };
+  await refuse(thread);
+  const longer = await retryThread();
+  await add("later", 300);
+  await refuse(longer);
+  const reordered = await retryThread();
+  await account.change({
+    id: first.id,
+    version: first.version,
+    action: "pause",
+  });
+  await refuse(reordered);
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it("release retry follow-up requires a recent intact list in the same personal chat", async () => {
+  const { owner, add, provider } = await retryListFixture();
+  await add("early", 60);
+  const short = await retryThread();
+  const ask = async (thread?: string) => {
+    const answer = await (await chat(secondRetryHi, thread)).text();
+    expect(answer).toContain("Ek public GitHub repo ka link bhejo");
+    expect(answer).not.toContain("orbit/");
+  };
+  await ask(short);
+  await add("second", 120);
+  const thread = await retryThread();
+  await ask();
+  fake.user = other;
+  expect((await chat(secondRetryEn, thread)).status).toBe(404);
+  fake.user = owner;
+  fake.org = randomUUID();
+  expect(await (await chat(secondRetryEn)).text()).toContain("personal chat");
+  fake.org = null;
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, secondRetryEn)).text,
+    ).toContain("personal chat");
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: secondRetryHi, attachment: "pick any", conversationId: thread },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("personal chat");
+  await ask(thread);
+  const changed = await retryThread();
+  await db.chatMessage.updateMany({
+    where: { conversationId: changed, role: "assistant" },
+    data: { content: "Different list" },
+  });
+  await ask(changed);
+  const expired = await retryThread();
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  await ask(expired);
+  expect(provider).toHaveBeenCalledTimes(2);
+});

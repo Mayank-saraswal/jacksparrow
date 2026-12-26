@@ -565,7 +565,7 @@ export async function turn(args: {
     );
   if (releaseStatus)
     return reply(
-      await readReleaseStatus(identity, releaseStatus),
+      await readReleaseStatus(identity, releaseStatus, incoming.id),
       watchBriefPrefix,
     );
   if (hours)
