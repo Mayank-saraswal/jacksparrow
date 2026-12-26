@@ -570,7 +570,24 @@ In personal web or Expo chat, ask “Is repo ko last successfully kab check kiya
 * Missing, mismatched, unfinished, future and retry evidence produced no timestamp. The internal reference stayed out of the task list and the previous answer stayed out of model history. Other accounts and linked channels received no history.
 * Cancellation during a successful provider response prevented the superseded worker from updating the reference or sending an alert.
 
-**Limits and next evaluation.** Existing watches need a fresh successful read to establish this evidence. The lookup covers current personal watches and specific phrases. No live provider or physical device was tested. Next test “Which of my release watches are waiting for a retry?” across several repositories. Bound the list, verify each retry independently, exclude paused or expired watches and make no GitHub requests.
+**Limits.** Existing watches need a fresh successful read to establish this evidence. The lookup covers current personal watches and specific phrases. No live provider or physical device was tested.
+
+#### Pending GitHub release retries
+
+Ask “Which of my release watches are waiting for a retry?” or “Meri pending GitHub release retries dikhao” in personal web or Expo chat. Leave out repository links for this list. Hedwigs shows up to five verified retries, earliest first, with links to the relevant releases pages. Times use the current chat timezone. A due check stays marked as pending until the worker runs. Ask again for a fresh list after recovery.
+
+**Research via Firecrawl on 26 December 2026.** GitHub documents [waiting for Retry-After or quota reset](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit). The [lookup](../src/server/agent/release-status.ts) reads saved deadlines without waking workers or probing GitHub. PostgreSQL recommends a [unique order when limiting results](https://www.postgresql.org/docs/current/sql-select.html#SQL-LIMIT), so equal deadlines use repository name and task ID as tie breakers.
+
+**Local verification.** 325 focused unit cases passed, including 78 [release request tests](../src/lib/release-request.test.ts). An additional in-memory PostgreSQL check executed the application’s lookup against 500 synthetic eligible watches. One SQL query returned six rows, the answer displayed the earliest five, and the overflow hint appeared. Production latency remains unmeasured.
+
+A fresh local PostgreSQL database passed 36 [focused integration cases](../tests/assistant.integration.ts), including four new scenarios with synthetic users and mocked providers.
+
+* After a 429, web showed the saved retry in Kolkata and New York time. Expo recovered the due state after reconnect. A subsequent 503 moved the retry time. The next successful read removed only the recovered repository. Listing caused no provider or model calls. A later model prompt omitted the old list.
+* Six equal deadlines produced the same first five entries across reconnect. Pausing the sixth removed the overflow hint.
+* A valid retry remained visible alongside expired, exhausted, canceled, duplicate and workspace watches, inconsistent watch keys and missing or unfinished attempts. Pausing the valid watch left no verified entries.
+* Linked channels, workspace sessions, attachments and link-qualified requests never queried the private watch list. A database error produced a separate unavailable message.
+
+**Limits and next evaluation.** The list is a snapshot of current personal watches. It covers explicit English and Hinglish requests. No live provider or physical device was tested. Next test the follow-up “When did the second one last succeed?” in the original personal chat. Bind it to the repository actually shown and recheck ownership and watch identity. If the list has changed or a watch was replaced, ask for the link instead of guessing from the new order.
 
 ## Morning briefs and local deadlines
 

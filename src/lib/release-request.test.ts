@@ -149,3 +149,46 @@ it.each([
 ])("does not use saved success time for %s", (request) => {
   expect(releaseStatusRequest(request + link)).toBeUndefined();
 });
+
+it.each([
+  ["Which of my release watches are waiting for a retry?", false],
+  ["Which GitHub release watches are retrying?", false],
+  ["Show me my pending release watch retries", false],
+  ["List pending GitHub release retries.", false],
+  ["Meri kaun si GitHub release watches retry ka wait kar rahi hain?", true],
+  ["Kon kon si release watches retry pe hai?", true],
+  ["Pending release retries dikhao", true],
+  ["Meri pending GitHub release retries batao", true],
+] as const)("reads only pending release retries in %s", (text, hinglish) => {
+  expect(releaseStatusRequest(text)).toEqual({ hinglish, retries: "list" });
+  expect(parseReleaseRequest(text)).toBeUndefined();
+  expect(releaseTarget(text)).toBeUndefined();
+});
+
+it.each([
+  link,
+  link + "/issues",
+  link + " aur " + link,
+  "https://example.test/",
+])(
+  "does not widen a targeted retry question to all watches for %s",
+  (target) => {
+    const text = "Pending GitHub release retries dikhao " + target;
+    expect(releaseStatusRequest(text)).toEqual({
+      hinglish: true,
+      retries: "clarify",
+    });
+    expect(releaseTarget(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "Retry my release watches now",
+  "Don't show pending release retries",
+  "Show pending release retries and activate them",
+  "Show job retries",
+  "Release watch retry karo",
+  "Show my release watch status for " + link,
+])("does not list retries for %s", (text) => {
+  expect(releaseStatusRequest(text)?.retries).toBeUndefined();
+});

@@ -28,6 +28,21 @@ function singleCommand(command: string, repository?: string) {
 export function releaseStatusRequest(text: string) {
   const { command, repository } = parts(text.trim().replace(/\?$/, ""));
   const request = singleCommand(command, repository).replace(/\?$/, "");
+  const listEn =
+    /^(?:which (?:of my )?(?:github )?release watches are (?:waiting for (?:a )?retry|pending retry|retrying)|(?:show|list)(?: me)? (?:my )?pending (?:github )?release (?:watch )?retries)$/i.test(
+      request,
+    );
+  const listHi =
+    /^(?:(?:meri )?(?:kaun|kon)(?: (?:kaun|kon))? si (?:github )?release watches retry (?:ka (?:wait|intezaar) kar rahi|pe|par) (?:hai|hain)|(?:meri )?pending (?:github )?release (?:watch )?retries (?:dikhao|batao))$/i.test(
+      request,
+    );
+  // Never broaden a question with a target into an account-wide read.
+  if (listEn || listHi)
+    return {
+      hinglish: listHi,
+      retries: /https?:\/\//i.test(text) ? "clarify" : "list",
+    };
+
   if (
     /^(?:when was (?:the |my )?last successful (?:github )?release check|when did you last (?:successfully )?check (?:github )?releases)(?: for)?$/i.test(
       request,

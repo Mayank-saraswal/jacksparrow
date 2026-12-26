@@ -1,4 +1,5 @@
 import "server-only";
+import { githubRepository } from "@/lib/goal";
 import type { releaseStatusRequest } from "@/lib/release-request";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
@@ -28,14 +29,100 @@ function localTime(at: Date, timeZone: string) {
   });
 }
 
+const retryLimit = 5;
+type Retry = { repository: string; wakeAt: Date; expiresAt: Date };
+
+async function pendingRetries(userId: string, timeZone: string, hi: boolean) {
+  const now = new Date();
+  // Check uniqueness across all current watches before narrowing to retries.
+  // A paused or healthy duplicate still makes that repository ambiguous.
+  const rows = await db.$queryRaw<Retry[]>`
+    WITH watches AS (
+      SELECT id, state, paused, attempts, budget, "wakeAt", "expiresAt",
+        scope->>'repository' AS repository, scope->>'watchKey' AS key,
+        scope->'failures' AS failures,
+        scope->>'kind'='release' AND scope->>'source'='GitHub releases'
+          AND scope->'everyHours'='24'::jsonb AS valid,
+        count(*) OVER (PARTITION BY scope->>'repository') AS repo_count,
+        count(*) OVER (PARTITION BY scope->>'watchKey') AS key_count
+      FROM assistant_tasks
+      WHERE user_id=${userId} AND workspace IS NULL AND kind='release'
+        AND state NOT IN ('failed','canceled','completed') AND "expiresAt" > ${now}
+    )
+    SELECT w.repository, w."wakeAt", w."expiresAt"
+    FROM watches w
+    JOIN assistant_runs r ON r."taskId"=w.id AND r.attempt=w.attempts
+    WHERE w.valid AND w.repo_count=1 AND w.key_count=1 AND w.key='release:' || w.repository
+      AND w.state='waiting_for_event' AND NOT w.paused
+      AND w."wakeAt" < w."expiresAt" AND w.attempts < w.budget
+      AND ((w.failures='1'::jsonb AND w.attempts >= 1)
+        OR (w.failures='2'::jsonb AND w.attempts >= 2))
+      AND r.state='waiting_for_event' AND r."endedAt" <= ${now} AND r."endedAt" < w."wakeAt"
+    ORDER BY w."wakeAt", w.repository, w.id LIMIT ${retryLimit + 1}`.catch(
+    () => null,
+  );
+
+  const unavailable = hi
+    ? "Abhi release retries check nahi ho paayi. Thodi der baad poochho."
+    : "I couldn’t check release retries right now. Try again shortly.";
+  if (!rows) return unavailable;
+  if (!rows.length)
+    return hi
+      ? "Koi verified GitHub release retry pending nahi hai."
+      : "No verified GitHub release retries are pending.";
+
+  const at = Date.now();
+  const lines: string[] = [];
+  let partial = false;
+  for (const row of rows) {
+    const repo = githubRepository.safeParse(row.repository);
+    if (!repo.success || repo.data !== row.repository || +row.expiresAt <= at) {
+      partial = true;
+      continue;
+    }
+    const when =
+      +row.wakeAt <= at
+        ? hi
+          ? "Retry due hai. Result pending hai."
+          : "Retry due. Result pending."
+        : localTime(row.wakeAt, timeZone);
+    lines.push(
+      "• [" +
+        repo.data +
+        "](https://github.com/" +
+        repo.data +
+        "/releases) · " +
+        when,
+    );
+  }
+  if (!lines.length) return unavailable;
+  const title = hi
+    ? "GitHub releases ki pending retries"
+    : "Pending GitHub release retries";
+  const answer = [title + " (" + timeZone + ")", ...lines.slice(0, retryLimit)];
+  if (lines.length > retryLimit || partial)
+    answer.push(
+      hi
+        ? "Baaki watches Automations mein dekho."
+        : "Review the remaining watches in Automations.",
+    );
+  return answer.join("\n\n");
+}
+
 export async function readReleaseStatus(
   { userId, timeZone }: Identity,
   {
     repository,
     hinglish: hi,
     last = false,
+    retries,
   }: NonNullable<ReturnType<typeof releaseStatusRequest>>,
 ) {
+  if (retries === "clarify")
+    return hi
+      ? "Saari pending retries ke liye bina link ke poochho."
+      : "Ask without a link to see all pending release retries.";
+  if (retries === "list") return pendingRetries(userId, timeZone, hi);
   if (!repository)
     return hi
       ? "Ek public GitHub repo ka link bhejo."

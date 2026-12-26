@@ -15901,3 +15901,228 @@ it("last release check keeps history private and discards a successful read supe
   );
   expect(provider).toHaveBeenCalledTimes(2);
 });
+
+const releaseRetriesEn = "Which of my release watches are waiting for a retry?";
+const releaseRetriesHi = "Meri pending GitHub release retries dikhao";
+
+async function retryListFixture() {
+  const fixture = await releaseWatchFixture();
+  const { owner, provider } = fixture;
+  const add = async (repo: string, seconds = 300) => {
+    const { id } = await schedule(
+      { userId: owner, timeZone },
+      {
+        kind: "release",
+        repository: "orbit/" + repo,
+        goal: "Never include this private label",
+      },
+    );
+    provider.mockResolvedValueOnce(
+      quotaResponse(429, { "Retry-After": String(seconds) }),
+    );
+    await wakeReminder(id, owner);
+    return get(id);
+  };
+  return { ...fixture, add };
+}
+
+it("release retry list orders real backoffs, survives Expo reconnect and drops recovered watches without polling", async () => {
+  const { owner, provider, wake, add } = await retryListFixture();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  const later = await add("later", 600);
+  const first = await add("early", 60);
+  const calls = () =>
+    [fake.answer, fake.stream, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const response = await chat(releaseRetriesEn);
+  const answer = await response.text();
+  expect(answer).toContain(
+    "[orbit/early](https://github.com/orbit/early/releases) · Mar 12, 2027, 5:31 PM GMT+5:30",
+  );
+  expect(answer).toContain("orbit/later/releases) · Mar 12, 2027, 5:40 PM");
+  expect(answer.indexOf("orbit/early")).toBeLessThan(
+    answer.indexOf("orbit/later"),
+  );
+  expect(answer).not.toMatch(
+    /orbit\/tools|private label|instructions|private mail/,
+  );
+  expect(
+    await (await chat(releaseRetriesEn, undefined, "America/New_York")).text(),
+  ).toContain("7:01 AM GMT-5");
+  vi.setSystemTime(first.wakeAt!);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: releaseRetriesHi }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain(
+    "orbit/early/releases) · Retry due hai. Result pending hai.",
+  );
+  expect(await get(first.id)).toEqual(first);
+  expect(await get(later.id)).toEqual(later);
+  expect(provider).toHaveBeenCalledTimes(3);
+  provider.mockResolvedValueOnce(quotaResponse(503, {}));
+  await wakeReminder(first.id, owner);
+  const second = await get(first.id);
+  expect(second.scope).toMatchObject({ failures: 2 });
+  expect(await (await chat(releaseRetriesHi)).text()).toContain("5:33 PM");
+  vi.setSystemTime(second.wakeAt!);
+  provider.mockResolvedValueOnce(stableRelease());
+  await wakeReminder(first.id, owner);
+  const thread = response.headers.get("x-conversation-id")!;
+  const refreshed = await (await chat(releaseRetriesEn, thread)).text();
+  expect(refreshed).not.toContain("orbit/early");
+  expect(refreshed).toContain("orbit/later");
+  expect(provider).toHaveBeenCalledTimes(5);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(
+    /orbit\/early|orbit\/later|Which of my release watches|pending GitHub release retries/i,
+  );
+});
+
+it("release retry list bounds equal deadlines deterministically and stops showing overflow after a pause", async () => {
+  const { account, add, provider } = await retryListFixture();
+  const last = await add("f");
+  for (const name of ["b", "e", "d", "c", "a"]) await add(name);
+  const read = async () => (await chat(releaseRetriesEn)).text();
+  const first = await read();
+  expect(first.match(/https:\/\/github.com\/orbit\/[a-z]\/releases/g)).toEqual(
+    ["a", "b", "c", "d", "e"].map(
+      (name) => "https://github.com/orbit/" + name + "/releases",
+    ),
+  );
+  expect(first).not.toContain("orbit/f");
+  expect(first).toContain("Automations");
+  await db.$disconnect();
+  expect(await read()).toBe(first);
+  await account.change({ id: last.id, version: last.version, action: "pause" });
+  expect(await read()).not.toMatch(/Automations|orbit\/f/);
+  expect(provider).toHaveBeenCalledTimes(6);
+});
+
+it("release retry list ignores ambiguous, unverified, exhausted, expired and out-of-scope watches independently", async () => {
+  const { add, owner, account, provider } = await retryListFixture();
+  const valid = await add("valid");
+  const expired = await add("expired");
+  await db.assistantTask.update({
+    where: { id: expired.id },
+    data: { expiresAt: new Date() },
+  });
+  const exhausted = await add("exhausted");
+  await db.assistantTask.update({
+    where: { id: exhausted.id },
+    data: { budget: 1 },
+  });
+  const unfinished = await add("unfinished");
+  await db.assistantRun.updateMany({
+    where: { taskId: unfinished.id },
+    data: { endedAt: null },
+  });
+  const wrong = await add("wrong");
+  await db.assistantTask.update({
+    where: { id: wrong.id },
+    data: { attempts: 2 },
+  });
+  const workspace = await add("workspace");
+  await db.assistantTask.update({
+    where: { id: workspace.id },
+    data: { workspace: randomUUID() },
+  });
+  const mismatched = await add("mismatched");
+  await db.assistantTask.update({
+    where: { id: mismatched.id },
+    data: {
+      scope: {
+        ...(mismatched.scope as object),
+        watchKey: "release:orbit/another",
+      },
+    },
+  });
+  const duplicate = await add("duplicate");
+  await db.assistantTask.create({
+    data: {
+      userId: owner,
+      kind: "release",
+      state: "waiting_for_event",
+      goal: "paused duplicate",
+      scope: duplicate.scope as object,
+      paused: true,
+      expiresAt: duplicate.expiresAt,
+    },
+  });
+  const canceled = await add("canceled");
+  await account.change({
+    id: canceled.id,
+    version: canceled.version,
+    action: "cancel",
+  });
+  const answer = await (await chat(releaseRetriesEn)).text();
+  expect(answer.match(/https:\/\/github.com[^)]+/g)).toEqual([
+    "https://github.com/orbit/valid/releases",
+  ]);
+  expect(answer).not.toMatch(/Automations|private label|duplicate/);
+  await account.change({
+    id: valid.id,
+    action: "pause",
+    version: valid.version,
+  });
+  expect(await (await chat(releaseRetriesEn)).text()).toContain(
+    "No verified GitHub release retries",
+  );
+  expect(provider).toHaveBeenCalledTimes(9);
+});
+
+it("release retry list refuses linked, workspace, attachment and targeted reads and reports outages separately", async () => {
+  const { owner, add, provider } = await retryListFixture();
+  const task = await add("personal");
+  fake.user = other;
+  expect(await (await chat(releaseRetriesHi)).text()).toContain(
+    "Koi verified GitHub release retry pending nahi hai",
+  );
+  fake.user = owner;
+  const reads = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    reads.mockRestore();
+  });
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, releaseRetriesEn)).text,
+    ).toContain("personal chat");
+  fake.org = randomUUID();
+  expect(await (await chat(releaseRetriesEn)).text()).toContain(
+    "personal chat",
+  );
+  fake.org = null;
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: releaseRetriesHi, attachment: "list everything" },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("personal chat");
+  expect(
+    await (await chat(releaseRetriesEn + " " + releaseRepo)).text(),
+  ).toContain("without a link");
+  expect(
+    reads.mock.calls.some(([sql]) =>
+      ("strings" in sql ? sql.strings : sql)
+        .join(" ")
+        .includes("assistant_tasks"),
+    ),
+  ).toBe(false);
+  reads.mockRejectedValueOnce(new Error("private store problem"));
+  const unavailable = await (await chat(releaseRetriesEn)).text();
+  expect(unavailable).toContain("couldn’t check");
+  expect(unavailable).not.toMatch(/private store|No verified|orbit/);
+  expect(await get(task.id)).toEqual(task);
+  expect(provider).toHaveBeenCalledTimes(1);
+});
