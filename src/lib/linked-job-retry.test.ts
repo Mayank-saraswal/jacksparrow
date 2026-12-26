@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { linkedJobRetry } from "./linked-job-retry";
+import { linkedJobRetry, linkedJobRetryChoice } from "./linked-job-retry";
 
 const link = "https://job-boards.greenhouse.io/Example/jobs/123";
 const job = { board: "greenhouse", company: "Example", jobId: "123" };
@@ -112,4 +112,65 @@ it.each([
   link + " When will this job retry? Is this job retry pending?",
 ])("does not intercept another request in %s", (text) => {
   expect(linkedJobRetry(text)).toBeUndefined();
+});
+
+it.each(["general watch", "  GENERAL  job watch! "])(
+  "selects only the general watch in %s",
+  (text) => {
+    expect(linkedJobRetryChoice(text)).toStrictEqual({
+      hinglish: false,
+      condition: "general",
+      contextOnly: false,
+    });
+  },
+);
+
+it.each([
+  ["Pune removal", "Pune", "removed", false],
+  ["Pune wali listing", "Pune", "listed", true],
+  ["Pune wale removal alert", "Pune", "removed", true],
+  ["São  Paulo WALA listing?", "São Paulo", "listed", true],
+  ["Portland, OR REMOVAL alert.", "Portland, OR", "removed", false],
+] as const)("selects one city in %s", (text, label, mode, hinglish) => {
+  expect(linkedJobRetryChoice(text)).toStrictEqual({
+    hinglish,
+    condition: { label, mode },
+    contextOnly: !hinglish && !/alert/i.test(text),
+  });
+});
+
+it.each([
+  "general",
+  "Pune",
+  "listing",
+  "removal alert",
+  "Job listing alert",
+  "Job removal alert",
+  "listing wala alert",
+  "hatne wala alert",
+  "Pune or Goa listing",
+  "Pune aur Goa wali removal",
+  "Pune listing removal",
+  "general watch listing",
+  "not Pune removal",
+  "Pune nahi listing",
+  "Don’t Pune removal",
+  "Pause Pune listing",
+  "Show me the listing",
+  "Remind me tomorrow morning to update my listing",
+  "Mujhe kal subah yaad dilana ki update listing",
+  "Remember I handle snow removal",
+  "Draft a product listing",
+  "Write a rental listing",
+  "What is this listing?",
+  "Check Pune removal",
+  "Pune removal and stop",
+  "Pune wali listing alert ka retry kab hoga?",
+  "jobs.lever.co Pune listing",
+  lever + " Pune listing",
+  "Pune removal " + eu,
+  "general watch " + link,
+  "a".repeat(81) + " listing",
+])("does not treat %s as a short retry choice", (text) => {
+  expect(linkedJobRetryChoice(text)).toBeUndefined();
 });

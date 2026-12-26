@@ -642,7 +642,21 @@ In personal web or Expo chat, send one supported posting link before or after �
 * Identical Lever IDs on separate hosts and three different deadlines for general, listing and removal watches resolved independently. A wrong city never selected another alert. A storage error returned an unavailable response.
 * Another owner, workspace chat, linked Telegram and WhatsApp chats, attachments, malformed links and multiple links received no private watch details.
 
-**Limits and next evaluation.** No live boards or physical devices were tested. A clarification still requires the link. Next test a short city and condition reply in the same conversation, rechecking the original watch identity and version before giving a time.
+**Limits.** No live boards or physical devices were tested.
+
+#### Choosing a job alert in the next reply
+
+If “Is job ka retry kab hoga?” with one posting link matches multiple watches, answer the clarification in the same personal chat within 15 minutes. Use “Pune wali listing”, “Pune removal” or “general watch”. The next reply can come from another device. A change to the original set of alerts, a replacement watch, a different version or a changed pending retry requires a fresh question with the link.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot chat](https://docs.grok.com/grok-bot/chat-and-collaboration) describes replying to a specific message. [Lever](https://github.com/lever/postings-api) distinguishes global and EU hosts. Hedwigs checks the [previous turn](../src/server/agent/follow-up.ts) and [current watches](../src/server/agent/job-retries.ts) in one [PostgreSQL repeatable read snapshot](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-REPEATABLE-READ). The server compares the original question ID, answer, timestamp and ordered watch identities, versions, regional keys and pending deadlines. Healthy and paused watches count toward ambiguity.
+
+**Local verification.** Before routing, four new [integration scenarios](../tests/assistant.integration.ts) got the generic model reply. The final focused run passed 571 unit cases, including 38 new [choice cases](../src/lib/linked-job-retry.test.ts), and 50 integration cases with synthetic owners, a fresh local PostgreSQL database and mocked providers.
+
+* Identical regional posting IDs stayed separate. Web selected the EU removal at 5:31 PM in Kolkata, Expo selected listing at 12:02 PM UTC after reconnect and web selected the general watch at 7:03 AM in New York. At the deadline the result remained pending. Selection made no model, board or delivery calls. A later model prompt omitted the private exchange.
+* Worker recovery, replacement with the same deadline, a version change, a wrong city, expiry and an intervening turn yielded no retry time. A second owner, linked chats and attachments received no watch details. The question could not continue a retry list or quiet summary.
+* A fifth scenario preserved “Snow removal” as a normal topic and scheduled a reminder ending in “my listing” after a clarification.
+
+**Limits and next evaluation.** The shortcut requires a complete set of at most 64 valid posting matches. Larger or invalid sets keep the full-link prompt. No live providers or physical devices were tested. Next evaluate a city-only reply when listing and removal watches coexist, asking for the missing condition without guessing.
 
 #### GitHub release checks during rate limits
 

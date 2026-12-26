@@ -4,7 +4,7 @@ import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { retryTimeRequest } from "@/lib/retry-time-request";
 import { releaseStatusRequest } from "@/lib/release-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
-import { linkedJobRetry } from "@/lib/linked-job-retry";
+import { linkedJobRetry, linkedJobRetryChoice } from "@/lib/linked-job-retry";
 import { developerPrefix, developerTurn } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
@@ -23,7 +23,10 @@ import { hoursPrefix, workingHoursRequest } from "./working-hours";
 function modelHistory(messages: { role: string; content: string }[]) {
   return messages
     .filter(isContextMessage)
-    .flatMap(({ role, content }) => {
+    .flatMap(({ role, content }, index, history) => {
+      // History is newest first. Retain ordinary topics like “snow removal”
+      // unless the next answer handled a watch or is outside this window.
+      const answer = history[index - 1];
       if (
         role === "user" &&
         (workingHoursRequest(content) ||
@@ -31,6 +34,8 @@ function modelHistory(messages: { role: string; content: string }[]) {
           releaseStatusRequest(content) ||
           jobRetryRequest(content) ||
           linkedJobRetry(content) ||
+          ((!answer || answer.content.startsWith(watchBriefPrefix)) &&
+            linkedJobRetryChoice(content)) ||
           microsoftTurn(content) ||
           developerTurn(content) ||
           savedJobRequest(content) ||

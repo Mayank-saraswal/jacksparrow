@@ -7,6 +7,7 @@ export const cityChoiceTag = "city-choice:v1:";
 export const rangeTag = "calendar-range:v1:";
 export const retryTags = {
   job: "job-retries:v1:",
+  jobChoice: "job-retry-choice:v1:",
   release: "release-retries:v1:",
 } as const;
 
@@ -80,5 +81,6 @@ export async function previousReply(
   return {
     ...previous,
     requestId: request?.role === "user" ? request.id : undefined,
+    requestContent: request?.role === "user" ? request.content : undefined,
   };
 }

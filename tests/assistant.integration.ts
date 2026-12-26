@@ -17189,6 +17189,8 @@ it("linked job retry separates Lever regions and selects only the requested Pune
   await add(link, 60, "removed");
   const ambiguous = await (await chat(linkedJobEn + " " + link)).text();
   expect(ambiguous).toContain("Which alert");
+  expect(ambiguous).toContain("Pune removal");
+  expect(ambiguous).toContain("general watch");
   expect(ambiguous).not.toMatch(/Mar 12|scheduled|due|5:3\d/i);
   const read = async (question: string, url = link) => {
     const answer = await (await chat(question + " " + url)).text();
@@ -17222,6 +17224,7 @@ it("linked job retry asks which alert even when the other watch is healthy or pa
   const ask = async () => (await chat(link + " " + linkedJobHi)).text();
   const active = await ask();
   expect(active).toContain("Kaunsa alert");
+  expect(active).toContain("Pune wali listing");
   await account.change({
     id: healthy.id,
     version: healthy.version,
@@ -17288,6 +17291,186 @@ it("linked job retry guards personal scope and rejects invalid or multiple links
   expect(unavailable).not.toMatch(/storage|Pune|No verified retry/i);
   expect(await get(task.id)).toEqual(task);
   expect(provider).toHaveBeenCalledTimes(1);
+});
+
+async function jobAlertThread(link: string, hi = false) {
+  const response = await chat((hi ? linkedJobHi : linkedJobEn) + " " + link);
+  const prompt = await response.text();
+  expect(prompt).toContain(hi ? "Kaunsa alert" : "Which alert");
+  expect(prompt).not.toMatch(/scheduled|Mar 12|due/i);
+  return response.headers.get("x-conversation-id")!;
+}
+
+it("linked job retry clarification selects the exact regional watch across web, Expo reconnect and a due deadline", async () => {
+  const { owner, link, provider, add } = await jobRetryFixture();
+  await add(link.replace("jobs.eu.", "jobs."), 240, "removed");
+  const general = await add(link, 180);
+  await add(link, 120, "listed");
+  await add(link, 60, "removed");
+  const calls = () =>
+    [fake.answer, fake.stream, fake.send, fake.notify].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const target = `[Orbit · Lever EU · ${link.split("/").at(-1)}](${link}) · `;
+  const removed = await chat("Pune removal", await jobAlertThread(link));
+  expect(await removed.text()).toContain(
+    target +
+      "Alert: Removed from Pune · Next retry scheduled for Mar 12, 2027, 5:31 PM",
+  );
+  const thread = await jobAlertThread(link, true);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: "Pune wali listing", conversationId: thread },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain(target + "Pune mein listing ka alert · Agla retry");
+  expect(reply).toMatch(/12:02 PM GMT(?:\+0)? ke liye scheduled hai\./);
+  const web = await chat(
+    "general watch",
+    await jobAlertThread(link),
+    "America/New_York",
+  );
+  expect(await web.text()).toContain(
+    target + "Next retry scheduled for Mar 12, 2027, 7:03 AM GMT-5",
+  );
+  const due = await jobAlertThread(link);
+  vi.setSystemTime(general.wakeAt!);
+  expect(await (await chat("general watch", due)).text()).toContain(
+    target + "Retry is due. Result pending.",
+  );
+  expect(await get(general.id)).toEqual(general);
+  expect(provider).toHaveBeenCalledTimes(4);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  const { prompt } = fake.stream.mock.calls.at(-1)?.[0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(
+    /lever\.co|Pune|Is job ka|Kaunsa alert|Agla retry/i,
+  );
+});
+
+it("linked job retry clarification rejects a replaced watch or changed version even with the same deadline", async () => {
+  const { link, add, account } = await jobRetryFixture();
+  await add(link, 180);
+  const first = await add(link, 60, "removed");
+  const old = await jobAlertThread(link);
+  await account.change({
+    id: first.id,
+    version: first.version,
+    action: "cancel",
+  });
+  const replacement = await add(link, 60, "removed");
+  expect(replacement.id).not.toBe(first.id);
+  expect(replacement.wakeAt).toEqual(first.wakeAt);
+  const replaced = await (await chat("Pune removal", old)).text();
+  const current = await jobAlertThread(link);
+  await db.assistantTask.update({
+    where: { id: replacement.id },
+    data: { version: { increment: 1 } },
+  });
+  const changed = await (await chat("Pune removal", current)).text();
+  for (const reply of [replaced, changed]) {
+    expect(reply).toContain("job link");
+    expect(reply).not.toMatch(/Orbit|Pune|scheduled|Mar 12|due/i);
+  }
+  const fresh = await chat("Pune removal", await jobAlertThread(link));
+  expect(await fresh.text()).toContain("Removed from Pune");
+});
+
+it("linked job retry clarification never substitutes a sibling for a wrong city, healthy or paused watch", async () => {
+  const { link, add, account, check } = await jobRetryFixture();
+  const general = await add(link, 60);
+  const listed = await add(link, 180, "listed");
+  const before = await jobAlertThread(link);
+  const healthy = await check(general.id, ["Pune"]);
+  const recovered = await (await chat("general watch", before)).text();
+  expect(recovered).toContain("job link");
+  const ask = async (text: string) =>
+    (await chat(text, await jobAlertThread(link))).text();
+  const wrong = await ask("Goa listing");
+  expect(wrong).toContain("job link");
+  const active = await ask("general watch");
+  await account.change({
+    id: healthy.id,
+    version: healthy.version,
+    action: "pause",
+  });
+  const paused = await ask("general watch");
+  for (const reply of [active, paused])
+    expect(reply).toContain("No verified retry");
+  expect(wrong + recovered + active + paused).not.toMatch(
+    /Pune|Orbit|scheduled|Mar 12|due/i,
+  );
+  expect(await get(listed.id)).toEqual(listed);
+});
+
+it("linked job retry clarification requires an immediate, recent reply in the same personal chat", async () => {
+  const { owner, link, add, provider } = await jobRetryFixture();
+  await add(link, 180);
+  await add(link, 120, "listed");
+  const text = "Pune wali listing";
+  const thread = await jobAlertThread(link);
+  const { summaryContinuation } = await import("@/server/agent/latest-summary");
+  expect(
+    await summaryContinuation(
+      { userId: owner, timeZone, conversationId: thread },
+      "Show more",
+    ),
+  ).toBeUndefined();
+  const ordinal = await chat(
+    "When will the second one retry?",
+    await jobAlertThread(link),
+  );
+  expect(await ordinal.text()).toContain("fresh list");
+  fake.user = other;
+  expect((await chat(text, thread)).status).toBe(404);
+  fake.user = owner;
+  const denied = [];
+  for (const channel of ["telegram", "whatsapp"])
+    denied.push((await runChannelAgent(owner, channel, text)).text);
+  const phone = await personalClient(owner);
+  let attached = "";
+  await phone.chat(
+    { text, conversationId: thread, attachment: "Pick one" },
+    (s) => {
+      attached = s;
+    },
+  );
+  denied.push(attached);
+  for (const reply of denied) expect(reply).toContain("personal chat");
+  const unrelated = await (await chat(text)).text();
+  const interrupted = await (await chat(text, thread)).text();
+  const old = await jobAlertThread(link);
+  vi.setSystemTime(Date.now() + 15 * 60_000);
+  const expired = await (await chat(text, old)).text();
+  const stale = [unrelated, interrupted, expired];
+  for (const reply of stale) expect(reply).toMatch(/job link/i);
+  expect([...stale, ...denied].join(" ")).not.toMatch(
+    /Orbit|Pune|https:|scheduled|Mar 12|due/i,
+  );
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+it("linked job retry clarification leaves ordinary topics and reminder commands alone", async () => {
+  const { link, add } = await jobRetryFixture();
+  await add(link, 180);
+  await add(link, 120, "listed");
+  const topic = await chat("Snow removal");
+  const thread = topic.headers.get("x-conversation-id")!;
+  expect(await topic.text()).toBe("hello");
+  await chat("Tell me more", thread);
+  const { prompt } = fake.stream.mock.calls.at(-1)?.[0] as { prompt: string };
+  expect(prompt).toContain("Snow removal");
+  const reminder = await chat(
+    "Remind me tomorrow morning to update my listing",
+    await jobAlertThread(link),
+  );
+  expect(await reminder.text()).toMatch(/remind/i);
 });
 
 const retryTimeEn = "When will the second one retry?";

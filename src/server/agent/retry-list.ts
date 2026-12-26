@@ -47,7 +47,7 @@ export type RetryReader = Pick<Prisma.TransactionClient, "$queryRaw">;
 type RetrySnapshot = {
   at: number;
   more: boolean;
-  shown: { id: string; version: number; key: string; wakeAt: Date }[];
+  shown: { id: string; version: number; key: string; wakeAt: Date | null }[];
 };
 
 // Bind the displayed order to the exact message and watch identities.
@@ -72,13 +72,18 @@ export function retryCursor(
 
 export function retryContext(cursor: string) {
   const kind = cursor.startsWith(retryTags.job) ? "job" : "release";
+  const at = retryTimestamp(cursor, kind);
+  if (at !== undefined) return { kind, at } as const;
+}
+
+export function retryTimestamp(cursor: string, kind: keyof typeof retryTags) {
   const tag = retryTags[kind];
   if (!cursor.startsWith(tag)) return;
   const match = /^(\d+):[a-f0-9]{64}$/.exec(cursor.slice(tag.length));
   if (!match) return;
   const at = Number(match[1]);
   const age = Date.now() - at;
-  if (age >= 0 && age < 15 * 60_000) return { kind, at } as const;
+  if (age >= 0 && age < 15 * 60_000) return at;
 }
 
 // Both watch types settle a temporary failure and its attempt together.

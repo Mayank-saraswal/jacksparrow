@@ -24,8 +24,12 @@ import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
 import { readWatchStatus } from "./release-status";
 import { retryTimeRequest } from "@/lib/retry-time-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
-import { linkedJobRetry } from "@/lib/linked-job-retry";
-import { linkedJobRetryStatus, pendingJobRetries } from "./job-retries";
+import { linkedJobRetry, linkedJobRetryChoice } from "@/lib/linked-job-retry";
+import {
+  chosenJobRetry,
+  linkedJobRetryStatus,
+  pendingJobRetries,
+} from "./job-retries";
 import { developerPrefix, developerTurn } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { readPersonalList } from "./personal-reader";
@@ -541,6 +545,13 @@ export async function turn(args: {
   const watchStatus = retryTimeRequest(text) ?? releaseStatusRequest(text);
   const jobRetries = jobRetryRequest(text);
   const linkedRetry = linkedJobRetry(text);
+  // A bare phrase like “snow removal” only has meaning as an alert
+  // selection after a specific question in a personal conversation.
+  const choiceRequest = linkedJobRetryChoice(text);
+  const retryChoice =
+    choiceRequest?.contextOnly && !(existing && personal)
+      ? undefined
+      : choiceRequest;
   const microsoft = microsoftTurn(text);
   const developer = developerTurn(text);
   const change =
@@ -558,6 +569,7 @@ export async function turn(args: {
     todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
   const followUp =
     linkedRetry ??
+    retryChoice ??
     hours ??
     cityPick ??
     microsoft ??
@@ -576,13 +588,17 @@ export async function turn(args: {
       followUp.hinglish
         ? "Bina attachment ke Hedwigs mein personal chat kholo."
         : "Use a personal chat in Hedwigs without an attachment.",
-      repeat ? quietPrefix : "",
+      repeat ? quietPrefix : retryChoice ? watchBriefPrefix : "",
     );
   if (linkedRetry)
     return reply(
-      await linkedJobRetryStatus(identity, linkedRetry),
+      await linkedJobRetryStatus(identity, linkedRetry, incoming.id),
       watchBriefPrefix,
     );
+  if (retryChoice) {
+    const result = await chosenJobRetry(identity, retryChoice, incoming.id);
+    if (result) return reply(result, watchBriefPrefix);
+  }
   const list = microsoft ?? developer;
   if (list)
     return reply(

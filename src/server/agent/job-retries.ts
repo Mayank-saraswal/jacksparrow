@@ -3,14 +3,19 @@ import { Prisma } from "../../../generated/prisma";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { cityAlertInput, jobLink, openingKey, type Goal } from "@/lib/goal";
 import type { jobRetryRequest } from "@/lib/job-retry-request";
-import type { linkedJobRetry } from "@/lib/linked-job-retry";
+import {
+  linkedJobRetry,
+  type linkedJobRetryChoice,
+} from "@/lib/linked-job-retry";
 import { db } from "@/server/db";
+import { previousReply, retryTags } from "./follow-up";
 import type { Identity } from "./goals";
 import { jobBoardNames } from "./job-providers";
 import {
   formatRetries,
   retryCursor,
   retryLimit,
+  retryTimestamp,
   scheduledCheck,
   settledRetry,
   type RetryReader,
@@ -84,13 +89,61 @@ function jobWatches(userId: string) {
     )`;
 }
 
+type Request = NonNullable<ReturnType<typeof linkedJobRetry>>;
+type Candidate = Retry & { pending: boolean | null };
+const scanLimit = 64;
+
+function postingWatches(
+  client: RetryReader,
+  userId: string,
+  job: NonNullable<Request["job"]>,
+  key?: string,
+) {
+  // Include healthy and paused siblings. A choice needs a stable view of
+  // the whole set, even when the requested alert is beyond the first two.
+  return client.$queryRaw<Candidate[]>`
+    ${jobWatches(userId)}
+    SELECT * FROM checked WHERE board=${job.board} AND company=${job.company}
+      AND "jobId"=${job.jobId} ${key ? Prisma.sql`AND key=${key}` : Prisma.empty}
+    ORDER BY id LIMIT ${key ? 2 : scanLimit + 1}`;
+}
+
+function choiceCursor(
+  requestId: string,
+  content: string,
+  rows: Candidate[],
+  at: number,
+) {
+  if (rows.length < 2 || rows.length > scanLimit) return;
+  if (
+    rows.some((row) => !retryTarget(row, false) || +row.expiresAt <= Date.now())
+  )
+    return;
+  // A change in retry eligibility also invalidates the question, even if
+  // the worker kept the same task version and daily wake time.
+  const shown = rows.map(({ id, version, key, pending, wakeAt }) => ({
+    id,
+    version,
+    key,
+    wakeAt: pending ? wakeAt : null,
+  }));
+  return retryCursor("jobChoice", requestId, content, {
+    shown,
+    more: false,
+    at,
+  });
+}
+
+function unavailable(hi: boolean) {
+  return hi
+    ? "Abhi job retry check nahi ho paayi. Thodi der baad poochho."
+    : "I couldn’t check this job retry right now. Try again shortly.";
+}
+
 export async function linkedJobRetryStatus(
   { userId, timeZone }: Identity,
-  {
-    job,
-    condition,
-    hinglish: hi,
-  }: NonNullable<ReturnType<typeof linkedJobRetry>>,
+  { job, condition, hinglish: hi }: Request,
+  incomingId: string,
 ) {
   const url = job && jobLink(job.board, job.company, job.jobId);
   if (!job || !url)
@@ -98,30 +151,92 @@ export async function linkedJobRetryStatus(
       ? "Sawaal ke saath ek job link bhejo. Location alert ke liye city aur listing ya removal bhi batao."
       : "Send one job link with your question. For a location alert, include the city and listing or removal.";
 
-  const key = openingKey(url, condition === "general" ? undefined : condition);
-  // Match the exact regional posting before applying any display limit.
-  // Never substitute a different alert when the requested one has no retry.
-  const selector = condition
-    ? Prisma.sql`key=${key}`
-    : Prisma.sql`board=${job.board} AND company=${job.company} AND "jobId"=${job.jobId}`;
-  const rows = await db.$queryRaw<(Retry & { pending: boolean | null })[]>`
-    ${jobWatches(userId)}
-    SELECT * FROM checked WHERE ${selector} LIMIT 2`.catch(() => null);
-  if (!rows)
-    return hi
-      ? "Abhi job retry check nahi ho paayi. Thodi der baad poochho."
-      : "I couldn’t check this job retry right now. Try again shortly.";
-  if (!condition && rows.length > 1)
+  const key =
+    condition &&
+    openingKey(url, condition === "general" ? undefined : condition);
+  const rows = await postingWatches(db, userId, job, key).catch(() => null);
+  if (!rows) return unavailable(hi);
+  if (!condition && rows.length > 1) {
+    const text = hi
+      ? "Kaunsa alert check karna hai? 15 minute ke andar yahin “general watch” likho ya apni city ke saath “Pune wali listing” ya “Pune wala removal” jaisa reply bhejo."
+      : "Which alert do you mean? Reply here within 15 minutes with “general watch” or your city and condition, like “Pune listing” or “Pune removal”.";
+    const cursor = choiceCursor(
+      incomingId,
+      watchBriefPrefix + text,
+      rows,
+      Date.now(),
+    );
+    if (cursor) return { text, cursor };
     return hi
       ? "Kaunsa alert check karna hai? Sahi region ke link ke saath poochho “Is job ka general retry kab hoga?” ya apni city ke liye “Pune wale listing alert ka retry kab hoga?” Hatne ke liye “removal” likho."
       : "Which alert do you mean? Send the link for the correct region with “When will the general job watch retry?” or use your city in “When will the Pune listing alert retry?” Use “removal” for a removal alert.";
-  const [row] = rows;
-  if (
-    rows.length === 1 &&
-    row?.pending &&
-    row.wakeAt &&
-    +row.expiresAt > Date.now()
-  ) {
+  }
+  return retryAnswer(rows.length === 1 ? rows[0] : undefined, timeZone, hi);
+}
+
+export async function chosenJobRetry(
+  { userId, conversationId, workspace, timeZone }: Identity,
+  {
+    condition,
+    hinglish: hi,
+    contextOnly,
+  }: NonNullable<ReturnType<typeof linkedJobRetryChoice>>,
+  incomingId: string,
+) {
+  const clarify = hi
+    ? "Alert confirm nahi hua. Job link aur alert ke saath dobara poochho."
+    : "I couldn’t confirm that alert. Ask again with the job link and alert.";
+  if (!conversationId || workspace) return clarify;
+  return db
+    .$transaction(
+      async (tx) => {
+        const prior = await previousReply(
+          tx,
+          userId,
+          conversationId,
+          incomingId,
+        );
+        if (contextOnly && !prior?.cursor?.startsWith(retryTags.jobChoice))
+          return;
+        if (
+          !prior?.requestId ||
+          !prior.requestContent ||
+          prior.expired ||
+          !prior.cursor
+        )
+          return clarify;
+        const at = retryTimestamp(prior.cursor, "jobChoice");
+        if (at === undefined) return clarify;
+        const request = linkedJobRetry(prior.requestContent);
+        if (!request?.job || request.condition) return clarify;
+        const job = request.job;
+        const url = jobLink(job.board, job.company, job.jobId);
+        if (!url) return clarify;
+        const rows = await postingWatches(tx, userId, job);
+        if (
+          choiceCursor(prior.requestId, prior.content, rows, at) !==
+          prior.cursor
+        )
+          return clarify;
+        const key = openingKey(
+          url,
+          condition === "general" ? undefined : condition,
+        );
+        const selected = rows.filter((row) => row.key === key);
+        if (selected.length !== 1) return clarify;
+        return retryAnswer(selected[0], timeZone, hi);
+      },
+      { isolationLevel: "RepeatableRead" },
+    )
+    .catch(() => unavailable(hi));
+}
+
+function retryAnswer(
+  row: Candidate | undefined,
+  timeZone: string,
+  hi: boolean,
+) {
+  if (row?.pending && row.wakeAt && +row.expiresAt > Date.now()) {
     const target = retryTarget(row, hi);
     if (target) return scheduledCheck(target, row.wakeAt, timeZone, hi, true);
   }
@@ -135,7 +250,6 @@ export async function jobRetrySnapshot(
   userId: string,
   hi: boolean,
 ) {
-  const scanLimit = 64;
   const rows = await client.$queryRaw<Retry[]>`
     ${jobWatches(userId)}
     SELECT * FROM checked WHERE pending
