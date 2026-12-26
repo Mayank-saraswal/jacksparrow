@@ -1,8 +1,9 @@
 import { z } from "zod";
+import type { DeveloperRequest } from "@/lib/developer-request";
 import {
-  deploymentStates,
-  type DeveloperRequest,
-} from "@/lib/developer-request";
+  deploymentSummary,
+  latestDeploymentPage,
+} from "@/server/plugins/deployment-summary";
 import { label } from "./reader-label";
 
 const name = z.string().trim().min(1).max(1024);
@@ -20,16 +21,7 @@ const repositories = z
   .max(6);
 const vercel = z.object({
   error: z.never().optional(),
-  deployments: z
-    .array(
-      z.object({
-        name,
-        state: z.enum(deploymentStates),
-        // Milliseconds, not Unix seconds. Vercel launched after 2001.
-        created: z.int().min(1_000_000_000_000).max(253_402_300_799_999),
-      }),
-    )
-    .max(6),
+  deployments: z.array(deploymentSummary).max(6),
   pagination: z.object({ next: z.number().nullish() }).optional(),
 });
 const railway = z.object({
@@ -80,6 +72,38 @@ export function developerDisplay(
           stamp.format(Date.parse(repo.updated_at)),
       );
   } else if (plugin === "vercel") {
+    const describe = (deployment: z.infer<typeof deploymentSummary>) =>
+      [
+        label(deployment.name, hi),
+        deployment.state,
+        stamp.format(deployment.created),
+      ].join(" · ");
+    if (request.explainLatest) {
+      const { deployments, ignoredBuildStep } = latestDeploymentPage.parse(raw);
+      const latest = deployments[0];
+      if (!latest)
+        return hi
+          ? "Vercel par koi deployment nahi mila."
+          : "No deployments found on Vercel.";
+      const title = hi
+        ? "Vercel · Sabse naya deployment"
+        : "Vercel · Latest deployment";
+      const summary = title + "\n\n" + describe(latest);
+      if (latest.state !== "CANCELED") return summary;
+      if (!ignoredBuildStep)
+        return (
+          summary +
+          (hi
+            ? "\n\nCancellation ka reason verify nahi hua."
+            : "\n\nI couldn’t verify the reason for cancellation.")
+        );
+      return (
+        summary +
+        (hi
+          ? "\n\nVercel ne Ignored Build Step ka link diya hai. Is step ka exit code 0 ho toh Vercel build skip karta hai."
+          : "\n\nVercel points to the Ignored Build Step. When this step returns exit code 0, Vercel skips the build.")
+      );
+    }
     const page = vercel.parse(raw);
     const { state } = request;
     // A mismatched page cannot establish which deployments are missing.
@@ -92,14 +116,7 @@ export function developerDisplay(
       hi ? "Kab banaye gaye" : "Created",
     ].join(" · ");
     more = page.pagination?.next != null;
-    rows = page.deployments.map(
-      (deployment) =>
-        label(deployment.name, hi) +
-        " · " +
-        deployment.state +
-        " · " +
-        stamp.format(deployment.created),
-    );
+    rows = page.deployments.map(describe);
   } else {
     heading = hi
       ? "Railway · Workspaces ke projects"

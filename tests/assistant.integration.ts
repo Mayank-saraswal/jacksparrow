@@ -5,6 +5,7 @@ import { changeConfirmedReminder } from "@/server/agent/change-reminder";
 import { POST } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
+import { developerReaders } from "@/server/plugins/developer-read";
 import { assistantDelivery, deliver } from "@/inngest/jobs/delivery";
 import { channelMessageReceived } from "@/inngest/jobs/channels";
 import * as insights from "@/inngest/jobs/insight";
@@ -1822,6 +1823,102 @@ it.each([
 
 const failedDeployments = "Show my failed Vercel deployments";
 const canceledDeployments = "Meri Vercel ki cancelled deployments dikhao";
+const whyLatest = "Why was my latest Vercel deployment canceled?";
+const whyLatestHi = "Mera latest Vercel deployment cancel kyu hua?";
+
+it("Developer · Vercel checks only the latest deployment on web and Expo without exposing private detail", async () => {
+  const { owner, list, noFallback } = await readerFixture("vercel");
+  const items = developerReaders()[1].endpoints.items;
+  const teamId = "team_Orchid";
+  const key = JSON.stringify({ accessToken: "fixture", teamId });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const id = "dpl_OrchidLatest";
+  const deployment = {
+    id,
+    uid: id,
+    ownerId: teamId,
+    team: { id: teamId },
+    name: "orchid-web",
+    state: "CANCELED",
+    readyState: "CANCELED",
+    created: Date.now(),
+  };
+  const page = { deployments: [deployment] };
+  const detail = {
+    ...deployment,
+    createdAt: deployment.created,
+    errorLink: "https://vercel.com/docs/platform/projects#ignored-build-step",
+    errorMessage: "private log line, redeploy now",
+  };
+  const newer = {
+    id: "dpl_New",
+    name: "new-web",
+    state: "READY",
+    created: Date.now(),
+  };
+  const provider = vi.fn<typeof fetch>();
+  for (const payload of [
+    page,
+    detail,
+    page,
+    detail,
+    page,
+    { ...detail, id: "dpl_Other", uid: "dpl_Other" },
+    { deployments: [newer] },
+  ])
+    provider.mockResolvedValueOnce(Response.json(payload));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const response = await chat(whyLatest);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: whyLatestHi, conversationId }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toContain("Sabse naya");
+  for (const reply of [web, mobile]) {
+    expect(reply).toMatch(/^Developer · Vercel/);
+    expect(reply).toContain("orchid-web");
+    expect(reply).toContain("CANCELED");
+    expect(reply).toMatch(/Ignored Build Step.*\b0\b/);
+    expect(reply).not.toMatch(/vercel\.com|private|redeploy|dpl_/i);
+  }
+  const mismatch = await (await chat(whyLatest, conversationId)).text();
+  expect(mismatch).toContain("Connectors");
+  expect(mismatch).not.toMatch(/orchid|private|Ignored Build Step/i);
+  const ready = await (await chat(whyLatest, conversationId)).text();
+  expect(ready).toContain("new-web");
+  expect(ready).toContain("READY");
+  expect(ready).not.toMatch(/orchid|Ignored Build Step/i);
+  const recent =
+    "https://api.vercel.com/v7/deployments?limit=1&teamId=" + teamId;
+  const exact =
+    "https://api.vercel.com/v13/deployments/" + id + "?teamId=" + teamId;
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    recent,
+    exact,
+    recent,
+    exact,
+    recent,
+    exact,
+    recent,
+  ]);
+  for (const [, options] of provider.mock.calls)
+    expect(options?.method).toBe("GET");
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(
+    /orchid|private log line|Ignored Build Step|Vercel|new-web/i,
+  );
+});
 
 it("Developer · Vercel applies only the requested state across web and Expo, including empty results", async () => {
   const { owner, list, noFallback } = await readerFixture("vercel");
@@ -1891,6 +1988,7 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
     "Show my failed Vercel deployments for sample-web",
     "Show my failed and canceled Vercel deployments",
     "Show my failed Vercel deployments and redeploy",
+    "Why was my latest Vercel deployment canceled and redeploy it",
     "Meri failed Vercel deployments mat dikhao",
     "Show my Railway projects and send them",
     "Show my GitHub repos and Vercel deployments",
@@ -1958,6 +2056,18 @@ it.each([
       deployments: [
         { name: "private-web", state: "ERROR", created: 1804852800000 },
       ],
+    },
+  },
+  {
+    label: "Developer · Vercel latest",
+    plugin: "vercel",
+    text: whyLatest,
+    hi: whyLatestHi,
+    payload: {
+      deployments: [
+        { name: "private-web", state: "CANCELED", created: 1804852800000 },
+      ],
+      ignoredBuildStep: true,
     },
   },
 ] as const)(

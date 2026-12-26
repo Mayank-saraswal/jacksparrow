@@ -50,8 +50,14 @@ export async function readPersonalList(
       const tenant = getTenant(userId);
       if (isDeveloperRequest(request)) {
         const raw =
-          request.plugin === "vercel" && request.state
-            ? await tenant.vercel.api.items.list({ state: request.state })
+          request.plugin === "vercel"
+            ? await tenant.vercel.api.items.list(
+                request.explainLatest
+                  ? { explainLatest: true }
+                  : request.state
+                    ? { state: request.state }
+                    : {},
+              )
             : await tenant[request.plugin].api.items.list({});
         return { text: developerDisplay(request, raw, timeZone) };
       }

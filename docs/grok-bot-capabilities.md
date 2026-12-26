@@ -49,7 +49,17 @@ Firecrawl checked [Grok Bot apps](https://docs.grok.com/grok-bot/apps) and [Verc
 
 **Evidence.** Two new [display tests](../src/server/agent/developer-display.test.ts) first reproduced a missed mismatch and a missing state label on empty pages. Both passed after the fix. Nine focused [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed on fresh local Postgres with mocked providers. The same conversation switched from failed on web to canceled on Expo and back to an empty failed list without leaking earlier names. Negations, multiple states, project filters and redeploy requests granted no read or draft.
 
-**Remaining gap.** State alone cannot explain a cancellation. A future diagnostic needs evidence tied to the exact deployment, with a test that keeps private log lines out of chat. This reader does not access logs or trigger a deployment.
+### Why Vercel canceled the latest deployment
+
+Ask **“Why was my latest Vercel deployment canceled?”** or **“Mera latest Vercel deployment cancel kyu hua?”** in personal web or Expo chat. Hedwigs checks the newest deployment visible to the connected Vercel installation across projects and branches. If a newer build is ready, you see its project, state and local creation time. A request to fix or redeploy grants no access.
+
+For a cancellation, Hedwigs compares the [deployment detail](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url) with the [list entry](https://vercel.com/docs/rest-api/deployments/list-deployments). Only Vercel’s exact Ignored Build Step help link triggers an explanation. Vercel [skips a build on exit code 0](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step). The link identifies the step. It cannot establish which command ran, what environment values were set or whether a release is safe. An unknown link leaves the reason unverified.
+
+**Evidence from 26 December 2026.** Firecrawl checked the Vercel references and [Grok Bot’s app access model](https://docs.grok.com/grok-bot/computer-and-apps). The [OpenAPI schema](https://openapi.vercel.sh/) describes the optional `errorLink` field. A separate read-only [deployment check](https://vercel.com/mayanks-projects-5405b8b5/jacksparrow/EutSy6YoQRDMShfTN4NWEnukdY7n) showed this marker alongside the Ignored Build Step cancellation. The [reader](../src/server/plugins/developer-read.ts) never opens that link or fetches logs.
+
+130 focused unit cases and 11 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed with mocked providers and fresh local Postgres. The web and Expo sequence made seven GET requests across four questions. A mismatched ID withheld all details, a later READY deployment required only one request, and provider error text stayed out of replies and model history. The [adapter tests](../src/server/plugins/developer-read.test.ts) also reject conflicting ownership, project and time evidence.
+
+**Remaining gap.** Manual cancellations and superseded deployments still need distinct provider evidence. Project-specific diagnostics would need an explicit project selector and a matching result.
 
 ## Microsoft read-only connectors
 

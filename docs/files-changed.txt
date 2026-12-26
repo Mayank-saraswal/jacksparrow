@@ -328,6 +328,7 @@ A	src/server/mail/gmail-reply.ts
 M	src/server/memory/mem0.ts
 A	src/server/models.test.ts
 M	src/server/models.ts
+A	src/server/plugins/deployment-summary.ts
 A	src/server/plugins/developer-auth.ts
 A	src/server/plugins/developer-read.test.ts
 A	src/server/plugins/developer-read.ts

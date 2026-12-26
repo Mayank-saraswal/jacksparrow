@@ -47,6 +47,41 @@ it.each([
 );
 
 it.each([
+  ["Why was my latest Vercel deployment canceled?", false],
+  ["Why was my last Vercel deployment cancelled?", false],
+  ["Why did my latest Vercel deployment get canceled?", false],
+  ["Mera latest Vercel deployment cancel kyu hua?", true],
+  ["Meri last Vercel deployment kyun cancel hui?", true],
+  ["Mera latest Vercel deployment kyon cancel hua?", true],
+] as const)(
+  "checks the latest deployment across all states in %s",
+  (text, hinglish) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "vercel",
+      hinglish,
+      explainLatest: true,
+    });
+  },
+);
+
+it("clarifies a Hinglish cancellation and fix request without granting a read", () => {
+  const text = "Vercel deployment cancel Kyu kar rha hai fix kro";
+  expect(developerRequest(text)).toBeUndefined();
+  const turn = developerTurn(text);
+  expect(turn?.hinglish).toBe(true);
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("Mera latest Vercel deployment cancel kyu hua?"),
+  );
+});
+
+it.each([
+  "Why was my Vercel deployment canceled?",
+  "Why was my latest Vercel deployment for sample-web canceled?",
+  "Why was my latest Vercel deployment canceled? Redeploy it.",
+  "Why was my latest Vercel deployment canceled? https://example.org",
+  "Why was my latest Vercel deployment not canceled?",
+  "Mera latest Vercel deployment cancel kyu hua aur fix karo",
   "Show my GitHub repos and Vercel deployments",
   "Mere Railway projects aur Github repos dikhao",
   "Show my private GitHub repos",
@@ -81,6 +116,8 @@ it.each([
   "What is a GitHub repository?",
   "Latest news about railway projects in India",
   "Why do Vercel deployments fail?",
+  "Why was the latest Vercel deployment canceled?",
+  "Remind me to check why my latest Vercel deployment was canceled",
   "What are canceled Vercel deployments?",
   "Remind me to check my failed Vercel deployments tomorrow",
   "Kal subah yaad dilana ki meri blocked Vercel deployments dekhni hain",

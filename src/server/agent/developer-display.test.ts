@@ -98,6 +98,46 @@ it("does not present a short Vercel page with continuation as a verified empty l
   expect(reply).not.toMatch(/12345|No entries/);
 });
 
+const latest = {
+  plugin: "vercel",
+  hinglish: false,
+  explainLatest: true,
+} as const;
+
+it("only explains a verified Ignored Build Step on the latest canceled deployment", () => {
+  const page = { deployments: [deployment], ignoredBuildStep: true };
+  const reply = developerDisplay(latest, page, "Asia/Kolkata");
+  expect(reply).toContain("5:30 PM");
+  expect(reply).toContain("Ignored Build Step");
+  expect(reply).toContain("exit code 0");
+  expect(reply).not.toMatch(/Untrusted|example\.test/);
+  const unknown = developerDisplay(
+    { ...latest, hinglish: true },
+    { ...page, ignoredBuildStep: false },
+  );
+  expect(unknown).toContain("CANCELED");
+  expect(unknown).toContain("verify nahi");
+  expect(unknown).not.toContain("Ignored Build Step");
+  expect(show("vercel", page)).not.toContain("Ignored Build Step");
+});
+
+it("rejects missing, conflicting or ambiguous cancellation evidence", () => {
+  for (const deployments of [
+    [],
+    [{ ...deployment, state: "READY" }],
+    [deployment, deployment],
+  ])
+    expect(() =>
+      developerDisplay(latest, { deployments, ignoredBuildStep: true }),
+    ).toThrow();
+  expect(() =>
+    developerDisplay(latest, { deployments: [deployment] }),
+  ).toThrow();
+  expect(
+    developerDisplay(latest, { deployments: [], ignoredBuildStep: false }),
+  ).toContain("No deployments");
+});
+
 it("bounds Railway projects across workspaces without exposing workspace names or links", () => {
   const reply = show(
     "railway",

@@ -11,11 +11,23 @@ export const deploymentStates = [
   "BLOCKED",
 ] as const;
 export type DeveloperRequest =
-  | { plugin: "github" | "railway"; hinglish: boolean }
+  | {
+      plugin: "github" | "railway" | "vercel";
+      hinglish: boolean;
+      state?: never;
+      explainLatest?: never;
+    }
   | {
       plugin: "vercel";
       hinglish: boolean;
-      state?: (typeof deploymentStates)[number];
+      state: (typeof deploymentStates)[number];
+      explainLatest?: never;
+    }
+  | {
+      plugin: "vercel";
+      hinglish: boolean;
+      state?: never;
+      explainLatest: true;
     };
 
 function deploymentList(
@@ -43,7 +55,7 @@ function deploymentList(
   if (state) return { plugin: "vercel", hinglish, state };
 }
 
-// The entire request must grant exactly one account-wide list. Do not drop
+// The entire request must grant exactly one supported read. Do not drop
 // links or filters before matching, as that could broaden a narrower request.
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const request = text
@@ -51,6 +63,22 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
     .toLowerCase()
     .replace(/[ \t]+/g, " ")
     .replace(/[.!?]$/, "");
+  // The latest deployment may have succeeded. Never filter to CANCELED
+  // here, which could silently select a different, older deployment.
+  if (
+    /^why was my (?:latest|last) vercel deployment cancell?ed$/.test(request) ||
+    /^why did my (?:latest|last) vercel deployment get cancell?ed$/.test(
+      request,
+    )
+  )
+    return { plugin: "vercel", hinglish: false, explainLatest: true };
+  if (
+    /^mer[ai] (?:latest|last) vercel deployment (?:cancel (?:kyu|kyun|kyon)|(?:kyu|kyun|kyon) cancel) hu[ai]$/.test(
+      request,
+    )
+  )
+    return { plugin: "vercel", hinglish: true, explainLatest: true };
+
   const en =
     /^(?:(?:can|could) you )?(?:please )?(?:show(?: me)?|list|display) (?:my )?(.+)$/.exec(
       request,
@@ -99,7 +127,20 @@ export function developerTurn(text: string) {
   )
     return;
   const hinglish =
-    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(words);
+    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon)\b/i.test(
+      words,
+    );
+  if (
+    /\bvercel\b/i.test(words) &&
+    /\bcancel(?:l?ed)?\b/i.test(words) &&
+    /\b(?:why|kyu|kyun|kyon)\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf latest deployment check karne ke liye poochho “Mera latest Vercel deployment cancel kyu hua?”"
+        : "No apps accessed. To check just the latest deployment, ask “Why was my latest Vercel deployment canceled?”",
+    };
   return {
     hinglish,
     clarification: hinglish

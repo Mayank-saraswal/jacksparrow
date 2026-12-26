@@ -177,7 +177,8 @@ it("applies the requested Vercel state to the first page within the authorized t
     expect(request.mock.calls.at(-1)?.[0]).toBe(
       "https://api.vercel.com/v7/deployments?limit=6" +
         (team ? "&teamId=" + team : "") +
-        "&state=" + state,
+        "&state=" +
+        state,
     );
   }
   expect(request).toHaveBeenCalledTimes(2 * deploymentStates.length);
@@ -188,16 +189,150 @@ it("does not retry a rejected state filter without that filter", async () => {
   request
     .mockResolvedValueOnce(Response.json(installation))
     .mockResolvedValueOnce(new Response("Invalid filter", { status: 400 }));
-  await expect(tenant.vercel.api.items.list({ state: "ERROR" })).rejects.toThrow(
-    "Could not verify reader results",
-  );
+  await expect(
+    tenant.vercel.api.items.list({ state: "ERROR" }),
+  ).rejects.toThrow("Could not verify reader results");
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1]?.[0]).toMatch(/&state=ERROR$/);
+});
+
+const latest = { explainLatest: true } as const;
+const row = { name: "sample", state: "CANCELED", created: 1_780_000_000_000 };
+const deployment = {
+  created: row.created,
+  name: row.name,
+  projectId: "prj_Web",
+  readyState: row.state,
+  uid: "dpl_Example",
+  meta: "private",
+};
+const detail = {
+  id: deployment.uid,
+  name: row.name,
+  readyState: row.state,
+  createdAt: row.created,
+  errorLink: "https://vercel.com/docs/platform/projects#ignored-build-step",
+  errorMessage: "private",
+};
+
+it("checks one canceled deployment within the original grant and returns only the indicator and summary", async () => {
+  const { request, tenant } = fixture();
+  for (const team of [installation.team_id, null]) {
+    request
+      .mockResolvedValueOnce(Response.json({ ...installation, team_id: team }))
+      .mockResolvedValueOnce(Response.json({ deployments: [deployment] }))
+      .mockResolvedValueOnce(Response.json(detail));
+    expect(
+      await runReadonly(() => tenant.vercel.api.items.list(latest)),
+    ).toEqual({
+      deployments: [row],
+      ignoredBuildStep: true,
+    });
+    const [list, lookup] = request.mock.calls.slice(-2);
+    expect(list?.[0]).toBe(
+      "https://api.vercel.com/v7/deployments?limit=1" +
+        (team ? "&teamId=" + team : ""),
+    );
+    expect(lookup?.[0]).toBe(
+      "https://api.vercel.com/v13/deployments/dpl_Example" +
+        (team ? "?teamId=" + team : ""),
+    );
+    expect(lookup?.[1]).toMatchObject({
+      method: "GET",
+      headers: { Authorization: "Bearer temporary" },
+      cache: "no-store",
+      redirect: "error",
+    });
+    expect(lookup?.[1]?.signal).toBe(list?.[1]?.signal);
+  }
+  expect(request).toHaveBeenCalledTimes(6);
+});
+
+it("never searches backward or reads details for a missing or noncanceled latest deployment", async () => {
+  const { request, tenant } = fixture();
+  for (const deployments of [[], [{ ...row, id: detail.id, state: "READY" }]]) {
+    request
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json({ deployments }));
+    expect(await tenant.vercel.api.items.list(latest)).toEqual({
+      deployments: deployments.length ? [{ ...row, state: "READY" }] : [],
+      ignoredBuildStep: false,
+    });
+  }
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it("refuses ambiguous or invalid latest pages before requesting details", async () => {
+  const { request, tenant } = fixture();
+  for (const page of [
+    { deployments: [deployment, deployment] },
+    { deployments: [], pagination: { next: row.created } },
+    { deployments: [deployment], error: "partial" },
+    { deployments: [{ ...deployment, id: "dpl_Other" }] },
+    { deployments: [{ ...deployment, team: { id: "team_Other" } }] },
+    { deployments: [{ ...deployment, ownerId: "team_Other" }] },
+    { deployments: [{ ...deployment, createdAt: row.created + 1 }] },
+    { deployments: [{ ...deployment, uid: "dpl_Example?teamId=team_Other" }] },
+    { deployments: [{ ...deployment, state: "READY" }] },
+  ]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json(page));
+    await expect(tenant.vercel.api.items.list(latest)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("rejects mismatched or unavailable details and never follows or echoes a lookalike error link", async () => {
+  const { request, tenant } = fixture();
+  const read = (response: Response) => {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json({ deployments: [deployment] }))
+      .mockResolvedValueOnce(response);
+    return tenant.vercel.api.items.list(latest);
+  };
+  for (const errorLink of [undefined, detail.errorLink + "?private"]) {
+    expect(await read(Response.json({ ...detail, errorLink }))).toEqual({
+      deployments: [row],
+      ignoredBuildStep: false,
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+  }
+  for (const response of [
+    new Response("private", { status: 403 }),
+    ...[
+      { id: "dpl_Other" },
+      { uid: "dpl_Other" },
+      { ownerId: "team_Other" },
+      { team: { id: "team_Other" } },
+      { projectId: "prj_Other" },
+      { name: "other" },
+      { readyState: "READY" },
+      { state: "ERROR" },
+      { createdAt: row.created + 1 },
+      { error: "partial" },
+      { createdAt: undefined },
+    ].map((change) => Response.json({ ...detail, ...change })),
+  ]) {
+    await expect(read(response)).rejects.toThrow(
+      /^Could not verify reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(3);
+  }
 });
 
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { explainLatest: false },
+    { explainLatest: undefined },
+    { explainLatest: true, state: "CANCELED" },
+    { explainLatest: true, id: "dpl_Example" },
     { state: undefined },
     { state: "" },
     { state: "error" },
@@ -219,10 +354,11 @@ it("never widens malformed or unsupported filters to an unfiltered list", async 
   keys.get_expires_at.mockResolvedValue(String(Date.now() / 1000 + 3600));
   const filter = { state: "ERROR" } as const;
   for (const plugin of ["github", "railway"] as const)
-    // @ts-expect-error State is only supported by Vercel.
-    await expect(tenant[plugin].api.items.list(filter)).rejects.toThrow(
-      "Could not verify reader results",
-    );
+    for (const input of [filter, latest])
+      // @ts-expect-error Only Vercel supports these inputs.
+      await expect(tenant[plugin].api.items.list(input)).rejects.toThrow(
+        "Could not verify reader results",
+      );
   expect(request.mock.calls.map(([url]) => url)).toEqual(
     invalid.map(() => "https://api.vercel.com/v2/oauth/access_token"),
   );

@@ -5,6 +5,7 @@ import {
 } from "corsair/core";
 import { z } from "zod";
 import { deploymentStates } from "../../lib/developer-request";
+import { deploymentSummary } from "./deployment-summary";
 import { readPage } from "./reader-page";
 
 // GitHub App permissions and Vercel Integration scopes are configured at
@@ -114,17 +115,130 @@ async function authorize(id: Reader, ctx: Context) {
 }
 
 const empty = z.strictObject({});
-const filtered = z.strictObject({ state: z.enum(deploymentStates) });
-type ListInput<Id extends Reader> =
-  | z.infer<typeof empty>
-  | (Id extends "vercel" ? z.infer<typeof filtered> : never);
+const vercelInput = z.union([
+  z.strictObject({ state: z.enum(deploymentStates) }),
+  z.strictObject({ explainLatest: z.literal(true) }),
+  empty,
+]);
+type ListInput<Id extends Reader> = Id extends "vercel"
+  ? z.infer<typeof vercelInput>
+  : z.infer<typeof empty>;
 
-async function fetchPage(id: Reader, key: string, input: ListInput<Reader>) {
-  // An explicit state, even undefined, must never become an unfiltered read.
-  const args =
-    id === "vercel" && "state" in input
-      ? filtered.parse(input)
-      : empty.parse(input);
+const deploymentId = z.string().regex(/^dpl_[A-Za-z0-9]{1,100}$/);
+const noErrors = { error: z.never().optional(), errors: z.never().optional() };
+const deploymentIdentity = z.object({
+  ...noErrors,
+  ownerId: z.string().min(1).optional(),
+  team: z.object({ id: team.unwrap() }).optional(),
+  projectId: z.string().min(1).optional(),
+});
+function checkOwner(
+  row: z.infer<typeof deploymentIdentity>,
+  teamId: string | null,
+) {
+  if (
+    (row.team && row.team.id !== teamId) ||
+    (row.ownerId &&
+      (teamId ? row.ownerId !== teamId : row.ownerId.startsWith("team_")))
+  )
+    throw Error("Unexpected deployment owner");
+}
+const latestPage = z.object({
+  ...noErrors,
+  deployments: z
+    .array(
+      deploymentSummary.extend({
+        ...deploymentIdentity.shape,
+        id: deploymentId.optional(),
+        uid: deploymentId.optional(),
+        createdAt: deploymentSummary.shape.created.optional(),
+        state: deploymentSummary.shape.state.optional(),
+        readyState: deploymentSummary.shape.state.optional(),
+      }),
+    )
+    .max(1),
+  pagination: z.object({ next: z.number().nullish() }).optional(),
+});
+
+async function readVercel(key: string, input: ListInput<"vercel">) {
+  const args = vercelInput.parse(input);
+  const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
+  const options = {
+    ...requestOptions,
+    method: "GET",
+    headers: {
+      Authorization: "Bearer " + accessToken,
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(6000),
+  };
+  const get = async (path: string) =>
+    readPage(await fetch("https://api.vercel.com" + path, options));
+  const query = new URLSearchParams({
+    limit: "explainLatest" in args ? "1" : "6",
+  });
+  if (teamId) query.set("teamId", teamId);
+  if ("state" in args) query.set("state", args.state);
+  const page = await get("/v7/deployments?" + query.toString());
+  if (!("explainLatest" in args)) return page;
+
+  // Always check the latest overall. A state filter could select an older cancellation.
+  const {
+    deployments: [row],
+    pagination,
+  } = latestPage.parse(page);
+  if (!row) {
+    if (pagination?.next != null) throw Error("Incomplete page");
+    return { deployments: [], ignoredBuildStep: false };
+  }
+  checkOwner(row, teamId);
+  const id = row.id ?? row.uid;
+  const summary = deploymentSummary.parse({
+    ...row,
+    state: row.readyState ?? row.state,
+  });
+  if (
+    !id ||
+    (row.uid && row.uid !== id) ||
+    (row.createdAt !== undefined && row.createdAt !== summary.created) ||
+    (row.state && row.state !== summary.state)
+  )
+    throw Error("Inconsistent deployment");
+  const deployments = [summary];
+  if (summary.state !== "CANCELED")
+    return { deployments, ignoredBuildStep: false };
+
+  // Compare a provider metadata marker only. Never follow links or fetch build logs.
+  const detail = z
+    .object({
+      ...deploymentIdentity.shape,
+      id: z.literal(id),
+      uid: z.literal(id).optional(),
+      name: z.literal(summary.name),
+      createdAt: z.literal(summary.created),
+      created: z.literal(summary.created).optional(),
+      readyState: z.literal("CANCELED"),
+      state: z.literal("CANCELED").optional(),
+      errorLink: z.string().nullish(),
+    })
+    .parse(
+      await get("/v13/deployments/" + id + (teamId ? "?teamId=" + teamId : "")),
+    );
+  checkOwner(detail, teamId);
+  if (
+    (row.ownerId && detail.ownerId && row.ownerId !== detail.ownerId) ||
+    (row.projectId && detail.projectId && row.projectId !== detail.projectId)
+  )
+    throw Error("Deployment context mismatch");
+  return {
+    deployments,
+    ignoredBuildStep:
+      detail.errorLink ===
+      "https://vercel.com/docs/platform/projects#ignored-build-step",
+  };
+}
+
+async function fetchPage(id: "github" | "railway", key: string) {
   const options = { ...requestOptions, signal: AbortSignal.timeout(6000) };
   const headers = (token: string) => ({
     Authorization: "Bearer " + token,
@@ -144,17 +258,6 @@ async function fetchPage(id: Reader, key: string, input: ListInput<Reader>) {
         },
       },
     );
-  if (id === "vercel") {
-    const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
-    const query =
-      (teamId ? "&teamId=" + teamId : "") +
-      (args.state ? "&state=" + args.state : "");
-    return fetch("https://api.vercel.com/v7/deployments?limit=6" + query, {
-      ...options,
-      method: "GET",
-      headers: headers(accessToken),
-    });
-  }
   return fetch("https://backboard.railway.com/graphql/v2", {
     ...options,
     method: "POST",
@@ -195,7 +298,11 @@ function reader<Id extends Reader>(id: Id) {
         async list({ key }: { key: string }, input: ListInput<Id>) {
           try {
             if (!key) throw Error("Missing authorization");
-            const page = await readPage(await fetchPage(id, key, input));
+            if (id !== "vercel") empty.parse(input);
+            const page =
+              id === "vercel"
+                ? await readVercel(key, input)
+                : await readPage(await fetchPage(id, key));
             if (Array.isArray(page) !== (id === "github"))
               throw Error("Invalid page");
             return page;
