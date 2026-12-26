@@ -2,14 +2,17 @@ import { z } from "zod";
 import {
   deploymentStates,
   deploymentTargets,
+  isVercelBranchName,
   isVercelProjectName,
 } from "../../lib/developer-request";
 
 const state = z.enum(deploymentStates);
 const environment = z.enum(deploymentTargets);
+const branch = z.string().refine(isVercelBranchName);
 // A present but undefined selector must never silently become an unscoped read.
 const scope = {
   project: z.string().refine(isVercelProjectName).exactOptional(),
+  branch: branch.exactOptional(),
   target: environment.exactOptional(),
 };
 export const vercelInput = z.union([
@@ -25,6 +28,7 @@ export const deploymentSummary = z.object({
     .max(1024)
     .refine((value) => value.trim() === value),
   state,
+  verifiedBranch: branch.optional(),
   environment: environment.optional(),
   // Milliseconds, not Unix seconds. Vercel launched after 2001.
   created: z.int().min(1_000_000_000_000).max(253_402_300_799_999),

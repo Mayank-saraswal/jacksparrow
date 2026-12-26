@@ -552,8 +552,11 @@ export async function turn(args: {
     choiceRequest?.contextOnly && !(existing && personal)
       ? undefined
       : choiceRequest;
-  const microsoft = microsoftTurn(text);
   const developer = developerTurn(text);
+  // An exact developer request can contain another app's name in a branch
+  // or project. Only consider the Microsoft fallback outside that grammar.
+  const microsoft =
+    developer && "plugin" in developer ? undefined : microsoftTurn(text);
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??

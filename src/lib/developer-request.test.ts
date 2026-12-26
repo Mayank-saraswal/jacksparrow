@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   developerRequest,
   developerTurn,
+  isVercelBranchName,
   isVercelProjectName,
 } from "./developer-request";
 
@@ -183,6 +184,129 @@ it("accepts only unambiguous project names and never drops a malformed selector"
 
 it.each([
   [
+    "Show my failed preview Vercel deployments for project orchid-web on branch feat/Fix-42",
+    false,
+    {
+      project: "orchid-web",
+      branch: "feat/Fix-42",
+      target: "preview",
+      state: "ERROR",
+    },
+  ],
+  ["List Vercel deployments on branch preview?", false, { branch: "preview" }],
+  [
+    "List Vercel deployments on branch deployments",
+    false,
+    { branch: "deployments" },
+  ],
+  [
+    "Why was my latest Vercel deployment on branch deployment canceled?",
+    false,
+    { branch: "deployment", explainLatest: true },
+  ],
+  [
+    "Why was my latest Vercel deployment on branch main canceled?",
+    false,
+    { branch: "main", explainLatest: true },
+  ],
+  [
+    "Why did my last production Vercel deployment for project orchid-web on branch Release/v2.0 get cancelled?",
+    false,
+    {
+      project: "orchid-web",
+      branch: "Release/v2.0",
+      target: "production",
+      explainLatest: true,
+    },
+  ],
+  ["Meri branch main ke Vercel deployments dikhao", true, { branch: "main" }],
+  [
+    "Mere project orchid-web ki branch feat/Fix-42 ke preview Vercel deployments dikhao",
+    true,
+    { project: "orchid-web", branch: "feat/Fix-42", target: "preview" },
+  ],
+  [
+    "Mere project orchid-web ki branch feat/Fix-42 ka latest preview Vercel deployment cancel kyu hua?",
+    true,
+    {
+      project: "orchid-web",
+      branch: "feat/Fix-42",
+      target: "preview",
+      explainLatest: true,
+    },
+  ],
+  [
+    "Meri branch failed ki last Vercel deployment kyun cancel hui?",
+    true,
+    { branch: "failed", explainLatest: true },
+  ],
+] as const)("preserves the exact branch in %s", (text, hinglish, filters) => {
+  expect(developerTurn(text)).toStrictEqual({
+    plugin: "vercel",
+    hinglish,
+    ...filters,
+  });
+});
+
+it("accepts short branch names without folding case or stripping invalid characters", () => {
+  const ask = (name: string) =>
+    developerRequest(
+      "List Vercel deployments for project app on branch " + name,
+    );
+  for (const name of ["x", "Feat/UI_1/v2.3-rc", "x".repeat(100)]) {
+    expect(isVercelBranchName(name)).toBe(true);
+    expect(ask(name)?.branch).toBe(name);
+  }
+  for (const name of [
+    "",
+    "x".repeat(101),
+    "K",
+    "HEAD",
+    "refs/heads/main",
+    "refs/tags/v1",
+    "feat//fix",
+    "/main",
+    "main/",
+    "feat/./fix",
+    "feat/../fix",
+    "feat/.hidden",
+    "main..next",
+    "main.",
+    "-main",
+    "main.lock",
+    "feat/old.lock/fix",
+    "main!",
+    "main~1",
+    "main@{1}",
+    "feat/*",
+    "feat%2Fmain",
+    "main&state=READY",
+    "main?target=preview",
+    "https://example.org/branch",
+    "github.com/owner/repo",
+    "www.example.org",
+    "two words",
+  ]) {
+    expect(isVercelBranchName(name)).toBe(false);
+    expect(ask(name)).toBeUndefined();
+  }
+});
+
+it.each([
+  ["Show my preview Vercel deployments on branch bad..ref", "on branch main"],
+  [
+    "Mere project app ki branch a//b ka latest Vercel deployment cancel kyu hua?",
+    "ki branch main",
+  ],
+])("keeps branch scope in the clarification for %s", (text, example) => {
+  expect(developerTurn(text)).toHaveProperty(
+    "clarification",
+    expect.stringContaining(example),
+  );
+});
+
+it.each([
+  [
     "Why was my latest Vercel deployment for my-app canceled?",
     "for project sample-web",
   ],
@@ -218,6 +342,19 @@ it("asks for a single environment without widening a mixed request", () => {
 });
 
 it.each([
+  "Show my Vercel deployments on branch main and branch fix",
+  "Show my Vercel deployments on branch main on branch main",
+  "Show my Vercel deployments for project app for project app on branch main",
+  "Show my Vercel deployments for project Invalid on branch main",
+  "Show my Vercel deployments on branch main and redeploy",
+  "Show my failed and canceled Vercel deployments on branch main",
+  "Why was my latest canceled Vercel deployment on branch main canceled?",
+  "Why was my latest Vercel deployment on branch main not canceled?",
+  "Meri branch main ki branch fix ke Vercel deployments dikhao",
+  "Meri branch main ke Vercel deployments mat dikhao",
+  "Meri branch main ka latest Vercel deployment cancel kyu hua aur fix karo",
+  "Meri branch main ke GitHub repos dikhao",
+  "Meri branch main ke Railway projects dikhao",
   "Show my staging Vercel deployments",
   "Show my production preview Vercel deployments",
   "Show my production Vercel production deployments for project one",

@@ -16,6 +16,7 @@ export type DeveloperRequest =
       plugin: "github" | "railway" | "vercel";
       hinglish: boolean;
       project?: never;
+      branch?: never;
       target?: never;
       state?: never;
       explainLatest?: never;
@@ -24,6 +25,7 @@ export type DeveloperRequest =
       plugin: "vercel";
       hinglish: boolean;
       project?: string;
+      branch?: string;
       target?: (typeof deploymentTargets)[number];
       state?: (typeof deploymentStates)[number];
       explainLatest?: never;
@@ -32,6 +34,7 @@ export type DeveloperRequest =
       plugin: "vercel";
       hinglish: boolean;
       project?: string;
+      branch?: string;
       target?: (typeof deploymentTargets)[number];
       state?: never;
       explainLatest: true;
@@ -84,23 +87,53 @@ export function isVercelProjectName(value: string): boolean {
   );
 }
 
-// Recognize the selector before folding case or removing punctuation. Parse
-// the remaining request once, so a second selector cannot replace the first.
+// Accept a conservative subset of short Git branch names. Never normalize a
+// full ref, a link or a different spelling into a branch the user didn't name.
+export function isVercelBranchName(value: string): boolean {
+  return (
+    value.length <= 100 &&
+    value !== "HEAD" &&
+    !value.startsWith("refs/") &&
+    !value.includes("..") &&
+    !/^(?:www\.|[^/]+\.[a-z]{2,}\/)/i.test(value) &&
+    value
+      .split("/")
+      .every(
+        (part) =>
+          /^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$/.test(part) &&
+          !part.endsWith(".lock"),
+      )
+  );
+}
+
+// Capture selectors before folding case. A question mark can end an English
+// list request, but an attached "!" could be part of a different Git ref.
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const input = text.trim().replace(/[ \t]+/g, " ");
   const en =
-    /^(.+ deployments?) for project (\S+?)( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
+    /^(.+? deployments?)(?: for project (\S+?))?(?: on branch ([^\s?]+))?( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
       input,
     );
-  const hi = /^mere project (\S+) k([aei]) (.+)$/i.exec(input);
-  if (!en && !hi) return baseRequest(input);
-  const project = en?.[2] ?? hi?.[1];
-  if (!project || !isVercelProjectName(project)) return;
+  const hi =
+    /^(?:meri branch (\S+)|mere project (\S+)(?: ki branch (\S+))?) k([aei]) (.+)$/i.exec(
+      input,
+    );
+  const project = en?.[2] ?? hi?.[2];
+  const branch = en?.[3] ?? hi?.[3] ?? hi?.[1];
+  if (!project && !branch) return baseRequest(input);
+  if (project && !isVercelProjectName(project)) return;
+  if (branch && !isVercelBranchName(branch)) return;
+  // Parse the rest exactly once. Repeated selectors cannot replace the first.
   const read = baseRequest(
-    en ? `${en[1]}${en[3]}` : `mer${hi?.[2]} ${hi?.[3]}`,
+    en ? `${en[1]}${en[4]}` : `mer${hi?.[4]} ${hi?.[5]}`,
   );
   if (read?.plugin === "vercel" && read.hinglish === !!hi)
-    return { ...read, plugin: "vercel", project };
+    return {
+      ...read,
+      plugin: "vercel",
+      ...(project && { project }),
+      ...(branch && { branch }),
+    };
 }
 
 function baseRequest(input: string): DeveloperRequest | undefined {
@@ -166,6 +199,13 @@ export function developerTurn(text: string) {
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon)\b/i.test(
       words,
     );
+  if (/\bvercel\b/i.test(words) && /\bbranch(?:es)?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek branch ka exact naam do, jaise “Mere project sample-web ki branch main ke Vercel deployments dikhao”."
+        : "No apps accessed. Name one branch exactly, for example “Show my Vercel deployments for project sample-web on branch main”.",
+    };
   if (
     /\bvercel\b/i.test(words) &&
     /\b(?:production|preview|staging)\b/i.test(words)

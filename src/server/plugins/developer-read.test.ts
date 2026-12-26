@@ -215,6 +215,89 @@ const detail = {
   errorMessage: "private",
 };
 
+it("accepts each documented Vercel branch field and returns just the verified summary", async () => {
+  const { request, tenant } = fixture();
+  const branch = "feat/Fix-42";
+  const refs = [
+    { gitSource: { ref: branch }, meta: {} },
+    ...[
+      "githubCommitRef",
+      "gitlabCommitRef",
+      "bitbucketCommitRef",
+      "cursorOriginCommitRef",
+      "gitCommitRef",
+    ].map((key) => ({ meta: { [key]: branch, message: "private" } })),
+  ];
+  request
+    .mockResolvedValueOnce(Response.json(installation))
+    .mockResolvedValueOnce(
+      Response.json({
+        deployments: refs.map((ref) => ({ ...deployment, ...ref })),
+      }),
+    );
+  expect(await tenant.vercel.api.items.list({ branch })).toEqual({
+    deployments: refs.map(() => ({ ...row, verifiedBranch: branch })),
+  });
+  expect(request.mock.calls[1]?.[0]).toMatch(
+    /limit=6&teamId=team_Example123&branch=feat%2FFix-42$/,
+  );
+});
+
+it("rejects absent or inconsistent branch evidence on any deployment without a broader retry", async () => {
+  const { request, tenant } = fixture();
+  const branch = "Main";
+  const good = { ...deployment, meta: { githubCommitRef: branch } };
+  const five = Array.from({ length: 5 }, () => good);
+  for (const bad of [
+    { meta: {}, branch, verifiedBranch: branch },
+    { meta: { gitCommitRef: "main" } },
+    { meta: { githubCommitRef: branch, gitlabCommitRef: "other" } },
+    { meta: { githubCommitRef: branch }, gitSource: { ref: "other" } },
+    { meta: { githubCommitRef: [branch] } },
+  ]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(
+        Response.json({ deployments: [...five, { ...deployment, ...bad }] }),
+      );
+    await expect(tenant.vercel.api.items.list({ branch })).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("requires matching branch evidence on the cancellation detail without team scope", async () => {
+  const { request, tenant } = fixture();
+  const branch = "main";
+  const read = (evidence: object) => {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json({ ...installation, team_id: null }))
+      .mockResolvedValueOnce(
+        Response.json({
+          deployments: [{ ...deployment, meta: { githubCommitRef: branch } }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ ...detail, ...evidence }));
+    return tenant.vercel.api.items.list({ ...latest, branch });
+  };
+  expect(await read({ gitSource: { ref: branch } })).toEqual({
+    deployments: [{ ...row, verifiedBranch: branch }],
+    ignoredBuildStep: true,
+  });
+  expect(request.mock.calls[2]?.[0]).toMatch(
+    /dpl_Example\?withGitRepoInfo=true$/,
+  );
+  for (const evidence of [{}, { meta: { gitCommitRef: "main2" } }]) {
+    await expect(read(evidence)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(3);
+  }
+});
+
 it("sends target with project and state, allowing separate projects in an account-wide preview list", async () => {
   const { request, tenant } = fixture();
   const production = {
@@ -490,6 +573,11 @@ it("rejects mismatched or unavailable details and never follows or echoes a look
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { branch: undefined },
+    { branch: "main&teamId=team_Other" },
+    { branch: "refs/heads/main", ...latest },
+    { branch: "test//web", project: "sample" },
+    { branch: "main", state: "CANCELED", ...latest },
     { target: undefined },
     { project: "sample", target: undefined },
     { ...latest, target: "staging" },
@@ -526,7 +614,12 @@ it("never widens malformed or unsupported filters to an unfiltered list", async 
   keys.get_expires_at.mockResolvedValue(String(Date.now() / 1000 + 3600));
   const filter = { state: "ERROR" } as const;
   for (const plugin of ["github", "railway"] as const)
-    for (const input of [filter, latest, { project: row.name }])
+    for (const input of [
+      filter,
+      latest,
+      { project: row.name },
+      { branch: "main" },
+    ])
       // @ts-expect-error Only Vercel supports these inputs.
       await expect(tenant[plugin].api.items.list(input)).rejects.toThrow(
         "Could not verify reader results",

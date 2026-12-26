@@ -104,6 +104,72 @@ const latest = {
   explainLatest: true,
 } as const;
 
+it("never treats a raw top-level branch as verified evidence", () => {
+  const raw = { deployments: [{ ...deployment, branch: "main" }] };
+  expect(() =>
+    developerDisplay(
+      { ...latest, branch: "main" },
+      {
+        ...raw,
+        ignoredBuildStep: true,
+      },
+    ),
+  ).toThrow();
+  const unfiltered = show("vercel", {
+    deployments: [{ ...deployment, branch: null }],
+  });
+  expect(unfiltered).toContain("orbit-web");
+  expect(unfiltered).not.toContain("Branch");
+});
+
+it("keeps the exact Vercel branch on empty and partial answers", () => {
+  const branch = "feat/" + "A".repeat(95);
+  const list = { plugin: "vercel", hinglish: true, branch } as const;
+  const empty = developerDisplay(
+    { ...latest, branch },
+    {
+      deployments: [],
+      ignoredBuildStep: false,
+    },
+  );
+  expect(empty).toContain("`" + branch + "`");
+  const page = developerDisplay(list, {
+    deployments: [{ ...deployment, verifiedBranch: branch }],
+    pagination: { next: 1 },
+  });
+  expect(page).toContain("`" + branch + "`");
+  expect(page).toContain("Adhuri list");
+  expect(() =>
+    developerDisplay({ ...list, branch: "bad?ref" }, { deployments: [] }),
+  ).toThrow();
+});
+
+it("withholds a mismatched branch even on overflow or a cancellation explanation", () => {
+  const branch = "feat/Fix-42";
+  const list = { plugin: "vercel", hinglish: false, branch } as const;
+  const five = Array.from({ length: 5 }, () => ({
+    ...deployment,
+    verifiedBranch: branch,
+  }));
+  for (const row of [
+    deployment,
+    { ...deployment, verifiedBranch: "feat/fix-42" },
+  ]) {
+    expect(() =>
+      developerDisplay(list, { deployments: [...five, row] }),
+    ).toThrow();
+    expect(() =>
+      developerDisplay(
+        { ...latest, branch },
+        {
+          deployments: [row],
+          ignoredBuildStep: true,
+        },
+      ),
+    ).toThrow();
+  }
+});
+
 it("keeps the requested environment visible on empty and ready results", () => {
   const request = {
     ...latest,

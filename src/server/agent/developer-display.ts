@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  isVercelBranchName,
   isVercelProjectName,
   type DeveloperRequest,
 } from "@/lib/developer-request";
@@ -75,13 +76,16 @@ export function developerDisplay(
           stamp.format(Date.parse(repo.updated_at)),
       );
   } else if (plugin === "vercel") {
-    const { project, state, target } = request;
+    const { project, state, target, branch } = request;
     // Two valid names may differ only past the normal 80-character label limit.
     if (project !== undefined && !isVercelProjectName(project))
       throw Error("Invalid project name");
+    if (branch !== undefined && !isVercelBranchName(branch))
+      throw Error("Invalid branch name");
     const source = [
       "Vercel",
       project && "`" + project + "`",
+      branch && "Branch `" + branch + "`",
       target && (target === "production" ? "Production" : "Preview"),
     ]
       .filter(Boolean)
@@ -92,6 +96,8 @@ export function developerDisplay(
         throw Error("Unexpected deployment project");
       if (target !== undefined && deployment.environment !== target)
         throw Error("Unexpected deployment environment");
+      if (branch !== undefined && deployment.verifiedBranch !== branch)
+        throw Error("Unexpected deployment branch");
       // READY alone cannot establish that Vercel promoted a build.
       const traffic =
         target === "production" && deployment.state === "READY"

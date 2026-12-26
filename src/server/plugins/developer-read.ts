@@ -127,11 +127,29 @@ const deploymentIdentity = z.object({
   projectId: z.string().min(1).optional(),
   target: z.unknown().optional(),
   customEnvironment: z.unknown().optional(),
+  gitSource: z.unknown().optional(),
+  meta: z.unknown().optional(),
 });
+
+// Vercel's branch filter matches any of these refs. A single match cannot
+// establish the branch if another field on the same deployment disagrees.
+const branchEvidence = z.object({
+  gitSource: z.object({ ref: z.string().optional() }).nullish(),
+  meta: z
+    .object({
+      githubCommitRef: z.string().optional(),
+      gitlabCommitRef: z.string().optional(),
+      bitbucketCommitRef: z.string().optional(),
+      cursorOriginCommitRef: z.string().optional(),
+      gitCommitRef: z.string().optional(),
+    })
+    .nullish(),
+});
+
 function checkScope(
   row: z.infer<typeof deploymentIdentity>,
   teamId: string | null,
-  target: z.infer<typeof deploymentSummary>["environment"],
+  { target, branch }: z.infer<typeof vercelInput>,
 ) {
   if (
     (row.team && row.team.id !== teamId) ||
@@ -146,19 +164,29 @@ function checkScope(
       row.target !== (target === "preview" ? null : "production"))
   )
     throw Error("Unexpected deployment target");
+  if (branch) {
+    const { gitSource, meta } = branchEvidence.parse(row);
+    const refs = [gitSource?.ref, ...Object.values(meta ?? {})].filter(
+      (ref) => ref !== undefined,
+    );
+    if (!refs.length || refs.some((ref) => ref !== branch))
+      throw Error("Unverified deployment branch");
+  }
 }
 const checkedPage = z.object({
   ...noErrors,
   deployments: z
     .array(
-      deploymentSummary.omit({ environment: true }).extend({
-        ...deploymentIdentity.shape,
-        id: deploymentId.optional(),
-        uid: deploymentId.optional(),
-        createdAt: deploymentSummary.shape.created.optional(),
-        state: deploymentSummary.shape.state.optional(),
-        readyState: deploymentSummary.shape.state.optional(),
-      }),
+      deploymentSummary
+        .omit({ environment: true, verifiedBranch: true })
+        .extend({
+          ...deploymentIdentity.shape,
+          id: deploymentId.optional(),
+          uid: deploymentId.optional(),
+          createdAt: deploymentSummary.shape.created.optional(),
+          state: deploymentSummary.shape.state.optional(),
+          readyState: deploymentSummary.shape.state.optional(),
+        }),
     )
     .max(6),
   pagination: z.object({ next: z.number().nullish() }).optional(),
@@ -166,7 +194,7 @@ const checkedPage = z.object({
 
 async function readVercel(key: string, input: ListInput<"vercel">) {
   const args = vercelInput.parse(input);
-  const { project, target } = args;
+  const { project, target, branch } = args;
   const state = "state" in args ? args.state : undefined;
   const latest = "explainLatest" in args;
   const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
@@ -186,19 +214,21 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   if (state) query.set("state", state);
   if (project) query.set("projectId", project);
   if (target) query.set("target", target);
+  if (branch) query.set("branch", branch);
   const page = await get("/v7/deployments?" + query.toString());
-  if (!target && !project && !latest) return page;
+  if (!branch && !target && !project && !latest) return page;
 
   const { deployments: rows, pagination } = checkedPage.parse(page);
   let ownerId: string | undefined;
   let projectId: string | undefined;
   const deployments = rows.map((row) => {
-    checkScope(row, teamId, target);
+    checkScope(row, teamId, args);
     ownerId ??= row.ownerId;
     projectId ??= row.projectId;
     const summary = deploymentSummary.parse({
       ...row,
       ...(target && { environment: target }),
+      ...(branch && { verifiedBranch: branch }),
       state: row.readyState ?? row.state,
     });
     if (
@@ -229,6 +259,9 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
     return { deployments, ignoredBuildStep: false };
 
   // Compare a provider metadata marker only. Never follow links or fetch build logs.
+  const details = new URLSearchParams();
+  if (teamId) details.set("teamId", teamId);
+  if (branch) details.set("withGitRepoInfo", "true");
   const detail = z
     .object({
       ...deploymentIdentity.shape,
@@ -242,9 +275,13 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
       errorLink: z.string().nullish(),
     })
     .parse(
-      await get("/v13/deployments/" + id + (teamId ? "?teamId=" + teamId : "")),
+      await get(
+        "/v13/deployments/" +
+          id +
+          (details.size ? "?" + details.toString() : ""),
+      ),
     );
-  checkScope(detail, teamId, target);
+  checkScope(detail, teamId, args);
   if (
     (row.ownerId && detail.ownerId && row.ownerId !== detail.ownerId) ||
     (row.projectId && detail.projectId && row.projectId !== detail.projectId)

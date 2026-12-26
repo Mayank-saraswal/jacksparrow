@@ -87,7 +87,23 @@ Firecrawl checked [Grok Bot app connections](https://docs.grok.com/grok-bot/comp
 
 **Local verification.** Two [display tests](../src/server/agent/developer-display.test.ts) reproduced a missing environment on empty results and acceptance of mismatched evidence. Both passed after the change. 175 focused unit cases and 13 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed with mocked providers and fresh local Postgres. One conversation switched from a production error list on web to a preview cancellation on Expo. A conflicting production detail then withheld the explanation. Those three requests made five provider GETs and created no draft.
 
-**Remaining gaps.** Branch filters, custom environments and actual traffic promotion still need separate verification. Manual and superseded cancellations still need distinct provider evidence.
+**Remaining gaps.** Custom environments and actual traffic promotion still need separate verification. Manual and superseded cancellations still need distinct provider evidence.
+
+### Vercel deployments on one branch
+
+In personal web or Expo chat, use the existing read-only Vercel connection. Repeat the branch on each question. Include a project to distinguish branches with the same name across apps.
+
+| Ask | What Hedwigs checks |
+| --- | --- |
+| “Show my failed preview Vercel deployments for project orchid-web on branch feat/Fix-42” | Recent ERROR deployments on that exact branch and project in preview. |
+| “Mere project orchid-web ki branch main ka latest Vercel deployment cancel kyu hua?” | The newest build on that project's main branch across states. Only CANCELED can trigger the detail lookup. |
+| “Meri branch main ke Vercel deployments dikhao” | Deployments from main across projects visible to the connected installation. |
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot app connections](https://docs.grok.com/grok-bot/computer-and-apps) are tied to the signed-in account. Vercel's [branch filter](https://vercel.com/docs/rest-api/deployments/list-deployments) can match any of six fields. The [Corsair reader](../src/server/plugins/developer-read.ts) requires at least one documented ref and exact agreement across all supplied refs on every row, including the sixth. For a cancellation it requests [Git details](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url) on the same deployment and checks the branch again. It never widens the query or opens logs.
+
+**Local verification.** Before the fix, five new unit cases and a [web and Expo conversation](../tests/assistant.integration.ts) reproduced missing support or unchecked branch data. The final focused run passed 292 unit and 19 integration cases with mocked providers, synthetic accounts and a fresh local PostgreSQL database. Four turns made six deployment GETs. A newer `feat/fix-42` could not supply evidence for `feat/Fix-42`. A READY result on main stopped the lookup. Conflicting detail metadata withheld the explanation. No draft or task was created and the next model prompt omitted these reads. A separate regression verified that `feat/onedrive` selects only Vercel while a mixed app request grants no read.
+
+**Limits and next evaluation.** The [parser](../src/lib/developer-request.ts) accepts a subset of [Git branch names](https://git-scm.com/docs/git-check-ref-format) up to 100 ASCII characters. Use letters or digits at both ends of each slash-separated component. Internal dots, hyphens and underscores are supported with restrictions. No live installation or physical device was tested. Next evaluate deployment status for a full commit SHA where several branches share a commit.
 
 ## Microsoft read-only connectors
 
