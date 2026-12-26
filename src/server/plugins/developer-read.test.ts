@@ -9,6 +9,7 @@ import {
   pullSummary,
   repositoryBinding,
   repositoryChoices,
+  repositorySummary,
 } from "./github-pull";
 import { readPage } from "./reader-page";
 
@@ -1346,6 +1347,7 @@ it("reads one owned GitHub repository with Metadata alone and strips untrusted t
 it("rejects ambiguous GitHub repository selectors and stops before detail without Metadata read", async () => {
   const { authorize, list, request, pull } = githubPullFixture();
   const repository = pull.repository;
+  const binding = { scope: "a".repeat(64), identity: "b".repeat(64) };
   const invalid: unknown[] = [
     { repository: "Orbit/Tools.GIT" },
     { repository: "Orbit/Tools?x=1" },
@@ -1355,6 +1357,9 @@ it("rejects ambiguous GitHub repository selectors and stops before detail withou
     { repository, expected: "not-a-digest" },
     { repository, expected: "a".repeat(64), continuation: "b".repeat(64) },
     { pull, expected: "a".repeat(64) },
+    { repository, forPull: false },
+    { pull, fromRepository: undefined },
+    { pull, fromRepository: binding, expected: binding },
   ];
   for (const input of invalid)
     // @ts-expect-error Untyped input must not widen into a repository listing.
@@ -1416,6 +1421,57 @@ it("withholds GitHub repository details on conflicting identity, access or statu
       "Could not verify reader results",
     );
   }
+});
+
+it("binds a PR shortcut to the verified repository only with both read grants", async () => {
+  const { authorize, reply, list, repo, pull, detail } = githubPullFixture();
+  const input = { repository: repo.full_name, forPull: true } as const;
+  const row = { ...repo, ...repoFields };
+  authorize({ permissions: { metadata: "read" } });
+  reply(row);
+  expect(await list(input)).not.toHaveProperty("pullAccess");
+  authorize();
+  reply(row);
+  const fromRepository = repositorySummary.parse(await list(input)).pullAccess!;
+  expect(fromRepository.identity).toBe(repositoryChoices([row])[0]);
+  authorize();
+  reply({ ...detail, base: { repo: { ...repo, private: true } } });
+  await expect(list({ pull, fromRepository })).resolves.toStrictEqual({
+    ...pull,
+    state: "draft",
+    updatedAt: detail.updated_at,
+  });
+  for (const base of [
+    repo,
+    { ...row, id: repo.id + 1 },
+    { ...row, private: false, visibility: "public" },
+    { ...row, visibility: "public" },
+  ]) {
+    authorize();
+    reply({ ...detail, base: { repo: base } });
+    await expect(list({ pull, fromRepository })).rejects.toThrow();
+  }
+});
+
+it("refuses changed repository access before fetching PR details", async () => {
+  const { authorize, reply, list, repo, pull, request } = githubPullFixture();
+  const selected = { repository_selection: "selected" };
+  authorize(selected);
+  reply({ total_count: 1, repositories: [repo] });
+  reply({ ...repo, ...repoFields });
+  const result = await list({ repository: repo.full_name, forPull: true });
+  const fromRepository = repositorySummary.parse(result).pullAccess!;
+  request.mockClear();
+  for (const permissions of [{ metadata: "read" }, { pull_requests: "read" }]) {
+    authorize({ ...selected, permissions });
+    await expect(list({ pull, fromRepository })).rejects.toThrow();
+  }
+  authorize(selected);
+  reply({ total_count: 1, repositories: [{ ...repo, id: 18 }] });
+  await expect(list({ pull, fromRepository })).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(7);
+  for (const [url] of request.mock.calls)
+    expect(new Request(url).url).not.toContain("/pulls/");
 });
 
 it("exposes only verified draft and closed status through self-hosted Corsair", async () => {

@@ -1898,6 +1898,106 @@ async function pullFixture(
 
 const exactRepo = "Show my GitHub repo Orbit/Tools";
 
+const numberedPR = "Show GitHub PR #42";
+
+async function repoForPR(grant = true) {
+  const fixture = await pullFixture({
+    metadata: "read",
+    ...(grant && { pull_requests: "read" }),
+  });
+  const detail = {
+    ...fixture.repo,
+    visibility: "private",
+    private: true,
+    archived: false,
+    updated_at: fixture.open.updated_at,
+  };
+  return { ...fixture, detail };
+}
+
+it.each(["name", "position"])(
+  "Developer · GitHub repo PR number works once on Expo after a web lookup by %s",
+  async (mode) => {
+    const fixture = await repoForPR();
+    const { owner, provider, headers, queue, detail } = fixture;
+    let thread: string | undefined;
+    if (mode === "position") {
+      provider.mockResolvedValueOnce(Response.json([detail], { headers }));
+      const list = await chat("Show my GitHub repos");
+      thread = list.headers.get("x-conversation-id")!;
+      expect(await list.text()).toContain(detail.full_name);
+    }
+    queue(Response.json(detail, { headers }));
+    const web = await chat(
+      thread ? "Show the first GitHub repo" : exactRepo,
+      thread,
+    );
+    const conversationId = web.headers.get("x-conversation-id")!;
+    expect(await web.text()).toContain("GitHub PR #42");
+    // The example in the hint must never supply the requested number.
+    const number = thread ? 73 : 42;
+    queue(
+      Response.json(
+        { ...fixture.merged, number, base: { repo: detail } },
+        { headers },
+      ),
+    );
+    await db.$disconnect();
+    const phone = await personalClient(owner);
+    const text = thread ? "Show GitHub PR #73" : "GitHub PR #42 ka status batao";
+    let reply = "";
+    await phone.chat({ text, conversationId }, (value) => {
+      reply = value;
+    });
+    expect(reply).toContain("Orbit/Tools#" + number);
+    expect(reply).toContain("Merged");
+    expect(reply).not.toMatch(/private|check again|dobara|[0-9a-f]{64}/i);
+    const retry = thread ? "Check again" : numberedPR;
+    const result = await (await chat(retry, conversationId)).text();
+    expect(result).toContain("owner/repo#42");
+    expect(result).not.toContain("Orbit");
+    expect(provider).toHaveBeenCalledTimes(thread ? 9 : 8);
+    expect(provider.mock.calls.at(-1)![0]).toBe(
+      "https://api.github.com/repos/Orbit/Tools/pulls/" + number,
+    );
+    fixture.noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).not.toMatch(/GitHub|Orbit|#42|#73|private title|Check again/i);
+  },
+);
+
+it.each(["missing grant", "expired", "changed account", "revoked", "replaced"])(
+  "Developer · GitHub repo PR number withholds details after %s",
+  async (mode) => {
+    const fixture = await repoForPR(mode !== "missing grant");
+    const { installation, owner, provider, headers, queue, detail } = fixture;
+    installation.repository_selection = "all";
+    queue(Response.json(detail, { headers }));
+    const web = await chat(exactRepo);
+    const conversationId = web.headers.get("x-conversation-id")!;
+    expect((await web.text()).includes("GitHub PR #42")).toBe(
+      mode !== "missing grant",
+    );
+    if (mode === "expired") vi.setSystemTime(Date.now() + 15 * 60_000);
+    if (mode === "changed account")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "github" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "revoked") delete installation.permissions.pull_requests;
+    const repo = mode === "replaced" ? { ...detail, id: 99 } : detail;
+    queue(Response.json({ ...fixture.open, base: { repo } }, { headers }));
+    const reply = await (await chat(numberedPR, conversationId)).text();
+    expect(reply).toContain("GitHub PR");
+    expect(reply).not.toMatch(/Orbit|Private|Open|Merged|github\.com/i);
+    expect(provider).toHaveBeenCalledTimes(
+      mode === "revoked" ? 5 : mode === "replaced" ? 6 : 3,
+    );
+    fixture.noFallback();
+  },
+);
+
 it("Developer · GitHub exact repo reads fresh metadata on web and Expo with only metadata access", async () => {
   const {
     owner,

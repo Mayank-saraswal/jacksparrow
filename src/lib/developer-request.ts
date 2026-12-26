@@ -195,7 +195,7 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
   };
 }
 
-function exactPull(input: string): DeveloperRequest | undefined {
+function pullTarget(input: string) {
   const request = input.replace(/[.!?]$/, "");
   const en =
     /^(?:please )?(?:(?:show(?: me)?|check)(?: (?:the )?status of)?|what(?: is|['’]s) the status of) (?:my )?github (?:pr|pull request) (.+)$/i.exec(
@@ -206,7 +206,15 @@ function exactPull(input: string): DeveloperRequest | undefined {
       request,
     ) ?? /^is pr ka status batao (https:\/\/\S+)$/i.exec(request);
   const target = (en ?? hi)?.[1];
-  if (!target) return;
+  if (target) return { target, hinglish: !!hi };
+}
+
+export type PullNumber = { pullNumber: number; hinglish: boolean };
+
+function exactPull(input: string): DeveloperRequest | undefined {
+  const parsed = pullTarget(input);
+  if (!parsed) return;
+  const { target, hinglish } = parsed;
   // Match the original spelling before any URL normalization. Only the
   // repository and PR number go to the existing permission-checked reader.
   const compact =
@@ -223,7 +231,7 @@ function exactPull(input: string): DeveloperRequest | undefined {
     !Number.isSafeInteger(number)
   )
     return;
-  return { plugin: "github", hinglish: !!hi, pull: { repository, number } };
+  return { plugin: "github", hinglish, pull: { repository, number } };
 }
 
 function exactRepository(input: string): DeveloperRequest | undefined {
@@ -424,6 +432,7 @@ export function developerTurn(
   | DeveloperRequest
   | RepositoryContinuation
   | RepositoryChoice
+  | PullNumber
   | { hinglish: boolean; clarification: string }
   | undefined {
   const read = developerRequest(text);
@@ -493,13 +502,23 @@ export function developerTurn(
     mentionsPull ||
     /\bgithub\.com\/[^/\s]+\/[^/\s]+\/pulls?\//i.test(text) ||
     /\b[\w-]{1,39}\/[\w.-]{1,100}#\d+/.test(words)
-  )
+  ) {
+    // Only the preceding verified repository can complete a number-only target.
+    if (!/[\r\n\u2028\u2029]/.test(text)) {
+      const parsed = pullTarget(text.trim().replace(/[ \t]+/g, " "));
+      if (parsed && /^#[1-9]\d*$/.test(parsed.target)) {
+        const pullNumber = Number(parsed.target.slice(1));
+        if (Number.isSafeInteger(pullNumber))
+          return { pullNumber, hinglish: parsed.hinglish };
+      }
+    }
     return {
       hinglish,
       clarification: hinglish
         ? "Koi app access nahi ki. Ek PR ka status poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
         : "No apps accessed. Ask about one pull request, for example “Show my GitHub PR owner/repo#42”.",
     };
+  }
   const mentionsRepository =
     !howTo &&
     /\bgithub\s+(?:repo|repository)\b/i.test(words) &&

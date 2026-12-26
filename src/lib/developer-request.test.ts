@@ -171,6 +171,20 @@ it.each([
   });
 });
 
+it.each([
+  ["Show GitHub PR #42", false],
+  ["Show my GitHub PR #42", false],
+  ["Please CHECK the status of GitHub pull request\t#42.", false],
+  ["GitHub PR #42 ka status batao", true],
+  ["Mere GitHub pull request #42 ka status kya hai?", true],
+] as const)(
+  "requires a previous verified repository for %s",
+  (text, hinglish) => {
+    expect(developerRequest(text)).toBeUndefined();
+    expect(developerTurn(text)).toStrictEqual({ pullNumber: 42, hinglish });
+  },
+);
+
 it("accepts only literal GitHub owner and repository names", () => {
   for (const repository of [
     "a/.github",
@@ -222,7 +236,17 @@ it.each([
   "Show my GitHub PR Orbit/Tools#1e2",
   "Show my GitHub PR Orbit/Tools#9007199254740993",
   "Show my GitHub PR Orbit/Tools#1?repo=Other",
-  "Show my GitHub PR #42",
+  "Show GitHub PR 42",
+  "Show PR #42",
+  "Show GitHub PR #0",
+  "Show GitHub PR #042",
+  "Show GitHub PR #1e2",
+  "Show GitHub PR #9007199254740993",
+  "Show GitHub PR #42\n",
+  "Show GitHub PR #42 and #43",
+  "Check GitHub PR #42 and merge it",
+  "GitHub PR #42 ka status mat batao",
+  "Show GitHub PR #42 https://github.com/Orbit/Tools",
   "Show my GitHub PR Orbit/Tools",
   "Show my GitHub PR Orbit/Tools#42 and #43",
   "Show my GitHub PR Orbit/Tools#42 and OneDrive files",

@@ -617,7 +617,9 @@ export async function turn(args: {
   }
   if (
     developer &&
-    ("moreRepositories" in developer || "repositoryPosition" in developer)
+    ("moreRepositories" in developer ||
+      "repositoryPosition" in developer ||
+      "pullNumber" in developer)
   ) {
     const result = await recheckDeveloper(identity, incoming, developer);
     return reply(

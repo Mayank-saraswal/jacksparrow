@@ -22,8 +22,12 @@ const repositorySelector = z.strictObject({
   repository: z.string().refine(isGitHubRepositoryLookup),
 });
 const lookup = z.union([
-  repositorySelector.extend({ expected: digest.exactOptional() }),
+  repositorySelector.extend({
+    expected: digest.exactOptional(),
+    forPull: z.literal(true).exactOptional(),
+  }),
   z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
+  z.strictObject({ pull: selector, fromRepository: pullBinding }),
 ]);
 export const githubInput = z.union([
   z.strictObject({
@@ -157,6 +161,7 @@ export const repositorySummary = repositorySelector.extend({
   visibility,
   archived: z.boolean(),
   updatedAt,
+  pullAccess: pullBinding.exactOptional(),
 });
 export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
@@ -225,6 +230,26 @@ const detail = page.extend({
   merged_at: timestamp.nullable(),
   updated_at: timestamp,
 });
+
+const boundDetail = detail.extend({
+  base: z.object({
+    repo: repository.extend({
+      private: z.boolean(),
+      visibility: visibility.exactOptional(),
+    }),
+  }),
+});
+
+function pullInRepository(data: unknown, identity: string) {
+  const row = boundDetail.parse(data);
+  const { repo } = row.base;
+  if (
+    (repo.visibility && repo.private !== (repo.visibility === "private")) ||
+    repositoryIdentity(repo) !== identity
+  )
+    throw Error("GitHub repository changed");
+  return row;
+}
 
 type Get = (path: string) => Promise<{ data: unknown; link: string | null }>;
 
@@ -450,12 +475,20 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
     "pull" in input ? "pull_requests" : "metadata",
   );
   if (!grant) return { installationLimit };
+  if ("fromRepository" in input && grant.permissions.metadata !== "read")
+    throw Error("GitHub metadata access changed");
 
   const selectedId =
     grant.repository_selection === "selected"
       ? await selectedRepositoryId(get, grant.id, slug, sameOwner)
       : undefined;
   if (selectedId === null) return { selectedRepositoryLimit };
+  const scope = fingerprint([
+    user.id,
+    grant.id,
+    grant.repository_selection,
+    selectedId ?? null,
+  ]);
 
   const matches = (repo: z.infer<typeof repository>) =>
     repo.full_name.toLowerCase() === slug &&
@@ -474,23 +507,26 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
       visibility: repo.visibility,
       archived: repo.archived,
       updatedAt: repo.updated_at,
+      ...(input.forPull &&
+        grant.permissions.pull_requests === "read" && {
+          pullAccess: { scope, identity: repositoryIdentity(repo) },
+        }),
     });
   }
 
   // Stop before requesting detail if the original installation changed.
-  const { pull: request, expected } = input;
-  const scope = fingerprint([
-    user.id,
-    grant.id,
-    grant.repository_selection,
-    selectedId ?? null,
-  ]);
-  if (expected && expected.scope !== scope)
+  const { pull: request } = input;
+  const previous =
+    "fromRepository" in input ? input.fromRepository : input.expected;
+  if (previous && previous.scope !== scope)
     throw Error("GitHub installation changed");
-  const row = detail.parse(
-    (await get("/repos/" + request.repository + "/pulls/" + request.number))
-      .data,
+  const { data } = await get(
+    "/repos/" + request.repository + "/pulls/" + request.number,
   );
+  const row =
+    "fromRepository" in input
+      ? pullInRepository(data, input.fromRepository.identity)
+      : detail.parse(data);
   // A fork's head may belong to someone else. Bind the base repository.
   const { repo } = row.base;
   if (row.number !== request.number || !matches(repo))
@@ -499,7 +535,7 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   const binding = row.id
     ? { scope, identity: fingerprint([repo.id, row.id, row.number]) }
     : undefined;
-  if (expected && expected.identity !== binding?.identity)
+  if ("expected" in input && input.expected?.identity !== binding?.identity)
     throw Error("GitHub pull request changed");
   const closed = row.state === "closed";
   if (
