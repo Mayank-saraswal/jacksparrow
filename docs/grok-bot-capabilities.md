@@ -492,7 +492,19 @@ Saved location lists now show when Hedwigs checked the posting, in the reader’
 * A simulated 503 left the previous observation time unchanged and hid its list during retry. Across the New York daylight saving transition the successful checks appeared at 1:59 AM GMT-5 and 3:01 AM GMT-4. An old selection could not create a watch.
 * Legacy lists disclosed missing check times. Malformed, future and 24-hour-old timestamps produced no list. A selection crossing the age limit failed even within the 15-minute reply window.
 
-**Next evaluation.** For an exact personal link lookup during a provider outage, distinguish a pending retry from an empty result without exposing another user’s watch or polling the provider again. Live timing and physical phones remain unmeasured.
+#### Pending Lever location retries
+
+In personal web or Expo chat, ask “Show saved locations for this job” or “Is job ki Bengaluru wali saved locations dikhao” with one Lever link. When no usable list is available and an active city watch has a verified retry, Hedwigs shows the next due time in your timezone. If it is already due, the reply says the result is pending. Ask again after the check to see the latest options. This lookup does not start a poll or offer a location number while waiting.
+
+**Research via Firecrawl on 26 December 2026.** [Lever](https://github.com/lever/postings-api) documents separate global and EU posting endpoints. HTTP [429](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429) indicates rate limiting and [503](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503) indicates temporary unavailability. [Inngest](https://www.inngest.com/docs/guides/scheduled-functions) documents recurring cron triggers. Hedwigs’ [worker](../src/inngest/jobs/assistant.ts) already uses one and two minute delays and a minute sweep. The reply describes the saved due time. It cannot predict provider recovery or worker completion.
+
+**Verification.** Three [chat regressions](../tests/assistant.integration.ts) initially returned an empty lookup during retries. The first implementation used the wrong SQL column for the run’s task ID. Five tests caught the error. After matching the migration’s `"taskId"` column, 53 focused integration cases and 233 focused unit tests passed with synthetic data and mocked providers.
+
+* A 503 after a successful check showed a scheduled retry after reconnect, then a due message. An old number created nothing. The next successful check restored the saved list. Status checks used no extra provider call or model stream. The later interview prompt omitted the retry time and tracking parameter.
+* Expo displayed the first retry in Hinglish after a 429 on a new EU watch. A different user, city, host region, company or posting received no retry details. Telegram and WhatsApp directed the user to personal chat.
+* A second failure moved the due time by two minutes. Pause, cancellation, an unmatched attempt, an inconsistent key, a retry at expiry, exhausted budget and terminal failure all suppressed the retry message.
+
+**Next evaluation.** Test bounded handling of provider `Retry-After` hints, including malformed values and dates beyond watch expiry. The current worker uses its own delay. Live provider recovery and physical phones remain unmeasured.
 
 ## Morning briefs and local deadlines
 

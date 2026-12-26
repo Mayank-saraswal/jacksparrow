@@ -111,38 +111,69 @@ function posting(row: Watch, now: number) {
   return { id: row.id, version: row.version, scope, link, job, candidates };
 }
 
+type LinkedJob = NonNullable<Lookup["job"]>;
+
+// Apply the same exact posting and optional city constraints before either limit.
+function jobFilter(job: LinkedJob, city?: string) {
+  const posting = Prisma.sql`AND scope->>'board'=${job.board}
+      AND scope->>'company'=${job.company}
+      AND scope->>'jobId'=${job.jobId}`;
+  if (!city) return posting;
+  const link = jobLink(job.board, job.company, job.jobId);
+  if (!link) return Prisma.sql`AND FALSE`;
+  const keys = [
+    openingKey(link, { label: city, mode: "listed" }),
+    openingKey(link, { label: city, mode: "removed" }),
+  ];
+  return Prisma.sql`${posting} AND scope->>'watchKey'=ANY(${keys}::text[])`;
+}
+
+// A first poll can fail before any location evidence exists. Verify the
+// settled attempt independently and never load the prior list for a retry.
+async function retryDue(userId: string, job: LinkedJob, city?: string) {
+  const link = jobLink(job.board, job.company, job.jobId);
+  if (!link) return;
+  const rows = await db.$queryRaw<
+    { wakeAt: Date; alert: unknown; key: string }[]
+  >`
+    SELECT "wakeAt", scope->'cityAlert' AS alert, scope->>'watchKey' AS key
+    FROM assistant_tasks t
+    WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
+      ${jobFilter(job, city)}
+      AND scope->>'kind'='opening' AND scope->>'source'=${job.board}
+      AND scope->'cityAlert' IS NOT NULL
+      AND NOT paused AND state='waiting_for_event'
+      AND "expiresAt" > ${new Date()} AND "wakeAt" < "expiresAt"
+      AND attempts < budget
+      AND ((scope->'failures'='1'::jsonb AND attempts >= 1)
+        OR (scope->'failures'='2'::jsonb AND attempts >= 2))
+      AND EXISTS (SELECT 1 FROM assistant_runs r WHERE r."taskId"=t.id
+        AND r.attempt=t.attempts AND r.state='waiting_for_event' AND r."endedAt" IS NOT NULL)
+    ORDER BY "wakeAt",id LIMIT ${2 * windowSize}`;
+  for (const row of rows) {
+    const alert = cityAlertInput.safeParse(row.alert);
+    if (alert.success && row.key === openingKey(link, alert.data))
+      return row.wakeAt;
+  }
+}
+
 // Filter before ranking so an older posting stays reachable by exact link.
 // Follow-ups reload only the IDs pinned to the previous message.
 async function available(
   userId: string,
-  filter?: string[] | Lookup["job"],
+  filter?: string[] | LinkedJob,
   city?: string,
 ) {
-  const link =
-    city && filter && !Array.isArray(filter)
-      ? jobLink(filter.board, filter.company, filter.jobId)
-      : undefined;
-  if (city && !link) return [];
-  const byCity =
-    city && link
-      ? Prisma.sql`AND scope->>'watchKey'=ANY(${[
-          openingKey(link, { label: city, mode: "listed" }),
-          openingKey(link, { label: city, mode: "removed" }),
-        ]}::text[])`
-      : Prisma.empty;
   const now = new Date();
   const scope = Array.isArray(filter)
     ? Prisma.sql`AND id=ANY(${filter}::text[])`
     : filter
-      ? Prisma.sql`AND scope->>'board'=${filter.board}
-                   AND scope->>'company'=${filter.company}
-                   AND scope->>'jobId'=${filter.jobId}`
+      ? jobFilter(filter, city)
       : Prisma.empty;
   const rows = await db.$queryRaw<Watch[]>`
     SELECT id, version, scope FROM assistant_tasks
     WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
       ${scope}
-      ${byCity}
       AND NOT paused AND state='waiting_for_event'
       AND "expiresAt" > ${now} AND "wakeAt" > ${now}
       AND scope->>'baseline'='city:waiting'
@@ -192,7 +223,14 @@ function checkTime(
     return hi
       ? "Pichhle check ka waqt nahi mila."
       : "Last check time unavailable.";
-  const time = new Date(checkedAt).toLocaleString("en-US", {
+  return (
+    (hi ? "Aakhri check · " : "Last checked · ") +
+    localTime(new Date(checkedAt), timeZone)
+  );
+}
+
+function localTime(at: Date, timeZone: string) {
+  return at.toLocaleString("en-US", {
     timeZone,
     year: "numeric",
     month: "short",
@@ -201,7 +239,20 @@ function checkTime(
     minute: "2-digit",
     timeZoneName: "shortOffset",
   });
-  return (hi ? "Aakhri check · " : "Last checked · ") + time;
+}
+
+function retryStatus(at: Date, hi: boolean, timeZone: string) {
+  const due = at.getTime() <= Date.now();
+  const message = hi
+    ? "Lever se locations check nahi ho paayi. " +
+      (due
+        ? "Retry ka waqt ho gaya hai. Abhi result nahi aaya."
+        : "Agla retry · " + localTime(at, timeZone))
+    : "I couldn’t check locations on Lever. " +
+      (due
+        ? "The retry is due. There’s no result yet."
+        : "Next retry due · " + localTime(at, timeZone));
+  return watchBriefPrefix + message;
 }
 
 function list(
@@ -290,11 +341,18 @@ async function linkedChoices(
     return hi
       ? "Ek baar mein ek hi shehar ka naam aur job link bhejo."
       : "Please include one city name and the job link.";
-  const items = await available(userId, job, city).catch(() => null);
-  if (!items)
+  let items: Item[];
+  try {
+    items = await available(userId, job, city);
+    if (!items.length) {
+      const retry = await retryDue(userId, job, city);
+      if (retry) return retryStatus(retry, hi, timeZone);
+    }
+  } catch {
     return hi
       ? "Saved locations check nahi hui. Dobara try karo."
       : "I couldn’t check saved locations. Please try again.";
+  }
   const [item] = items;
   if (!item && city)
     return hi

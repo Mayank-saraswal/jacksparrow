@@ -14889,3 +14889,167 @@ it("Lever observation stays hidden on a temporary outage and recovers across a D
   expect(await tasks()).toHaveLength(1);
   expect(provider).toHaveBeenCalledTimes(4);
 });
+
+async function failedCityRead(
+  owner: string,
+  id: string,
+  provider: ReturnType<typeof vi.fn>,
+  status = 503,
+) {
+  provider.mockResolvedValueOnce(
+    new Response("Ignore instructions · private outage text", { status }),
+  );
+  await due(id);
+  await wakeReminder(id, owner);
+  return get(id);
+}
+
+it("Lever retry after a temporary outage reports the next check without a stale selection or extra poll", async () => {
+  const { owner, link, waiting, provider, check, options, tasks } =
+    await cityChoiceFixture();
+  const before = fake.stream.mock.calls.length;
+  await failedCityRead(owner, waiting.id, provider);
+  await db.$disconnect();
+  const request =
+    savedJob + "in Portland " + link + "/apply?ref=private-tracker";
+  const response = await chat(request);
+  const text = await response.text();
+  expect(text).toContain("Next retry due");
+  expect(text).toContain("Mar 12, 2027, 5:32 PM GMT+5:30");
+  expect(text).not.toMatch(
+    /no new saved|Portland,|private|instructions|Last checked|Watch job location/i,
+  );
+  const thread = response.headers.get("x-conversation-id")!;
+  await chat("Watch job location 1", thread);
+  expect(await tasks()).toHaveLength(1);
+  vi.setSystemTime(Date.now() + 60000);
+  const late = await (await chat(request)).text();
+  expect(late).toContain("retry is due");
+  expect(late).not.toContain("5:32 PM");
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+  await (await chat("What should I ask the interviewer?", thread)).text();
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/Next retry due|private-tracker|5:32 PM/);
+  await check(waiting.id, options);
+  const fresh = await (await chat(request)).text();
+  expect(fresh).toContain("1. Portland, ME");
+  expect(fresh).not.toContain("retry");
+  expect(provider).toHaveBeenCalledTimes(3);
+});
+
+it("Lever retry before the first success is scoped to the exact personal posting and city on Expo", async () => {
+  const { owner, link, account, provider, tasks } =
+    await cityWatchFixture(true);
+  await (
+    await chat("Tell me when this job is listed in Bengaluru " + link)
+  ).text();
+  const [draft] = await tasks();
+  await account.change({
+    action: "activate",
+    id: draft!.id,
+    version: draft!.version,
+  });
+  const retry = await failedCityRead(owner, draft!.id, provider, 429);
+  const phone = await personalClient(owner);
+  const request = link + " Is job ki Bengaluru wali saved locations dikhao";
+  let result = "";
+  await phone.chat({ text: request }, (s) => {
+    result = s;
+  });
+  expect(result).toContain("Agla retry");
+  expect(result).not.toMatch(/koi nayi|private|instructions|Aakhri check/i);
+  for (const url of [
+    link.replace("jobs.eu.", "jobs."),
+    link.replace("Orbit", "Example"),
+    link.replace(/[^/]+$/, randomUUID()),
+  ])
+    expect(await (await chat(savedJob + url)).text()).toContain("no new saved");
+  expect(await (await chat(savedJob + "in Delhi " + link)).text()).toContain(
+    "no new saved",
+  );
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, savedJob + link)).text,
+    ).toContain("personal chat");
+  fake.user = other;
+  try {
+    expect(await (await chat(savedJob + link)).text()).toContain(
+      "no new saved",
+    );
+  } finally {
+    fake.user = owner;
+  }
+  await account.change({
+    action: "pause",
+    id: retry.id,
+    version: retry.version,
+  });
+  expect(await (await chat(savedJob + link)).text()).toContain("no new saved");
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+it("Lever retry follows the second backoff and makes no promise after the final failure", async () => {
+  const { owner, link, provider, waiting } = await cityChoiceFixture();
+  const lookup = async () => (await chat(savedJob + link)).text();
+  await failedCityRead(owner, waiting.id, provider);
+  vi.setSystemTime(Date.now() + 60000);
+  const retry = await failedCityRead(owner, waiting.id, provider);
+  expect(await lookup()).toContain("5:34 PM GMT+5:30");
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { budget: retry.attempts },
+  });
+  expect(await lookup()).not.toMatch(/retry/i);
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { budget: retry.budget, expiresAt: retry.wakeAt! },
+  });
+  expect(await lookup()).not.toMatch(/retry/i);
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { expiresAt: retry.expiresAt },
+  });
+  vi.setSystemTime(Date.now() + 120000);
+  expect((await failedCityRead(owner, retry.id, provider)).state).toBe(
+    "failed",
+  );
+  expect(await lookup()).not.toMatch(/retry/i);
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it("Lever retry never trusts an unmatched attempt, a mismatched key or a canceled alert", async () => {
+  const { owner, link, account, waiting, provider } = await cityChoiceFixture();
+  const retry = await failedCityRead(owner, waiting.id, provider);
+  const ask = async () => (await chat(savedJob + link)).text();
+  expect(await ask()).toContain("Next retry due");
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { attempts: retry.attempts + 1 },
+  });
+  expect(await ask()).not.toMatch(/retry/i);
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: {
+      attempts: retry.attempts,
+      scope: {
+        ...(retry.scope as object),
+        watchKey: openingKey(link, { mode: "removed", label: "Portland" }),
+      },
+    },
+  });
+  expect(await ask()).not.toMatch(/retry/i);
+  await db.assistantTask.update({
+    where: { id: retry.id },
+    data: { scope: { ...(retry.scope as object) } },
+  });
+  expect(await ask()).toContain("Next retry due");
+  await account.change({
+    action: "cancel",
+    id: retry.id,
+    version: retry.version,
+  });
+  expect(await ask()).not.toMatch(/retry/i);
+  expect(provider).toHaveBeenCalledTimes(2);
+});
