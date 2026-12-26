@@ -4,6 +4,7 @@ import {
   type OAuthConfig,
 } from "corsair/core";
 import { z } from "zod";
+import { isVercelBranchName } from "../../lib/developer-request";
 import { deploymentSummary, vercelInput } from "./deployment-summary";
 import { readPage } from "./reader-page";
 
@@ -131,25 +132,40 @@ const deploymentIdentity = z.object({
   meta: z.unknown().optional(),
 });
 
-// Vercel's branch filter matches any of these refs. A single match cannot
-// establish the branch if another field on the same deployment disagrees.
-const branchEvidence = z.object({
-  gitSource: z.object({ ref: z.string().optional() }).nullish(),
-  meta: z
-    .object({
-      githubCommitRef: z.string().optional(),
-      gitlabCommitRef: z.string().optional(),
-      bitbucketCommitRef: z.string().optional(),
-      cursorOriginCommitRef: z.string().optional(),
-      gitCommitRef: z.string().optional(),
-    })
-    .nullish(),
+// Vercel matches any of these sources. Require agreement within each row,
+// but allow different deployments of one commit to have different refs.
+const gitFields = z.record(z.string(), z.unknown()).nullish();
+const gitEvidence = z.object({
+  gitSource: gitFields,
+  meta: gitFields,
 });
+const providers = ["github", "gitlab", "bitbucket", "cursorOrigin", "git"];
+
+function gitValue(
+  { gitSource, meta }: z.infer<typeof gitEvidence>,
+  field: "sha" | "ref",
+) {
+  const suffix = field === "sha" ? "CommitSha" : "CommitRef";
+  const values = [
+    gitSource?.[field],
+    ...providers.map((provider) => meta?.[provider + suffix]),
+  ];
+  let result: string | undefined;
+  for (const value of values) {
+    if (value === undefined) continue;
+    if (typeof value !== "string") throw Error("Invalid deployment Git data");
+    const current = field === "sha" ? value.toLowerCase() : value;
+    if (result !== undefined && result !== current)
+      throw Error("Conflicting deployment Git data");
+    result = current;
+  }
+  return result;
+}
 
 function checkScope(
   row: z.infer<typeof deploymentIdentity>,
   teamId: string | null,
-  { target, branch }: z.infer<typeof vercelInput>,
+  { target, branch, commitSha }: z.infer<typeof vercelInput>,
 ) {
   if (
     (row.team && row.team.id !== teamId) ||
@@ -164,21 +180,24 @@ function checkScope(
       row.target !== (target === "preview" ? null : "production"))
   )
     throw Error("Unexpected deployment target");
-  if (branch) {
-    const { gitSource, meta } = branchEvidence.parse(row);
-    const refs = [gitSource?.ref, ...Object.values(meta ?? {})].filter(
-      (ref) => ref !== undefined,
-    );
-    if (!refs.length || refs.some((ref) => ref !== branch))
-      throw Error("Unverified deployment branch");
-  }
+  if (!branch && !commitSha) return;
+  const git = gitEvidence.parse(row);
+  if (commitSha && gitValue(git, "sha") !== commitSha)
+    throw Error("Unverified deployment commit");
+  const ref = gitValue(git, "ref");
+  if (branch && ref !== branch) throw Error("Unverified deployment branch");
+  return ref;
 }
 const checkedPage = z.object({
   ...noErrors,
   deployments: z
     .array(
       deploymentSummary
-        .omit({ environment: true, verifiedBranch: true })
+        .omit({
+          environment: true,
+          verifiedBranch: true,
+          verifiedCommitSha: true,
+        })
         .extend({
           ...deploymentIdentity.shape,
           id: deploymentId.optional(),
@@ -194,7 +213,7 @@ const checkedPage = z.object({
 
 async function readVercel(key: string, input: ListInput<"vercel">) {
   const args = vercelInput.parse(input);
-  const { project, target, branch } = args;
+  const { project, target, branch, commitSha } = args;
   const state = "state" in args ? args.state : undefined;
   const latest = "explainLatest" in args;
   const { accessToken, teamId } = vercelKey.parse(JSON.parse(key));
@@ -215,20 +234,24 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   if (project) query.set("projectId", project);
   if (target) query.set("target", target);
   if (branch) query.set("branch", branch);
+  if (commitSha) query.set("sha", commitSha);
   const page = await get("/v7/deployments?" + query.toString());
-  if (!branch && !target && !project && !latest) return page;
+  if (!commitSha && !branch && !target && !project && !latest) return page;
 
   const { deployments: rows, pagination } = checkedPage.parse(page);
   let ownerId: string | undefined;
   let projectId: string | undefined;
-  const deployments = rows.map((row) => {
-    checkScope(row, teamId, args);
+  // Retain original refs for the detail check even if unsafe to display.
+  const refs = rows.map((row) => checkScope(row, teamId, args));
+  const deployments = rows.map((row, index) => {
+    const ref = refs[index];
     ownerId ??= row.ownerId;
     projectId ??= row.projectId;
     const summary = deploymentSummary.parse({
       ...row,
       ...(target && { environment: target }),
-      ...(branch && { verifiedBranch: branch }),
+      ...(ref && isVercelBranchName(ref) && { verifiedBranch: ref }),
+      ...(commitSha && { verifiedCommitSha: commitSha }),
       state: row.readyState ?? row.state,
     });
     if (
@@ -261,7 +284,7 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   // Compare a provider metadata marker only. Never follow links or fetch build logs.
   const details = new URLSearchParams();
   if (teamId) details.set("teamId", teamId);
-  if (branch) details.set("withGitRepoInfo", "true");
+  if (branch || commitSha) details.set("withGitRepoInfo", "true");
   const detail = z
     .object({
       ...deploymentIdentity.shape,
@@ -281,8 +304,12 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
           (details.size ? "?" + details.toString() : ""),
       ),
     );
-  checkScope(detail, teamId, args);
+  const [listRef] = refs;
+  const detailRef = checkScope(detail, teamId, args);
   if (
+    (listRef !== undefined &&
+      detailRef !== undefined &&
+      detailRef !== listRef) ||
     (row.ownerId && detail.ownerId && row.ownerId !== detail.ownerId) ||
     (row.projectId && detail.projectId && row.projectId !== detail.projectId)
   )

@@ -103,7 +103,23 @@ In personal web or Expo chat, use the existing read-only Vercel connection. Repe
 
 **Local verification.** Before the fix, five new unit cases and a [web and Expo conversation](../tests/assistant.integration.ts) reproduced missing support or unchecked branch data. The final focused run passed 292 unit and 19 integration cases with mocked providers, synthetic accounts and a fresh local PostgreSQL database. Four turns made six deployment GETs. A newer `feat/fix-42` could not supply evidence for `feat/Fix-42`. A READY result on main stopped the lookup. Conflicting detail metadata withheld the explanation. No draft or task was created and the next model prompt omitted these reads. A separate regression verified that `feat/onedrive` selects only Vercel while a mixed app request grants no read.
 
-**Limits and next evaluation.** The [parser](../src/lib/developer-request.ts) accepts a subset of [Git branch names](https://git-scm.com/docs/git-check-ref-format) up to 100 ASCII characters. Use letters or digits at both ends of each slash-separated component. Internal dots, hyphens and underscores are supported with restrictions. No live installation or physical device was tested. Next evaluate deployment status for a full commit SHA where several branches share a commit.
+**Limits.** The [parser](../src/lib/developer-request.ts) accepts a subset of [Git branch names](https://git-scm.com/docs/git-check-ref-format) up to 100 ASCII characters. Use letters or digits at both ends of each slash-separated component. Internal dots, hyphens and underscores are supported with restrictions. No live installation or physical device was tested.
+
+### Vercel deployments for a commit
+
+In personal web or Expo chat, replace `<SHA>` with the full 40-character Git commit ID. One commit can appear on several branches. Add the branch to check a particular deployment history.
+
+| Ask | What Hedwigs checks |
+| --- | --- |
+| “Show my Vercel deployments for project orchid-web for commit <SHA>” | Matching builds across branches, with a branch label where verified and displayable. |
+| “Mere project orchid-web ke commit <SHA> ka latest Vercel deployment cancel kyu hua?” | Newest matching deployment across states. READY ends the lookup even if an older deployment was canceled. |
+| “Why was my latest preview Vercel deployment for project orchid-web on branch feat/Fix-42 for commit <SHA> canceled?” | Only a matching CANCELED deployment can trigger a detail check for the Ignored Build Step. |
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot's connected apps](https://docs.grok.com/grok-bot/computer-and-apps) use account permissions. Hedwigs reuses the existing personal self-hosted Corsair connection. [Git](https://git-scm.com/docs/gitrevisions) allows abbreviations when unique. Hedwigs requires the full ID because a deployment page cannot establish that uniqueness. Vercel's [list filter](https://vercel.com/docs/rest-api/deployments/list-deployments) matches any of six SHA fields. The [reader](../src/server/plugins/developer-read.ts) requires agreement across all supplied SHA fields on every row and the [cancellation detail](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url). It compares branch names case-sensitively, including names omitted from display. It never fetches build logs or retries with wider filters.
+
+**Local verification.** Four unit and two integration cases initially failed on the missing commit support. Review also reproduced a conflicting hidden branch and an incorrect OneDrive clarification for a short SHA on `feat/onedrive`. The final focused run passed 310 unit and 21 integration cases with mocked providers and fresh local PostgreSQL. In [four web and Expo turns](../tests/assistant.integration.ts), six GETs distinguished READY on main from CANCELED on feat/Fix-42 for the same commit. A conflicting detail withheld the answer. No draft or task was created. The next model prompt omitted the commit and results.
+
+**Next evaluation.** Multiple deployments can still share a branch and commit. Evaluate selecting one particular build by deployment ID with the same account and project checks. No live OAuth account or physical device was tested.
 
 ## Microsoft read-only connectors
 

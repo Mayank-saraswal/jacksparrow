@@ -170,6 +170,38 @@ it("withholds a mismatched branch even on overflow or a cancellation explanation
   }
 });
 
+it("keeps the full commit in empty results and requires matching evidence on every row", () => {
+  const commitSha = "a".repeat(40);
+  const list = { plugin: "vercel", hinglish: true, commitSha } as const;
+  expect(developerDisplay(list, { deployments: [] })).toContain(
+    "`" + commitSha + "`",
+  );
+  expect(() =>
+    developerDisplay({ ...list, commitSha: "abc" }, { deployments: [] }),
+  ).toThrow();
+  const good = {
+    ...deployment,
+    verifiedCommitSha: commitSha,
+    verifiedBranch: "Main",
+  };
+  expect(show("vercel", { deployments: [good] })).not.toMatch(/Main|aaaa/);
+  const five = Array.from({ length: 5 }, () => good);
+  for (const bad of [
+    { ...deployment, sha: commitSha },
+    { ...good, verifiedCommitSha: "b".repeat(40) },
+  ]) {
+    expect(() =>
+      developerDisplay(list, { deployments: [...five, bad] }),
+    ).toThrow();
+    expect(() =>
+      developerDisplay(
+        { ...latest, commitSha },
+        { deployments: [bad], ignoredBuildStep: true },
+      ),
+    ).toThrow();
+  }
+});
+
 it("keeps the requested environment visible on empty and ready results", () => {
   const request = {
     ...latest,

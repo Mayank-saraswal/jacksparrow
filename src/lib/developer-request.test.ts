@@ -3,6 +3,7 @@ import {
   developerRequest,
   developerTurn,
   isVercelBranchName,
+  isVercelCommitSha,
   isVercelProjectName,
 } from "./developer-request";
 
@@ -248,6 +249,81 @@ it.each([
   });
 });
 
+const commitSha = "0123456789abcdef0123456789abcdef01234567";
+it.each([
+  [`List Vercel deployments for commit ${commitSha}?`, false, {}],
+  [`Show my Vercel deployments for commit ${commitSha}.`, false, {}],
+  [
+    `Show my failed preview Vercel deployments for project orchid-web on branch feat/Fix-42 for commit SHA ${commitSha.toUpperCase()}`,
+    false,
+    {
+      project: "orchid-web",
+      branch: "feat/Fix-42",
+      target: "preview",
+      state: "ERROR",
+    },
+  ],
+  [
+    `Why did my last Vercel deployment on branch main for commit ${commitSha} get cancelled?`,
+    false,
+    { branch: "main", explainLatest: true },
+  ],
+  [`Mere commit ${commitSha} ke Vercel deployments dikhao`, true, {}],
+  [
+    `Mere project orchid-web ke commit ${commitSha} ka latest Vercel deployment cancel kyu hua?`,
+    true,
+    { project: "orchid-web", explainLatest: true },
+  ],
+  [
+    `Mere project orchid-web ki branch feat/Fix-42 ke commit ${commitSha} ka latest preview Vercel deployment cancel kyu hua?`,
+    true,
+    {
+      project: "orchid-web",
+      branch: "feat/Fix-42",
+      target: "preview",
+      explainLatest: true,
+    },
+  ],
+] as const)(
+  "scopes the read to one commit in %s",
+  (text, hinglish, filters) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "vercel",
+      hinglish,
+      commitSha,
+      ...filters,
+    });
+  },
+);
+
+it("requires a full commit ID and never infers one from the branch", () => {
+  expect(isVercelCommitSha(commitSha)).toBe(true);
+  expect(isVercelCommitSha(commitSha.toUpperCase())).toBe(false);
+  expect(
+    developerTurn("List Vercel deployments on branch feat/commit..bad"),
+  ).toHaveProperty("clarification", expect.stringContaining("one branch"));
+  expect(
+    developerRequest(`List Vercel deployments on branch ${commitSha}`),
+  ).toStrictEqual({ plugin: "vercel", hinglish: false, branch: commitSha });
+  for (const invalid of [
+    "",
+    commitSha.slice(0, 7),
+    commitSha.slice(1),
+    commitSha + "a",
+    "0".repeat(40),
+    "g" + commitSha.slice(1),
+    `https://example.org/commit/${commitSha}`,
+    `${commitSha}&state=READY`,
+  ]) {
+    expect(isVercelCommitSha(invalid)).toBe(false);
+    expect(
+      developerTurn(
+        `List Vercel deployments on branch main for commit ${invalid}`,
+      ),
+    ).toHaveProperty("clarification", expect.stringContaining("40-character"));
+  }
+});
+
 it("accepts short branch names without folding case or stripping invalid characters", () => {
   const ask = (name: string) =>
     developerRequest(
@@ -342,6 +418,11 @@ it("asks for a single environment without widening a mixed request", () => {
 });
 
 it.each([
+  `Show my Vercel deployments for commit ${commitSha} for commit ${commitSha}`,
+  `Show my Vercel deployments for commit ${commitSha} and redeploy`,
+  `Why was my latest canceled Vercel deployment for commit ${commitSha} canceled?`,
+  `Mere commit ${commitSha} ke Vercel deployments mat dikhao`,
+  `Mere commit ${commitSha} ke GitHub repos dikhao`,
   "Show my Vercel deployments on branch main and branch fix",
   "Show my Vercel deployments on branch main on branch main",
   "Show my Vercel deployments for project app for project app on branch main",
@@ -414,6 +495,7 @@ it.each([
   "Why was the latest Vercel deployment canceled?",
   "Remind me to check why my latest Vercel deployment was canceled",
   "Remind me to check my Vercel deployments for project one",
+  `Remind me to check my Vercel deployments for commit ${commitSha}`,
   "What are canceled Vercel deployments?",
   "Remind me to check my failed Vercel deployments tomorrow",
   "Kal subah yaad dilana ki meri blocked Vercel deployments dekhni hain",

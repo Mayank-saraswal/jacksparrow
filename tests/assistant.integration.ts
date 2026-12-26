@@ -2093,6 +2093,9 @@ it("Developer · Vercel separates production failures on web from the latest pre
 
 const branchWhyHi =
   "Mere project orchid-web ki branch feat/Fix-42 ka latest preview Vercel deployment cancel kyu hua?";
+const sharedSha = "0123456789abcdef0123456789abcdef01234567";
+const otherSha = sharedSha.slice(0, -1) + "8";
+const commitWhyHi = `Mere project orchid-web ke commit ${sharedSha} ka latest Vercel deployment cancel kyu hua?`;
 
 it("Developer · Vercel treats an app name inside a branch as data only", async () => {
   const { list, noFallback } = await readerFixture("vercel");
@@ -2100,6 +2103,8 @@ it("Developer · Vercel treats an app name inside a branch as data only", async 
   const query = "Show my Vercel deployments on branch feat/onedrive";
   const answer = await (await chat(query)).text();
   expect(answer).toContain("Developer · Vercel · Branch `feat/onedrive`");
+  const invalid = await (await chat(query + " for commit a123456")).text();
+  expect(invalid).toContain("40-character commit SHA");
   const mixed = await (await chat(query + " and list OneDrive files")).text();
   expect(mixed).toContain("No apps accessed");
   expect(list.mock.calls).toEqual([[{ branch: "feat/onedrive" }]]);
@@ -2108,21 +2113,27 @@ it("Developer · Vercel treats an app name inside a branch as data only", async 
   noFallback();
 });
 
-it("Developer · Vercel keeps the exact branch across web lists and Expo cancellation checks", async () => {
+async function vercelGitFixture() {
   const { owner, teamId, noFallback, provider } = await vercelFetchFixture();
   const branch = "feat/Fix-42";
-  const row = (id: string, ref: string, state: string, age: number) => ({
+  const row = (
+    id: string,
+    ref: string,
+    state: string,
+    age: number,
+    sha = sharedSha,
+  ) => ({
     id,
     ownerId: teamId,
     name: "orchid-web",
     created: Date.now() - age * 60_000,
     target: null,
     state,
-    gitSource: { type: "github", ref },
+    gitSource: { type: "github", ref, sha },
   });
   const canceled = row("dpl_Fix", branch, "CANCELED", 2);
   const history = [
-    row("dpl_Other", "feat/fix-42", "ERROR", 0),
+    row("dpl_Other", "feat/fix-42", "ERROR", 0, otherSha),
     row("dpl_Main", "main", "READY", 1),
     canceled,
     row("dpl_Older", "main", "CANCELED", 3),
@@ -2134,7 +2145,7 @@ it("Developer · Vercel keeps the exact branch across web lists and Expo cancell
     readyState: canceled.state,
     errorLink: "https://vercel.com/docs/platform/projects#ignored-build-step",
     errorMessage: "private log line",
-    meta: { githubCommitRef: branch },
+    meta: { githubCommitRef: branch, githubCommitSha: sharedSha },
   };
   const exact =
     "https://api.vercel.com/v13/deployments/dpl_Fix?teamId=team_Orchid&withGitRepoInfo=true";
@@ -2148,12 +2159,35 @@ it("Developer · Vercel keeps the exact branch across web lists and Expo cancell
         (item) =>
           (!query.has("branch") ||
             item.gitSource.ref === query.get("branch")) &&
+          (!query.has("sha") || item.gitSource.sha === query.get("sha")) &&
           (!query.has("state") || item.state === query.get("state")),
       )
       .slice(0, Number(query.get("limit")));
     return Response.json({ deployments });
   });
+  async function verifyReads(conversationId: string, urls: string[]) {
+    expect(provider.mock.calls.map(([url]) => url)).toEqual(urls);
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
+    for (const reader of Object.values(fake.readers))
+      if (reader !== fake.readers.vercel) expect(reader).not.toHaveBeenCalled();
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+    expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).toContain("Tell me something");
+    expect(prompt).not.toMatch(/Vercel|orchid|feat\/Fix-42|Ignored Build Step/i);
+    expect(prompt.toLowerCase()).not.toContain(sharedSha);
+  }
+  const list = "https://api.vercel.com/v7/deployments?limit=";
+  const scope = "&projectId=orchid-web&target=preview&branch=feat%2FFix-42";
+  return { owner, detail, exact, list, scope, verifyReads };
+}
 
+it("Developer · Vercel keeps the exact branch across web lists and Expo cancellation checks", async () => {
+  const { owner, detail, exact, list, scope, verifyReads } =
+    await vercelGitFixture();
   const response = await chat(
     "Show my failed preview Vercel deployments for project orchid-web on branch feat/Fix-42",
   );
@@ -2193,10 +2227,8 @@ it("Developer · Vercel keeps the exact branch across web lists and Expo cancell
     /orchid|feat\/|CANCELED|Ignored Build Step|private/i,
   );
 
-  const list = "https://api.vercel.com/v7/deployments?limit=";
-  const scope = "&projectId=orchid-web&target=preview&branch=feat%2FFix-42";
   const latest = list + "1&teamId=team_Orchid" + scope;
-  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+  await verifyReads(conversationId, [
     list + "6&teamId=team_Orchid&state=ERROR" + scope,
     latest,
     exact,
@@ -2204,17 +2236,60 @@ it("Developer · Vercel keeps the exact branch across web lists and Expo cancell
     latest,
     exact,
   ]);
-  for (const [, options] of provider.mock.calls)
-    expect(options?.method).toBe("GET");
-  for (const reader of Object.values(fake.readers))
-    if (reader !== fake.readers.vercel) expect(reader).not.toHaveBeenCalled();
-  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
-  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
-  noFallback();
-  await chat("Tell me something", conversationId);
-  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
-  expect(prompt).toContain("Tell me something");
-  expect(prompt).not.toMatch(/Vercel|orchid|feat\/Fix-42|Ignored Build Step/i);
+});
+
+it("Developer · Vercel distinguishes a shared commit from one branch's cancellation across web and Expo", async () => {
+  const { owner, detail, exact, list, scope, verifyReads } =
+    await vercelGitFixture();
+  const response = await chat(
+    `Show my Vercel deployments for project orchid-web for commit ${sharedSha.toUpperCase()}`,
+  );
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  const commit = "`" + sharedSha + "`";
+  expect(web.split("\n")[0]).toContain(commit);
+  expect(web).toMatch(/Branch `main`.*READY/);
+  expect(web).toMatch(/`feat\/Fix-42`.*CANCELED/);
+  expect(web).toMatch(/`feat\/Fix-42`.*ERROR/);
+  expect(web).not.toMatch(/feat\/fix-42|5:30 PM|private|dpl_/);
+
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: commitWhyHi, conversationId }, (text) => {
+    mobile = text;
+  });
+  for (const expected of [commit, "Sabse naya", "`main`", "READY"])
+    expect(mobile).toContain(expected);
+  expect(mobile).not.toMatch(/feat\/|CANCELED|Ignored Build Step/);
+
+  const why = `Why was my latest preview Vercel deployment for project orchid-web on branch feat/Fix-42 for commit ${sharedSha} canceled?`;
+  const canceled = await (await chat(why, conversationId)).text();
+  for (const expected of [
+    commit,
+    "`feat/Fix-42`",
+    "Preview",
+    "CANCELED",
+    "Ignored Build Step",
+  ])
+    expect(canceled).toContain(expected);
+  expect(canceled).not.toMatch(/READY|private|dpl_/);
+  detail.meta.githubCommitSha = otherSha;
+  const mismatch = await (await chat(why, conversationId)).text();
+  expect(mismatch).toContain("Connectors");
+  expect(mismatch).not.toMatch(
+    /orchid|feat\/|CANCELED|Ignored Build Step|private|[a-f0-9]{40}/i,
+  );
+
+  const project = "&teamId=team_Orchid&projectId=orchid-web&sha=" + sharedSha;
+  const latest = list + "1&teamId=team_Orchid" + scope + "&sha=" + sharedSha;
+  await verifyReads(conversationId, [
+    list + "6" + project,
+    list + "1" + project,
+    latest,
+    exact,
+    latest,
+    exact,
+  ]);
 });
 
 it("Developer · Vercel withholds the whole page when even the sixth deployment has the wrong state", async () => {
@@ -2239,6 +2314,10 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
   const { owner, connect, noFallback } = await readerFixture("github");
   await connect("vercel");
   for (const question of [
+    "Show my Vercel deployments for commit 0123456",
+    `Show my Vercel deployments for commit ${sharedSha} for commit ${otherSha}`,
+    `Show my Vercel deployments for commit ${sharedSha} and redeploy`,
+    `Mere project orchid-web ke commit ${sharedSha} ke Vercel deployments mat dikhao`,
     "Show my Vercel deployments on branch main and branch stable",
     "Show my Vercel deployments on branch main&state=READY",
     "Show my Vercel deployments on branch main and redeploy",
@@ -2331,6 +2410,22 @@ it.each([
           name: "private-web",
           state: "ERROR",
           verifiedBranch: "feat/Fix-42",
+          created: 1804852800000,
+        },
+      ],
+    },
+  },
+  {
+    label: "Developer · Vercel commit",
+    plugin: "vercel",
+    text: `Show my Vercel deployments for commit ${sharedSha}`,
+    hi: commitWhyHi,
+    payload: {
+      deployments: [
+        {
+          name: "private-web",
+          state: "ERROR",
+          verifiedCommitSha: sharedSha,
           created: 1804852800000,
         },
       ],

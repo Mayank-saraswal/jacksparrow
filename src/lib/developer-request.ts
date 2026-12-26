@@ -17,6 +17,7 @@ export type DeveloperRequest =
       hinglish: boolean;
       project?: never;
       branch?: never;
+      commitSha?: never;
       target?: never;
       state?: never;
       explainLatest?: never;
@@ -26,6 +27,7 @@ export type DeveloperRequest =
       hinglish: boolean;
       project?: string;
       branch?: string;
+      commitSha?: string;
       target?: (typeof deploymentTargets)[number];
       state?: (typeof deploymentStates)[number];
       explainLatest?: never;
@@ -35,6 +37,7 @@ export type DeveloperRequest =
       hinglish: boolean;
       project?: string;
       branch?: string;
+      commitSha?: string;
       target?: (typeof deploymentTargets)[number];
       state?: never;
       explainLatest: true;
@@ -106,26 +109,33 @@ export function isVercelBranchName(value: string): boolean {
   );
 }
 
+// Git uses the all-zero object ID to indicate an absent ref.
+export function isVercelCommitSha(value: string): boolean {
+  return /^[0-9a-f]{40}$/.test(value) && value !== "0".repeat(40);
+}
+
 // Capture selectors before folding case. A question mark can end an English
 // list request, but an attached "!" could be part of a different Git ref.
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const input = text.trim().replace(/[ \t]+/g, " ");
   const en =
-    /^(.+? deployments?)(?: for project (\S+?))?(?: on branch ([^\s?]+))?( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
+    /^(.+? deployments?)(?: for project (\S+?))?(?: on branch ([^\s?]+))?(?: for commit(?: sha)? ([a-f0-9]+)(?:\.$)?)?( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
       input,
     );
   const hi =
-    /^(?:meri branch (\S+)|mere project (\S+)(?: ki branch (\S+))?) k([aei]) (.+)$/i.exec(
+    /^(?:(?:meri branch (\S+)|mere project (\S+)(?: ki branch (\S+))?)(?: ke commit(?: sha)? (\S+))?|mere commit(?: sha)? (\S+)) k([aei]) (.+)$/i.exec(
       input,
     );
   const project = en?.[2] ?? hi?.[2];
   const branch = en?.[3] ?? hi?.[3] ?? hi?.[1];
-  if (!project && !branch) return baseRequest(input);
+  const commitSha = (en?.[4] ?? hi?.[4] ?? hi?.[5])?.toLowerCase();
+  if (!project && !branch && !commitSha) return baseRequest(input);
   if (project && !isVercelProjectName(project)) return;
   if (branch && !isVercelBranchName(branch)) return;
+  if (commitSha && !isVercelCommitSha(commitSha)) return;
   // Parse the rest exactly once. Repeated selectors cannot replace the first.
   const read = baseRequest(
-    en ? `${en[1]}${en[4]}` : `mer${hi?.[4]} ${hi?.[5]}`,
+    en ? `${en[1]}${en[5]}` : `mer${hi?.[6]} ${hi?.[7]}`,
   );
   if (read?.plugin === "vercel" && read.hinglish === !!hi)
     return {
@@ -133,6 +143,7 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
       plugin: "vercel",
       ...(project && { project }),
       ...(branch && { branch }),
+      ...(commitSha && { commitSha }),
     };
 }
 
@@ -199,6 +210,16 @@ export function developerTurn(text: string) {
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon)\b/i.test(
       words,
     );
+  if (
+    /\bvercel\b/i.test(words) &&
+    /\b(?:for|mere|ke)\s+(?:commits?|sha)\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek commit ka poora 40-character SHA do, jaise “Mere commit <SHA> ke Vercel deployments dikhao”."
+        : "No apps accessed. Include one full 40-character commit SHA, for example “Show my Vercel deployments for commit <SHA>”.",
+    };
   if (/\bvercel\b/i.test(words) && /\bbranch(?:es)?\b/i.test(words))
     return {
       hinglish,

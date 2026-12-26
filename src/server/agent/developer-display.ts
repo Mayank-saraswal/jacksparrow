@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   isVercelBranchName,
+  isVercelCommitSha,
   isVercelProjectName,
   type DeveloperRequest,
 } from "@/lib/developer-request";
@@ -76,16 +77,19 @@ export function developerDisplay(
           stamp.format(Date.parse(repo.updated_at)),
       );
   } else if (plugin === "vercel") {
-    const { project, state, target, branch } = request;
+    const { project, state, target, branch, commitSha } = request;
     // Two valid names may differ only past the normal 80-character label limit.
     if (project !== undefined && !isVercelProjectName(project))
       throw Error("Invalid project name");
     if (branch !== undefined && !isVercelBranchName(branch))
       throw Error("Invalid branch name");
+    if (commitSha !== undefined && !isVercelCommitSha(commitSha))
+      throw Error("Invalid commit SHA");
     const source = [
       "Vercel",
       project && "`" + project + "`",
       branch && "Branch `" + branch + "`",
+      commitSha && "Commit `" + commitSha + "`",
       target && (target === "production" ? "Production" : "Preview"),
     ]
       .filter(Boolean)
@@ -98,6 +102,8 @@ export function developerDisplay(
         throw Error("Unexpected deployment environment");
       if (branch !== undefined && deployment.verifiedBranch !== branch)
         throw Error("Unexpected deployment branch");
+      if (commitSha !== undefined && deployment.verifiedCommitSha !== commitSha)
+        throw Error("Unexpected deployment commit");
       // READY alone cannot establish that Vercel promoted a build.
       const traffic =
         target === "production" && deployment.state === "READY"
@@ -105,9 +111,17 @@ export function developerDisplay(
             ? " (traffic verify nahi hua)"
             : " (traffic unverified)"
           : "";
-      const status =
-        deployment.state + traffic + " · " + stamp.format(deployment.created);
-      return project ? status : label(deployment.name, hi) + " · " + status;
+      return [
+        !project && label(deployment.name, hi),
+        commitSha &&
+          !branch &&
+          deployment.verifiedBranch &&
+          "Branch `" + deployment.verifiedBranch + "`",
+        deployment.state + traffic,
+        stamp.format(deployment.created),
+      ]
+        .filter(Boolean)
+        .join(" · ");
     };
     if (request.explainLatest) {
       const { deployments, ignoredBuildStep } = latestDeploymentPage.parse(raw);

@@ -298,6 +298,107 @@ it("requires matching branch evidence on the cancellation detail without team sc
   }
 });
 
+const commitSha = "a1".repeat(20);
+const otherSha = commitSha.slice(0, -1) + "2";
+
+it("accepts each Vercel SHA source and strips unverified branch labels", async () => {
+  const { request, tenant } = fixture();
+  const sources = [
+    { gitSource: { sha: commitSha.toUpperCase(), ref: "Main" }, meta: {} },
+    ...["github", "gitlab", "bitbucket", "cursorOrigin", "git"].map((name) => ({
+      meta: {
+        [name + "CommitSha"]: commitSha,
+        gitCommitRef: "unsafe ref",
+        message: "private",
+      },
+    })),
+  ];
+  request
+    .mockResolvedValueOnce(Response.json(installation))
+    .mockResolvedValueOnce(
+      Response.json({
+        deployments: sources.map((git) => ({
+          ...deployment,
+          ...git,
+          verifiedBranch: "forged",
+        })),
+      }),
+    );
+  expect(await tenant.vercel.api.items.list({ commitSha })).toEqual({
+    deployments: sources.map((_, i) => ({
+      ...row,
+      verifiedCommitSha: commitSha,
+      ...(i === 0 && { verifiedBranch: "Main" }),
+    })),
+  });
+  expect(request.mock.calls[1]?.[0]).toContain("&sha=" + commitSha);
+});
+
+it("withholds the whole page if even the sixth deployment lacks a consistent commit", async () => {
+  const { request, tenant } = fixture();
+  const good = { ...deployment, meta: { githubCommitSha: commitSha } };
+  const five = Array.from({ length: 5 }, () => good);
+  for (const bad of [
+    { meta: {}, sha: commitSha, verifiedCommitSha: commitSha },
+    { meta: { gitCommitSha: otherSha } },
+    { gitSource: { sha: otherSha } },
+    { meta: { githubCommitSha: commitSha, cursorOriginCommitSha: otherSha } },
+    { meta: { gitCommitSha: [commitSha] } },
+  ]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(
+        Response.json({ deployments: [...five, { ...good, ...bad }] }),
+      );
+    await expect(tenant.vercel.api.items.list({ commitSha })).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("requires the same commit on cancellation detail even without a branch filter", async () => {
+  const { request, tenant } = fixture();
+  const read = (gitSource: object, listRef = "Main") => {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(
+        Response.json({
+          deployments: [
+            {
+              ...deployment,
+              meta: { gitCommitSha: commitSha, gitCommitRef: listRef },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ ...detail, gitSource }));
+    return tenant.vercel.api.items.list({ ...latest, commitSha });
+  };
+  expect(await read({ sha: commitSha })).toEqual({
+    deployments: [
+      { ...row, verifiedCommitSha: commitSha, verifiedBranch: "Main" },
+    ],
+    ignoredBuildStep: true,
+  });
+  expect(request.mock.calls[2]?.[0]).toMatch(/&withGitRepoInfo=true$/);
+  await expect(
+    read({ sha: commitSha, ref: "Main" }, "feat/été"),
+  ).rejects.toThrow("Could not verify reader results");
+  for (const evidence of [
+    {},
+    { sha: otherSha },
+    { sha: commitSha, ref: "main" },
+  ]) {
+    await expect(read(evidence)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(3);
+  }
+});
+
 it("sends target with project and state, allowing separate projects in an account-wide preview list", async () => {
   const { request, tenant } = fixture();
   const production = {
@@ -573,6 +674,10 @@ it("rejects mismatched or unavailable details and never follows or echoes a look
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { commitSha: undefined },
+    { commitSha: "a123456", branch: "main" },
+    { commitSha: "0".repeat(40), ...latest },
+    { commitSha: commitSha + "&target=preview" },
     { branch: undefined },
     { branch: "main&teamId=team_Other" },
     { branch: "refs/heads/main", ...latest },
@@ -619,6 +724,7 @@ it("never widens malformed or unsupported filters to an unfiltered list", async 
       latest,
       { project: row.name },
       { branch: "main" },
+      { commitSha },
     ])
       // @ts-expect-error Only Vercel supports these inputs.
       await expect(tenant[plugin].api.items.list(input)).rejects.toThrow(

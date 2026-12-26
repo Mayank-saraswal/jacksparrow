@@ -553,10 +553,9 @@ export async function turn(args: {
       ? undefined
       : choiceRequest;
   const developer = developerTurn(text);
-  // An exact developer request can contain another app's name in a branch
-  // or project. Only consider the Microsoft fallback outside that grammar.
-  const microsoft =
-    developer && "plugin" in developer ? undefined : microsoftTurn(text);
+  // A branch or project can contain another app's name. Keep the developer
+  // clarification too, e.g. for a short commit SHA on feat/onedrive.
+  const microsoft = developer ? undefined : microsoftTurn(text);
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??
