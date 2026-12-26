@@ -31,11 +31,12 @@ const installationLimit = installationPageSize * 2;
 const repositoryPageSize = 10;
 const selectedRepositoryLimit = repositoryPageSize * 3;
 const maxRetryMinutes = 24 * 60;
+export const githubRateLimit = z.strictObject({
+  rateLimited: z.literal(true),
+  retryMinutes: z.int().positive().max(maxRetryMinutes).exactOptional(),
+});
 export const limitedPull = z.union([
-  z.strictObject({
-    rateLimited: z.literal(true),
-    retryMinutes: z.int().positive().max(maxRetryMinutes).exactOptional(),
-  }),
+  githubRateLimit,
   z.strictObject({ installationLimit: z.literal(installationLimit) }),
   z.strictObject({
     selectedRepositoryLimit: z.literal(selectedRepositoryLimit),
@@ -199,7 +200,7 @@ async function selectedRepositoryId(
 
 // Stop the whole lookup, including pagination. A plain 403 can mean missing
 // access. A reset timestamp alone is also present on normal responses.
-class PullRateLimit extends Error {
+class GitHubRateLimit extends Error {
   constructor(readonly waitMs: number) {
     super();
   }
@@ -213,18 +214,14 @@ function rejectResponse({ status, headers }: Response, at: number): never {
       const reset = exhausted ? headers.get("x-ratelimit-reset") : null;
       const resetAt =
         reset && /^\d{1,10}$/.test(reset) ? Number(reset) * 1000 : 0;
-      throw new PullRateLimit(Math.max(retry, resetAt - at));
+      throw new GitHubRateLimit(Math.max(retry, resetAt - at));
     }
   }
   throw Error("Unexpected GitHub response");
 }
 
-export async function readGitHubPull(
-  key: string,
-  pull: z.infer<typeof selector>,
-  expected?: z.infer<typeof pullBinding>,
-) {
-  const request = selector.parse(pull);
+export async function readGitHub(key: string, input: unknown) {
+  const request = githubInput.parse(input);
   const signal = AbortSignal.timeout(6000);
   const get = async (path: string) => {
     const response = await fetch(api + path, {
@@ -243,7 +240,9 @@ export async function readGitHubPull(
     const failed = response.status !== 200;
     if (failed) void response.body?.cancel().catch(() => undefined);
     const data = failed ? undefined : await readPage(response);
-    // The last change may be old even when the response is current.
+    // PR comparisons and wait estimates need a fresh provider clock.
+    // A successful repository list has no clock requirement.
+    if (!failed && !("pull" in request)) return { data, link: null };
     const date = response.headers.get("date");
     const at = Date.parse(date ?? "");
     if (
@@ -258,9 +257,15 @@ export async function readGitHubPull(
   };
 
   try {
-    return await lookupPull(get, request, expected);
+    if ("pull" in request)
+      return await lookupPull(get, request.pull, request.expected);
+    const { data } = await get(
+      "/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6",
+    );
+    // Never accept an error marker from a successful provider body.
+    return z.array(z.unknown()).max(6).parse(data);
   } catch (error) {
-    if (!(error instanceof PullRateLimit)) throw error;
+    if (!(error instanceof GitHubRateLimit)) throw error;
     const minutes = Math.ceil(error.waitMs / 60_000);
     return {
       rateLimited: true as const,

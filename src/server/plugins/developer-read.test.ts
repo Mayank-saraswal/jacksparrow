@@ -1030,7 +1030,9 @@ it("refuses invalid Vercel installations and contradictory or expanded grants be
 it("uses a non-expiring GitHub App token only when both expiry and refresh are absent", async () => {
   const { request, tenant, keys } = fixture();
   keys.get_access_token.mockResolvedValue("github-test");
-  request.mockResolvedValueOnce(Response.json([]));
+  request.mockResolvedValueOnce(
+    Response.json([], { headers: { "X-RateLimit-Remaining": "0" } }),
+  );
   expect(await tenant.github.api.items.list({})).toEqual([]);
   expect(request.mock.calls[0]?.[1]).toMatchObject({
     method: "GET",
@@ -1044,6 +1046,57 @@ it("uses a non-expiring GitHub App token only when both expiry and refresh are a
     "Could not authorize reader",
   );
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each<[number, Record<string, string>, number?]>([
+  [429, {}],
+  [403, { "X-RateLimit-Remaining": "0", "Retry-After": "90" }, 2],
+])(
+  "stops the GitHub repository list on a verified %i limit",
+  async (status, headers, retryMinutes) => {
+    const { request, tenant, keys } = fixture();
+    keys.get_access_token.mockResolvedValue("github-test");
+    const cancel = vi.fn();
+    request.mockResolvedValueOnce(
+      new Response(new ReadableStream({ cancel }), {
+        status,
+        headers: { Date: new Date().toUTCString(), ...headers },
+      }),
+    );
+    expect(await tenant.github.api.items.list({})).toStrictEqual({
+      rateLimited: true,
+      ...(retryMinutes && { retryMinutes }),
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.github.com/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6",
+    ]);
+  },
+);
+
+it("rejects unverified GitHub repository list limits and forged success bodies", async () => {
+  const { request, tenant, keys } = fixture();
+  keys.get_access_token.mockResolvedValue("github-test");
+  const headers = { Date: new Date().toUTCString() };
+  const responses = [
+    new Response(null, { status: 429 }),
+    new Response(null, { status: 429, headers: { Date: "invalid" } }),
+    new Response(null, {
+      status: 429,
+      headers: { Date: new Date(0).toUTCString() },
+    }),
+    new Response(null, { status: 429, headers: { ...headers, Age: "1" } }),
+    Response.json({ rateLimited: true }, { status: 403, headers }),
+    Response.json({ rateLimited: true }, { headers }),
+    Response.json(Array.from({ length: 7 }, () => ({}))),
+  ];
+  for (const response of responses) {
+    request.mockResolvedValueOnce(response);
+    await expect(tenant.github.api.items.list({})).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(responses.length);
 });
 
 function githubPullFixture() {

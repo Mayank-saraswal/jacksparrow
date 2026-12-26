@@ -1891,6 +1891,68 @@ async function pullFixture() {
   };
 }
 
+it("Developer · GitHub explains repository list rate limits only for the same account on web and Expo", async () => {
+  const { owner, provider, headers, noFallback } = await pullFixture();
+  const error = { message: "private details for Orbit/Tools" };
+  provider
+    .mockResolvedValueOnce(Response.json(error, { status: 429, headers }))
+    .mockResolvedValueOnce(
+      Response.json(error, {
+        status: 403,
+        headers: { ...headers, "Retry-After": "90" },
+      }),
+    );
+  const question = "Show my GitHub repositories";
+  const response = await chat(question);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toMatch(/repositories/i);
+  expect(web).toMatch(/later/i);
+  const phone = await personalClient(owner);
+  let mobile = "";
+  const text = "Mere GitHub repos dikhao";
+  await phone.chat({ text, conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toMatch(/repos/i);
+  expect(mobile).toMatch(/kam se kam 2 minute/i);
+  for (const reply of [web, mobile]) {
+    expect(reply).toMatch(/^Developer · GitHub.*rate limit/i);
+    expect(reply).not.toMatch(
+      /Orbit|private|Connectors|\bPR\b|Check again|Dobara check karo/i,
+    );
+  }
+  provider.mockImplementationOnce(async () => {
+    await db.corsairAccount.updateMany({
+      where: { tenantId: owner, integration: { name: "github" } },
+      data: { updatedAt: past() },
+    });
+    return Response.json(error, { status: 429, headers });
+  });
+  const changed = await (await chat(question, conversationId)).text();
+  expect(changed).toContain("Connectors");
+  expect(changed).not.toMatch(/rate limit|Orbit|private/i);
+  const url =
+    "https://api.github.com/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6";
+  expect(provider.mock.calls.map(([target]) => target)).toEqual([
+    url,
+    url,
+    url,
+  ]);
+  expect(
+    await db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    }),
+  ).toBe(0);
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/GitHub|Orbit|rate limit|Connectors/i);
+});
+
 it("Developer · GitHub checks a selected PR afresh on web and Expo and withholds unrelated, stale or denied results", async () => {
   const fixture = await pullFixture();
   const { owner, list, noFallback, provider } = fixture;

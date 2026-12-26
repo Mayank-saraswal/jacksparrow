@@ -16,6 +16,7 @@ import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { deploymentTag, previousReply, pullTag } from "./follow-up";
 import {
+  githubRateLimit,
   limitedPull,
   pullBinding,
   pullSummary,
@@ -240,6 +241,12 @@ export async function readPersonalList(
   const { plugin, hinglish, ...filters } = request;
   const [listName, label] = readers[plugin];
   const name = "pull" in request ? "githubPullRequest" : listName;
+  const limitSchema =
+    "pull" in request
+      ? limitedPull
+      : plugin === "github"
+        ? githubRateLimit
+        : undefined;
   const connectionError = hinglish
     ? label +
       " ka data verify nahi hua. Web par Connectors mein connection check karo."
@@ -269,7 +276,7 @@ export async function readPersonalList(
                     source.pull && { expected: source.pull.binding }),
                 })
               : await tenant[request.plugin].api.items.list({});
-        if ("pull" in request && limitedPull.safeParse(raw).success) return raw;
+        if (limitSchema?.safeParse(raw).success) return raw;
         const text = developerDisplay(request, raw, timeZone);
         if ("pull" in request) {
           const { binding, state, updatedAt } = pullSummary.parse(raw);
@@ -325,35 +332,35 @@ export async function readPersonalList(
     {},
     { toolCallId: name, messages: [] },
   );
-  // Report limits only after the account check. There is no verified PR
-  // to compare with an earlier status or offer to refresh.
-  if ("pull" in request) {
-    const bound = limitedPull.safeParse(result).data;
-    if (bound && "rateLimited" in bound) {
+  // Only report limits after the account check. No recheck is issued.
+  const bound = limitSchema?.safeParse(result).data;
+  if (bound) {
+    if ("rateLimited" in bound) {
       const minutes = bound.retryMinutes;
-      if (hinglish)
-        return (
-          "GitHub ki rate limit ki wajah se PR ka status verify nahi hua. " +
-          (minutes ? `Kam se kam ${minutes} minute baad` : "Baad mein") +
-          " PR link ke saath status phir se poochho."
-        );
-      return (
-        "GitHub’s rate limit prevented me from checking the PR. " +
-        (minutes
-          ? `Wait at least ${minutes} minute${minutes === 1 ? "" : "s"}, then ask for the status with the PR link.`
-          : "Ask for the status again later with the PR link.")
-      );
+      const pull = "pull" in request;
+      if (hinglish) {
+        const when = minutes
+          ? `Kam se kam ${minutes} minute baad`
+          : "Baad mein";
+        return pull
+          ? `GitHub ki rate limit ki wajah se PR ka status verify nahi hua. ${when} PR link ke saath status phir se poochho.`
+          : `GitHub ki rate limit ki wajah se repos nahi dikh paaye. ${when} repos ki list phir se maango.`;
+      }
+      const when = minutes
+        ? `after at least ${minutes} minute${minutes === 1 ? "" : "s"}`
+        : "later";
+      return pull
+        ? `GitHub’s rate limit prevented me from checking the PR. Ask for the status again ${when} with the PR link.`
+        : `GitHub’s rate limit prevented me from listing your repositories. Ask for the list again ${when}.`;
     }
-    if (bound && "installationLimit" in bound)
+    if ("installationLimit" in bound)
       return hinglish
         ? `GitHub PR ka status verify nahi hua. Sirf pehli ${bound.installationLimit} GitHub App installations check hui. PR seedha GitHub par dekho.`
         : `GitHub PR status unverified. I checked only the first ${bound.installationLimit} GitHub App installations. Check the PR directly on GitHub.`;
-    if (bound) {
-      const limit = bound.selectedRepositoryLimit;
-      return hinglish
-        ? `GitHub PR ka status verify nahi hua. Sirf pehle ${limit} selected repos check hue. PR seedha GitHub par dekho.`
-        : `GitHub PR status unverified. I checked only the first ${limit} selected repositories. Check the PR directly on GitHub.`;
-    }
+    const limit = bound.selectedRepositoryLimit;
+    return hinglish
+      ? `GitHub PR ka status verify nahi hua. Sirf pehle ${limit} selected repos check hue. PR seedha GitHub par dekho.`
+      : `GitHub PR status unverified. I checked only the first ${limit} selected repositories. Check the PR directly on GitHub.`;
   }
   const verified = z
     .strictObject({

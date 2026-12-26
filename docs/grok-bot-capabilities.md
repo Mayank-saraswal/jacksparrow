@@ -41,6 +41,14 @@ On 26 December 2026 Firecrawl checked [Grok Bot apps](https://docs.grok.com/grok
 
 The [Connectors screen](../src/app/(app)/integrations/_components/integrations-list.tsx) reuses existing cards. [Keyboard access and disabled states](https://x.com/hooeem/status/2135683811614564405) informed the desktop and mobile checks, including 320 px. The three local SVGs from [Simple Icons 16.41.0](https://github.com/simple-icons/simple-icons/releases/tag/16.41.0) total 1,727 bytes under CC0. No new client dependency.
 
+### GitHub rate limits on repository lists
+
+Ask **“Show my GitHub repositories”** or **“Mere GitHub repos dikhao”** in personal web or Expo chat. When GitHub limits the request, Hedwigs explains when to ask again if GitHub supplies a usable wait time. It never retries automatically or offers a PR shortcut.
+
+On 26 December 2026 Firecrawl verified GitHub’s [owner filter](https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user) and [rate limit headers](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit). The [shared reader](../src/server/plugins/github-pull.ts) keeps the owner filter and applies the [PR wait rules](#github-rate-limits-during-a-pr-check) to failed list requests. A successful list still requires an array. A zero remaining quota on success does not hide the result.
+
+**Evidence.** Two reader cases and one chat case reproduced the missing guidance. Afterward, 486 focused unit tests and 67 developer [chat cases](../tests/assistant.integration.ts) passed with mocked providers and fresh local Postgres. A web 429 without timing suggested trying later. Expo showed at least two minutes for a 403 with a 90-second wait. Changing accounts during the lookup suppressed the notice. Each request made one GET, created no task or action and kept the exchange out of the next model prompt.
+
 ### GitHub pull request status
 
 Ask **“Show my GitHub PR Orbit/Tools#42”** or **“Mere GitHub PR Orbit/Tools#42 ka status batao”** in personal web or Expo chat. Substitute your own repository and PR number. Each question checks GitHub again and shows Open, Draft, Merged or Closed without merging, plus the last change in local time. It creates no watch, review or merge.
@@ -247,7 +255,7 @@ On 26 December 2026 Firecrawl retrieved Grok Bot’s [connected app guide](https
 | --- | --- |
 | Gmail, Google Calendar, Drive, Docs, Sheets, Slides, Outlook mail, Slack, Teams, Asana, Linear and Notion | Already registered. Check provider grants, plan and UI availability independently. A registered connector may still need setup. |
 | OneDrive, Outlook Calendar, Microsoft Power BI | Three new personal readers. See the exact operations below. Power BI needs a work or school account. Report rendering, document contents and calendar edits are outside these grants. |
-| GitHub, Sentry and PagerDuty events | The public release watcher and personal [PR recheck](#rechecking-a-github-pull-request) are separate. PR checks explain the [installation](#finding-a-personal-github-app-installation), [selected repository](#when-a-github-pr-search-reaches-its-limit) and [rate limits](#github-rate-limits-during-a-pr-check). [Explicit PR links](#checking-a-github-pull-request-by-link) work in English and Hinglish. Next test rate limit guidance on the separate personal repository list. No PR event subscription or background access. |
+| GitHub, Sentry and PagerDuty events | The public release watcher and personal [PR recheck](#rechecking-a-github-pull-request) are separate. PR checks explain the [installation](#finding-a-personal-github-app-installation), [selected repository](#when-a-github-pr-search-reaches-its-limit) and [rate limits](#github-rate-limits-during-a-pr-check). [Explicit PR links](#checking-a-github-pull-request-by-link) and [repository wait guidance](#github-rate-limits-on-repository-lists) work in English and Hinglish. Next test an explicit public or private filter on owned repositories, rejecting mismatched results. No PR event subscription or background access. |
 | Stripe, X, BigQuery, Databricks Genie and Vanta | Separate provider decisions remain. Check reconnection, paid API requirements, query cost, tenant administration and regional restrictions before adding these services. |
 
 **Try in a personal web or Expo conversation** after [connecting each account](local_development.md#personal-microsoft-readers) on the web. The app shows at most five entries and flags a partial page. Each question checks only the named app.

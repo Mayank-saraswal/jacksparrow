@@ -12,7 +12,7 @@ import {
   productionStage,
   vercelInput,
 } from "./deployment-summary";
-import { githubInput, readGitHubPull } from "./github-pull";
+import { type githubInput, readGitHub } from "./github-pull";
 import { readPage } from "./reader-page";
 
 // GitHub App permissions and Vercel Integration scopes are configured at
@@ -423,30 +423,16 @@ async function readVercel(key: string, input: unknown) {
   };
 }
 
-async function fetchPage(id: "github" | "railway", key: string) {
-  const options = { ...requestOptions, signal: AbortSignal.timeout(6000) };
-  const headers = (token: string) => ({
-    Authorization: "Bearer " + token,
-    Accept: "application/json",
-  });
-  if (id === "github")
-    return fetch(
-      "https://api.github.com/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6",
-      {
-        ...options,
-        method: "GET",
-        headers: {
-          ...headers(key),
-          Accept: "application/vnd.github+json",
-          "User-Agent": "Hedwigs",
-          "X-GitHub-Api-Version": "2026-03-10",
-        },
-      },
-    );
+async function fetchRailwayProjects(key: string) {
   return fetch("https://backboard.railway.com/graphql/v2", {
-    ...options,
+    ...requestOptions,
+    signal: AbortSignal.timeout(6000),
     method: "POST",
-    headers: { ...headers(key), "Content-Type": "application/json" },
+    headers: {
+      Authorization: "Bearer " + key,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({
       query: "{ externalWorkspaces { projects { name } } }",
     }),
@@ -483,17 +469,13 @@ function reader<Id extends Reader>(id: Id) {
         async list({ key }: { key: string }, input: ListInput<Id>) {
           try {
             if (!key) throw Error("Missing authorization");
-            if (id === "github") {
-              const args = githubInput.parse(input);
-              if ("pull" in args)
-                return await readGitHubPull(key, args.pull, args.expected);
-            } else if (id === "railway") empty.parse(input);
+            if (id === "github") return await readGitHub(key, input);
+            if (id === "railway") empty.parse(input);
             const page =
               id === "vercel"
                 ? await readVercel(key, input)
-                : await readPage(await fetchPage(id, key));
-            if (Array.isArray(page) !== (id === "github"))
-              throw Error("Invalid page");
+                : await readPage(await fetchRailwayProjects(key));
+            if (Array.isArray(page)) throw Error("Invalid page");
             return page;
           } catch {
             throw Error("Could not verify reader results");
