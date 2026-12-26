@@ -5,6 +5,12 @@ import { watchBriefPrefix } from "@/lib/brief-request";
 import { githubRepository } from "@/lib/goal";
 import type { releaseStatusRequest } from "@/lib/release-request";
 import { db } from "@/server/db";
+import {
+  formatRetries,
+  localTime,
+  retryLimit,
+  settledRetry,
+} from "./retry-list";
 import { previousReply } from "./follow-up";
 import type { Identity } from "./goals";
 
@@ -22,19 +28,6 @@ type Schedule = {
   lastAt: Date | null;
 };
 
-function localTime(at: Date, timeZone: string) {
-  return at.toLocaleString("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "shortOffset",
-  });
-}
-
-const retryLimit = 5;
 type Reader = Pick<Prisma.TransactionClient, "$queryRaw">;
 type Retry = {
   id: string;
@@ -76,12 +69,7 @@ async function retrySnapshot(client: Reader, userId: string) {
     FROM watches w
     JOIN assistant_runs r ON r."taskId"=w.id AND r.attempt=w.attempts
     WHERE w.valid AND w.repo_count=1 AND w.key_count=1 AND w.key='release:' || w.repository
-      AND w.state='waiting_for_event' AND NOT w.paused
-      AND w."wakeAt" < w."expiresAt" AND w.attempts < w.budget
-      AND ((w.failures='1'::jsonb AND w.attempts >= 1)
-        OR (w.failures='2'::jsonb AND w.attempts >= 2))
-      AND w."successInWindow" IS NOT TRUE
-      AND r.state='waiting_for_event' AND r."endedAt" <= ${now} AND r."endedAt" < w."wakeAt"
+      AND w."successInWindow" IS NOT TRUE AND ${settledRetry(now)}
     ORDER BY w."wakeAt", w.repository, w.id LIMIT ${retryLimit + 1}`.catch(
     () => null,
   );
@@ -136,34 +124,17 @@ async function pendingRetries(
       ? "Koi verified GitHub release retry pending nahi hai."
       : "No verified GitHub release retries are pending.";
 
-  const lines: string[] = [];
-  for (const row of shown) {
-    const when =
-      +row.wakeAt <= at
-        ? hi
-          ? "Retry due hai. Result pending hai."
-          : "Retry due. Result pending."
-        : localTime(row.wakeAt, timeZone);
-    lines.push(
-      "• [" +
-        row.repository +
-        "](https://github.com/" +
-        row.repository +
-        "/releases) · " +
-        when,
-    );
-  }
-  const title = hi
-    ? "GitHub releases ki pending retries"
-    : "Pending GitHub release retries";
-  const answer = [title + " (" + timeZone + ")", ...lines];
-  if (more)
-    answer.push(
-      hi
-        ? "Baaki watches Automations mein dekho."
-        : "Review the remaining watches in Automations.",
-    );
-  const text = answer.join("\n\n");
+  const text = formatRetries(
+    hi
+      ? "GitHub releases ki pending retries"
+      : "Pending GitHub release retries",
+    shown.map(({ repository, wakeAt }) => ({
+      target:
+        "[" + repository + "](https://github.com/" + repository + "/releases)",
+      wakeAt,
+    })),
+    { at, more, timeZone, hi },
+  );
   return {
     text,
     cursor: retryCursor(incomingId, watchBriefPrefix + text, snapshot),

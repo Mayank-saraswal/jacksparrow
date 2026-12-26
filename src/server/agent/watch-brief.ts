@@ -8,7 +8,7 @@ import {
   type Goal,
 } from "@/lib/goal";
 import { db } from "@/server/db";
-import { changedJobFields, cityReceipt } from "./job-providers";
+import { changedJobFields, cityReceipt, jobBoardNames } from "./job-providers";
 import { releaseMessage } from "./releases";
 import { day, type Identity } from "./goals";
 
@@ -51,14 +51,6 @@ function latest(userId: string, kind: Kind, now: Date) {
 
 // Rebuild destinations from the validated watch. Never replay alert Markdown,
 // user labels, posting text or arbitrary tag names in a new conversation.
-const boards: Record<string, string> = {
-  greenhouse: "Greenhouse",
-  lever: "Lever",
-  "lever-eu": "Lever EU",
-  ashby: "Ashby",
-  smartrecruiters: "SmartRecruiters",
-};
-
 function opening(row: Change, hi: boolean) {
   const url = jobLink(row.board, row.company, row.jobId);
   const parsed = cityAlertInput.nullable().safeParse(row.cityAlert);
@@ -103,7 +95,7 @@ function opening(row: Change, hi: boolean) {
     " · [" +
     row.company +
     " · " +
-    boards[row.source] +
+    jobBoardNames[board] +
     "](" +
     url +
     ")"

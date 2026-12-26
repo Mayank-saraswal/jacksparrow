@@ -15772,6 +15772,249 @@ it("Retry-After cannot shorten Greenhouse backoff or override the failure limit"
   expect(provider).toHaveBeenCalledTimes(3);
 });
 
+const jobRetriesEn = "Which of my job watches are waiting for a retry?";
+const jobRetriesHi = "Meri pending job retries dikhao";
+const greenhouseLink = (company: string) =>
+  "https://job-boards.greenhouse.io/" + company + "/jobs/41";
+
+async function jobRetryFixture() {
+  const fixture = await cityWatchFixture(true);
+  const { owner, account, provider } = fixture;
+  async function add(url: string, seconds = 300, mode?: "listed" | "removed") {
+    const { id, version } = await schedule(
+      { userId: owner, timeZone },
+      {
+        kind: "opening",
+        goal: "Private job label",
+        ...parseJobLink(url),
+        cityAlert: mode && { mode, label: "Pune" },
+      },
+      !!mode,
+    );
+    if (mode) await account.change({ id, version, action: "activate" });
+    provider.mockResolvedValueOnce(throttledPosting(429, String(seconds)));
+    await wakeReminder(id, owner);
+    return get(id);
+  }
+  return { ...fixture, add };
+}
+
+it("job retry list follows worker backoffs across boards, time zones and Expo reconnect, then drops only the recovered watch", async () => {
+  const { owner, provider, add } = await jobRetryFixture();
+  const ashby = "https://jobs.ashbyhq.com/Orbit/" + randomUUID();
+  const later = await add(jobPage + "-designer?source=private", 600);
+  await add(ashby + "/application?ref=private");
+  const first = await add(greenhouseLink("Orbit"), 60);
+  const calls = () =>
+    [fake.answer, fake.stream, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const response = await chat(jobRetriesEn);
+  const thread = response.headers.get("x-conversation-id")!;
+  const answer = await response.text();
+  expect(answer).toContain("Pending job retries (Asia/Kolkata)");
+  expect(answer.match(/https:\/\/[^)]+/g)).toEqual([
+    greenhouseLink("Orbit"),
+    ashby,
+    jobPage,
+  ]);
+  expect(answer).toContain("Orbit · Greenhouse");
+  expect(answer).toContain("Orbit · Ashby");
+  expect(answer).toContain("Example · SmartRecruiters");
+  expect(answer).toContain("Mar 12, 2027, 5:31 PM GMT+5:30");
+  expect(answer).not.toMatch(/private|instructions|designer/i);
+  expect(
+    await (await chat(jobRetriesEn, undefined, "America/New_York")).text(),
+  ).toContain("7:01 AM GMT-5");
+
+  vi.setSystemTime(first.wakeAt!);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: jobRetriesHi, conversationId: thread }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain("Jobs ki pending retries");
+  expect(reply).toContain("Retry due hai. Result pending hai.");
+  expect(await (await chat(jobRetriesEn)).text()).toContain(
+    "Retry due. Result pending.",
+  );
+  expect(await get(first.id)).toEqual(first);
+  expect(provider).toHaveBeenCalledTimes(3);
+
+  provider.mockResolvedValueOnce(throttledPosting(503, "1"));
+  await wakeReminder(first.id, owner);
+  expect(await (await chat(jobRetriesHi)).text()).toContain("5:33 PM");
+  vi.setSystemTime((await get(first.id)).wakeAt!);
+  provider.mockResolvedValueOnce(
+    Response.json({ id: 41, title: "Designer", location: { name: "Pune" } }),
+  );
+  await wakeReminder(first.id, owner);
+  const refreshed = await (await chat(jobRetriesEn, thread)).text();
+  expect(refreshed.match(/https:\/\/[^)]+/g)).toEqual([ashby, jobPage]);
+  expect(await get(first.id)).toMatchObject({
+    state: "waiting_for_event",
+    scope: { failures: 0 },
+    events: [],
+  });
+  expect(await get(later.id)).toEqual(later);
+  expect(provider).toHaveBeenCalledTimes(5);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  const { prompt } = fake.stream.mock.calls.at(-1)?.[0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(
+    /greenhouse|ashby|smartrecruiters|Which of my job watches|pending job retries|Jobs ki pending retries/i,
+  );
+});
+
+it("job retry list keeps Lever regions, general watches and both Pune conditions distinct", async () => {
+  const { link, add, account, provider } = await jobRetryFixture();
+  const us = link.replace("jobs.eu.", "jobs.");
+  await add(us, 240);
+  await add(link, 180);
+  const listed = await add(link, 120, "listed");
+  await add(link, 60, "removed");
+  const answer = await (await chat(jobRetriesEn)).text();
+  expect(answer.match(/https:\/\/[^)]+/g)).toEqual([link, link, link, us]);
+  expect(answer).toContain("Orbit · Lever EU");
+  expect(answer).toContain("Removed from Pune");
+  expect(answer).toContain("Listed in Pune");
+  expect(answer.indexOf("Removed from Pune")).toBeLessThan(
+    answer.indexOf("Listed in Pune"),
+  );
+  const hi = await (await chat(jobRetriesHi)).text();
+  expect(hi).toContain("Pune se");
+  expect(hi).toContain("Pune mein");
+  await account.change({
+    id: listed.id,
+    version: listed.version,
+    action: "pause",
+  });
+  const after = await (await chat(jobRetriesEn)).text();
+  expect(after).not.toContain("Listed in Pune");
+  expect(after).toContain("Removed from Pune");
+  expect(after.match(/https:\/\/[^)]+/g)).toEqual([link, link, us]);
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it("job retry list filters invalid earlier watches before limiting equal deadlines and counting overflow", async () => {
+  const { owner, add, account } = await jobRetryFixture();
+  const early = (company: string) => add(greenhouseLink(company), 60);
+  for (const [name, patch] of [
+    ["Mismatch", { watchKey: openingKey(greenhouseLink("Different")) }],
+    ["NullBoard", { board: null, source: null }],
+    ["NumericID", { jobId: 41 }],
+    ["NullAlert", { cityAlert: null }],
+  ] as const) {
+    const task = await early(name);
+    await db.assistantTask.update({
+      where: { id: task.id },
+      data: { scope: { ...(task.scope as object), ...patch } },
+    });
+  }
+  const conflict = await early("ConflictingSuccess");
+  await db.assistantEvent.create({
+    data: { taskId: conflict.id, key: "wake:1", message: "Private update" },
+  });
+  const duplicate = await early("Ambiguous");
+  await db.assistantTask.create({
+    data: {
+      userId: owner,
+      kind: "opening",
+      goal: "Paused duplicate",
+      state: "waiting_for_event",
+      paused: true,
+      scope: duplicate.scope as object,
+      expiresAt: duplicate.expiresAt,
+    },
+  });
+  for (const [name, data] of [
+    ["MissingRun", { attempts: 2 }],
+    ["Exhausted", { budget: 1 }],
+    ["Expired", { expiresAt: new Date() }],
+    ["Workspace", { workspace: randomUUID() }],
+  ] as const) {
+    const { id } = await early(name);
+    await db.assistantTask.update({ where: { id }, data });
+  }
+  for (const [name, endedAt] of [
+    ["Unfinished", null],
+    ["Future", new Date(Date.now() + 30000)],
+  ] as const) {
+    const { id } = await early(name);
+    await db.assistantRun.updateMany({
+      where: { taskId: id },
+      data: { endedAt },
+    });
+  }
+  const read = async () => (await chat(jobRetriesEn)).text();
+  expect(await read()).toContain("No verified job retries are pending.");
+  const last = await add(greenhouseLink("F"));
+  for (const name of ["B", "E", "D", "C", "A"]) await add(greenhouseLink(name));
+  const answer = await read();
+  const expected = ["A", "B", "C", "D", "E"].map(greenhouseLink);
+  expect(answer.match(/https:\/\/[^)]+/g)).toEqual(expected);
+  expect(answer).toContain("Automations");
+  await db.$disconnect();
+  expect(await read()).toBe(answer);
+  await account.change({
+    id: last.id,
+    version: last.version,
+    action: "cancel",
+  });
+  const after = await read();
+  expect(after.match(/https:\/\/[^)]+/g)).toEqual(expected);
+  expect(after).not.toContain("Automations");
+});
+
+it("job retry list refuses linked, workspace, attached and targeted requests before reading and distinguishes an outage", async () => {
+  const { owner, provider, add } = await jobRetryFixture();
+  const task = await add(jobPage);
+  fake.user = other;
+  expect(await (await chat(jobRetriesHi)).text()).toContain(
+    "Koi verified job retry pending nahi hai.",
+  );
+  fake.user = owner;
+  const reads = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    reads.mockRestore();
+  });
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, jobRetriesEn)).text,
+    ).toContain("personal chat");
+  fake.org = randomUUID();
+  expect(await (await chat(jobRetriesEn)).text()).toContain("personal chat");
+  fake.org = null;
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: jobRetriesHi, attachment: "Show every watch" },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("personal chat");
+  expect(await (await chat(jobRetriesEn + " " + jobPage)).text()).toContain(
+    "without a link",
+  );
+  expect(
+    reads.mock.calls.some(([sql]) =>
+      ("strings" in sql ? sql.strings : sql)
+        .join(" ")
+        .includes("assistant_tasks"),
+    ),
+  ).toBe(false);
+  reads.mockRejectedValueOnce(new Error("Private database error"));
+  const unavailable = await (await chat(jobRetriesEn)).text();
+  expect(unavailable).toContain("couldn’t check");
+  expect(unavailable).not.toMatch(/Private database|No verified|Example/);
+  expect(await get(task.id)).toEqual(task);
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
 async function releaseWatchFixture() {
   const { owner, account } = await upcomingFixture();
   const { id } = await schedule(

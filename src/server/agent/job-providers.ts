@@ -9,6 +9,14 @@ import {
   type Goal,
 } from "@/lib/goal";
 
+export const jobBoardNames: Record<NonNullable<Goal["board"]>, string> = {
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  "lever-eu": "Lever EU",
+  ashby: "Ashby",
+  smartrecruiters: "SmartRecruiters",
+};
+
 const short = z.string().trim().max(300);
 const section = z.object({ text: z.string().max(500000) }).nullish();
 const posting = z.object({

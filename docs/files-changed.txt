@@ -230,6 +230,8 @@ A	src/lib/goal.ts
 M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
 A	src/lib/job-request.test.ts
+A	src/lib/job-retry-request.test.ts
+A	src/lib/job-retry-request.ts
 A	src/lib/landing-draft.ts
 A	src/lib/microsoft-request.test.ts
 A	src/lib/microsoft-request.ts
@@ -275,6 +277,7 @@ A	src/server/agent/gmail-receipt.ts
 A	src/server/agent/goals.ts
 A	src/server/agent/job-providers.test.ts
 A	src/server/agent/job-providers.ts
+A	src/server/agent/job-retries.ts
 A	src/server/agent/latest-summary.ts
 A	src/server/agent/mail-review.ts
 A	src/server/agent/microsoft-display.test.ts
@@ -294,6 +297,7 @@ A	src/server/agent/reminder-recap.ts
 A	src/server/agent/reminder-status.ts
 A	src/server/agent/renewal-agenda.ts
 A	src/server/agent/report-plan.ts
+A	src/server/agent/retry-list.ts
 A	src/server/agent/runtime.ts
 A	src/server/agent/summary-reminder.ts
 A	src/server/agent/time-choice.ts

@@ -600,6 +600,21 @@ Public job watches for Lever (global and EU), Greenhouse, Ashby and SmartRecruit
 * A Lever 429 requested 300 seconds. After reconnect, chat showed 5:36 PM in Kolkata. A subsequent 503 specified a date seven minutes later. Wakes one millisecond early made no request. Concurrent wakes at each deadline fetched once each. The recovered city match emitted one event and stopped.
 * A delay ending exactly at expiry and a date beyond it each produced one blocked event and no pending retry. Greenhouse kept its one and two minute minimums for a malformed and a short hint, then stopped on the third failure.
 
+#### Pending job retries
+
+Ask “Which of my job watches are waiting for a retry?” or “Meri pending job retries dikhao” in personal web or Expo chat. Leave out links. The [list](../src/server/agent/job-retries.ts) shows up to five postings or location alerts, earliest retry first, in the current timezone. A due retry still awaits a result. Ask again after the worker runs to see which watches remain.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot’s results guide](https://docs.grok.com/grok-bot/files-and-results) separates observations from inferences. [Lever’s API](https://github.com/lever/postings-api) distinguishes global and EU sites. Hedwigs preserves both destinations and describes each location condition as an alert. A saved [retry deadline](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After) says nothing about whether a job is available.
+
+**Local verification.** All 436 focused unit tests passed, including 31 [request cases](../src/lib/job-retry-request.test.ts). A regression test reproduced a malformed record with null board and source appearing as Greenhouse. After the fix, 32 [focused integration tests](../tests/assistant.integration.ts) passed on a fresh PostgreSQL database with synthetic users and mocked providers. Four new scenarios covered the following behavior.
+
+* A Greenhouse 429 showed 5:31 PM in Kolkata and 7:01 AM in New York. Expo showed the retry due after reconnect. A 503 moved it to 5:33 PM in Kolkata. A successful check cleared it while Ashby and SmartRecruiters stayed on the list. Asking for the list made no provider, model or delivery calls.
+* Lever global and EU postings with the same ID stayed separate. Pausing the Pune listing alert preserved the removal alert and the general watch.
+* A matching settled run and a saved failure count were required. Expired, exhausted, ambiguous and contradictory rows did not displace eligible watches. Six tied deadlines yielded five results in stable order. Canceling the sixth removed the overflow hint.
+* Another owner saw an empty list. Linked Telegram and WhatsApp chats, organization sessions, attachments and link-qualified requests did not read the list. The next model prompt omitted it. A database error produced an unavailable response.
+
+**Limits and next evaluation.** One ordered query returns at most 65 candidates for validation. If it reaches that bound without six verified results, Hedwigs reports that it could not verify the list. No live boards or physical devices were tested. Next test a retry question about one displayed job after another device pauses a different location alert. Require the original posting, region and condition before answering by position.
+
 #### GitHub release checks during rate limits
 
 An activated public GitHub watch keeps its last verified version while GitHub asks it to wait. If the latest release check returns 404 and uses the final request, the [reader](../src/server/agent/releases.ts) waits before attempting any more reads. A subsequent wake starts with the latest release again. Until GitHub confirms that the repository is public, the worker will not record an empty initial baseline.
@@ -711,7 +726,7 @@ Ask “Is this release retry still pending?” or “Is repo ka retry abhi bhi p
 * “Is the release watch retry still pending?” stayed read-only. When a successful check contradicted the reported failure streak, direct questions withheld the deadline, the list dropped the row and an earlier position required a fresh list. In the 500-watch fixture, 31 conflicting rows ahead of three eligible watches were excluded before the limit. All three eligible watches appeared in order without a false overflow warning.
 * Another owner saw no current watch. Linked channels, workspace sessions and attachments could not read the private status. Two links prompted a clarification. A paused watch stayed paused.
 
-**Limits and next evaluation.** A successful latest check does not prove that a previous failure occurred. No live provider or physical device was tested. Next test “Which of my job watches are waiting for a retry?” and “Meri pending job retries dikhao” across providers. Require a verified attempt, distinguish location alerts for the same posting, and drop recovered watches on refresh.
+**Limits and next evaluation.** A successful latest check does not prove that a previous failure occurred. No live provider or physical device was tested. The [job retry list](#pending-job-retries) extends this check to multiple providers and distinguishes location alerts for the same posting.
 
 ## Morning briefs and local deadlines
 

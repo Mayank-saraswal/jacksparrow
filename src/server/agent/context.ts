@@ -2,6 +2,7 @@ import "server-only";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { releaseStatusRequest } from "@/lib/release-request";
+import { jobRetryRequest } from "@/lib/job-retry-request";
 import { developerPrefix, developerTurn } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
@@ -25,6 +26,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
         role === "user" &&
         (workingHoursRequest(content) ||
           releaseStatusRequest(content) ||
+          jobRetryRequest(content) ||
           microsoftTurn(content) ||
           developerTurn(content) ||
           savedJobRequest(content) ||
