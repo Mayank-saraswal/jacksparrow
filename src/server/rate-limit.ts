@@ -26,14 +26,51 @@ export function parseRetryAfter(
   value: string | number | null | undefined,
   now: number = Date.now(),
 ): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") return value > 0 ? value * 1000 : 0;
+  if (typeof value === "number") value = String(value);
+  if (typeof value !== "string" || value.length > 128) return null;
   const trimmed = value.trim();
-  if (trimmed === "") return null;
-  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
-  const date = new Date(trimmed);
-  if (!Number.isNaN(date.getTime())) return Math.max(0, date.getTime() - now);
-  return null;
+  if (/^\d+$/.test(trimmed)) {
+    const ms = Number(trimmed) * 1000;
+    return Number.isSafeInteger(ms) ? ms : null;
+  }
+
+  // RFC 9110 §5.6.7 also permits two obsolete HTTP date formats. Normalize
+  // both to IMF-fixdate so parsing never depends on the server's timezone.
+  let canonical = trimmed;
+  const legacy =
+    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2}-[A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
+      trimmed,
+    );
+  const asctime =
+    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( [1-9]|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
+      trimmed,
+    );
+  if (legacy) {
+    const cutoff = new Date(now);
+    cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50);
+    const yy = Number(legacy[3]);
+    const year = Math.floor((cutoff.getUTCFullYear() - yy) / 100) * 100 + yy;
+    const day = legacy[2]!.replace("-", " ");
+    const format = (y: number) =>
+      `${trimmed.slice(0, 3)}, ${day} ${y} ${legacy[4]} GMT`;
+    canonical = format(year);
+    if (Date.parse(canonical) > +cutoff) canonical = format(year - 100);
+  } else if (asctime) {
+    const [, weekday, month, day, time, year] = asctime;
+    canonical = `${weekday}, ${day!.replace(" ", "0")} ${month} ${year} ${time} GMT`;
+  }
+
+  // Date.parse alone accepts non-HTTP dates and normalizes impossible days.
+  if (
+    !/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(
+      canonical,
+    )
+  )
+    return null;
+  const date = new Date(canonical);
+  return date.toUTCString() === canonical
+    ? Math.max(0, date.getTime() - now)
+    : null;
 }
 
 interface ErrorLike {

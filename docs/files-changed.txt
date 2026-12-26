@@ -309,6 +309,8 @@ A	src/server/models.test.ts
 M	src/server/models.ts
 A	src/server/plugins/google-read.test.ts
 A	src/server/plugins/google-read.ts
+M	src/server/rate-limit.test.ts
+M	src/server/rate-limit.ts
 M	src/server/style.ts
 M	src/server/summary.ts
 M	src/server/triage.ts

@@ -504,7 +504,18 @@ In personal web or Expo chat, ask “Show saved locations for this job” or “
 * Expo displayed the first retry in Hinglish after a 429 on a new EU watch. A different user, city, host region, company or posting received no retry details. Telegram and WhatsApp directed the user to personal chat.
 * A second failure moved the due time by two minutes. Pause, cancellation, an unmatched attempt, an inconsistent key, a retry at expiry, exhausted budget and terminal failure all suppressed the retry message.
 
-**Next evaluation.** Test bounded handling of provider `Retry-After` hints, including malformed values and dates beyond watch expiry. The current worker uses its own delay. Live provider recovery and physical phones remain unmeasured.
+#### Job watch retry timing
+
+Public job watches for Lever (global and EU), Greenhouse, Ashby and SmartRecruiters now respect a provider’s requested wait on HTTP 429 or 5xx. If a board asks for five minutes, a personal Lever location lookup shows the saved due time in the user’s timezone. A check may run later depending on the minute sweep. If the wait reaches or crosses the watch deadline, the watch stops with one explanation.
+
+**Research via Firecrawl on 26 December 2026.** [RFC 6585 §4](https://www.rfc-editor.org/rfc/rfc6585.html#section-4) permits a retry hint on HTTP 429. [RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) defines delay seconds and HTTP dates, including their use on 503. [§5.6.7](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7) specifies the accepted date formats. Hedwigs keeps its existing minimum delays and uses [Inngest’s scheduled trigger](https://www.inngest.com/docs/guides/scheduled-functions) to pick up eligible checks from PostgreSQL.
+
+**Verification.** Three new [worker regressions](../tests/assistant.integration.ts) reproduced an early retry and two impossible retries before the fix. Then 57 focused integration cases passed on fresh local PostgreSQL with mocked providers, along with 266 focused unit tests including [header validation](../src/server/rate-limit.test.ts).
+
+* A Lever 429 requested 300 seconds. After reconnect, chat showed 5:36 PM in Kolkata. A subsequent 503 specified a date seven minutes later. Wakes one millisecond early made no request. Concurrent wakes at each deadline fetched once each. The recovered city match emitted one event and stopped.
+* A delay ending exactly at expiry and a date beyond it each produced one blocked event and no pending retry. Greenhouse kept its one and two minute minimums for a malformed and a short hint, then stopped on the third failure.
+
+**Next evaluation.** Test GitHub release watches against documented rate limits on both the latest release and repository visibility reads. Live recovery and physical phones remain unmeasured.
 
 ## Morning briefs and local deadlines
 

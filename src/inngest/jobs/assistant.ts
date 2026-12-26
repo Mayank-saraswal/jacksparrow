@@ -4,6 +4,7 @@ import { inngest } from "../client";
 import { dueScheduledReceipts } from "./scheduled-receipt";
 import { dueNotifications } from "./delivery";
 import { db } from "@/server/db";
+import { parseRetryAfter } from "@/server/rate-limit";
 import {
   approvalTimeoutMs,
   recoverReceipt,
@@ -105,7 +106,11 @@ async function checkDocument(task: AssistantTask) {
     clearTimeout(timer);
   }
 }
-class TemporaryReadFailure extends Error {}
+class TemporaryReadFailure extends Error {
+  constructor(readonly retryAfterMs = 0) {
+    super();
+  }
+}
 
 async function checkOpening(task: AssistantTask) {
   const { board = "greenhouse", company, jobId } = goalInput.parse(task.scope);
@@ -161,7 +166,10 @@ async function checkOpening(task: AssistantTask) {
         : "I couldn’t locate this opening. Check its URL.",
       closed: true,
     };
-  if (res.status === 429 || res.status >= 500) throw new TemporaryReadFailure();
+  if (res.status === 429 || res.status >= 500)
+    throw new TemporaryReadFailure(
+      parseRetryAfter(res.headers.get("Retry-After")) ?? 0,
+    );
   if (!res.ok) throw Error("Provider unavailable");
   const data: unknown = await readPosting(res);
   const expected = { company, jobId, link, goal: task.goal, baseline };
@@ -370,12 +378,29 @@ export async function runDue(id: string, userId: string) {
         "blocked",
       );
     }
+    const retryAt =
+      Date.now() +
+      Math.max(
+        60000 * failures,
+        error instanceof TemporaryReadFailure ? error.retryAfterMs : 0,
+      );
+    if (
+      error instanceof TemporaryReadFailure &&
+      retryAt >= task.expiresAt.getTime()
+    ) {
+      return settle(
+        task,
+        "failed",
+        "I can’t retry this job check before the watch expires.",
+        "blocked",
+      );
+    }
     return settle(
       task,
       "waiting_for_event",
       null,
       "retry",
-      new Date(Date.now() + 60000 * failures),
+      new Date(retryAt),
       undefined,
       failures,
     );

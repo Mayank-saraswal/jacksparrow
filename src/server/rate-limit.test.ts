@@ -36,6 +36,45 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter("Sat, 13 Jun 2026 10:00:10 GMT", now)).toBe(10_000);
   });
 
+  it.each([
+    "Sun, 06 Nov 1994 08:49:37 GMT",
+    "Sunday, 06-Nov-94 08:49:37 GMT",
+    "Sun Nov  6 08:49:37 1994",
+  ])("reads Retry-After HTTP dates as UTC (%s)", (hint) => {
+    const now = Date.parse("1994-11-06T08:49:30Z");
+    expect(parseRetryAfter(hint, now)).toBe(7000);
+    expect(parseRetryAfter(hint, now + 8000)).toBe(0);
+  });
+
+  it("resolves two-digit Retry-After years against a rolling fifty-year cutoff", () => {
+    const now = Date.parse("2027-03-12T12:00:00Z");
+    const future = new Date("2076-03-12T12:00:00Z");
+    expect(parseRetryAfter("Thursday, 12-Mar-76 12:00:00 GMT", now)).toBe(
+      +future - now,
+    );
+    expect(parseRetryAfter("Saturday, 12-Mar-77 12:00:01 GMT", now)).toBe(0);
+  });
+
+  it.each([
+    "-1",
+    "+5",
+    "0.5",
+    "1e3",
+    "300, 600",
+    "9".repeat(24),
+    "2027-03-12T12:05:00Z",
+    "Thu, 12 Mar 2027 12:05:00 GMT",
+    "Wed, 31 Feb 2027 12:05:00 GMT",
+    "Fri, 12 Mar 2027 12:05:00 PST",
+    "Fri, 12 Mar 2027 24:00:00 GMT",
+    0.5,
+    Infinity,
+    NaN,
+    -2,
+  ])("rejects malformed or unrepresentable Retry-After hints (%s)", (hint) => {
+    expect(parseRetryAfter(hint)).toBeNull();
+  });
+
   it("returns null for missing or garbage values", () => {
     expect(parseRetryAfter(null)).toBeNull();
     expect(parseRetryAfter(undefined)).toBeNull();
