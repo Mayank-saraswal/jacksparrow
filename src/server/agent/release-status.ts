@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { Prisma } from "../../../generated/prisma";
+import { Prisma } from "../../../generated/prisma";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { githubRepository } from "@/lib/goal";
 import type { releaseStatusRequest } from "@/lib/release-request";
@@ -17,7 +17,7 @@ type Schedule = {
   budget: number;
   failures: unknown;
   endedAt: Date | null;
-  latestSuccess: boolean | null;
+  successInWindow: boolean | null;
   valid: boolean | null;
   lastAt: Date | null;
 };
@@ -44,6 +44,16 @@ type Retry = {
   expiresAt: Date;
 };
 
+// Two consecutive failures rule out a success on either attempt. Otherwise
+// only the latest attempt matters. Older successes can precede a real retry.
+const successInWindow = Prisma.sql`(
+  t.scope->'lastReleaseCheck'=jsonb_build_object(
+    'taskId', t.id, 'repository', t.scope->>'repository', 'attempt', t.attempts)
+  OR (t.scope->'failures'='2'::jsonb AND t.attempts >= 2
+    AND t.scope->'lastReleaseCheck'=jsonb_build_object(
+      'taskId', t.id, 'repository', t.scope->>'repository', 'attempt', t.attempts - 1))
+)`;
+
 async function retrySnapshot(client: Reader, userId: string) {
   const now = new Date();
   // Check uniqueness across all current watches before narrowing to retries.
@@ -53,11 +63,12 @@ async function retrySnapshot(client: Reader, userId: string) {
       SELECT id, version, state, paused, attempts, budget, "wakeAt", "expiresAt",
         scope->>'repository' AS repository, scope->>'watchKey' AS key,
         scope->'failures' AS failures,
+        ${successInWindow} AS "successInWindow",
         scope->>'kind'='release' AND scope->>'source'='GitHub releases'
           AND scope->'everyHours'='24'::jsonb AS valid,
         count(*) OVER (PARTITION BY scope->>'repository') AS repo_count,
         count(*) OVER (PARTITION BY scope->>'watchKey') AS key_count
-      FROM assistant_tasks
+      FROM assistant_tasks t
       WHERE user_id=${userId} AND workspace IS NULL AND kind='release'
         AND state NOT IN ('failed','canceled','completed') AND "expiresAt" > ${now}
     )
@@ -69,6 +80,7 @@ async function retrySnapshot(client: Reader, userId: string) {
       AND w."wakeAt" < w."expiresAt" AND w.attempts < w.budget
       AND ((w.failures='1'::jsonb AND w.attempts >= 1)
         OR (w.failures='2'::jsonb AND w.attempts >= 2))
+      AND w."successInWindow" IS NOT TRUE
       AND r.state='waiting_for_event' AND r."endedAt" <= ${now} AND r."endedAt" < w."wakeAt"
     ORDER BY w."wakeAt", w.repository, w.id LIMIT ${retryLimit + 1}`.catch(
     () => null,
@@ -284,10 +296,7 @@ async function singleStatus(
         AND scope->'everyHours'='24'::jsonb) AS valid,
       (SELECT r."endedAt" FROM assistant_runs r WHERE r."taskId"=t.id
         AND r.attempt=t.attempts AND r.attempt >= 1 AND r.state='waiting_for_event') AS "endedAt",
-      CASE WHEN ${mode === "retry"} THEN
-        scope->'lastReleaseCheck'=jsonb_build_object(
-          'taskId', t.id, 'repository', scope->>'repository', 'attempt', t.attempts)
-      END AS "latestSuccess"
+      CASE WHEN ${!last} THEN ${successInWindow} END AS "successInWindow"
     FROM assistant_tasks t
     WHERE user_id=${userId} AND workspace IS NULL AND kind='release'
       AND (scope->>'repository'=${repository} OR scope->>'watchKey'=${key})
@@ -351,6 +360,7 @@ async function singleStatus(
     attempts < 0 ||
     attempts >= watch.budget ||
     (attempts > 0 && !watch.endedAt) ||
+    (retry && watch.successInWindow) ||
     (retry ? failures > attempts : failures !== null && failures !== 0)
   )
     return unavailable;
@@ -358,10 +368,10 @@ async function singleStatus(
   if (mode === "retry") {
     // A cleared failure counter alone cannot prove that a retry succeeded.
     // Require the latest finished run, not an older success on the same watch.
-    const { endedAt, latestSuccess } = watch;
+    const { endedAt } = watch;
     if (!endedAt || +endedAt > now || endedAt >= wakeAt) return unavailable;
     if (!retry) {
-      if (failures !== 0 || !latestSuccess) return unavailable;
+      if (failures !== 0 || !watch.successInWindow) return unavailable;
       const at = localTime(endedAt, timeZone);
       return (
         label +
@@ -370,7 +380,6 @@ async function singleStatus(
           : "No retry pending. The latest check succeeded at " + at + ".")
       );
     }
-    if (latestSuccess) return unavailable;
   }
   return scheduledCheck(repository, wakeAt, timeZone, hi, retry);
 }

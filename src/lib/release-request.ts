@@ -34,7 +34,16 @@ const retryOrdinals = [
 
 // Timings come from a saved watch. A question cannot authorize a new one.
 export function releaseStatusRequest(text: string) {
-  const { command, repository } = parts(text.trim().replace(/\?$/, ""));
+  // Drop a separator only between links. Keep both URLs for the target count.
+  const { command, repository } = parts(
+    text
+      .trim()
+      .replace(/\?$/, "")
+      .replace(
+        /(^|\s)(https?:\/\/\S+)\s+(?:or|and|ya|aur)(?=\s+https?:\/\/)/gi,
+        "$1$2",
+      ),
+  );
   const request = singleCommand(command, repository).replace(/\?$/, "");
   const en =
     /^when did (?:the )?(\w+) (?:one|repo|release watch) last succeed$/i.exec(
@@ -70,12 +79,19 @@ export function releaseStatusRequest(text: string) {
     }
   }
   const statusEn =
-    /^is (?:(?:this|the|my) )?(?:github )?release retry (?:for )?(?:still )?pending(?: for)?$/i.test(
+    /^is (?:(?:this|the|my) )?(?:github )?release (?:(?:watch )?retry (?:for )?(?:still )?pending|watch (?:for )?(?:still )?pending retry)(?: for)?$/i.test(
+      request,
+    ) ||
+    /^when will (?:(?:this|the|my) )?(?:github )?release watch (?:for )?retry$/i.test(
       request,
     );
+  const retryHi = request.replace(/^kya | kya$/i, "");
   const statusHi =
     /^(?:(?:is repo )?ka (?:(?:github )?release )?|(?:meri )?(?:github )?release )retry (?:abhi bhi )?pending hai$/i.test(
-      request,
+      retryHi,
+    ) ||
+    /^(?:is repo ki |meri )?(?:github )?release watch ka retry (?:(?:abhi bhi )?pending hai|kab (?:hai|hoga))$/i.test(
+      retryHi,
     );
   if (statusEn || statusHi)
     return { repository, retries: "status", hinglish: statusHi };
@@ -128,6 +144,8 @@ export function releaseTarget(text: string) {
   const { command, repository } = parts(text);
   if (
     !/\b(?:releases?|versions?)\b/i.test(command) ||
+    // "Watch" can name an existing watch in a retry question.
+    /\bretr(?:y|ies|ying)\b/i.test(command) ||
     !/\b(?:watch|monitor|track|notify|alert|tell me when|let me know|nazar|batana|bata dena)\b/i.test(
       command,
     ) ||

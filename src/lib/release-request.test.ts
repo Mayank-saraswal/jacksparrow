@@ -289,7 +289,17 @@ it.each([
   ["Is this release retry still pending? " + link, false],
   ["Is my GitHub release retry pending for " + link + "?", false],
   ["Is the release retry for " + link + "/releases/ still pending?", false],
+  ["Is the release watch retry for " + link + " still pending?", false],
+  ["Is the release watch for " + link + " still pending retry?", false],
+  ["Is my GitHub release watch pending retry? " + link, false],
+  ["When will my release watch retry? " + link, false],
+  ["When will the release watch for " + link + " retry?", false],
+  ["Is repo ki release watch ka retry kab hoga? " + link, true],
   ["Is repo ka retry abhi bhi pending hai? " + link, true],
+  ["Kya is repo ka retry abhi bhi pending hai? " + link, true],
+  ["Is repo ka retry abhi bhi pending hai kya? " + link, true],
+  ["Kya " + link + " ka release retry pending hai?", true],
+  ["Kya is repo ki release watch ka retry pending hai? " + link, true],
   [link + " ka release retry pending hai?", true],
   ["Is repo ka GitHub release retry abhi bhi pending hai " + link, true],
 ] as const)(
@@ -320,8 +330,52 @@ it.each([
   },
 );
 
+const other = "https://github.com/Acme/Other";
+it.each([
+  [
+    "Is the release retry for " + link + " or " + other + " still pending?",
+    false,
+  ],
+  [
+    "Is my release watch for " + link + " and " + other + " pending retry?",
+    false,
+  ],
+  ["Kya " + link + " ya " + other + " ka release retry pending hai?", true],
+  ["Is repo ka retry " + link + " aur " + other + " pending hai kya?", true],
+] as const)(
+  "clarifies retry alternatives without choosing a repo in %s",
+  (text, hinglish) => {
+    expect(releaseStatusRequest(text)).toEqual({
+      repository: undefined,
+      retries: "status",
+      hinglish,
+    });
+    expect(releaseTarget(text)).toBeUndefined();
+    expect(parseReleaseRequest(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "Is the first release watch still pending retry?",
+  "When will the second release watch retry and notify me?",
+  "Is the release watch retry pending? Retry now",
+])(
+  "never authorizes a watch for an unsupported retry question in %s",
+  (question) => {
+    const text = question + " " + link;
+    expect(releaseStatusRequest(text)).toBeUndefined();
+    expect(releaseTarget(text)).toBeUndefined();
+    expect(parseReleaseRequest(text)).toBeUndefined();
+  },
+);
+
 it.each([
   "Is my payment retry still pending?",
+  "Is the release watch still pending?",
+  "Is the release watch retry still pending? Activate it",
+  "Is the release retry for or still pending?",
+  "Kya payment retry pending hai?",
+  "Kya is repo ka retry pending hai aur use chalao",
   "Is this release retry still pending? Retry now",
   "Is repo ka retry abhi karo",
   "Is repo ka retry pending hai aur use chalao",

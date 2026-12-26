@@ -16411,6 +16411,21 @@ it("release retry status follows a linked repo from quota delay through a due re
     "orbit/tools · Next retry scheduled for Mar 13, 2027, 7:05 AM GMT-5",
   );
   expect(answer).not.toMatch(/succeeded|Mar 12|private mail/i);
+  const linked = await (
+    await chat(`Is the release watch retry for ${releaseRepo} still pending?`)
+  ).text();
+  expect(linked).toContain(
+    "orbit/tools · Next retry scheduled for Mar 13, 2027, 5:35 PM GMT+5:30",
+  );
+  const mixed = await (
+    await chat(
+      `Is the release retry for ${releaseRepo} or https://github.com/Acme/Other still pending?`,
+    )
+  ).text();
+  expect(mixed).toContain("Send one public GitHub repository link");
+  expect(mixed).not.toMatch(/orbit|acme|scheduled|GMT/i);
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(1);
+  expect(calls()).toEqual(before);
   await db.$disconnect();
   const phone = await personalClient(owner);
   let reply = "";
@@ -16431,8 +16446,8 @@ it("release retry status follows a linked repo from quota delay through a due re
     "No retry pending. The latest check succeeded at Mar 13, 2027, 5:35 PM GMT+5:30",
   );
   await ask();
-  expect(reply).toContain(
-    "Koi retry pending nahi hai. Mar 13, 2027, 12:05 PM GMT",
+  expect(reply).toMatch(
+    /Koi retry pending nahi hai\. Mar 13, 2027, 12:05 PM GMT(?:\+0)? par check successful hua\./,
   );
   expect(reply).not.toMatch(/Mar 12|Mar 14|Next retry/);
   expect(await get(id)).toEqual(recovered);
@@ -16444,6 +16459,50 @@ it("release retry status follows a linked repo from quota delay through a due re
   ).not.toMatch(
     /orbit\/tools|retry abhi bhi|Koi retry|release retry still pending/i,
   );
+});
+
+it("release retry status rejects a success inside the failure streak across links, lists and follow-ups", async () => {
+  const { id, wake, add, provider } = await retryListFixture();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  vi.setSystemTime((await get(id)).wakeAt!);
+  provider.mockResolvedValueOnce(quotaResponse(429, { "Retry-After": "300" }));
+  await wake();
+  await add("early", 60);
+  const waiting = await get(id);
+  expect(await (await chat(retryTimeEn, await retryThread())).text()).toContain(
+    "orbit/tools · Next retry",
+  );
+  expect(await (await chat(repoRetryEn)).text()).toContain("Next retry");
+  // Keep the task version and deadline intact so only the evidence changes.
+  for (const { failures, attempt, thread } of [
+    { failures: 1, attempt: 2, thread: await retryThread() },
+    { failures: 2, attempt: 1, thread: await retryThread() },
+  ]) {
+    await db.assistantTask.update({
+      where: { id },
+      data: {
+        scope: {
+          ...(waiting.scope as object),
+          failures,
+          lastReleaseCheck: { taskId: id, repository: "orbit/tools", attempt },
+        },
+      },
+    });
+    expect(await (await chat(repoRetryEn)).text()).toContain(
+      "can’t verify the retry status",
+    );
+    expect(await (await chat(releaseStatusEn)).text()).toContain(
+      "couldn’t confirm the next check",
+    );
+    const stale = await (await chat(retryTimeEn, thread)).text();
+    expect(stale).toContain("fresh list");
+    expect(stale).not.toMatch(/orbit\/|scheduled|GMT/i);
+    const list = await (await chat(releaseRetriesEn)).text();
+    expect(list).toContain("[orbit/early]");
+    expect(list).not.toContain("orbit/tools");
+  }
+  expect(provider).toHaveBeenCalledTimes(3);
 });
 
 it("release retry status requires the latest matching success and a plausible finished attempt", async () => {
