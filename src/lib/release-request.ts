@@ -17,9 +17,35 @@ function parts(text: string) {
   return { command, repository };
 }
 
+function singleCommand(command: string, repository?: string) {
+  // A separator left by multiple links may only lead to a clarification.
+  return repository
+    ? command
+    : command.replace(/^(?:aur|ya|or|and) | (?:aur|ya|or|and)$/gi, "");
+}
+
+// Timings come from a saved watch. A question cannot authorize a new one.
+export function releaseStatusRequest(text: string) {
+  const { command, repository } = parts(text.trim().replace(/\?$/, ""));
+  const request = singleCommand(command.replace(/\?$/, ""), repository);
+  if (
+    /^(?:when is (?:my |the )?next release check|when will you (?:next )?check releases|(?:show (?:me )?)?(?:my )?release watch status)(?: for)?$/i.test(
+      request,
+    )
+  )
+    return { repository, hinglish: false };
+  if (
+    /^(?:is repo )?(?:(?:ki|ka) )?(?:github )?(?:release watch kab check hogi|(?:agla |next )?release check kab (?:hai|hoga)|release watch ka status(?: dikhao| batao)?)$/i.test(
+      request,
+    )
+  )
+    return { repository, hinglish: true };
+}
+
 // The model may handle less structured wording, but must not pick a repository
 // from alternatives or turn a refusal into a draft.
 export function releaseTarget(text: string) {
+  if (releaseStatusRequest(text)) return;
   const { command, repository } = parts(text);
   if (
     !/\b(?:releases?|versions?)\b/i.test(command) ||
@@ -36,10 +62,7 @@ export function releaseTarget(text: string) {
 
 export function parseReleaseRequest(text: string) {
   const { command, repository } = parts(text);
-  // A separator left by multiple links may only lead to a clarification.
-  const request = repository
-    ? command
-    : command.replace(/^(?:aur|ya|or|and) | (?:aur|ya|or|and)$/gi, "");
+  const request = singleCommand(command, repository);
   if (
     /^(?:watch|monitor|track) (?:github )?releases (?:for|of|on)$/i.test(
       request,

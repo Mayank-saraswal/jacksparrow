@@ -1,6 +1,7 @@
 import "server-only";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
+import { releaseStatusRequest } from "@/lib/release-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
@@ -21,6 +22,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
       if (
         role === "user" &&
         (workingHoursRequest(content) ||
+          releaseStatusRequest(content) ||
           savedJobRequest(content) ||
           savedJobMode(content))
       )

@@ -541,7 +541,21 @@ Try “Is repo ki releases track karo https://github.com/owner/repository” or 
 * Duplicate requests on active and paused watches reported the current state. A negative command left the saved task unchanged. Missing, invalid and competing links yielded a clarification without a proposal or model call.
 * Direct tool calls with a mismatched target, multiple URLs, common negations, issue tracking or a prerelease request created nothing. A valid natural-language release request still needed activation.
 
-**Limits and next evaluation.** These rules cover specific phrases. No live provider or physical device was exercised. Test answering “Is repo ki release watch kab check hogi?” for one explicit link using only the owner’s saved schedule. Verify that a paused or expired watch never promises a check.
+**Limits.** These rules cover specific phrases. No live provider or physical device was exercised.
+
+#### GitHub release watch status
+
+In personal web or Expo chat, try “Is repo ki release watch kab check hogi? https://github.com/owner/repository” or “When is the next release check for https://github.com/owner/repository?” with one public repository link. The answer uses the saved schedule in your current timezone. It distinguishes the next daily check from a retry. When the time has arrived and no result is ready, it says so. Asking leaves the watch unchanged.
+
+**Research via Firecrawl on 26 December 2026.** GitHub documents [server-directed waits and quota resets](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit). Inngest documents [scheduled functions](https://www.inngest.com/docs/guides/scheduled-functions). The [Hedwigs worker](../src/inngest/jobs/assistant.ts) scans due work in batches. A saved wake therefore indicates eligibility and cannot guarantee the actual execution time. The [status lookup](../src/server/agent/release-status.ts) uses [PostgreSQL JSON operators](https://www.postgresql.org/docs/current/functions-json.html) to check watch identity and cadence without returning stored task or provider text.
+
+**Local verification.** 294 focused unit tests passed, including 47 [release request cases](../src/lib/release-request.test.ts). A fresh local PostgreSQL database passed 28 [focused integration cases](../tests/assistant.integration.ts), including five new status scenarios with synthetic accounts and mocked providers.
+
+* After reconnect, the same watch showed 5:30 PM in Kolkata and 7:00 AM in New York on 13 March. Pausing removed the time. Canceling removed the watch from results. A later model turn omitted the old status.
+* A mocked HTTP 429 with a five-minute wait showed a retry at 5:35 PM in Kolkata. Expo recovered the retry after reconnect. At the deadline, chat reported a pending result. The original worker read was the only GitHub request.
+* Pending activation, running, expired, exhausted, inconsistent and duplicate watches yielded no future time. The tests also cover an unfinished attempt, a storage outage, other owners, workspace scope, linked channels, attachments and competing links.
+
+**Limits and next evaluation.** These phrases require an explicit link. Live timing and physical devices remain unmeasured. Next test “Is repo ko last successfully kab check kiya tha?” across a successful check followed by a failed retry. Require independent evidence of success before showing a timestamp, since a finished attempt can also be a retry.
 
 ## Morning briefs and local deadlines
 

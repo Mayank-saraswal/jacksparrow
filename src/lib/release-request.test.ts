@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { parseReleaseRequest, releaseTarget } from "./release-request";
+import {
+  parseReleaseRequest,
+  releaseStatusRequest,
+  releaseTarget,
+} from "./release-request";
 
 const link = "https://github.com/Orbit/Tools";
 
@@ -64,3 +68,44 @@ it.each([
 ])("does not turn a different request into a daily watch for %s", (text) => {
   expect(parseReleaseRequest(text)).toBeUndefined();
 });
+
+it.each([
+  ["Is repo ki release watch kab check hogi? " + link, true],
+  [link + "/releases/ ka agla release check kab hai?", true],
+  ["GitHub release watch ka status dikhao " + link, true],
+  ["When is the next release check for " + link + "?", false],
+  ["When will you check releases for " + link + "/releases?", false],
+  ["Show my release watch status for " + link, false],
+] as const)("keeps release status read-only for %s", (text, hinglish) => {
+  expect(releaseStatusRequest(text)).toEqual({
+    repository: "orbit/tools",
+    hinglish,
+  });
+  expect(parseReleaseRequest(text)).toBeUndefined();
+  expect(releaseTarget(text)).toBeUndefined();
+});
+
+it.each([
+  "",
+  link + "/issues",
+  link + "?ref=private",
+  link + " or " + link,
+  "https://github.com.invalid/Orbit/Tools",
+])("clarifies an unclear release status target %s", (target) => {
+  expect(releaseStatusRequest("Release watch status for " + target)).toEqual({
+    repository: undefined,
+    hinglish: false,
+  });
+});
+
+it.each([
+  "Watch releases for ",
+  "Stop the release watch for ",
+  "Show today's brief with GitHub releases ",
+  "Release watch status and activate ",
+])(
+  "does not misread a different request as a release status lookup in %s",
+  (request) => {
+    expect(releaseStatusRequest(request + link)).toBeUndefined();
+  },
+);

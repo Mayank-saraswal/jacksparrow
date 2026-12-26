@@ -271,6 +271,7 @@ A	src/server/agent/quiet-hours.ts
 A	src/server/agent/read-grants.ts
 A	src/server/agent/recall.ts
 A	src/server/agent/receipt-check.ts
+A	src/server/agent/release-status.ts
 A	src/server/agent/releases.ts
 A	src/server/agent/reminder-recap.ts
 A	src/server/agent/reminder-status.ts

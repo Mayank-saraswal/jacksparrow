@@ -21,7 +21,11 @@ import { changeConfirmedReminder } from "./change-reminder";
 import { confirmedReminder, rangeTag, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
-import { parseReleaseRequest } from "@/lib/release-request";
+import { readReleaseStatus } from "./release-status";
+import {
+  parseReleaseRequest,
+  releaseStatusRequest,
+} from "@/lib/release-request";
 import {
   assertWithinLimit,
   incrementUsage,
@@ -47,6 +51,7 @@ import {
 import { briefSources } from "./brief-sources";
 import {
   briefRequest,
+  watchBriefPrefix,
   calendarCutoffReply,
   calendarHoldRequest,
   calendarChoiceReply,
@@ -526,6 +531,7 @@ export async function turn(args: {
   }
   const repeat = summaryReminderRequest(text);
   const cityPick = cityChoiceRequest(text);
+  const releaseStatus = releaseStatusRequest(text);
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??
@@ -542,6 +548,7 @@ export async function turn(args: {
   const followUp =
     hours ??
     cityPick ??
+    releaseStatus ??
     repeat ??
     change ??
     upcoming ??
@@ -555,6 +562,11 @@ export async function turn(args: {
         ? "Bina attachment ke Hedwigs mein personal chat kholo."
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
+    );
+  if (releaseStatus)
+    return reply(
+      await readReleaseStatus(identity, releaseStatus),
+      watchBriefPrefix,
     );
   if (hours)
     return reply(
