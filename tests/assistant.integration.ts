@@ -2196,6 +2196,70 @@ it("Developer · GitHub finds the personal installation on page two and explains
   expect(prompt).not.toMatch(/GitHub|Orbit|#42|PrivateOrg|Dobara check karo/i);
 });
 
+it("Developer · GitHub reports a PR rate limit on web and Expo without retrying or repeating a status", async () => {
+  const { owner, provider, queue, headers, open, noFallback } =
+    await pullFixture();
+  const error = { message: "private provider details" };
+  provider.mockResolvedValueOnce(Response.json(error, { status: 429, headers }));
+  const response = await chat(pullQuestion);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toMatch(/later/i);
+  const cursors = () =>
+    db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    });
+  expect(await cursors()).toBe(0);
+
+  queue(Response.json(open, { headers }));
+  expect(await (await chat(pullQuestion, conversationId)).text()).toMatch(
+    /Open[\s\S]*Check again/,
+  );
+  queue(
+    Response.json(error, {
+      status: 403,
+      headers: { ...headers, "X-RateLimit-Remaining": "0", "Retry-After": "90" },
+    }),
+  );
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toMatch(/kam se kam 2 minute/i);
+  for (const reply of [web, mobile]) {
+    expect(reply).toContain("GitHub");
+    expect(reply).toMatch(/rate limit/i);
+    expect(reply).toMatch(/\bPR\b/);
+    expect(reply).not.toMatch(
+      /Orbit|Tools|#42|private|Open|Merged|Connectors|permission|Check again|Dobara check karo/i,
+    );
+  }
+  expect(await cursors()).toBe(0);
+  const retry = await (await chat("Check again", conversationId)).text();
+  expect(retry).toContain("GitHub PR");
+  expect(retry).not.toMatch(/Orbit|Open|Merged|private|Vercel/i);
+  const user = "https://api.github.com/user";
+  const lookup = [
+    user,
+    user + "/installations?per_page=30",
+    user + "/installations/23/repositories?per_page=10",
+    "https://api.github.com/repos/Orbit/Tools/pulls/42",
+  ];
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    user,
+    ...lookup,
+    ...lookup,
+  ]);
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/GitHub|Orbit|#42|rate limit|Dobara check karo/i);
+});
+
 it("Developer · GitHub checks the signed-in owner before reading a linked PR", async () => {
   const { provider, repo, headers, noFallback } = await pullFixture();
   provider.mockResolvedValueOnce(Response.json(repo.owner, { headers }));

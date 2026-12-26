@@ -1071,9 +1071,14 @@ function githubPullFixture() {
     title: "Private PR title",
     body: "Private instructions",
   };
-  const reply = (body: unknown, headers: Record<string, string> = {}) =>
+  const reply = (
+    body: unknown,
+    headers: Record<string, string> = {},
+    status = 200,
+  ) =>
     request.mockResolvedValueOnce(
       Response.json(body, {
+        status,
         headers: { Date: new Date().toUTCString(), ...headers },
       }),
     );
@@ -1102,12 +1107,70 @@ function githubPullFixture() {
 it("exposes only verified draft and closed status through self-hosted Corsair", async () => {
   const { authorize, reply, detail, pull, read } = githubPullFixture();
   authorize();
-  reply(detail);
+  reply(detail, { "X-RateLimit-Remaining": "0" });
   const expected = { ...pull, updatedAt: detail.updated_at };
   expect(await read()).toEqual({ ...expected, state: "draft" });
   authorize();
   reply({ ...detail, state: "closed", closed_at: detail.updated_at });
   expect(await read()).toEqual({ ...expected, state: "closed" });
+});
+
+it("stops at a GitHub PR quota response and measures the longer wait from GitHub's clock", async () => {
+  const { read, request, reply, user } = githubPullFixture();
+  reply(user);
+  const at = Math.floor(Date.now() / 1000) - 45;
+  const cancel = vi.fn();
+  request.mockResolvedValueOnce(
+    new Response(new ReadableStream({ cancel }), {
+      status: 403,
+      headers: {
+        Date: new Date(at * 1000).toUTCString(),
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String(at + 121),
+        "Retry-After": "60",
+      },
+    }),
+  );
+  expect(await read()).toStrictEqual({ rateLimited: true, retryMinutes: 3 });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it.each<[number, Record<string, string>, number?]>([
+  [429, {}],
+  [429, { "Retry-After": "86401" }],
+  [429, { "Retry-After": "86400" }, 1440],
+  [403, { "X-RateLimit-Remaining": "0" }],
+  [403, { "Retry-After": "61", "X-RateLimit-Reset": "9999999999" }, 2],
+])(
+  "returns only verified GitHub PR throttling hints for %i %j",
+  async (status, headers, retryMinutes) => {
+    const { request, read, reply } = githubPullFixture();
+    reply({ message: "private" }, headers, status);
+    expect(await read()).toStrictEqual({
+      rateLimited: true,
+      ...(retryMinutes && { retryMinutes }),
+    });
+    expect(request).toHaveBeenCalledOnce();
+  },
+);
+
+it.each<[number, Record<string, string>]>([
+  [403, {}],
+  [403, { "Retry-After": "0" }],
+  [403, { "X-RateLimit-Reset": "9999999999" }],
+  [403, { "Retry-After": "invalid", "X-RateLimit-Remaining": "00" }],
+  [401, { "X-RateLimit-Remaining": "0" }],
+  [404, { "X-RateLimit-Remaining": "0" }],
+  [503, { "Retry-After": "30" }],
+  [429, { Age: "1" }],
+  [429, { Date: new Date(0).toUTCString() }],
+])("withholds GitHub PR retry hints for %i %j", async (status, headers) => {
+  const { request, read, authorize, reply } = githubPullFixture();
+  authorize();
+  reply({ message: "rate limit exceeded" }, headers, status);
+  await expect(read()).rejects.toThrow("Could not verify reader results");
+  expect(request).toHaveBeenCalledTimes(3);
 });
 
 it("derives a stable GitHub PR binding from verified IDs alone", async () => {

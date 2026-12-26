@@ -325,10 +325,25 @@ export async function readPersonalList(
     {},
     { toolCallId: name, messages: [] },
   );
-  // Report only the search bound after the account check. There is no
-  // verified PR to compare with an earlier status or offer to refresh.
+  // Report limits only after the account check. There is no verified PR
+  // to compare with an earlier status or offer to refresh.
   if ("pull" in request) {
     const bound = limitedPull.safeParse(result).data;
+    if (bound && "rateLimited" in bound) {
+      const minutes = bound.retryMinutes;
+      if (hinglish)
+        return (
+          "GitHub ki rate limit ki wajah se PR ka status verify nahi hua. " +
+          (minutes ? `Kam se kam ${minutes} minute baad` : "Baad mein") +
+          " PR link ke saath status phir se poochho."
+        );
+      return (
+        "GitHub’s rate limit prevented me from checking the PR. " +
+        (minutes
+          ? `Wait at least ${minutes} minute${minutes === 1 ? "" : "s"}, then ask for the status with the PR link.`
+          : "Ask for the status again later with the PR link.")
+      );
+    }
     if (bound && "installationLimit" in bound)
       return hinglish
         ? `GitHub PR ka status verify nahi hua. Sirf pehli ${bound.installationLimit} GitHub App installations check hui. PR seedha GitHub par dekho.`

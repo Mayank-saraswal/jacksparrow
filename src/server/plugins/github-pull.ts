@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isGitHubRepository } from "../../lib/developer-request";
+import { parseRetryAfter } from "../rate-limit";
 import { readPage } from "./reader-page";
 
 const id = z.int().positive();
@@ -29,7 +30,12 @@ const installationPageSize = 30;
 const installationLimit = installationPageSize * 2;
 const repositoryPageSize = 10;
 const selectedRepositoryLimit = repositoryPageSize * 3;
+const maxRetryMinutes = 24 * 60;
 export const limitedPull = z.union([
+  z.strictObject({
+    rateLimited: z.literal(true),
+    retryMinutes: z.int().positive().max(maxRetryMinutes).exactOptional(),
+  }),
   z.strictObject({ installationLimit: z.literal(installationLimit) }),
   z.strictObject({
     selectedRepositoryLimit: z.literal(selectedRepositoryLimit),
@@ -191,13 +197,34 @@ async function selectedRepositoryId(
   return null;
 }
 
+// Stop the whole lookup, including pagination. A plain 403 can mean missing
+// access. A reset timestamp alone is also present on normal responses.
+class PullRateLimit extends Error {
+  constructor(readonly waitMs: number) {
+    super();
+  }
+}
+
+function rejectResponse({ status, headers }: Response, at: number): never {
+  if (status === 429 || status === 403) {
+    const exhausted = headers.get("x-ratelimit-remaining") === "0";
+    const retry = parseRetryAfter(headers.get("retry-after"), at) ?? 0;
+    if (status === 429 || exhausted || retry > 0) {
+      const reset = exhausted ? headers.get("x-ratelimit-reset") : null;
+      const resetAt =
+        reset && /^\d{1,10}$/.test(reset) ? Number(reset) * 1000 : 0;
+      throw new PullRateLimit(Math.max(retry, resetAt - at));
+    }
+  }
+  throw Error("Unexpected GitHub response");
+}
+
 export async function readGitHubPull(
   key: string,
   pull: z.infer<typeof selector>,
   expected?: z.infer<typeof pullBinding>,
 ) {
   const request = selector.parse(pull);
-  const slug = request.repository.toLowerCase();
   const signal = AbortSignal.timeout(6000);
   const get = async (path: string) => {
     const response = await fetch(api + path, {
@@ -213,7 +240,9 @@ export async function readGitHubPull(
         "X-GitHub-Api-Version": "2026-03-10",
       },
     });
-    const data = await readPage(response);
+    const failed = response.status !== 200;
+    if (failed) void response.body?.cancel().catch(() => undefined);
+    const data = failed ? undefined : await readPage(response);
     // The last change may be old even when the response is current.
     const date = response.headers.get("date");
     const at = Date.parse(date ?? "");
@@ -224,9 +253,29 @@ export async function readGitHubPull(
       !/^0+$/.test(response.headers.get("age") ?? "0")
     )
       throw Error("Unverified GitHub response time");
+    if (failed) rejectResponse(response, at);
     return { data, link: response.headers.get("link") };
   };
 
+  try {
+    return await lookupPull(get, request, expected);
+  } catch (error) {
+    if (!(error instanceof PullRateLimit)) throw error;
+    const minutes = Math.ceil(error.waitMs / 60_000);
+    return {
+      rateLimited: true as const,
+      ...(minutes > 0 &&
+        minutes <= maxRetryMinutes && { retryMinutes: minutes }),
+    };
+  }
+}
+
+async function lookupPull(
+  get: Get,
+  request: z.infer<typeof selector>,
+  expected?: z.infer<typeof pullBinding>,
+) {
+  const slug = request.repository.toLowerCase();
   // Public repository visibility alone doesn't prove installation access.
   const user = userPage.parse((await get("/user")).data);
   const login = user.login.toLowerCase();
