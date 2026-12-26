@@ -22,7 +22,7 @@ const repositorySelector = z.strictObject({
   repository: z.string().refine(isGitHubRepositoryLookup),
 });
 const lookup = z.union([
-  repositorySelector,
+  repositorySelector.extend({ expected: digest.exactOptional() }),
   z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
 ]);
 export const githubInput = z.union([
@@ -35,6 +35,7 @@ export const githubInput = z.union([
 const timestamp = z.iso.datetime({ offset: true });
 const asciiName = z.string().regex(/^[!-~]+$/);
 const owner = z.object({ id, login: asciiName });
+const repository = z.object({ id, full_name: asciiName, owner });
 const repositoryList = z
   .array(
     z.object({
@@ -51,12 +52,12 @@ const repositoryList = z
   )
   .max(11);
 
-function repositoryPrefix(
-  rows: z.infer<typeof repositoryList>,
-  requested?: z.infer<typeof visibility>,
-) {
+type ListedRepository = z.infer<typeof repositoryList>[number];
+function verifiedRepositories(
+  rows: ListedRepository[],
+): rows is (ListedRepository & z.infer<typeof repository>)[] {
   const first = rows[0];
-  if (!first?.owner || rows.length < 6) return;
+  if (!first?.owner) return false;
   const login = first.owner.login.toLowerCase();
   const ids = new Set<number>();
   const names = new Set<string>();
@@ -74,11 +75,49 @@ function repositoryPrefix(
       !Number.isFinite(updated) ||
       updated > previous
     )
-      return;
+      return false;
     ids.add(row.id);
     names.add(name);
     previous = updated;
   }
+  return true;
+}
+
+function repositoryIdentity(
+  row: z.infer<typeof repository> & { private: boolean },
+) {
+  // Updates and archiving can change between listing and asking for details.
+  return fingerprint([
+    row.owner.id,
+    row.id,
+    row.full_name.toLowerCase(),
+    row.private,
+  ]);
+}
+
+export function repositoryChoices(
+  raw: unknown,
+  requested?: z.infer<typeof visibility>,
+): string[] {
+  let rows: ListedRepository[];
+  try {
+    rows = githubRepositories(raw, requested);
+  } catch {
+    return [];
+  }
+  if (!verifiedRepositories(rows)) return [];
+  const displayed = rows.slice(0, 5);
+  // Never shift positions by skipping an unsupported name.
+  if (!displayed.every((row) => isGitHubRepositoryLookup(row.full_name)))
+    return [];
+  return displayed.map(repositoryIdentity);
+}
+
+function repositoryPrefix(
+  rows: ListedRepository[],
+  requested?: z.infer<typeof visibility>,
+) {
+  if (rows.length < 6 || !verifiedRepositories(rows)) return;
   // Bind the five displayed rows and the unseen first row of the next page.
   return fingerprint([requested ?? null, rows.slice(0, 6)]);
 }
@@ -148,7 +187,6 @@ const page = z.object({
   errors: z.never().optional(),
 });
 const userPage = page.extend(owner.shape);
-const repository = z.object({ id, full_name: asciiName, owner });
 const repositoryDetail = page.extend({
   ...repository.shape,
   owner: owner.extend({ type: z.literal("User").optional() }),
@@ -425,7 +463,11 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
     (selectedId === undefined || repo.id === selectedId);
   if ("repository" in input) {
     const repo = repositoryDetail.parse((await get("/repos/" + target)).data);
-    if (!matches(repo) || repo.private !== (repo.visibility === "private"))
+    if (
+      !matches(repo) ||
+      repo.private !== (repo.visibility === "private") ||
+      (input.expected && repositoryIdentity(repo) !== input.expected)
+    )
       throw Error("Unexpected GitHub repository");
     return repositorySummary.parse({
       repository: repo.full_name,

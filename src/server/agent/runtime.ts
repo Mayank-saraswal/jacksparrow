@@ -615,8 +615,11 @@ export async function turn(args: {
     const result = await chosenJobRetry(identity, retryChoice, incoming.id);
     if (result) return reply(result, watchBriefPrefix);
   }
-  if (developer && "moreRepositories" in developer) {
-    const result = await recheckDeveloper(identity, incoming.id, developer);
+  if (
+    developer &&
+    ("moreRepositories" in developer || "repositoryPosition" in developer)
+  ) {
+    const result = await recheckDeveloper(identity, incoming, developer);
     return reply(
       result ?? repositoryRestart(developer.hinglish),
       developerPrefix,

@@ -5,7 +5,11 @@ import { developerSetup } from "../../../scripts/developer-setup";
 import { deploymentStates } from "../../lib/developer-request";
 import { latestDeploymentPage } from "./deployment-summary";
 import { developerReaders, vercelSlug } from "./developer-read";
-import { pullSummary, repositoryBinding } from "./github-pull";
+import {
+  pullSummary,
+  repositoryBinding,
+  repositoryChoices,
+} from "./github-pull";
 import { readPage } from "./reader-page";
 
 afterEach(() => {
@@ -1079,6 +1083,40 @@ const owned = Array.from({ length: 11 }, (_, i) => ({
   updated_at: new Date(Date.UTC(2025, 1, 15 - i)).toISOString(),
 }));
 
+it("binds only the displayed GitHub positions on each page, including short final pages", () => {
+  for (const page of [owned.slice(0, 6), owned.slice(5), owned.slice(5, 6)]) {
+    const choices = repositoryChoices(page, "private");
+    expect(choices).toHaveLength(Math.min(5, page.length));
+    expect(new Set(choices).size).toBe(choices.length);
+    for (const [i, choice] of choices.entries()) {
+      expect(choice).toMatch(/^[a-f0-9]{64}$/);
+      expect(repositoryChoices([page[i]])).toEqual([choice]);
+    }
+  }
+});
+
+it("never shifts GitHub positions around invalid or ambiguous list rows", () => {
+  const first = owned[0]!;
+  for (const change of [
+    { id: undefined },
+    { id: owned[1]!.id },
+    { owner: undefined },
+    { owner: { ...first.owner, id: 222 } },
+    { full_name: "Other/Tools" },
+    { full_name: "Orbit/Tools.git" },
+    { full_name: owned[1]!.full_name.toLowerCase() },
+    { private: false },
+    { visibility: undefined },
+    { updated_at: owned[2]!.updated_at },
+  ]) {
+    expect(
+      repositoryChoices([{ ...first, ...change }, owned[1]], "private"),
+    ).toEqual([]);
+  }
+  expect(repositoryChoices(owned)).toEqual([]);
+  expect(repositoryChoices([...owned.slice(0, 5), first])).toEqual([]);
+});
+
 it("continues a verified GitHub list at the sixth repository with one bounded read", async () => {
   const { request, tenant, keys } = fixture();
   keys.get_access_token.mockResolvedValue("github-test");
@@ -1313,6 +1351,10 @@ it("rejects ambiguous GitHub repository selectors and stops before detail withou
     { repository: "Orbit/Tools?x=1" },
     { repository, visibility: "public" },
     { repository, pull },
+    { repository, expected: undefined },
+    { repository, expected: "not-a-digest" },
+    { repository, expected: "a".repeat(64), continuation: "b".repeat(64) },
+    { pull, expected: "a".repeat(64) },
   ];
   for (const input of invalid)
     // @ts-expect-error Untyped input must not widen into a repository listing.
@@ -1321,6 +1363,36 @@ it("rejects ambiguous GitHub repository selectors and stops before detail withou
   authorize({ permissions: { pull_requests: "read" } });
   await expect(list({ repository })).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("checks the displayed GitHub identity even when current installation access allows a replacement", async () => {
+  const { authorize, reply, repo, list } = githubPullFixture();
+  const row = { ...repo, ...repoFields };
+  const repository = repo.full_name.toLowerCase();
+  for (const change of [
+    { id: repo.id + 1 },
+    { owner: { ...repo.owner, id: 99 } },
+    { full_name: "Orbit/BeforeRename" },
+    { visibility: "public", private: false },
+  ]) {
+    const expected = repositoryChoices([{ ...row, ...change }])[0]!;
+    expect(expected).toBeDefined();
+    authorize();
+    reply(row);
+    await expect(list({ repository, expected })).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  }
+  const expected = repositoryChoices([row])[0]!;
+  authorize({ repository_selection: "selected" });
+  reply({ total_count: 1, repositories: [repo] });
+  reply({ ...row, archived: true, updated_at: "2025-02-04T10:00:00Z" });
+  await expect(list({ repository, expected })).resolves.toStrictEqual({
+    repository: repo.full_name,
+    visibility: "private",
+    archived: true,
+    updatedAt: "2025-02-04T10:00:00Z",
+  });
 });
 
 it("withholds GitHub repository details on conflicting identity, access or status", async () => {

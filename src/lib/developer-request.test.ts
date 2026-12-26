@@ -76,6 +76,45 @@ it.each([
 });
 
 it.each([
+  ["Show the first GitHub repo", 1, false],
+  ["Show the second GitHub repo", 2, false],
+  ["Please show me the third GitHub repository?", 3, false],
+  ["Show my fourth GitHub repo", 4, false],
+  ["SHOW  THE 5th GitHub\trepo!", 5, false],
+  ["Pehla GitHub repo dikhao", 1, true],
+  ["Doosra GitHub repo dikhao", 2, true],
+  ["Mujhe dusri GitHub repository dikha do.", 2, true],
+  ["Mera teesra GitHub repo batao", 3, true],
+  ["Chautha GitHub repo dikhao", 4, true],
+  ["Paanchva GitHub repo dikhao", 5, true],
+] as const)(
+  "selects a position only from a previous GitHub list in %s",
+  (text, repositoryPosition, hinglish) => {
+    expect(developerRequest(text)).toBeUndefined();
+    expect(developerTurn(text)).toStrictEqual({ repositoryPosition, hinglish });
+  },
+);
+
+it.each([
+  "Show the sixth GitHub repo",
+  "Show the 2 GitHub repo",
+  "Show the #2 GitHub repo",
+  "Show the second and third GitHub repo",
+  "Show the second GitHub repos",
+  "Show the second private GitHub repo",
+  "Show the second GitHub repo Orbit/Tools",
+  "Show the second GitHub repo and send it",
+  "Show the second GitHub repo https://github.com/Orbit/Tools",
+  "Show the second GitHub repo PR #42",
+  "Show the second\nGitHub repo",
+  "Doosra GitHub repo dikhao\r\n",
+  "Doosra GitHub repo mat dikhao",
+])("does not grant a modified GitHub selection in %s", (text) => {
+  expect(developerRequest(text)).toBeUndefined();
+  expect(developerTurn(text)).toHaveProperty("clarification");
+});
+
+it.each([
   ["Show my GitHub repo Orbit/Tools", false],
   ["Please show me my GitHub repository Orbit/Tools?", false],
   ["CHECK  my GitHub repo\tOrbit/Tools", false],
@@ -899,6 +938,10 @@ it.each([
 it.each([
   "Next",
   "Show the next five",
+  "Show the second repo",
+  "Doosra dikhao",
+  "Remind me to show the second GitHub repo",
+  "How do I show the second GitHub repo?",
   "Agle 5 dikhao",
   "Next 5 reminders",
   "Which repos should I review in the next 5 days?",

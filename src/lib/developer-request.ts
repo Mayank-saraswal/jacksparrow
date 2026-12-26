@@ -385,11 +385,45 @@ export type RepositoryContinuation = {
   hinglish: boolean;
 };
 
+export type RepositoryChoice = {
+  repositoryPosition: 1 | 2 | 3 | 4 | 5;
+  hinglish: boolean;
+};
+
+const repositoryOrdinals = [
+  [1, /^(?:first|1st|p[ae]hl[ai])$/i],
+  [2, /^(?:second|2nd|d(?:oo|u)sr[ai])$/i],
+  [3, /^(?:third|3rd|t(?:ee|i)sr[ai])$/i],
+  [4, /^(?:fourth|4th|chauth[ai])$/i],
+  [5, /^(?:fifth|5th|paa?nchv[ai])$/i],
+] as const;
+
+// This chooses a displayed row. It cannot identify a repository on its own.
+function repositoryChoice(text: string): RepositoryChoice | undefined {
+  if (/[\r\n\u2028\u2029]/.test(text)) return;
+  const input = text.trim().replace(/[ \t]+/g, " ");
+  const en =
+    /^(?:please )?show(?: me)? (?:(?:the|my) )?(\w+) github (?:repo|repository)[.!?]?$/i.exec(
+      input,
+    );
+  const hi =
+    /^(?:mujhe )?(?:mer[iae] )?(\w+) github (?:repo|repository) (?:dikhao|dikha do|batao)[.!?]?$/i.exec(
+      input,
+    );
+  const ordinal = (en ?? hi)?.[1];
+  if (!ordinal) return;
+  const repositoryPosition = repositoryOrdinals.find(([, pattern]) =>
+    pattern.test(ordinal),
+  )?.[0];
+  if (repositoryPosition) return { repositoryPosition, hinglish: !!hi };
+}
+
 export function developerTurn(
   text: string,
 ):
   | DeveloperRequest
   | RepositoryContinuation
+  | RepositoryChoice
   | { hinglish: boolean; clarification: string }
   | undefined {
   const read = developerRequest(text);
@@ -483,13 +517,16 @@ export function developerTurn(
     releaseStatusRequest(text)
   )
     return;
-  if (mentionsRepository)
+  if (mentionsRepository) {
+    const choice = repositoryChoice(text);
+    if (choice) return choice;
     return {
       hinglish,
       clarification: hinglish
         ? "Koi app access nahi ki. Ek repo ka naam owner ke saath do, jaise “Mera GitHub repo owner/name dikhao”."
         : "No apps accessed. Include one owner and repository name, for example “Show my GitHub repo owner/name”.",
     };
+  }
   if (mentionsDeploymentId && /\bpromote[ds]?\b/i.test(words))
     return {
       hinglish,

@@ -6,8 +6,11 @@ import {
   developerRecheck,
   developerPrefix,
   developerRequest,
+  developerTurn,
+  isGitHubRepositoryLookup,
   type DeveloperRecheck,
   type DeveloperRequest,
+  type RepositoryChoice,
   type RepositoryContinuation,
 } from "@/lib/developer-request";
 import { developerDisplay } from "./developer-display";
@@ -28,6 +31,7 @@ import {
   pullBinding,
   pullSummary,
   repositoryBinding,
+  repositoryChoices,
 } from "@/server/plugins/github-pull";
 import {
   deploymentSummary,
@@ -70,16 +74,35 @@ const pullSnapshot = z.strictObject({
   status: snapshotDigest,
 });
 type PullSnapshot = z.infer<typeof pullSnapshot>;
+const repositoryPage = z.strictObject({
+  next: snapshotDigest.optional(),
+  choices: z.array(snapshotDigest).max(5),
+});
 type Comparison = {
   latest?: Snapshot;
   pull?: PullSnapshot;
-  repositories?: string;
+  repositories?: z.infer<typeof repositoryPage>;
 };
 
 export function repositoryRestart(hi: boolean) {
   return hi
     ? "Pichhli GitHub list verify nahi hui. Wahi filter laga kar repos ki list phir se maango."
     : "I couldn’t continue the previous GitHub list. Ask for your repositories again with the same filter.";
+}
+
+function repositoryHint(page: z.infer<typeof repositoryPage>, hi: boolean) {
+  const hints: string[] = [];
+  if (page.choices.length)
+    hints.push(
+      hi ? "“Pehla GitHub repo dikhao”" : "“Show the first GitHub repo”",
+    );
+  if (page.next)
+    hints.push(
+      hi ? "“Agle 5 GitHub repos dikhao”" : "“Show the next 5 GitHub repos”",
+    );
+  return hi
+    ? "15 minute ke andar agle message mein " + hints.join(" ya ") + " likho."
+    : "Within 15 minutes, reply with " + hints.join(" or ") + ".";
 }
 
 function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
@@ -118,8 +141,8 @@ function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
   return hi ? "Alag deployment" : "Different deployment";
 }
 
-// Only digests and timestamps enter this cursor. A latest lookup compares
-// builds but always gets its selectors from the original user request.
+// Keep names out of the cursor. The first repository digest binds pagination
+// (0 if unavailable), followed by one identity per displayed choice.
 function developerCursor(
   at: number,
   question: Question,
@@ -128,7 +151,7 @@ function developerCursor(
   { latest, pull, repositories }: Comparison,
 ) {
   const fields = repositories
-    ? [repositories]
+    ? [repositories.next ?? "0", ...repositories.choices]
     : pull
       ? [pull.updated, pull.binding.scope, pull.binding.identity, pull.status]
       : latest
@@ -169,24 +192,31 @@ function previousProvider(
 
 export async function recheckDeveloper(
   identity: Identity & { conversationId: string },
-  incomingId: string,
-  followUp: DeveloperRecheck | RepositoryContinuation,
+  incoming: string | Question,
+  followUp: DeveloperRecheck | RepositoryContinuation | RepositoryChoice,
 ) {
   const { hinglish } = followUp;
-  const more = "moreRepositories" in followUp;
-  const explicit = more ? "github" : followUp.explicit;
+  const choosing = "repositoryPosition" in followUp;
+  const fromList = "moreRepositories" in followUp || choosing;
+  const explicit = fromList ? "github" : followUp.explicit;
   const { userId, conversationId } = identity;
+  const incomingId = typeof incoming === "string" ? incoming : incoming.id;
   const last = await previousReply(db, userId, conversationId, incomingId);
   const prior = last?.requestContent ?? "";
-  const request = developerRequest(prior);
+  // A second page supports choices on that page, never another page fetch.
+  const priorTurn = choosing && developerTurn(prior);
+  const request: DeveloperRequest | undefined =
+    priorTurn && "moreRepositories" in priorTurn
+      ? { plugin: "github", hinglish }
+      : developerRequest(prior);
   const provider = explicit ?? previousProvider(last, request);
   if (!provider) return;
-  const tag = more
+  const tag = fromList
     ? repositoryTag
     : provider === "github"
       ? pullTag
       : deploymentTag;
-  const missing = more
+  const missing = fromList
     ? repositoryRestart(hinglish)
     : provider === "github"
       ? hinglish
@@ -201,7 +231,7 @@ export async function recheckDeveloper(
     !last.cursor?.startsWith(tag) ||
     !last.requestId ||
     request?.plugin !== provider ||
-    (provider === "github" && !more && !("pull" in request))
+    (provider === "github" && !fromList && !("pull" in request))
   )
     return missing;
   const [stamp, , ...comparison] = last.cursor.slice(tag.length).split(":");
@@ -211,16 +241,20 @@ export async function recheckDeveloper(
     return missing;
   let latest: Snapshot | undefined;
   let pull: PullSnapshot | undefined;
-  let repositories: string | undefined;
-  if (more) {
+  let repositories: Comparison["repositories"];
+  if (fromList) {
     if (
       request.plugin !== "github" ||
       "pull" in request ||
       "repository" in request
     )
       return missing;
-    repositories = snapshotDigest.safeParse(comparison[0]).data;
-    if (!repositories) return missing;
+    const [next, ...choices] = comparison;
+    repositories = repositoryPage.safeParse({
+      next: next === "0" ? undefined : next,
+      choices,
+    }).data;
+    if (!repositories || (!choosing && !repositories.next)) return missing;
   } else if ("pull" in request) {
     const [updated, scope, identity, status] = comparison;
     pull = pullSnapshot.safeParse({
@@ -263,10 +297,38 @@ export async function recheckDeveloper(
     data: { summaryAfterId: null },
   });
   if (!claimed.count) return missing;
+  if (choosing) {
+    // Use only the account-bound assistant reply verified above. Re-listing
+    // by update time could silently select another repository.
+    const index = followUp.repositoryPosition - 1;
+    const expected = repositories?.choices[index];
+    const rows = [
+      ...last.content.matchAll(/^• `([^`\n]+)` · (?:Private|Public) · /gm),
+    ];
+    const repository = rows[index]?.[1];
+    if (
+      !expected ||
+      rows.length !== repositories?.choices.length ||
+      !repository ||
+      !isGitHubRepositoryLookup(repository)
+    )
+      return missing;
+    return readPersonalList(
+      identity,
+      { plugin: "github", repository, hinglish },
+      { account, expected },
+    );
+  }
   return readPersonalList(
     identity,
     { ...request, hinglish },
-    { account, latest, pull, repositories },
+    {
+      account,
+      latest,
+      pull,
+      repositories,
+      question: typeof incoming === "string" ? undefined : incoming,
+    },
   );
 }
 
@@ -275,7 +337,13 @@ export async function recheckDeveloper(
 export async function readPersonalList(
   { userId, workspace, timeZone }: Identity,
   request: MicrosoftRequest | DeveloperRequest,
-  source: Question | ({ account: string } & Comparison),
+  source:
+    | Question
+    | ({
+        account: string;
+        expected?: string;
+        question?: Question;
+      } & Comparison),
 ) {
   const { plugin, hinglish, ...filters } = request;
   const [listName, label] = readers[plugin];
@@ -297,7 +365,8 @@ export async function readPersonalList(
     : "I couldn’t verify " +
       label +
       " data. Check the connection under Connectors on the web.";
-  const continuation = "account" in source ? source.repositories : undefined;
+  const continuation =
+    "account" in source ? source.repositories?.next : undefined;
   const unavailable = continuation
     ? repositoryRestart(hinglish)
     : singleRepo
@@ -324,6 +393,8 @@ export async function readPersonalList(
                   githubInput.parse({
                     ...filters,
                     ...(continuation && { continuation }),
+                    ...(singleRepo &&
+                      "expected" in source && { expected: source.expected }),
                     ...("pull" in request &&
                       "pull" in source &&
                       source.pull && { expected: source.pull.binding }),
@@ -333,15 +404,24 @@ export async function readPersonalList(
         if (limitSchema?.safeParse(raw).success) return raw;
         const text = developerDisplay(request, raw, timeZone);
         if (singleRepo) return { text };
-        if (continuation && Array.isArray(raw) && raw.length > 5)
+        if (request.plugin === "github" && !("pull" in request)) {
+          const next = continuation
+            ? undefined
+            : repositoryBinding(raw, request.visibility);
+          const choices = repositoryChoices(raw, request.visibility);
+          const end = continuation && Array.isArray(raw) && raw.length > 5;
           return {
-            text:
-              text +
-              "\n\n" +
-              (hinglish
-                ? "Pehle 10 ke baad ke repos GitHub par dekho."
-                : "For repositories beyond the first 10, open GitHub."),
+            text: end
+              ? text +
+                "\n\n" +
+                (hinglish
+                  ? "Pehle 10 ke baad ke repos GitHub par dekho."
+                  : "For repositories beyond the first 10, open GitHub.")
+              : text,
+            repositories:
+              next || choices.length ? { next, choices } : undefined,
           };
+        }
         if ("pull" in request) {
           const { binding, state, updatedAt } = pullSummary.parse(raw);
           if (binding)
@@ -354,15 +434,6 @@ export async function readPersonalList(
               },
             };
         }
-        if (
-          request.plugin === "github" &&
-          !("pull" in request) &&
-          !continuation
-        )
-          return {
-            text,
-            repositories: repositoryBinding(raw, request.visibility),
-          };
         if (request.explainLatest && request.project) {
           const { identity, deployments } = latestDeploymentPage.parse(raw);
           if (identity && deployments[0])
@@ -448,12 +519,12 @@ export async function readPersonalList(
       text: z.string().min(1),
       latest: latestSnapshot.optional(),
       pull: pullSnapshot.optional(),
-      repositories: snapshotDigest.optional(),
+      repositories: repositoryPage.optional(),
     })
     .safeParse(result);
   if (!verified.success) return unavailable;
   const { text: answer, latest, pull, repositories } = verified.data;
-  if ("account" in source) {
+  if ("account" in source && !repositories) {
     if (source.pull) {
       const change = pull && comparePull(source.pull, pull, hinglish);
       return change ? answer + " · " + change : unavailable;
@@ -462,8 +533,10 @@ export async function readPersonalList(
     const label = latest && compareLatest(source.latest, latest, hinglish);
     return label ? label + " · " + answer : unavailable;
   }
+  const question = "account" in source ? source.question : source;
   if (
     !account ||
+    !question ||
     (!repositories &&
       !pull &&
       !latest &&
@@ -474,9 +547,7 @@ export async function readPersonalList(
     answer +
     "\n\n" +
     (repositories
-      ? hinglish
-        ? "Aur repos dekhne ke liye 15 minute ke andar agle message mein “Agle 5 GitHub repos dikhao” likho."
-        : "To see up to five more, send “Show the next 5 GitHub repos” as your next message within 15 minutes."
+      ? repositoryHint(repositories, hinglish)
       : latest
         ? hinglish
           ? "Latest deployment ke liye 15 minute ke andar agle message mein “Dobara check karo” likho."
@@ -488,7 +559,7 @@ export async function readPersonalList(
     text,
     cursor: developerCursor(
       Date.now(),
-      source,
+      question,
       developerPrefix + text,
       account,
       { latest, pull, repositories },
