@@ -2,6 +2,7 @@ import "server-only";
 import {
   cityChoiceTag,
   deploymentTag,
+  pullTag,
   rangeTag,
   reminderTag,
   retryTags,
@@ -24,6 +25,7 @@ export function summaryPage(cursor: string) {
       cityChoiceTag,
       rangeTag,
       deploymentTag,
+      pullTag,
       ...Object.values(retryTags),
     ].some((tag) => cursor.startsWith(tag))
   )

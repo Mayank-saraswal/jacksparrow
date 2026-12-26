@@ -2,7 +2,7 @@ import { it, expect, vi, beforeAll, afterAll, onTestFinished } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { changeConfirmedReminder } from "@/server/agent/change-reminder";
-import { recheckDeployment } from "@/server/agent/personal-reader";
+import { recheckDeveloper } from "@/server/agent/personal-reader";
 import { POST } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
@@ -1822,7 +1822,9 @@ it.each([
   },
 );
 
-it("Developer · GitHub checks a selected PR afresh on web and Expo and withholds unrelated, stale or denied results", async () => {
+const pullQuestion = "Show my GitHub PR Orbit/Tools#42";
+
+async function pullFixture() {
   const { owner, list, noFallback } = await readerFixture("github");
   const items = developerReaders()[0].endpoints.items;
   list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
@@ -1843,6 +1845,7 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
   };
   const repo = { id: 34, full_name: "Orbit/Tools", owner: account };
   const open = {
+    id: 45,
     number: 42,
     base: { repo },
     head: { repo },
@@ -1865,6 +1868,33 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
     updated_at: mergedAt,
   };
   const headers = { Date: new Date().toUTCString() };
+  const queue = (result: Response) => {
+    for (const data of [
+      account,
+      { total_count: 1, installations: [installation] },
+      { total_count: 1, repositories: [repo] },
+    ])
+      provider.mockResolvedValueOnce(Response.json(data, { headers }));
+    provider.mockResolvedValueOnce(result);
+  };
+  return {
+    owner,
+    list,
+    noFallback,
+    provider,
+    queue,
+    headers,
+    installation,
+    repo,
+    open,
+    merged,
+  };
+}
+
+it("Developer · GitHub checks a selected PR afresh on web and Expo and withholds unrelated, stale or denied results", async () => {
+  const fixture = await pullFixture();
+  const { owner, list, noFallback, provider } = fixture;
+  const { queue, headers, repo, open, merged } = fixture;
   const results = [
     Response.json(open, { headers }),
     Response.json(merged, { headers }),
@@ -1877,18 +1907,9 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
     }),
     Response.json({ message: "private failure" }, { status: 403, headers }),
   ];
-  for (const result of results) {
-    for (const data of [
-      account,
-      { total_count: 1, installations: [installation] },
-      { total_count: 1, repositories: [repo] },
-    ])
-      provider.mockResolvedValueOnce(Response.json(data, { headers }));
-    provider.mockResolvedValueOnce(result);
-  }
+  for (const result of results) queue(result);
 
-  const question = "Show my GitHub PR Orbit/Tools#42";
-  const response = await chat(question);
+  const response = await chat(pullQuestion);
   const conversationId = response.headers.get("x-conversation-id")!;
   const web = await response.text();
   expect(web).toContain("Open");
@@ -1902,7 +1923,7 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
   expect(mobile).toContain("Merged");
   expect(mobile).not.toContain("Open");
   expect(mobile).toContain(
-    new Date(mergedAt).toLocaleTimeString("en-US", {
+    new Date(merged.updated_at).toLocaleTimeString("en-US", {
       hour: "numeric",
       minute: "2-digit",
     }),
@@ -1913,7 +1934,7 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
     expect(reply).not.toMatch(/private|github\.com/i);
   }
   for (let i = 2; i < results.length; i++) {
-    const reply = await (await chat(question, conversationId)).text();
+    const reply = await (await chat(pullQuestion, conversationId)).text();
     expect(reply).toContain("Connectors");
     expect(reply).not.toMatch(/Orbit|#42|Open|Merged|private/i);
   }
@@ -1946,6 +1967,191 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
   const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
   expect(prompt).toContain("Tell me something");
   expect(prompt).not.toMatch(/GitHub|Orbit|#42|Merged|private notes/i);
+});
+
+async function promptedPull() {
+  const fixture = await pullFixture();
+  const { queue, headers, open } = fixture;
+  queue(Response.json(open, { headers }));
+  const response = await chat(pullQuestion);
+  expect(await response.text()).toMatch(/Open[\s\S]*Check again/);
+  return {
+    ...fixture,
+    conversationId: response.headers.get("x-conversation-id")!,
+  };
+}
+
+it("Developer · GitHub rechecks a PR from web on Expo once and keeps the exchange private", async () => {
+  const fixture = await promptedPull();
+  const { owner, list, noFallback, provider, conversationId } = fixture;
+  fixture.queue(Response.json(fixture.merged, { headers: fixture.headers }));
+  const cursor = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId, role: "assistant" },
+    select: { summaryAfterId: true },
+  });
+  expect(cursor.summaryAfterId).toMatch(/^github-pull:v1:[0-9a-f:]+$/);
+  const { summaryContinuation } = await import("@/server/agent/latest-summary");
+  expect(
+    await summaryContinuation(
+      { userId: owner, timeZone, conversationId },
+      "Show more",
+    ),
+  ).toBeUndefined();
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toContain("Orbit/Tools#42");
+  expect(mobile).toContain("Merged");
+  expect(mobile).toContain("Status badal gaya");
+  expect(mobile).not.toMatch(/Open|Dobara check karo|private|[0-9a-f]{64}/i);
+  expect(
+    await db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    }),
+  ).toBe(0);
+  const retry = await (await chat("Check again", conversationId)).text();
+  expect(retry).toMatch(/GitHub.*PR/);
+  expect(retry).not.toMatch(/Orbit|Merged|Vercel/);
+  expect(await (await chat("Check again", conversationId)).text()).toMatch(
+    /GitHub.*PR/,
+  );
+  const pull = { repository: "Orbit/Tools", number: 42 };
+  const digest: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+  expect(list.mock.calls).toEqual([
+    [{ pull }],
+    [{ pull, expected: { scope: digest, identity: digest } }],
+  ]);
+  expect(provider).toHaveBeenCalledTimes(8);
+  expect(fake.readers.vercel).not.toHaveBeenCalled();
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(
+    /GitHub|Orbit|#42|Merged|Dobara check karo|Check again/i,
+  );
+});
+
+it.each([
+  "expired",
+  "changed account",
+  "revoked grant",
+  "reinstalled",
+  "replaced repository",
+  "replaced PR",
+  "older update",
+  "conflicting state",
+])(
+  "Developer · GitHub withholds a PR recheck and retry after %s",
+  async (mode) => {
+    const fixture = await promptedPull();
+    const { owner, provider, noFallback, conversationId } = fixture;
+    const { queue, headers, installation, repo, open, merged } = fixture;
+    if (mode === "expired") vi.setSystemTime(Date.now() + 15 * 60_000);
+    if (mode === "changed account")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "github" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "revoked grant")
+      installation.permissions.pull_requests = "none";
+    if (mode === "reinstalled") installation.id++;
+    // The new selection and PR agree with each other, but not the first answer.
+    if (mode === "replaced repository") repo.id++;
+    if (mode === "replaced PR") merged.id++;
+    if (mode === "older update") open.updated_at = "2027-03-12T11:51:00Z";
+    if (mode === "conflicting state") open.draft = true;
+    const next =
+      mode === "older update" || mode === "conflicting state" ? open : merged;
+    queue(Response.json(next, { headers }));
+    for (const text of ["Wahi GitHub PR dobara check karo", "Check again"]) {
+      const reply = await (await chat(text, conversationId)).text();
+      expect(reply).toMatch(/GitHub|Connectors/);
+      expect(reply).not.toMatch(/Orbit|Open|Merged|Draft|private|Vercel/i);
+    }
+    if (mode === "expired" || mode === "changed account")
+      expect(provider).toHaveBeenCalledTimes(4);
+    const detail = provider.mock.calls.filter(([url]) =>
+      new Request(url).url.endsWith("/pulls/42"),
+    );
+    expect(detail).toHaveLength(
+      ["replaced PR", "older update", "conflicting state"].includes(mode)
+        ? 2
+        : 1,
+    );
+    noFallback();
+  },
+);
+
+it("Developer · GitHub never reports a merged PR reopening or reuses a missing ID", async () => {
+  const { queue, merged, open, headers, provider, noFallback } =
+    await pullFixture();
+  queue(Response.json(merged, { headers }));
+  queue(
+    Response.json({ ...open, updated_at: "2027-03-12T11:58:00Z" }, { headers }),
+  );
+  queue(Response.json({ ...open, id: undefined }, { headers }));
+  const first = await chat(pullQuestion);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain("Merged");
+  expect(await (await chat("Check again", id)).text()).toContain("Connectors");
+  const unbound = await (await chat(pullQuestion, id)).text();
+  expect(unbound).toContain("Open");
+  expect(unbound).not.toContain("Check again");
+  expect(await (await chat("Check again", id)).text()).toMatch(/GitHub.*PR/);
+  expect(provider).toHaveBeenCalledTimes(12);
+  noFallback();
+});
+
+it("Developer · GitHub claims the PR once even for two copies of a turn", async () => {
+  const fixture = await promptedPull();
+  const { owner, provider, noFallback, conversationId } = fixture;
+  fixture.queue(Response.json(fixture.open, { headers: fixture.headers }));
+  const incoming = await db.chatMessage.create({
+    data: {
+      conversationId,
+      role: "user",
+      content: "Check that GitHub PR again",
+    },
+  });
+  const refresh = () =>
+    recheckDeveloper({ userId: owner, conversationId, timeZone }, incoming.id, {
+      explicit: "github",
+      hinglish: false,
+    });
+  const replies = await Promise.all([refresh(), refresh()]);
+  expect(
+    replies.filter(
+      (reply) => typeof reply === "string" && /Open.*Status unchanged/.test(reply),
+    ),
+  ).toHaveLength(1);
+  expect(provider).toHaveBeenCalledTimes(8);
+  noFallback();
+});
+
+it("Developer · GitHub PR rechecks cannot select a different provider or chat", async () => {
+  const { owner, provider, noFallback, conversationId } = await promptedPull();
+  const again = "Check that GitHub PR again";
+  expect(await (await chat(again)).text()).toContain("GitHub");
+  fake.user = other;
+  expect((await chat(again, conversationId)).status).toBe(404);
+  fake.user = owner;
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, again)).text).toContain(
+      "personal chat",
+    );
+  const wrong = await (
+    await chat("Check that Vercel deployment again", conversationId)
+  ).text();
+  expect(wrong).toContain("deployment ID");
+  expect(provider).toHaveBeenCalledTimes(4);
+  expect(fake.readers.vercel).not.toHaveBeenCalled();
+  noFallback();
 });
 
 const failedDeployments = "Show my failed Vercel deployments";
@@ -2853,10 +3059,10 @@ it("Developer · Vercel claims the preceding reply once for duplicate processing
     },
   });
   const refresh = () =>
-    recheckDeployment(
+    recheckDeveloper(
       { userId: owner, conversationId, timeZone },
       incoming.id,
-      { explicit: true, hinglish: false },
+      { explicit: "vercel", hinglish: false },
     );
   const results = await Promise.all([refresh(), refresh()]);
   expect(results).toContainEqual(expect.stringContaining("READY"));

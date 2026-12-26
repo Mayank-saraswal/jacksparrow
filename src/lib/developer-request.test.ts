@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  deploymentRecheck,
+  developerRecheck,
   developerRequest,
   developerTurn,
   isGitHubRepository,
@@ -408,18 +408,24 @@ it.each([
 });
 
 it.each([
-  ["Check again", false, false],
-  [" PLEASE  check\tagain! ", false, false],
-  ["Dobara check karo", true, false],
-  ["Dobara check kro.", true, false],
-  ["Please phir se check karo?", true, false],
-  ["Check that Vercel deployment again", false, true],
-  ["Please check the same Vercel deployment again.", false, true],
-  ["Wahi Vercel deployment dobara check karo", true, true],
-  ["Us Vercel deployment ko phir se check kro!", true, true],
+  ["Check again", false, undefined],
+  [" PLEASE  check\tagain! ", false, undefined],
+  ["Dobara check karo", true, undefined],
+  ["Dobara check kro.", true, undefined],
+  ["Please phir se check karo?", true, undefined],
+  ["Check that Vercel deployment again", false, "vercel"],
+  ["Please check the same Vercel deployment again.", false, "vercel"],
+  ["Wahi Vercel deployment dobara check karo", true, "vercel"],
+  ["Us Vercel deployment ko phir se check kro!", true, "vercel"],
+  ["Check that GitHub PR again", false, "github"],
+  ["PLEASE check the same GitHub\tpull request again.", false, "github"],
+  ["Wahi GitHub PR dobara check karo", true, "github"],
+  ["Us GitHub pull request ko phir se check kro!", true, "github"],
 ] as const)("recognizes a follow-up only in %s", (text, hinglish, explicit) => {
-  expect(deploymentRecheck(text)).toStrictEqual({ hinglish, explicit });
+  expect(developerRecheck(text)).toStrictEqual({ hinglish, explicit });
   expect(developerRequest(text)).toBeUndefined();
+  if (explicit === "github")
+    expect(developerTurn(text)).toHaveProperty("clarification");
 });
 
 it.each([
@@ -435,8 +441,17 @@ it.each([
   "Check my sent email again",
   "Booking dobara check karo",
   "Check my Railway deployment again",
-])("does not reuse a deployment for %s", (text) => {
-  expect(deploymentRecheck(text)).toBeUndefined();
+  "Check my PR again",
+  "Check those GitHub PRs again",
+  "Check that GitHub PR Orbit/Tools#99 again",
+  "Check GitHub PR https://github.com/Orbit/Tools/pull/99 again",
+  "Check that GitHub PR again and merge it",
+  "Check GitHub PR and Vercel deployment again",
+  "Wahi GitHub PR dobara check mat karo",
+  "Us GitHub PR ko phir se check karo aur approve karo",
+  "Check that GitHub PR\nagain",
+])("does not reuse a previous read for %s", (text) => {
+  expect(developerRecheck(text)).toBeUndefined();
 });
 
 it("requires a bare deployment ID without reinterpreting a branch", () => {

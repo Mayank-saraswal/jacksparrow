@@ -5,6 +5,7 @@ import { developerSetup } from "../../../scripts/developer-setup";
 import { deploymentStates } from "../../lib/developer-request";
 import { latestDeploymentPage } from "./deployment-summary";
 import { developerReaders, vercelSlug } from "./developer-read";
+import { pullSummary } from "./github-pull";
 import { readPage } from "./reader-page";
 
 afterEach(() => {
@@ -1082,7 +1083,9 @@ function githubPullFixture() {
   };
   const read = (selector = pull) =>
     tenant.github.api.items.list({ pull: selector });
-  return { request, user, repo, detail, pull, authorize, reply, read };
+  const recheck = (expected: { scope: string; identity: string }) =>
+    tenant.github.api.items.list({ pull, expected });
+  return { request, user, repo, detail, pull, authorize, reply, read, recheck };
 }
 
 it("exposes only verified draft and closed status through self-hosted Corsair", async () => {
@@ -1094,6 +1097,57 @@ it("exposes only verified draft and closed status through self-hosted Corsair", 
   authorize();
   reply({ ...detail, state: "closed", closed_at: detail.updated_at });
   expect(await read()).toEqual({ ...expected, state: "closed" });
+});
+
+it("derives a stable GitHub PR binding from verified IDs alone", async () => {
+  const { read, recheck, authorize, reply, detail, pull, repo } =
+    githubPullFixture();
+  const hash = (values: unknown[]) =>
+    createHash("sha256").update(JSON.stringify(values)).digest("hex");
+  const binding = {
+    scope: hash([5, 11, "all", null]),
+    identity: hash([17, 29, 42]),
+  };
+  const row = { ...detail, id: 29 };
+  authorize();
+  reply({ ...row, binding: { scope: "forged", identity: "forged" } });
+  const summary = { ...pull, updatedAt: detail.updated_at, binding };
+  expect(await read()).toEqual({ ...summary, state: "draft" });
+  authorize();
+  reply({ ...row, draft: false });
+  expect(await recheck(binding)).toEqual({ ...summary, state: "open" });
+  for (const replacement of [
+    detail,
+    { ...row, id: 30 },
+    { ...row, base: { repo: { ...repo, id: 18 } } },
+  ]) {
+    authorize();
+    reply({ ...replacement, binding });
+    await expect(recheck(binding)).rejects.toThrow();
+  }
+});
+
+it("stops GitHub rechecks before PR detail if the installation or selection changes", async () => {
+  const { request, authorize, reply, repo, detail, read, recheck } =
+    githubPullFixture();
+  authorize({ repository_selection: "selected" });
+  reply({ total_count: 1, repositories: [repo] });
+  reply({ ...detail, id: 29 });
+  const binding = pullSummary.parse(await read()).binding!;
+  request.mockClear();
+  await expect(recheck({ ...binding, scope: "invalid" })).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  authorize({ repository_selection: "selected", id: 12 });
+  reply({ total_count: 1, repositories: [repo] });
+  await expect(recheck(binding)).rejects.toThrow();
+  authorize({ repository_selection: "selected" });
+  reply({ total_count: 1, repositories: [{ ...repo, id: 18 }] });
+  await expect(recheck(binding)).rejects.toThrow();
+  authorize();
+  await expect(recheck(binding)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(8);
+  for (const [url] of request.mock.calls)
+    expect(new Request(url).url).not.toContain("/pulls/");
 });
 
 it("rejects invalid GitHub selectors before fetching and checks owner before looking up installations", async () => {

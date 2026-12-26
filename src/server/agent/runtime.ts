@@ -31,12 +31,12 @@ import {
   pendingJobRetries,
 } from "./job-retries";
 import {
-  deploymentRecheck,
   developerPrefix,
+  developerRecheck,
   developerTurn,
 } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
-import { readPersonalList, recheckDeployment } from "./personal-reader";
+import { readPersonalList, recheckDeveloper } from "./personal-reader";
 import {
   parseReleaseRequest,
   releaseStatusRequest,
@@ -556,7 +556,7 @@ export async function turn(args: {
     choiceRequest?.contextOnly && !(existing && personal)
       ? undefined
       : choiceRequest;
-  const refresh = deploymentRecheck(text);
+  const refresh = developerRecheck(text);
   const recheck =
     refresh?.explicit || (existing && personal && !attachment)
       ? refresh
@@ -612,7 +612,7 @@ export async function turn(args: {
     if (result) return reply(result, watchBriefPrefix);
   }
   if (recheck) {
-    const result = await recheckDeployment(identity, incoming.id, recheck);
+    const result = await recheckDeveloper(identity, incoming.id, recheck);
     if (result) return reply(result, developerPrefix);
   }
   const list = microsoft ?? developer;

@@ -6,8 +6,8 @@ import { releaseStatusRequest } from "@/lib/release-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
 import { linkedJobRetry, linkedJobRetryChoice } from "@/lib/linked-job-retry";
 import {
-  deploymentRecheck,
   developerPrefix,
+  developerRecheck,
   developerTurn,
 } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
@@ -42,7 +42,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
             linkedJobRetryChoice(content)) ||
           microsoftTurn(content) ||
           ((!answer || answer.content.startsWith(developerPrefix)) &&
-            deploymentRecheck(content)) ||
+            developerRecheck(content)) ||
           developerTurn(content) ||
           savedJobRequest(content) ||
           savedJobMode(content))

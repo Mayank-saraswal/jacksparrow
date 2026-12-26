@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isGitHubRepository } from "../../lib/developer-request";
 import { readPage } from "./reader-page";
@@ -7,14 +8,20 @@ const selector = z.strictObject({
   repository: z.string().refine(isGitHubRepository),
   number: id,
 });
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const pullBinding = z.strictObject({ scope: digest, identity: digest });
+function fingerprint(values: (number | string | null)[]) {
+  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+}
 export const githubInput = z.union([
   z.strictObject({}),
-  z.strictObject({ pull: selector }),
+  z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
 ]);
 const timestamp = z.iso.datetime({ offset: true });
 export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
   updatedAt: timestamp.refine((value) => Date.parse(value) <= Date.now()),
+  binding: pullBinding.exactOptional(),
 });
 
 const page = z.object({
@@ -46,6 +53,7 @@ const repositories = page.extend({
   repositories: z.array(repository).max(10).refine(uniqueIds),
 });
 const detail = page.extend({
+  id: id.exactOptional(),
   number: id,
   base: z.object({ repo: repository }),
   state: z.enum(["open", "closed"]),
@@ -59,6 +67,7 @@ const detail = page.extend({
 export async function readGitHubPull(
   key: string,
   pull: z.infer<typeof selector>,
+  expected?: z.infer<typeof pullBinding>,
 ) {
   const request = selector.parse(pull);
   const slug = request.repository.toLowerCase();
@@ -131,6 +140,15 @@ export async function readGitHubPull(
     selectedId = selected.id;
   }
 
+  // Stop before requesting detail if the original installation changed.
+  const scope = fingerprint([
+    user.id,
+    grant.id,
+    grant.repository_selection,
+    selectedId ?? null,
+  ]);
+  if (expected && expected.scope !== scope)
+    throw Error("GitHub installation changed");
   const row = detail.parse(
     await get("/repos/" + request.repository + "/pulls/" + request.number),
   );
@@ -143,6 +161,12 @@ export async function readGitHubPull(
     (selectedId !== undefined && repo.id !== selectedId)
   )
     throw Error("Unexpected GitHub pull request");
+  // A slug and PR number can recur after a repository is replaced.
+  const binding = row.id
+    ? { scope, identity: fingerprint([repo.id, row.id, row.number]) }
+    : undefined;
+  if (expected && expected.identity !== binding?.identity)
+    throw Error("GitHub pull request changed");
   const closed = row.state === "closed";
   if (
     closed !== (row.closed_at !== null) ||
@@ -156,6 +180,7 @@ export async function readGitHubPull(
     throw Error("Inconsistent GitHub pull request");
   return pullSummary.parse({
     ...request,
+    ...(binding && { binding }),
     state: row.merged
       ? "merged"
       : closed

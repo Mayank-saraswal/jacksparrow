@@ -3,9 +3,10 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
-  deploymentRecheck,
+  developerRecheck,
   developerPrefix,
   developerRequest,
+  type DeveloperRecheck,
   type DeveloperRequest,
 } from "@/lib/developer-request";
 import { developerDisplay } from "./developer-display";
@@ -13,7 +14,8 @@ import type { MicrosoftRequest } from "@/lib/microsoft-request";
 import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
-import { deploymentTag, previousReply } from "./follow-up";
+import { deploymentTag, previousReply, pullTag } from "./follow-up";
+import { pullBinding, pullSummary } from "@/server/plugins/github-pull";
 import {
   deploymentSummary,
   latestDeploymentPage,
@@ -48,6 +50,38 @@ const latestSnapshot = latestIdentity.extend({
   created: deploymentSummary.shape.created,
 });
 type Snapshot = z.infer<typeof latestSnapshot>;
+const pullSnapshot = z.strictObject({
+  binding: pullBinding,
+  updated: z.int().nonnegative(),
+  status: z.string().regex(/^[a-f0-9]{64}$/),
+});
+type PullSnapshot = z.infer<typeof pullSnapshot>;
+type Comparison = { latest?: Snapshot; pull?: PullSnapshot };
+
+function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
+  return createHash("sha256")
+    .update(binding.identity)
+    .update(state)
+    .digest("hex");
+}
+
+function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
+  if (
+    before.binding.scope !== after.binding.scope ||
+    before.binding.identity !== after.binding.identity ||
+    after.updated < before.updated
+  )
+    return;
+  if (before.status === after.status)
+    return hi ? "Status wahi hai" : "Status unchanged";
+  // A tie cannot establish change, and a merge is final.
+  if (
+    after.updated === before.updated ||
+    before.status === pullStatus(before.binding, "merged")
+  )
+    return;
+  return hi ? "Status badal gaya" : "Status changed";
+}
 
 function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
   if (before.project !== after.project) return;
@@ -62,62 +96,103 @@ function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
 
 // Only digests and timestamps enter this cursor. A latest lookup compares
 // builds but always gets its selectors from the original user request.
-function deploymentCursor(
+function developerCursor(
   at: number,
   question: Question,
   answer: string,
   account: string,
-  latest?: Snapshot,
+  { latest, pull }: Comparison,
 ) {
-  const comparison = latest
-    ? ":" + [latest.created, latest.project, latest.deployment].join(":")
-    : "";
+  const comparison = pull
+    ? ":" +
+      [
+        pull.updated,
+        pull.binding.scope,
+        pull.binding.identity,
+        pull.status,
+      ].join(":")
+    : latest
+      ? ":" + [latest.created, latest.project, latest.deployment].join(":")
+      : "";
   const digest = createHash("sha256")
     .update(
       JSON.stringify([at, question.id, question.content, answer, account]),
     )
     .update(comparison)
     .digest("hex");
-  return deploymentTag + at + ":" + digest + comparison;
+  return (pull ? pullTag : deploymentTag) + at + ":" + digest + comparison;
 }
 
-export async function recheckDeployment(
+function previousProvider(
+  last: Awaited<ReturnType<typeof previousReply>>,
+  request: DeveloperRequest | undefined,
+) {
+  if (last?.cursor?.startsWith(pullTag)) return "github";
+  if (last?.cursor?.startsWith(deploymentTag)) return "vercel";
+  if (last?.role !== "assistant" || !last.content.startsWith(developerPrefix))
+    return;
+  // Without a cursor this can only choose a hint. Repository names inside
+  // ordinary lists cannot turn a later message into a provider lookup.
+  if (request && "pull" in request) return "github";
+  if (request?.plugin === "vercel") return "vercel";
+  const retry = developerRecheck(last.requestContent ?? "");
+  if (retry)
+    return (
+      retry.explicit ??
+      (last.content.startsWith(developerPrefix + "GitHub")
+        ? "github"
+        : "vercel")
+    );
+}
+
+export async function recheckDeveloper(
   identity: Identity & { conversationId: string },
   incomingId: string,
-  { hinglish, explicit }: { hinglish: boolean; explicit: boolean },
+  { hinglish, explicit }: DeveloperRecheck,
 ) {
   const { userId, conversationId } = identity;
   const last = await previousReply(db, userId, conversationId, incomingId);
   const prior = last?.requestContent ?? "";
   const request = developerRequest(prior);
-  // A provider label inside a GitHub or Railway result cannot select Vercel.
-  const related =
-    last?.role === "assistant" &&
-    last.content.startsWith(developerPrefix) &&
-    (request?.plugin === "vercel" || deploymentRecheck(prior));
-  if (!explicit && !related && !last?.cursor?.startsWith(deploymentTag)) return;
-  const missing = hinglish
-    ? "Vercel check nahi kiya. Apni deployment ki ID daal kar poochho “Mera Vercel deployment dpl_Example ka status batao”."
-    : "I didn’t check Vercel. Use your deployment ID in “Show my Vercel deployment dpl_Example”.";
+  const provider = explicit ?? previousProvider(last, request);
+  if (!provider) return;
+  const tag = provider === "github" ? pullTag : deploymentTag;
+  const missing =
+    provider === "github"
+      ? hinglish
+        ? "GitHub PR check nahi kiya. Repo aur PR number ke saath phir poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
+        : "GitHub PR wasn’t checked. Include the repository and PR number, for example “Show my GitHub PR owner/repo#42”."
+      : hinglish
+        ? "Vercel check nahi kiya. Apni deployment ki ID daal kar poochho “Mera Vercel deployment dpl_Example ka status batao”."
+        : "I didn’t check Vercel. Use your deployment ID in “Show my Vercel deployment dpl_Example”.";
   if (
     !last ||
     last.expired ||
-    !last.cursor?.startsWith(deploymentTag) ||
+    !last.cursor?.startsWith(tag) ||
     !last.requestId ||
-    request?.plugin !== "vercel"
+    request?.plugin !== provider ||
+    (provider === "github" && !("pull" in request))
   )
     return missing;
-  const [stamp, , created, project, deployment] = last.cursor
-    .slice(deploymentTag.length)
-    .split(":");
+  const [stamp, , ...comparison] = last.cursor.slice(tag.length).split(":");
   const at = Number(stamp);
   const age = Date.now() - at;
   if (!Number.isSafeInteger(at) || age < 0 || age >= 15 * 60_000)
     return missing;
   let latest: Snapshot | undefined;
-  if (!request.deploymentId) {
+  let pull: PullSnapshot | undefined;
+  if ("pull" in request) {
+    const [updated, scope, identity, status] = comparison;
+    pull = pullSnapshot.safeParse({
+      updated: Number(updated),
+      binding: { scope, identity },
+      status,
+    }).data;
+    if (!pull) return missing;
+  } else if (!request.deploymentId) {
     // “That deployment” must never silently switch to a different build.
     if (explicit || !request.explainLatest || !request.project) return missing;
+    const [created, project, deployment] = comparison;
     latest = latestSnapshot.safeParse({
       created: Number(created),
       project,
@@ -125,12 +200,12 @@ export async function recheckDeployment(
     }).data;
     if (!latest) return missing;
   }
-  const account = await accountKey(userId, "vercel").catch(() => null);
+  const account = await accountKey(userId, request.plugin).catch(() => null);
   const question = { id: last.requestId, content: prior };
   if (
     !account ||
     last.cursor !==
-      deploymentCursor(at, question, last.content, account, latest)
+      developerCursor(at, question, last.content, account, { latest, pull })
   )
     return missing;
   // Two overlapping requests may see the same reply. Only one can claim it.
@@ -147,7 +222,7 @@ export async function recheckDeployment(
   return readPersonalList(
     identity,
     { ...request, hinglish },
-    { account, latest },
+    { account, latest, pull },
   );
 }
 
@@ -156,7 +231,7 @@ export async function recheckDeployment(
 export async function readPersonalList(
   { userId, workspace, timeZone }: Identity,
   request: MicrosoftRequest | DeveloperRequest,
-  source: Question | { account: string; latest?: Snapshot },
+  source: Question | ({ account: string } & Comparison),
 ) {
   const { plugin, hinglish, ...filters } = request;
   const [listName, label] = readers[plugin];
@@ -169,10 +244,9 @@ export async function readPersonalList(
       " data. Check the connection under Connectors on the web.";
   const unavailable =
     "pull" in request
-      ? connectionError +
-        (hinglish
-          ? " Apne repo ka naam, PR number aur GitHub App ki Pull requests read permission check karo."
-          : " Check your repository name, PR number and the GitHub App’s read access to pull requests.")
+      ? hinglish
+        ? "GitHub PR verify nahi hua. Repo, PR number, GitHub App ki read permission aur web par Connectors check karo."
+        : "GitHub PR status unavailable. Check the repository, PR number, GitHub App read access and your connection under Connectors."
       : connectionError;
   if (workspace) return unavailable;
 
@@ -185,9 +259,25 @@ export async function readPersonalList(
           request.plugin === "vercel"
             ? await tenant.vercel.api.items.list(vercelInput.parse(filters))
             : "pull" in request
-              ? await tenant.github.api.items.list({ pull: request.pull })
+              ? await tenant.github.api.items.list({
+                  pull: request.pull,
+                  ...("pull" in source &&
+                    source.pull && { expected: source.pull.binding }),
+                })
               : await tenant[request.plugin].api.items.list({});
         const text = developerDisplay(request, raw, timeZone);
+        if ("pull" in request) {
+          const { binding, state, updatedAt } = pullSummary.parse(raw);
+          if (binding)
+            return {
+              text,
+              pull: {
+                binding,
+                updated: Date.parse(updatedAt),
+                status: pullStatus(binding, state),
+              },
+            };
+        }
         if (request.explainLatest && request.project) {
           const { identity, deployments } = latestDeploymentPage.parse(raw);
           if (identity && deployments[0])
@@ -210,12 +300,13 @@ export async function readPersonalList(
     },
   });
   const recheckable =
-    request.plugin === "vercel" &&
-    (request.deploymentId ?? (request.explainLatest && request.project));
+    "pull" in request ||
+    (request.plugin === "vercel" &&
+      (request.deploymentId ?? (request.explainLatest && request.project)));
   const account = recheckable
     ? "account" in source
       ? source.account
-      : await accountKey(userId, "vercel").catch(() => null)
+      : await accountKey(userId, plugin).catch(() => null)
     : undefined;
   if (account === null) return unavailable;
   const allowed = gateTools(
@@ -223,7 +314,7 @@ export async function readPersonalList(
     userId,
     null,
     true,
-    account ? { vercel: account } : undefined,
+    account ? { [plugin]: account } : undefined,
   );
   const result: unknown = await allowed[name]?.execute?.(
     {},
@@ -233,19 +324,23 @@ export async function readPersonalList(
     .strictObject({
       text: z.string().min(1),
       latest: latestSnapshot.optional(),
+      pull: pullSnapshot.optional(),
     })
     .safeParse(result);
   if (!verified.success) return unavailable;
-  const { text: answer, latest } = verified.data;
+  const { text: answer, latest, pull } = verified.data;
   if ("account" in source) {
+    if (source.pull) {
+      const change = pull && comparePull(source.pull, pull, hinglish);
+      return change ? answer + " · " + change : unavailable;
+    }
     if (!source.latest) return answer;
     const label = latest && compareLatest(source.latest, latest, hinglish);
     return label ? label + " · " + answer : unavailable;
   }
   if (
     !account ||
-    request.plugin !== "vercel" ||
-    (!request.deploymentId && !latest)
+    (!pull && !latest && !("deploymentId" in request && request.deploymentId))
   )
     return answer;
   const text =
@@ -257,15 +352,15 @@ export async function readPersonalList(
         : "To compare the latest deployment, send “Check again” as your next message within 15 minutes."
       : hinglish
         ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
-        : "Reply “Check again” within 15 minutes to refresh this status.");
+        : "To refresh this status, send “Check again” as your next message within 15 minutes.");
   return {
     text,
-    cursor: deploymentCursor(
+    cursor: developerCursor(
       Date.now(),
       source,
       developerPrefix + text,
       account,
-      latest,
+      { latest, pull },
     ),
   };
 }

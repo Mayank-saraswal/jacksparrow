@@ -485,7 +485,8 @@ function reader<Id extends Reader>(id: Id) {
             if (!key) throw Error("Missing authorization");
             if (id === "github") {
               const args = githubInput.parse(input);
-              if ("pull" in args) return await readGitHubPull(key, args.pull);
+              if ("pull" in args)
+                return await readGitHubPull(key, args.pull, args.expected);
             } else if (id === "railway") empty.parse(input);
             const page =
               id === "vercel"
