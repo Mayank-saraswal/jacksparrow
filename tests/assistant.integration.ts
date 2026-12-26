@@ -2030,6 +2030,95 @@ it("Developer · GitHub finds a PR on page two and stops when that page is revok
   noFallback();
 });
 
+it("Developer · GitHub explains the selected repository limit on web and a one-shot Expo recheck", async () => {
+  const {
+    owner,
+    provider,
+    headers,
+    installation,
+    repo,
+    open,
+    queue,
+    noFallback,
+  } = await pullFixture();
+  const first =
+    "https://api.github.com/user/installations/23/repositories?per_page=10";
+  const capped = () => {
+    provider
+      .mockResolvedValueOnce(Response.json(repo.owner, { headers }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { total_count: 1, installations: [installation] },
+          { headers },
+        ),
+      );
+    for (let page = 1; page <= 3; page++) {
+      const repositories = Array.from({ length: 10 }, (_, i) => ({
+        id: 100 + page * 10 + i,
+        full_name: `Orbit/Private${page}-${i}`,
+        owner: repo.owner,
+      }));
+      const Link = `<${first}&page=${page + 1}>; rel="next"`;
+      provider.mockResolvedValueOnce(
+        Response.json(
+          { total_count: 31, repositories },
+          { headers: { ...headers, Link } },
+        ),
+      );
+    }
+  };
+  capped();
+  const response = await chat(pullQuestion);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toMatch(
+    /unverified.*first 30 selected repositories.*directly on GitHub/i,
+  );
+  const cursors = () =>
+    db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    });
+  expect(await cursors()).toBe(0);
+
+  queue(Response.json(open, { headers }));
+  expect(await (await chat(pullQuestion, conversationId)).text()).toMatch(
+    /Open[\s\S]*Check again/,
+  );
+  capped();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toMatch(
+    /verify nahi hua.*pehle 30 selected repos.*seedha GitHub/i,
+  );
+  for (const reply of [web, mobile])
+    expect(reply).not.toMatch(
+      /Orbit|Tools|#42|private|31|Open|Connectors|permission|Check again|Dobara check karo/i,
+    );
+  expect(await cursors()).toBe(0);
+  const selection = [
+    "https://api.github.com/user",
+    "https://api.github.com/user/installations?per_page=30",
+    first,
+  ];
+  const pages = [...selection, first + "&page=2", first + "&page=3"];
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    ...pages,
+    ...selection,
+    "https://api.github.com/repos/Orbit/Tools/pulls/42",
+    ...pages,
+  ]);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(
+    /GitHub|Orbit|#42|Dobara check karo|selected repos/i,
+  );
+});
+
 async function promptedPull() {
   const fixture = await pullFixture();
   const { queue, headers, open } = fixture;

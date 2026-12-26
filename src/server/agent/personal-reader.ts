@@ -15,7 +15,11 @@ import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { deploymentTag, previousReply, pullTag } from "./follow-up";
-import { pullBinding, pullSummary } from "@/server/plugins/github-pull";
+import {
+  limitedPull,
+  pullBinding,
+  pullSummary,
+} from "@/server/plugins/github-pull";
 import {
   deploymentSummary,
   latestDeploymentPage,
@@ -265,6 +269,7 @@ export async function readPersonalList(
                     source.pull && { expected: source.pull.binding }),
                 })
               : await tenant[request.plugin].api.items.list({});
+        if ("pull" in request && limitedPull.safeParse(raw).success) return raw;
         const text = developerDisplay(request, raw, timeZone);
         if ("pull" in request) {
           const { binding, state, updatedAt } = pullSummary.parse(raw);
@@ -320,6 +325,15 @@ export async function readPersonalList(
     {},
     { toolCallId: name, messages: [] },
   );
+  // Report only the search bound after the account check. There is no
+  // verified PR to compare with an earlier status or offer to refresh.
+  if ("pull" in request) {
+    const limit = limitedPull.safeParse(result).data?.selectedRepositoryLimit;
+    if (limit)
+      return hinglish
+        ? `GitHub PR ka status verify nahi hua. Sirf pehle ${limit} selected repos check hue. PR seedha GitHub par dekho.`
+        : `GitHub PR status unverified. I checked only the first ${limit} selected repositories. Check the PR directly on GitHub.`;
+  }
   const verified = z
     .strictObject({
       text: z.string().min(1),

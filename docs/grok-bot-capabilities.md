@@ -57,6 +57,14 @@ The same question now works when the repository is on page two or three of an ow
 
 **Evidence.** The new [web and Expo case](../tests/assistant.integration.ts) first returned “status unavailable” for repository 11. After the fix, web showed Open. On “Dobara check karo”, a simulated 403 on page two prevented another PR detail request and withheld the old answer. [Reader tests](../src/server/plugins/developer-read.test.ts) reached page three, stopped before page four and verified a recheck after the same repository moved pages. Duplicate IDs or names, inconsistent totals, stale responses and ambiguous or off-site continuations stopped the lookup. In total 386 focused unit tests and 67 focused integration cases passed with mocked providers and fresh local Postgres. Separate pages can change between requests. The reader verifies the selected repository ID against the PR’s base repository.
 
+### When a GitHub PR search reaches its limit
+
+If GitHub confirms more pages after 30 distinct selected repositories and none matched, personal web and Expo chat explain the limit and suggest checking the PR directly on GitHub. A Hinglish recheck says “GitHub PR ka status verify nahi hua. Sirf pehle 30 selected repos check hue. PR seedha GitHub par dekho.” The answer makes no claim about where the repository is or whether access changed.
+
+On 26 December 2026 Firecrawl verified GitHub’s [installation repository list](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-user-access-token) and [next-page links](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api). Hedwigs requires a consistent total above 30 and a valid link to page four. It stops before requesting that page or PR details. A complete miss, stale response or invalid continuation still follows the existing unavailable path.
+
+**Evidence.** With 31 synthetic repositories, the [reader](../src/server/plugins/developer-read.test.ts) initially threw and [web chat](../tests/assistant.integration.ts) suggested checking permissions. After the fix, 394 focused unit tests and 59 developer chat cases passed with mocked providers and fresh local Postgres. Repository 30 still returned a status. A capped Expo recheck consumed the shortcut and withheld the earlier Open status, names and total. The next model prompt excluded the exchange.
+
 ### Rechecking a GitHub pull request
 
 After **“Show my GitHub PR Orbit/Tools#42”**, reply **“Dobara check karo”** or **“Check that GitHub PR again”** when prompted. The next message in that personal conversation can refresh the status once within 15 minutes, including across web and Expo. A fresh answer reports whether the status changed. After a failed attempt or an intervening turn, ask again with the full reference.
@@ -217,7 +225,7 @@ On 26 December 2026 Firecrawl retrieved Grok Bot’s [connected app guide](https
 | --- | --- |
 | Gmail, Google Calendar, Drive, Docs, Sheets, Slides, Outlook mail, Slack, Teams, Asana, Linear and Notion | Already registered. Check provider grants, plan and UI availability independently. A registered connector may still need setup. |
 | OneDrive, Outlook Calendar, Microsoft Power BI | Three new personal readers. See the exact operations below. Power BI needs a work or school account. Report rendering, document contents and calendar edits are outside these grants. |
-| GitHub, Sentry and PagerDuty events | The public release watcher and personal [PR recheck](#rechecking-a-github-pull-request) are separate. [Selected repository lookup](#finding-a-selected-github-repository) covers up to 30 entries. Next evaluate a clear limit message when additional pages exist, without disclosing repository names or suggesting an access change. No PR event subscription or background access. |
+| GitHub, Sentry and PagerDuty events | The public release watcher and personal [PR recheck](#rechecking-a-github-pull-request) are separate. [Selected repository lookup](#finding-a-selected-github-repository) explains a [verified 30-repository limit](#when-a-github-pr-search-reaches-its-limit). Next test the separate 30-installation limit when the personal installation is absent from page one. No PR event subscription or background access. |
 | Stripe, X, BigQuery, Databricks Genie and Vanta | Separate provider decisions remain. Check reconnection, paid API requirements, query cost, tenant administration and regional restrictions before adding these services. |
 
 **Try in a personal web or Expo conversation** after [connecting each account](local_development.md#personal-microsoft-readers) on the web. The app shows at most five entries and flags a partial page. Each question checks only the named app.

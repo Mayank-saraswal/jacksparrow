@@ -52,6 +52,10 @@ const installations = page.extend({
 const api = "https://api.github.com";
 const pageSize = 10;
 const pageLimit = 3;
+const selectedRepositoryLimit = pageSize * pageLimit;
+export const limitedPull = z.strictObject({
+  selectedRepositoryLimit: z.literal(selectedRepositoryLimit),
+});
 const repositories = page.extend({
   total_count: z.int().nonnegative(),
   repository_selection: z.literal("selected").optional(),
@@ -129,8 +133,10 @@ async function selectedRepositoryId(
       if (name === slug) selectedId = repo.id;
     }
     if (selectedId) return selectedId;
-    if (ids.size === total || n === pageLimit) break;
+    if (ids.size === total) break;
+    // A full last page alone doesn't prove there are more results.
     target = nextSelection(link, path, n + 1);
+    if (n === pageLimit) return null;
   }
   throw Error("Unverified GitHub repository");
 }
@@ -199,6 +205,7 @@ export async function readGitHubPull(
     grant.repository_selection === "selected"
       ? await selectedRepositoryId(get, grant.id, slug, sameOwner)
       : undefined;
+  if (selectedId === null) return { selectedRepositoryLimit };
 
   // Stop before requesting detail if the original installation changed.
   const scope = fingerprint([

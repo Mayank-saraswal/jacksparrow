@@ -1233,16 +1233,58 @@ it("keeps the GitHub PR recheck bound to the repository when its page changes", 
   expect(request).toHaveBeenCalledTimes(9);
 });
 
-it("stops the GitHub selection search after three pages even with another next link", async () => {
-  const { page, reply, read, request } = selectedPullFixture();
-  for (const n of [1, 2, 3])
-    reply(
-      { total_count: 31, repositories: page(n) },
+const fourthPage = nextSelection(selectedUrl + "&page=4");
+function selectionBoundary(total_count = 31) {
+  const fixture = selectedPullFixture();
+  for (const n of [1, 2])
+    fixture.reply(
+      { total_count, repositories: fixture.page(n) },
       nextSelection(selectedUrl + "&page=" + (n + 1)),
     );
-  await expect(read()).rejects.toThrow();
+  return { ...fixture, third: { total_count, repositories: fixture.page(3) } };
+}
+
+it("reports only the GitHub selection limit without fetching page four or PR detail", async () => {
+  const { third, reply, read, request } = selectionBoundary();
+  reply(third, fourthPage);
+  expect(await read()).toStrictEqual({ selectedRepositoryLimit: 30 });
   expect(request).toHaveBeenCalledTimes(5);
   expect(new Request(request.mock.calls[4]![0]).url).toContain("page=3");
+});
+
+it("reads a GitHub PR in the 30th repository even when more pages exist", async () => {
+  const { third, reply, read, request, repo, detail } = selectionBoundary();
+  third.repositories[9] = repo;
+  reply(third, fourthPage);
+  reply(detail);
+  expect(await read()).toMatchObject({ state: "draft" });
+  expect(request).toHaveBeenCalledTimes(6);
+  expect(new Request(request.mock.calls[5]![0]).url).toContain("/pulls/42");
+});
+
+it.each<[number, Record<string, string>]>([
+  [30, {}],
+  [30, fourthPage],
+  [31, {}],
+  [31, nextSelection(selectedUrl + "&page=5")],
+  [31, { Link: fourthPage.Link + ", " + fourthPage.Link }],
+  [31, { ...fourthPage, Age: "1" }],
+])(
+  "withholds the GitHub limit for total %i and unverified continuation %j",
+  async (total, headers) => {
+    const { third, reply, read, request } = selectionBoundary(total);
+    reply(third, headers);
+    await expect(read()).rejects.toThrow("Could not verify reader results");
+    expect(request).toHaveBeenCalledTimes(5);
+  },
+);
+
+it("checks the last GitHub repository before reporting the limit", async () => {
+  const { third, page, reply, read, request } = selectionBoundary();
+  third.repositories[9] = page(1)[0]!;
+  reply(third, fourthPage);
+  await expect(read()).rejects.toThrow("Could not verify reader results");
+  expect(request).toHaveBeenCalledTimes(5);
 });
 
 const nextLink = nextSelection(selectedUrl + "&page=2").Link;
