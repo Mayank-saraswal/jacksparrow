@@ -1916,7 +1916,7 @@ async function repoForPR(grant = true) {
 }
 
 it.each(["name", "position"])(
-  "Developer · GitHub repo PR number works once on Expo after a web lookup by %s",
+  "Developer · GitHub repo PR number rechecks once across web and Expo after lookup by %s",
   async (mode) => {
     const fixture = await repoForPR();
     const { owner, provider, headers, queue, detail } = fixture;
@@ -1938,7 +1938,7 @@ it.each(["name", "position"])(
     const number = thread ? 73 : 42;
     queue(
       Response.json(
-        { ...fixture.merged, number, base: { repo: detail } },
+        { ...fixture.open, number, base: { repo: detail } },
         { headers },
       ),
     );
@@ -1950,20 +1950,94 @@ it.each(["name", "position"])(
       reply = value;
     });
     expect(reply).toContain("Orbit/Tools#" + number);
-    expect(reply).toContain("Merged");
-    expect(reply).not.toMatch(/private|check again|dobara|[0-9a-f]{64}/i);
-    const retry = thread ? "Check again" : numberedPR;
-    const result = await (await chat(retry, conversationId)).text();
-    expect(result).toContain("owner/repo#42");
-    expect(result).not.toContain("Orbit");
-    expect(provider).toHaveBeenCalledTimes(thread ? 9 : 8);
-    expect(provider.mock.calls.at(-1)![0]).toBe(
-      "https://api.github.com/repos/Orbit/Tools/pulls/" + number,
+    expect(reply).toContain("Open");
+    expect(reply).not.toMatch(/private|[0-9a-f]{64}/i);
+    const retry = thread ? "Check again" : "Dobara check karo";
+    expect(reply).toContain(retry);
+    queue(
+      Response.json(
+        { ...fixture.merged, number, base: { repo: detail } },
+        { headers },
+      ),
     );
+    await db.$disconnect();
+    const result = await (await chat(retry, conversationId)).text();
+    expect(result).toContain("Orbit/Tools#" + number);
+    expect(result).toContain("Merged");
+    expect(result).toContain(thread ? "Status changed" : "Status badal gaya");
+    expect(result).not.toMatch(/private|check again|dobara|[0-9a-f]{64}/i);
+    const replay = await (await chat("Check again", conversationId)).text();
+    expect(replay).toContain("owner/repo#42");
+    expect(replay).not.toContain("Orbit");
+    expect(provider).toHaveBeenCalledTimes(thread ? 13 : 12);
+    const url = "https://api.github.com/repos/Orbit/Tools/pulls/" + number;
+    expect(
+      provider.mock.calls.filter(([target]) => target === url),
+    ).toHaveLength(2);
     fixture.noFallback();
     await chat("Tell me something", conversationId);
     const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
-    expect(prompt).not.toMatch(/GitHub|Orbit|#42|#73|private title|Check again/i);
+    expect(prompt).not.toMatch(
+      /GitHub|Orbit|#42|#73|private title|Check again|Dobara check karo|Merged/i,
+    );
+  },
+);
+
+it.each([
+  ["revoked metadata", 8],
+  ["revoked PR access", 8],
+  ["changed visibility", 9],
+  ["changed PR ID", 9],
+  ["missing refreshed ID", 9],
+  ["missing PR ID", 6],
+  ["edited reply", 6],
+  ["expired", 6],
+] as const)(
+  "Developer · GitHub repo PR number refuses a recheck and replay after %s",
+  async (mode, calls) => {
+    const fixture = await repoForPR();
+    const { installation, provider, headers, queue, detail, open, merged } =
+      fixture;
+    installation.repository_selection = "all";
+    queue(Response.json(detail, { headers }));
+    const web = await chat(exactRepo);
+    const id = web.headers.get("x-conversation-id")!;
+    const initial = {
+      ...open,
+      id: mode === "missing PR ID" ? undefined : open.id,
+      base: { repo: detail },
+    };
+    queue(Response.json(initial, { headers }));
+    const first = await (await chat(numberedPR, id)).text();
+    expect(first).toContain("Open");
+    expect(first.includes("Check again")).toBe(mode !== "missing PR ID");
+    if (mode === "edited reply") {
+      const edited = await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "assistant", content: first },
+        data: { content: first.replace("Orbit/Tools", "Orbit/Other") },
+      });
+      expect(edited.count).toBe(1);
+    }
+    if (mode === "revoked metadata") delete installation.permissions.metadata;
+    if (mode === "revoked PR access")
+      delete installation.permissions.pull_requests;
+    if (mode === "changed visibility")
+      Object.assign(detail, { visibility: "public", private: false });
+    if (mode === "changed PR ID") merged.id++;
+    if (mode === "expired") vi.setSystemTime(Date.now() + 15 * 60_000);
+    const next = {
+      ...merged,
+      id: mode === "missing refreshed ID" ? undefined : merged.id,
+      base: { repo: detail },
+    };
+    queue(Response.json(next, { headers }));
+    for (const text of ["Check that GitHub PR again", "Check again"]) {
+      const answer = await (await chat(text, id)).text();
+      expect(answer).toMatch(/GitHub|Connectors/);
+      expect(answer).not.toMatch(/Orbit|Private|Open|Merged|Vercel/i);
+    }
+    expect(provider).toHaveBeenCalledTimes(calls);
+    fixture.noFallback();
   },
 );
 

@@ -13,7 +13,7 @@ import {
   type RepositoryChoice,
   type RepositoryContinuation,
 } from "@/lib/developer-request";
-import { developerDisplay } from "./developer-display";
+import { developerDisplay, displayedPullRepository } from "./developer-display";
 import type { MicrosoftRequest } from "@/lib/microsoft-request";
 import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
@@ -74,6 +74,7 @@ const pullSnapshot = z.strictObject({
   binding: pullBinding,
   updated: z.int().nonnegative(),
   status: snapshotDigest,
+  repositoryIdentity: snapshotDigest.optional(),
 });
 type PullSnapshot = z.infer<typeof pullSnapshot>;
 const repositoryPage = z.strictObject({
@@ -113,6 +114,20 @@ function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
     .update(binding.identity)
     .update(state)
     .digest("hex");
+}
+
+// A number-only lookup inherits the repository's Metadata grant and visibility
+// checks. On refresh, comparePull also checks the returned PR identity.
+function pullChecks({ pull, pullAccess }: Comparison) {
+  if (pull?.repositoryIdentity)
+    return {
+      fromRepository: {
+        scope: pull.binding.scope,
+        identity: pull.repositoryIdentity,
+      },
+    };
+  if (pullAccess) return { fromRepository: pullAccess };
+  if (pull) return { expected: pull.binding };
 }
 
 function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
@@ -163,6 +178,7 @@ function cursorFields({
       pull.binding.scope,
       pull.binding.identity,
       pull.status,
+      ...(pull.repositoryIdentity ? [pull.repositoryIdentity] : []),
     ];
   if (latest)
     return [deploymentTag, latest.created, latest.project, latest.deployment];
@@ -223,6 +239,15 @@ function followUpRequest(
   followUp: DeveloperFollowUp,
 ): DeveloperRequest | undefined {
   if (!prior) return;
+  if ("pullNumber" in prior && "explicit" in followUp) {
+    const repository = displayedPullRepository(answer, prior.pullNumber);
+    if (!repository) return;
+    return {
+      plugin: "github",
+      hinglish: followUp.hinglish,
+      pull: { repository, number: prior.pullNumber },
+    };
+  }
   if ("pullNumber" in followUp) {
     if (!("repository" in prior || "repositoryPosition" in prior)) return;
     // Both lookup paths produce a canonical link. The account-bound cursor
@@ -311,11 +336,18 @@ export async function recheckDeveloper(
     }).data;
     if (!repositories || (!choosing && !repositories.next)) return missing;
   } else if ("pull" in request) {
-    const [updated, scope, identity, status] = comparison;
+    const [updated, scope, identity, status, repositoryIdentity] = comparison;
+    // Never downgrade a number-only lookup to an ordinary PR recheck.
+    if (
+      Boolean(repositoryIdentity) !==
+      Boolean(priorTurn && "pullNumber" in priorTurn)
+    )
+      return missing;
     pull = pullSnapshot.safeParse({
       updated: Number(updated),
       binding: { scope, identity },
       status,
+      repositoryIdentity,
     }).data;
     if (!pull) return missing;
   } else if (!request.deploymentId) {
@@ -455,13 +487,8 @@ export async function readPersonalList(
                     ...(singleRepo &&
                       "expected" in source && { expected: source.expected }),
                     ...("pull" in request &&
-                      "pullAccess" in source &&
-                      source.pullAccess && {
-                        fromRepository: source.pullAccess,
-                      }),
-                    ...("pull" in request &&
-                      "pull" in source &&
-                      source.pull && { expected: source.pull.binding }),
+                      "account" in source &&
+                      pullChecks(source)),
                   }),
                 )
               : await tenant.railway.api.items.list({});
@@ -489,6 +516,9 @@ export async function readPersonalList(
         }
         if ("pull" in request) {
           const { binding, state, updatedAt } = pullSummary.parse(raw);
+          const access = "account" in source ? source.pullAccess : undefined;
+          if (binding && access && binding.scope !== access.scope)
+            throw Error("GitHub installation changed");
           if (binding)
             return {
               text,
@@ -496,6 +526,7 @@ export async function readPersonalList(
                 binding,
                 updated: Date.parse(updatedAt),
                 status: pullStatus(binding, state),
+                repositoryIdentity: access?.identity,
               },
             };
         }
@@ -601,9 +632,11 @@ export async function readPersonalList(
       const change = pull && comparePull(source.pull, pull, hinglish);
       return change ? answer + " · " + change : unavailable;
     }
-    if (!source.latest) return answer;
-    const label = latest && compareLatest(source.latest, latest, hinglish);
-    return label ? label + " · " + answer : unavailable;
+    if (source.latest) {
+      const label = latest && compareLatest(source.latest, latest, hinglish);
+      return label ? label + " · " + answer : unavailable;
+    }
+    if (!pull?.repositoryIdentity) return answer;
   }
   const question = "account" in source ? source.question : source;
   if (

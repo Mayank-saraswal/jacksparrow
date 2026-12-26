@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
-import type { DeveloperRequest } from "@/lib/developer-request";
-import { developerDisplay } from "./developer-display";
+import {
+  developerPrefix,
+  type DeveloperRequest,
+} from "@/lib/developer-request";
+import { developerDisplay, displayedPullRepository } from "./developer-display";
 
 const show = (
   plugin: DeveloperRequest["plugin"],
@@ -61,6 +64,31 @@ it("binds pull status to the exact question and rejects extra provider content",
   ])
     expect(() => developerDisplay(request, raw)).toThrow();
 });
+
+it.each([false, true])(
+  "recovers only the leading PR reference for Hinglish=%s",
+  (hinglish) => {
+    const pull = { repository: "Orbit/app_tools_", number: 73 };
+    const answer =
+      developerPrefix +
+      developerDisplay(
+        { plugin: "github", pull, hinglish },
+        { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" },
+      );
+    expect(displayedPullRepository(answer, 73)).toBe(pull.repository);
+    expect(displayedPullRepository(answer, 7)).toBeUndefined();
+    for (const invalid of [
+      answer.slice(developerPrefix.length),
+      "Earlier reply\n" + answer,
+      answer.replace("PR ", "Issue "),
+      answer.replace("#73", "#073"),
+      answer.replace("#73`", "#73"),
+      answer.replace(pull.repository, "Orbit/Tools.git"),
+      answer.replace(pull.repository, "Orbit/Other/Tools"),
+    ])
+      expect(displayedPullRepository(invalid, 73)).toBeUndefined();
+  },
+);
 
 it("labels empty filtered GitHub lists and rejects a mismatch even in the overflow row", () => {
   const request = {

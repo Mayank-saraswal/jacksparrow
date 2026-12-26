@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  developerPrefix,
+  isGitHubRepositoryLookup,
   isVercelBranchName,
   isVercelCommitSha,
   isVercelProjectName,
@@ -60,6 +62,22 @@ function promotionNote(
   }
 }
 
+const pullHeader = "GitHub · PR `";
+
+// This recovers a candidate only. The caller verifies the account-bound reply.
+export function displayedPullRepository(
+  answer: string,
+  number: number,
+): string | undefined {
+  const prefix = developerPrefix + pullHeader;
+  if (!answer.startsWith(prefix) || !Number.isSafeInteger(number) || number < 1)
+    return;
+  const end = answer.indexOf("#", prefix.length);
+  if (end < 0 || !answer.startsWith("#" + number + "` · ", end)) return;
+  const repository = answer.slice(prefix.length, end);
+  if (isGitHubRepositoryLookup(repository)) return repository;
+}
+
 export function developerDisplay(
   request: DeveloperRequest,
   raw: unknown,
@@ -94,7 +112,7 @@ export function developerDisplay(
         closed: hi ? "Closed (merge nahi hua)" : "Closed without merging",
       }[pr.state];
       return [
-        "GitHub · PR `" + pr.repository + "#" + pr.number + "`",
+        pullHeader + pr.repository + "#" + pr.number + "`",
         state,
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
