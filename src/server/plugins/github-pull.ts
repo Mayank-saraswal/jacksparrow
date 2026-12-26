@@ -14,11 +14,42 @@ export const pullBinding = z.strictObject({ scope: digest, identity: digest });
 function fingerprint(values: (number | string | null)[]) {
   return createHash("sha256").update(JSON.stringify(values)).digest("hex");
 }
+const visibility = z.enum(["public", "private"]);
 export const githubInput = z.union([
-  z.strictObject({}),
+  z.strictObject({ visibility: visibility.exactOptional() }),
   z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
 ]);
 const timestamp = z.iso.datetime({ offset: true });
+const repositoryList = z
+  .array(
+    z.object({
+      full_name: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/i)
+        .refine((value) => !/www\./i.test(value)),
+      private: z.boolean(),
+      visibility: visibility.optional(),
+      updated_at: timestamp,
+    }),
+  )
+  .max(6);
+
+export function githubRepositories(
+  raw: unknown,
+  requested?: z.infer<typeof visibility>,
+) {
+  const rows = repositoryList.parse(raw);
+  // Verify the overflow row too. A mixed page cannot establish the selected list.
+  for (const row of rows) {
+    if (
+      (requested && row.visibility !== requested) ||
+      (row.visibility && row.private !== (row.visibility === "private"))
+    )
+      throw Error("Unverified GitHub repository visibility");
+  }
+  return rows;
+}
+
 export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
   updatedAt: timestamp.refine((value) => Date.parse(value) <= Date.now()),
@@ -259,11 +290,17 @@ export async function readGitHub(key: string, input: unknown) {
   try {
     if ("pull" in request)
       return await lookupPull(get, request.pull, request.expected);
-    const { data } = await get(
-      "/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6",
-    );
-    // Never accept an error marker from a successful provider body.
-    return z.array(z.unknown()).max(6).parse(data);
+    const path =
+      "/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6";
+    const filter = request.visibility
+      ? "&visibility=" + request.visibility
+      : "";
+    const { data } = await get(path + filter);
+    // Unfiltered Corsair callers can consume partial metadata. Chat still
+    // validates the whole page before displaying it.
+    return request.visibility
+      ? githubRepositories(data, request.visibility)
+      : z.array(z.unknown()).max(6).parse(data);
   } catch (error) {
     if (!(error instanceof GitHubRateLimit)) throw error;
     const minutes = Math.ceil(error.waitMs / 60_000);

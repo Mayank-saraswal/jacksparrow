@@ -10,22 +10,10 @@ import {
   latestDeploymentPage,
   singleDeploymentPage,
 } from "@/server/plugins/deployment-summary";
-import { pullSummary } from "@/server/plugins/github-pull";
+import { githubRepositories, pullSummary } from "@/server/plugins/github-pull";
 import { label } from "./reader-label";
 
 const name = z.string().trim().min(1).max(1024);
-const repositories = z
-  .array(
-    z.object({
-      full_name: z
-        .string()
-        .regex(/^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/i)
-        .refine((value) => !/www\./i.test(value)),
-      private: z.boolean(),
-      updated_at: z.iso.datetime({ offset: true }),
-    }),
-  )
-  .max(6);
 const vercel = z.object({
   error: z.never().optional(),
   deployments: z.array(deploymentSummary).max(6),
@@ -108,21 +96,26 @@ export function developerDisplay(
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
     }
+    const { visibility } = request;
+    const title =
+      visibility === "private"
+        ? "Private repositories"
+        : visibility === "public"
+          ? "Public repositories"
+          : "Repositories";
     heading = hi
-      ? "GitHub · Aapke repos · Aakhri update"
-      : "GitHub · Repositories you own · Last updated";
+      ? `GitHub · Aapke ${visibility ? visibility + " " : ""}repos · Aakhri update`
+      : `GitHub · ${title} you own · Last updated`;
     // Allow only validated owner/repo slugs. Inline code preserves underscores.
-    rows = repositories
-      .parse(raw)
-      .map(
-        (repo) =>
-          "`" +
-          repo.full_name +
-          "` · " +
-          (repo.private ? "Private" : "Public") +
-          " · " +
-          stamp.format(Date.parse(repo.updated_at)),
-      );
+    rows = githubRepositories(raw, visibility).map(
+      (repo) =>
+        "`" +
+        repo.full_name +
+        "` · " +
+        (repo.private ? "Private" : "Public") +
+        " · " +
+        stamp.format(Date.parse(repo.updated_at)),
+    );
   } else if (plugin === "vercel") {
     const { project, state, target, branch, commitSha } = request;
     // Two valid names may differ only past the normal 80-character label limit.

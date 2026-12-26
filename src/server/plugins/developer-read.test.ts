@@ -1048,6 +1048,52 @@ it("uses a non-expiring GitHub App token only when both expiry and refresh are a
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("never widens invalid GitHub visibility filters into a repository or PR read", async () => {
+  const { request, tenant, keys } = fixture();
+  keys.get_access_token.mockResolvedValue("github-test");
+  const invalid: unknown[] = [
+    { visibility: undefined },
+    { visibility: "all" },
+    { visibility: "internal" },
+    { visibility: "public&affiliation=collaborator" },
+    { visibility: "private", affiliation: "owner" },
+    { visibility: "public", pull: { repository: "Orbit/Tools", number: 42 } },
+  ];
+  for (const input of invalid)
+    // @ts-expect-error Test untyped caller input at the endpoint boundary.
+    await expect(tenant.github.api.items.list(input)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each(["public", "private"] as const)(
+  "rejects unverified visibility in a successful %s GitHub list",
+  async (visibility) => {
+    const { request, tenant, keys } = fixture();
+    keys.get_access_token.mockResolvedValue("github-test");
+    const hidden = visibility === "private";
+    const repo = {
+      full_name: "Orbit/Tools",
+      updated_at: "2025-02-03T10:00:00Z",
+    };
+    const rows = [
+      { visibility, private: !hidden },
+      { visibility: "internal", private: hidden },
+      { visibility },
+      { private: hidden },
+      { visibility: hidden ? "public" : "private", private: !hidden },
+    ];
+    for (const flags of rows) {
+      request.mockResolvedValueOnce(Response.json([{ ...repo, ...flags }]));
+      await expect(
+        tenant.github.api.items.list({ visibility }),
+      ).rejects.toThrow("Could not verify reader results");
+    }
+    expect(request).toHaveBeenCalledTimes(rows.length);
+  },
+);
+
 it.each<[number, Record<string, string>, number?]>([
   [429, {}],
   [403, { "X-RateLimit-Remaining": "0", "Retry-After": "90" }, 2],

@@ -12,9 +12,11 @@ export const deploymentStates = [
   "CANCELED",
   "BLOCKED",
 ] as const;
+type ListProvider =
+  | { plugin: "github" | "railway" | "vercel"; visibility?: never }
+  | { plugin: "github"; visibility: "public" | "private" };
 type ListRequest =
-  | {
-      plugin: "github" | "railway" | "vercel";
+  | (ListProvider & {
       hinglish: boolean;
       deploymentId?: never;
       project?: never;
@@ -23,7 +25,7 @@ type ListRequest =
       target?: never;
       state?: never;
       explainLatest?: never;
-    }
+    })
   | {
       plugin: "vercel";
       hinglish: boolean;
@@ -295,6 +297,22 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
     };
 }
 
+function repositoryRequest(
+  subject: string,
+  hinglish: boolean,
+): ListRequest | undefined {
+  const words = hinglish
+    ? subject.replace(/\bgithub k[ei] /, "github ")
+    : subject.replace(/^authorized /, "");
+  const name = /^(.+) (?:repositories|repos)$/.exec(words)?.[1];
+  if (name === "github") return { plugin: "github", hinglish };
+  // Match the entire subject so conflicting filters never widen to all repos.
+  for (const visibility of ["public", "private"] as const) {
+    if (name === `github ${visibility}` || name === `${visibility} github`)
+      return { plugin: "github", hinglish, visibility };
+  }
+}
+
 function baseRequest(
   input: string,
   namedProject = false,
@@ -323,22 +341,18 @@ function baseRequest(
       request,
     )?.[1];
   if (en) {
-    if (/^(?:authorized )?github (?:repositories|repos)$/.test(en))
-      return { plugin: "github", hinglish: false };
     if (en === "railway projects")
       return { plugin: "railway", hinglish: false };
-    return deploymentRequest(en, false);
+    return repositoryRequest(en, false) ?? deploymentRequest(en, false);
   }
   const hi =
     /^(?:mujhe )?(?:mer[iae] )?(.+) (?:dikhao|dikha do|batao|list karo)$/.exec(
       request,
     )?.[1];
   if (hi) {
-    if (/^github (?:k[ei] )?(?:repositories|repos)$/.test(hi))
-      return { plugin: "github", hinglish: true };
     if (/^railway (?:ke )?projects$/.test(hi))
       return { plugin: "railway", hinglish: true };
-    return deploymentRequest(hi, true);
+    return repositoryRequest(hi, true) ?? deploymentRequest(hi, true);
   }
 }
 

@@ -28,6 +28,24 @@ it.each([
   expect(developerTurn(text)).toStrictEqual({ plugin, hinglish });
 });
 
+it.each([
+  ["Show my private GitHub repos", "private", false],
+  ["Could you list my GitHub public repositories?", "public", false],
+  ["PLEASE show me my PUBLIC github repos!", "public", false],
+  ["Mere GitHub ke private repos dikhao", "private", true],
+  ["Mujhe GitHub ki public repositories dikha do", "public", true],
+  ["Mere private GitHub repos list karo", "private", true],
+] as const)(
+  "selects only the requested GitHub visibility in %s",
+  (text, visibility, hinglish) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "github",
+      hinglish,
+      visibility,
+    });
+  },
+);
+
 const pullLink = "https://github.com/Orbit/Tools/pull/42";
 
 it.each([
@@ -772,7 +790,15 @@ it.each([
   "Mera latest Vercel deployment cancel kyu hua aur fix karo",
   "Show my GitHub repos and Vercel deployments",
   "Mere Railway projects aur Github repos dikhao",
-  "Show my private GitHub repos",
+  "Show my private GitHub public repos",
+  "List my public GitHub public repositories",
+  "Show my GitHub private and public repos",
+  "Mere GitHub ke public aur private repos dikhao",
+  "Mere GitHub ke private repos mat dikhao",
+  "Show my internal GitHub repos",
+  "Show my GitHub private repositories for Orbit",
+  "Show my public GitHub repos and email them",
+  "List my private GitHub repos https://github.com/Orbit/Tools",
   "GitHub repos mat dikhao",
   "Delete my GitHub repository",
   "Don't show my Vercel deployments",
@@ -802,6 +828,8 @@ it.each([
 it.each([
   "What is Railway?",
   "What is a GitHub repository?",
+  "How do I list my private GitHub repos?",
+  "Remind me to check my public GitHub repositories",
   "What is a GitHub pull request?",
   "Show my PR campaign at https://example.org",
   `Remind me to check PR ${pullLink}`,

@@ -36,6 +36,23 @@ it("binds pull status to the exact question and rejects extra provider content",
     expect(() => developerDisplay(request, raw)).toThrow();
 });
 
+it("labels empty filtered GitHub lists and rejects a mismatch even in the overflow row", () => {
+  const request = {
+    plugin: "github",
+    visibility: "private",
+    hinglish: false,
+  } as const;
+  expect(developerDisplay(request, [])).toMatch(
+    /Private repositories you own.*No entries found/s,
+  );
+  const row = { ...repository, visibility: "private" };
+  const rows = Array.from({ length: 5 }, () => row);
+  expect(developerDisplay(request, [...rows, row])).toContain("Partial list");
+  expect(() =>
+    developerDisplay(request, [...rows, { ...row, private: false }]),
+  ).toThrow();
+});
+
 it("limits GitHub results to five validated names, visibility and local update times", () => {
   const rows = Array.from({ length: 6 }, (_, n) => ({
     ...repository,
@@ -502,6 +519,8 @@ it.each([
   ["github", [{ ...repository, full_name: "https://example.test/file" }]],
   ["github", [{ ...repository, full_name: "orbit/../other" }]],
   ["github", [{ ...repository, private: "no" }]],
+  ["github", [{ ...repository, visibility: "public" }]],
+  ["github", [{ ...repository, visibility: "internal" }]],
   ["github", [{ ...repository, updated_at: "2027-02-29T11:00:00Z" }]],
   ["github", Array.from({ length: 7 }, () => repository)],
   ["vercel", { deployments: [{ ...deployment, state: "UNKNOWN" }] }],

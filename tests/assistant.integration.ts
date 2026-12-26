@@ -1891,6 +1891,68 @@ async function pullFixture() {
   };
 }
 
+const publicRepos = "Show my public GitHub repos";
+const privateReposHi = "Mere GitHub ke private repos dikhao";
+
+it("Developer · GitHub scopes web and Expo repository lists and refuses a mismatched sixth row", async () => {
+  const { owner, provider, headers, noFallback } = await pullFixture();
+  const shared = {
+    full_name: "Orbit/Library",
+    visibility: "public",
+    private: false,
+    updated_at: "2027-03-12T11:54:00Z",
+  };
+  const hidden = {
+    ...shared,
+    full_name: "Orbit/Vault",
+    visibility: "private",
+    private: true,
+  };
+  const firstFive = Array.from({ length: 5 }, (_, i) => ({
+    ...shared,
+    full_name: "Orbit/Sample-" + i,
+  }));
+  provider
+    .mockResolvedValueOnce(Response.json([shared], { headers }))
+    .mockResolvedValueOnce(Response.json([hidden], { headers }))
+    .mockResolvedValueOnce(Response.json([...firstFive, hidden], { headers }));
+
+  const response = await chat(publicRepos);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toContain("Public repositories you own");
+  expect(web).toContain(shared.full_name);
+  expect(web).not.toContain(hidden.full_name);
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: privateReposHi, conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toContain("Aapke private repos");
+  expect(mobile).toContain(hidden.full_name);
+  expect(mobile).not.toContain(shared.full_name);
+
+  const mixed = await (await chat(publicRepos, conversationId)).text();
+  expect(mixed).toContain("Connectors");
+  expect(mixed).not.toMatch(/Orbit|Partial list|No entries/i);
+  const url =
+    "https://api.github.com/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6&visibility=";
+  const calls = provider.mock.calls.map(([target, init]) => [
+    init?.method,
+    target,
+  ]);
+  expect(calls).toEqual([
+    ["GET", url + "public"],
+    ["GET", url + "private"],
+    ["GET", url + "public"],
+  ]);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/GitHub|Orbit|Connectors/i);
+});
+
 it("Developer · GitHub explains repository list rate limits only for the same account on web and Expo", async () => {
   const { owner, provider, headers, noFallback } = await pullFixture();
   const error = { message: "private details for Orbit/Tools" };
@@ -3694,6 +3756,20 @@ it.each([
       {
         full_name: "private/archive",
         private: true,
+        updated_at: "2027-03-12T12:00:00Z",
+      },
+    ],
+  },
+  {
+    label: "Developer · GitHub visibility",
+    plugin: "github",
+    text: publicRepos,
+    hi: privateReposHi,
+    payload: [
+      {
+        full_name: "private/archive",
+        visibility: "public",
+        private: false,
         updated_at: "2027-03-12T12:00:00Z",
       },
     ],

@@ -16,6 +16,7 @@ import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { deploymentTag, previousReply, pullTag } from "./follow-up";
 import {
+  githubInput,
   githubRateLimit,
   limitedPull,
   pullBinding,
@@ -269,13 +270,16 @@ export async function readPersonalList(
         const raw =
           request.plugin === "vercel"
             ? await tenant.vercel.api.items.list(vercelInput.parse(filters))
-            : "pull" in request
-              ? await tenant.github.api.items.list({
-                  pull: request.pull,
-                  ...("pull" in source &&
-                    source.pull && { expected: source.pull.binding }),
-                })
-              : await tenant[request.plugin].api.items.list({});
+            : request.plugin === "github"
+              ? await tenant.github.api.items.list(
+                  githubInput.parse({
+                    ...filters,
+                    ...("pull" in request &&
+                      "pull" in source &&
+                      source.pull && { expected: source.pull.binding }),
+                  }),
+                )
+              : await tenant.railway.api.items.list({});
         if (limitSchema?.safeParse(raw).success) return raw;
         const text = developerDisplay(request, raw, timeZone);
         if ("pull" in request) {
