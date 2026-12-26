@@ -50,10 +50,9 @@ type ListRequest =
     };
 export type DeveloperRequest =
   | ListRequest
-  | {
+  | ({
       plugin: "github";
       hinglish: boolean;
-      pull: { repository: string; number: number };
       deploymentId?: never;
       project?: never;
       branch?: never;
@@ -61,7 +60,10 @@ export type DeveloperRequest =
       target?: never;
       state?: never;
       explainLatest?: never;
-    }
+    } & (
+      | { pull: { repository: string; number: number } }
+      | { repository: string }
+    ))
   | {
       plugin: "vercel";
       hinglish: boolean;
@@ -120,6 +122,10 @@ export function isGitHubRepository(value: string): boolean {
       value,
     ) && !/www\.|\.\.|\.$/i.test(value)
   );
+}
+
+export function isGitHubRepositoryLookup(value: string): boolean {
+  return isGitHubRepository(value) && !/\.git$/i.test(value);
 }
 
 // The API also accepts project IDs. Only pass explicit, URL-free names.
@@ -220,6 +226,21 @@ function exactPull(input: string): DeveloperRequest | undefined {
   return { plugin: "github", hinglish: !!hi, pull: { repository, number } };
 }
 
+function exactRepository(input: string): DeveloperRequest | undefined {
+  // A final dot could be part of the slug. Never rewrite a clone path or URL.
+  const en =
+    /^(?:please )?(?:show(?: me)?|check) (?:my )?github (?:repo|repository) ([^\s!?]+)[!?]?$/i.exec(
+      input,
+    );
+  const hi =
+    /^(?:mujhe )?(?:mer[iae] )?github (?:repo|repository) (\S+) (?:dikhao|dikha do|batao)[.!?]?$/i.exec(
+      input,
+    );
+  const repository = (en ?? hi)?.[1];
+  if (!repository || !isGitHubRepositoryLookup(repository)) return;
+  return { plugin: "github", hinglish: !!hi, repository };
+}
+
 // Match the full request before parsing list filters. Deployment IDs are
 // case-sensitive and must come directly from the user, never from a URL.
 function exactDeployment(input: string): DeveloperRequest | undefined {
@@ -265,7 +286,10 @@ function exactDeployment(input: string): DeveloperRequest | undefined {
 // list request, but an attached "!" could be part of a different Git ref.
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const input = text.trim().replace(/[ \t]+/g, " ");
-  const exact = exactPull(input) ?? exactDeployment(input);
+  const exact =
+    exactPull(input) ??
+    exactDeployment(input) ??
+    (/[\r\n\u2028\u2029]/.test(text) ? undefined : exactRepository(input));
   if (exact) return exact;
   const en =
     /^(.+? deployments?)(?: for project (\S+?))?(?: on branch ([^\s?]+))?(?: for commit(?: sha)? ([a-f0-9]+)(?:\.$)?)?( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
@@ -442,6 +466,10 @@ export function developerTurn(
         ? "Koi app access nahi ki. Ek PR ka status poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
         : "No apps accessed. Ask about one pull request, for example “Show my GitHub PR owner/repo#42”.",
     };
+  const mentionsRepository =
+    !howTo &&
+    /\bgithub\s+(?:repo|repository)\b/i.test(words) &&
+    (action || /\b(?:repo|repository)\s+\S+\//i.test(words));
   const mentionsDeploymentId =
     /\bvercel\s+deployment\b/i.test(words) &&
     (/\bdpl_/i.test(words) || /\bdeployment\s+https?:\/\//i.test(text));
@@ -450,11 +478,18 @@ export function developerTurn(
     !/\b(?:repos?|repositor(?:y|ies)|projects?|deployments?|deploy|redeploy|rollback)\b/i.test(
       words,
     ) ||
-    (!mentionsDeploymentId && (!action || howTo)) ||
+    (!mentionsDeploymentId && !mentionsRepository && (!action || howTo)) ||
     parseReleaseRequest(text) ||
     releaseStatusRequest(text)
   )
     return;
+  if (mentionsRepository)
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek repo ka naam owner ke saath do, jaise “Mera GitHub repo owner/name dikhao”."
+        : "No apps accessed. Include one owner and repository name, for example “Show my GitHub repo owner/name”.",
+    };
   if (mentionsDeploymentId && /\bpromote[ds]?\b/i.test(words))
     return {
       hinglish,

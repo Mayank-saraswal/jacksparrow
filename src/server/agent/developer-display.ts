@@ -10,7 +10,11 @@ import {
   latestDeploymentPage,
   singleDeploymentPage,
 } from "@/server/plugins/deployment-summary";
-import { githubRepositories, pullSummary } from "@/server/plugins/github-pull";
+import {
+  githubRepositories,
+  pullSummary,
+  repositorySummary,
+} from "@/server/plugins/github-pull";
 import { label } from "./reader-label";
 
 const name = z.string().trim().min(1).max(1024);
@@ -95,6 +99,32 @@ export function developerDisplay(
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
+    }
+    if ("repository" in request) {
+      const repo = repositorySummary.parse(raw);
+      if (repo.repository.toLowerCase() !== request.repository.toLowerCase())
+        throw Error("Unexpected GitHub repository");
+      const archive = hi
+        ? repo.archived
+          ? "Archive ho chuka hai"
+          : "Archive nahi hua hai"
+        : repo.archived
+          ? "Archived"
+          : "Not archived";
+      // Build the link from the verified slug. GFM drops trailing underscores
+      // from bare URLs unless the path ends with a slash.
+      return (
+        [
+          "GitHub · `" + repo.repository + "`",
+          repo.visibility === "private" ? "Private" : "Public",
+          archive,
+          (hi ? "Aakhri update " : "Last updated ") +
+            stamp.format(Date.parse(repo.updatedAt)),
+        ].join(" · ") +
+        "\n\nhttps://github.com/" +
+        repo.repository +
+        "/"
+      );
     }
     const { visibility } = request;
     const title =

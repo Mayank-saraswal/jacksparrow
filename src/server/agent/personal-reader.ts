@@ -24,7 +24,7 @@ import {
 import {
   githubInput,
   githubRateLimit,
-  limitedPull,
+  limitedGitHubLookup,
   pullBinding,
   pullSummary,
   repositoryBinding,
@@ -213,7 +213,12 @@ export async function recheckDeveloper(
   let pull: PullSnapshot | undefined;
   let repositories: string | undefined;
   if (more) {
-    if (request.plugin !== "github" || "pull" in request) return missing;
+    if (
+      request.plugin !== "github" ||
+      "pull" in request ||
+      "repository" in request
+    )
+      return missing;
     repositories = snapshotDigest.safeParse(comparison[0]).data;
     if (!repositories) return missing;
   } else if ("pull" in request) {
@@ -274,10 +279,15 @@ export async function readPersonalList(
 ) {
   const { plugin, hinglish, ...filters } = request;
   const [listName, label] = readers[plugin];
-  const name = "pull" in request ? "githubPullRequest" : listName;
+  const singleRepo = "repository" in request;
+  const name = singleRepo
+    ? "githubRepository"
+    : "pull" in request
+      ? "githubPullRequest"
+      : listName;
   const limitSchema =
-    "pull" in request
-      ? limitedPull
+    singleRepo || "pull" in request
+      ? limitedGitHubLookup
       : plugin === "github"
         ? githubRateLimit
         : undefined;
@@ -290,11 +300,15 @@ export async function readPersonalList(
   const continuation = "account" in source ? source.repositories : undefined;
   const unavailable = continuation
     ? repositoryRestart(hinglish)
-    : "pull" in request
+    : singleRepo
       ? hinglish
-        ? "GitHub PR verify nahi hua. Repo, PR number, GitHub App ki read permission aur web par Connectors check karo."
-        : "GitHub PR status unavailable. Check the repository, PR number, GitHub App read access and your connection under Connectors."
-      : connectionError;
+        ? "GitHub repo verify nahi hua. Owner aur repo ka naam, GitHub App ka access aur web par Connectors check karo."
+        : "I couldn’t verify that GitHub repository. Check the owner and name, GitHub App access and your connection under Connectors."
+      : "pull" in request
+        ? hinglish
+          ? "GitHub PR verify nahi hua. Repo, PR number, GitHub App ki read permission aur web par Connectors check karo."
+          : "GitHub PR status unavailable. Check the repository, PR number, GitHub App read access and your connection under Connectors."
+        : connectionError;
   if (workspace) return unavailable;
 
   const reader = tool({
@@ -318,6 +332,7 @@ export async function readPersonalList(
               : await tenant.railway.api.items.list({});
         if (limitSchema?.safeParse(raw).success) return raw;
         const text = developerDisplay(request, raw, timeZone);
+        if (singleRepo) return { text };
         if (continuation && Array.isArray(raw) && raw.length > 5)
           return {
             text:
@@ -400,6 +415,8 @@ export async function readPersonalList(
         const when = minutes
           ? `Kam se kam ${minutes} minute baad`
           : "Baad mein";
+        if (singleRepo)
+          return `GitHub ki rate limit ki wajah se repo verify nahi hua. ${when} owner aur repo ke naam ke saath phir se poochho.`;
         return pull
           ? `GitHub ki rate limit ki wajah se PR ka status verify nahi hua. ${when} PR link ke saath status phir se poochho.`
           : `GitHub ki rate limit ki wajah se repos nahi dikh paaye. ${when} repos ki list phir se maango.`;
@@ -407,18 +424,24 @@ export async function readPersonalList(
       const when = minutes
         ? `after at least ${minutes} minute${minutes === 1 ? "" : "s"}`
         : "later";
+      if (singleRepo)
+        return `GitHub’s rate limit prevented me from checking that repository. Ask again ${when} with the owner and repository name.`;
       return pull
         ? `GitHub’s rate limit prevented me from checking the PR. Ask for the status again ${when} with the PR link.`
         : `GitHub’s rate limit prevented me from listing your repositories. Ask for the list again ${when}.`;
     }
-    if ("installationLimit" in bound)
-      return hinglish
-        ? `GitHub PR ka status verify nahi hua. Sirf pehli ${bound.installationLimit} GitHub App installations check hui. PR seedha GitHub par dekho.`
-        : `GitHub PR status unverified. I checked only the first ${bound.installationLimit} GitHub App installations. Check the PR directly on GitHub.`;
-    const limit = bound.selectedRepositoryLimit;
-    return hinglish
-      ? `GitHub PR ka status verify nahi hua. Sirf pehle ${limit} selected repos check hue. PR seedha GitHub par dekho.`
-      : `GitHub PR status unverified. I checked only the first ${limit} selected repositories. Check the PR directly on GitHub.`;
+    if (hinglish) {
+      const checked =
+        "installationLimit" in bound
+          ? `pehli ${bound.installationLimit} GitHub App installations check hui`
+          : `pehle ${bound.selectedRepositoryLimit} selected repos check hue`;
+      return `GitHub ${singleRepo ? "repo" : "PR ka status"} verify nahi hua. Sirf ${checked}. ${singleRepo ? "Repo" : "PR"} seedha GitHub par dekho.`;
+    }
+    const checked =
+      "installationLimit" in bound
+        ? `${bound.installationLimit} GitHub App installations`
+        : `${bound.selectedRepositoryLimit} selected repositories`;
+    return `GitHub ${singleRepo ? "repository" : "PR status"} unverified. I checked only the first ${checked}. Check the ${singleRepo ? "repository" : "PR"} directly on GitHub.`;
   }
   const verified = z
     .strictObject({

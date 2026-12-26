@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { isGitHubRepository } from "../../lib/developer-request";
+import {
+  isGitHubRepository,
+  isGitHubRepositoryLookup,
+} from "../../lib/developer-request";
 import { parseRetryAfter } from "../rate-limit";
 import { readPage } from "./reader-page";
 
@@ -15,12 +18,19 @@ function fingerprint(values: unknown[]) {
   return createHash("sha256").update(JSON.stringify(values)).digest("hex");
 }
 const visibility = z.enum(["public", "private"]);
+const repositorySelector = z.strictObject({
+  repository: z.string().refine(isGitHubRepositoryLookup),
+});
+const lookup = z.union([
+  repositorySelector,
+  z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
+]);
 export const githubInput = z.union([
   z.strictObject({
     visibility: visibility.exactOptional(),
     continuation: digest.exactOptional(),
   }),
-  z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
+  lookup,
 ]);
 const timestamp = z.iso.datetime({ offset: true });
 const asciiName = z.string().regex(/^[!-~]+$/);
@@ -103,9 +113,15 @@ export function githubRepositories(
   return rows.slice(5);
 }
 
+const updatedAt = timestamp.refine((value) => Date.parse(value) <= Date.now());
+export const repositorySummary = repositorySelector.extend({
+  visibility,
+  archived: z.boolean(),
+  updatedAt,
+});
 export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
-  updatedAt: timestamp.refine((value) => Date.parse(value) <= Date.now()),
+  updatedAt,
   binding: pullBinding.exactOptional(),
 });
 
@@ -119,7 +135,7 @@ export const githubRateLimit = z.strictObject({
   rateLimited: z.literal(true),
   retryMinutes: z.int().positive().max(maxRetryMinutes).exactOptional(),
 });
-export const limitedPull = z.union([
+export const limitedGitHubLookup = z.union([
   githubRateLimit,
   z.strictObject({ installationLimit: z.literal(installationLimit) }),
   z.strictObject({
@@ -133,11 +149,22 @@ const page = z.object({
 });
 const userPage = page.extend(owner.shape);
 const repository = z.object({ id, full_name: asciiName, owner });
+const repositoryDetail = page.extend({
+  ...repository.shape,
+  owner: owner.extend({ type: z.literal("User").optional() }),
+  visibility,
+  private: z.boolean(),
+  archived: z.boolean(),
+  updated_at: timestamp,
+});
 const installation = z.object({
   id,
   account: owner.extend({ type: z.string() }),
   suspended_at: timestamp.nullable(),
-  permissions: z.object({ pull_requests: z.string().optional() }),
+  permissions: z.object({
+    pull_requests: z.string().optional(),
+    metadata: z.string().optional(),
+  }),
   repository_selection: z.enum(["all", "selected"]),
 });
 const collection = page.extend({ total_count: z.int().nonnegative() });
@@ -189,7 +216,11 @@ function nextPage(
   return result;
 }
 
-async function personalInstallation(get: Get, user: z.infer<typeof owner>) {
+async function personalInstallation(
+  get: Get,
+  user: z.infer<typeof owner>,
+  permission: "metadata" | "pull_requests",
+) {
   const path = "/user/installations";
   let target = path + "?per_page=" + installationPageSize;
   const login = user.login.toLowerCase();
@@ -223,7 +254,7 @@ async function personalInstallation(get: Get, user: z.infer<typeof owner>) {
         name !== login ||
         account.type !== "User" ||
         grant.suspended_at !== null ||
-        grant.permissions.pull_requests !== "read"
+        grant.permissions[permission] !== "read"
       )
         throw Error("Unverified GitHub installation");
       match = grant;
@@ -304,6 +335,7 @@ function rejectResponse({ status, headers }: Response, at: number): never {
 
 export async function readGitHub(key: string, input: unknown) {
   const request = githubInput.parse(input);
+  const exact = "pull" in request || "repository" in request;
   const signal = AbortSignal.timeout(6000);
   const get = async (path: string) => {
     const response = await fetch(api + path, {
@@ -322,9 +354,9 @@ export async function readGitHub(key: string, input: unknown) {
     const failed = response.status !== 200;
     if (failed) void response.body?.cancel().catch(() => undefined);
     const data = failed ? undefined : await readPage(response);
-    // PR comparisons and wait estimates need a fresh provider clock.
+    // Installation checks and wait estimates need a fresh provider clock.
     // A successful repository list has no clock requirement.
-    if (!failed && !("pull" in request)) return { data, link: null };
+    if (!failed && !exact) return { data, link: null };
     const date = response.headers.get("date");
     const at = Date.parse(date ?? "");
     if (
@@ -339,8 +371,7 @@ export async function readGitHub(key: string, input: unknown) {
   };
 
   try {
-    if ("pull" in request)
-      return await lookupPull(get, request.pull, request.expected);
+    if (exact) return await lookupOwned(get, request);
     // Page two at six per page would skip the first unseen repository.
     // Re-read a bounded prefix to detect changes across the two turns.
     const path =
@@ -366,19 +397,20 @@ export async function readGitHub(key: string, input: unknown) {
   }
 }
 
-async function lookupPull(
-  get: Get,
-  request: z.infer<typeof selector>,
-  expected?: z.infer<typeof pullBinding>,
-) {
-  const slug = request.repository.toLowerCase();
+async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
+  const target = "pull" in input ? input.pull.repository : input.repository;
+  const slug = target.toLowerCase();
   // Public repository visibility alone doesn't prove installation access.
   const user = userPage.parse((await get("/user")).data);
   const login = user.login.toLowerCase();
   if (login !== slug.split("/")[0]) throw Error("Unexpected GitHub user");
   const sameOwner = (value: z.infer<typeof owner>) =>
     value.id === user.id && value.login.toLowerCase() === login;
-  const grant = await personalInstallation(get, user);
+  const grant = await personalInstallation(
+    get,
+    user,
+    "pull" in input ? "pull_requests" : "metadata",
+  );
   if (!grant) return { installationLimit };
 
   const selectedId =
@@ -387,7 +419,24 @@ async function lookupPull(
       : undefined;
   if (selectedId === null) return { selectedRepositoryLimit };
 
+  const matches = (repo: z.infer<typeof repository>) =>
+    repo.full_name.toLowerCase() === slug &&
+    sameOwner(repo.owner) &&
+    (selectedId === undefined || repo.id === selectedId);
+  if ("repository" in input) {
+    const repo = repositoryDetail.parse((await get("/repos/" + target)).data);
+    if (!matches(repo) || repo.private !== (repo.visibility === "private"))
+      throw Error("Unexpected GitHub repository");
+    return repositorySummary.parse({
+      repository: repo.full_name,
+      visibility: repo.visibility,
+      archived: repo.archived,
+      updatedAt: repo.updated_at,
+    });
+  }
+
   // Stop before requesting detail if the original installation changed.
+  const { pull: request, expected } = input;
   const scope = fingerprint([
     user.id,
     grant.id,
@@ -402,12 +451,7 @@ async function lookupPull(
   );
   // A fork's head may belong to someone else. Bind the base repository.
   const { repo } = row.base;
-  if (
-    row.number !== request.number ||
-    repo.full_name.toLowerCase() !== slug ||
-    !sameOwner(repo.owner) ||
-    (selectedId !== undefined && repo.id !== selectedId)
-  )
+  if (row.number !== request.number || !matches(repo))
     throw Error("Unexpected GitHub pull request");
   // A slug and PR number can recur after a repository is replaced.
   const binding = row.id

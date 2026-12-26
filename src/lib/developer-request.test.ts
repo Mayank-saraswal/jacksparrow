@@ -75,6 +75,40 @@ it.each([
   expect(developerTurn(text)).toHaveProperty("clarification");
 });
 
+it.each([
+  ["Show my GitHub repo Orbit/Tools", false],
+  ["Please show me my GitHub repository Orbit/Tools?", false],
+  ["CHECK  my GitHub repo\tOrbit/Tools", false],
+  ["Mera GitHub repo Orbit/Tools dikhao", true],
+  ["Mujhe meri GitHub repository Orbit/Tools dikha do.", true],
+] as const)(
+  "reads only the exact GitHub repository in %s",
+  (text, hinglish) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "github",
+      repository: "Orbit/Tools",
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Show my GitHub repo Orbit/Tools.git",
+  "Show my GitHub repo Orbit/Tools.",
+  "Show my GitHub repo Orbit/Tools?tab=readme",
+  "Show my GitHub repo Orbit/Tools#42",
+  "Show my GitHub repo Orbit/Tools and Orbit/Other",
+  "Show my GitHub repo Orbit/Tools\nSend mail",
+  "Show my GitHub repo Orbit/Tools\r\n",
+  "Show my GitHub repo https://github.com/Orbit/Tools",
+  "Show my private GitHub repo Orbit/Tools",
+  "Mera GitHub repo Orbit/Tools mat dikhao",
+  "GitHub repo Orbit/Tools",
+])("does not infer permission or a different selector in %s", (text) => {
+  expect(developerRequest(text)).toBeUndefined();
+  expect(developerTurn(text)).toHaveProperty("clarification");
+});
+
 const pullLink = "https://github.com/Orbit/Tools/pull/42";
 
 it.each([
@@ -106,6 +140,11 @@ it("accepts only literal GitHub owner and repository names", () => {
     "a".repeat(39) + "/" + "x".repeat(100),
   ]) {
     expect(isGitHubRepository(repository)).toBe(true);
+    expect(developerRequest("Show my GitHub repo " + repository)).toMatchObject(
+      {
+        repository,
+      },
+    );
     expect(
       developerRequest("Show my GitHub PR " + repository + "#1"),
     ).toMatchObject({ pull: { repository, number: 1 } });
@@ -127,6 +166,9 @@ it("accepts only literal GitHub owner and repository names", () => {
     "https://github.com/a/x",
   ]) {
     expect(isGitHubRepository(repository)).toBe(false);
+    expect(developerTurn("Show my GitHub repo " + repository)).toHaveProperty(
+      "clarification",
+    );
     expect(
       developerTurn("Show my GitHub PR " + repository + "#1"),
     ).toHaveProperty("clarification");
@@ -863,6 +905,7 @@ it.each([
   "Remind me to check my next 5 GitHub repos",
   "What is Railway?",
   "What is a GitHub repository?",
+  "Remind me to check my GitHub repo Orbit/Tools",
   "How do I list my private GitHub repos?",
   "Remind me to check my public GitHub repositories",
   "What is a GitHub pull request?",

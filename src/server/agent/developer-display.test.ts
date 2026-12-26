@@ -22,6 +22,32 @@ const deployment = {
   meta: { message: "Untrusted content" },
 };
 
+it("links only the verified GitHub repository and keeps archive and update labels distinct", () => {
+  const request = {
+    plugin: "github",
+    repository: "orbit/APP_tools_",
+    hinglish: false,
+  } as const;
+  const row = {
+    repository: "Orbit/app_tools_",
+    visibility: "public",
+    archived: false,
+    updatedAt: "2025-03-12T12:00:00Z",
+  };
+  const reply = developerDisplay(request, row, "Asia/Kolkata");
+  expect(reply).toContain("Public · Not archived · Last updated");
+  expect(reply).toContain("5:30 PM");
+  expect(reply).toMatch(/https:\/\/github\.com\/Orbit\/app_tools_\/$/);
+  for (const bad of [
+    { ...row, repository: "Orbit/Other" },
+    { ...row, html_url: "https://example.test" },
+    { ...row, visibility: "internal" },
+    { ...row, archived: null },
+    [row],
+  ])
+    expect(() => developerDisplay(request, bad)).toThrow();
+});
+
 it("binds pull status to the exact question and rejects extra provider content", () => {
   const pull = { repository: "Orbit/Tools", number: 42 };
   const request = { plugin: "github", pull, hinglish: true } as const;
