@@ -1,6 +1,6 @@
 import "server-only";
 import { renewalPrefix } from "@/lib/renewal-agenda";
-import { savedJobRequest } from "@/lib/goal";
+import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
@@ -20,7 +20,9 @@ function modelHistory(messages: { role: string; content: string }[]) {
     .flatMap(({ role, content }) => {
       if (
         role === "user" &&
-        (workingHoursRequest(content) || savedJobRequest(content))
+        (workingHoursRequest(content) ||
+          savedJobRequest(content) ||
+          savedJobMode(content))
       )
         return [];
       // Delivery preferences and unread items can change in another session.

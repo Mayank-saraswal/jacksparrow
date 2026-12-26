@@ -8,6 +8,7 @@ import {
   openingKey,
   parseJobLink,
   savedJobRequest,
+  savedJobMode,
   type CityAlert,
 } from "@/lib/goal";
 import { db } from "@/server/db";
@@ -25,7 +26,9 @@ const watchRef = z.object({
 
 const marker = watchRef.extend({
   // A hint has no selectable numbers. A second list cannot page again.
-  page: z.enum(["hint", "second"]).optional(),
+  page: z.enum(["hint", "second", "selected"]).optional(),
+  // When both conditions match, pin the listing in id/version and the removal here.
+  removal: watchRef.optional(),
   next: watchRef.optional(),
   hi: z.boolean(),
   until: z.number().int(),
@@ -34,11 +37,14 @@ const marker = watchRef.extend({
 type Lookup = NonNullable<ReturnType<typeof savedJobRequest>>;
 type CityChoice =
   | { index: number | "next"; hinglish: boolean }
+  | { index: "mode"; mode: CityAlert["mode"]; hinglish: boolean }
   | (Lookup & { index: "lookup" });
 
 export function cityChoiceRequest(text: string): CityChoice | undefined {
   const lookup = savedJobRequest(text);
   if (lookup) return { ...lookup, index: "lookup" };
+  const condition = savedJobMode(text);
+  if (condition) return { index: "mode", ...condition };
   const more =
     /^(?:show (?:me )?locations for another job|((?:agli|dusri|doosri) job ki locations dikhao))[.!?]?$/i.exec(
       text.trim(),
@@ -95,7 +101,23 @@ function posting(row: Watch) {
 
 // Filter before ranking so an older posting stays reachable by exact link.
 // Follow-ups reload only the IDs pinned to the previous message.
-async function available(userId: string, filter?: string[] | Lookup["job"]) {
+async function available(
+  userId: string,
+  filter?: string[] | Lookup["job"],
+  city?: string,
+) {
+  const link =
+    city && filter && !Array.isArray(filter)
+      ? jobLink(filter.board, filter.company, filter.jobId)
+      : undefined;
+  if (city && !link) return [];
+  const byCity =
+    city && link
+      ? Prisma.sql`AND scope->>'watchKey'=ANY(${[
+          openingKey(link, { label: city, mode: "listed" }),
+          openingKey(link, { label: city, mode: "removed" }),
+        ]}::text[])`
+      : Prisma.empty;
   const now = new Date();
   const scope = Array.isArray(filter)
     ? Prisma.sql`AND id=ANY(${filter}::text[])`
@@ -108,6 +130,7 @@ async function available(userId: string, filter?: string[] | Lookup["job"]) {
     SELECT id, version, scope FROM assistant_tasks
     WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
       ${scope}
+      ${byCity}
       AND NOT paused AND state='waiting_for_event'
       AND "expiresAt" > ${now} AND "wakeAt" > ${now}
       AND scope->>'baseline'='city:waiting'
@@ -149,10 +172,10 @@ function moreHint(hi: boolean) {
 function list(
   { scope, job, link, alerts }: Item,
   hi: boolean,
-  second: boolean,
+  page?: "second" | "selected",
 ) {
   // Never reuse a number from the first list on a different posting.
-  const start = second ? listSize + 1 : 1;
+  const start = page === "second" ? listSize + 1 : 1;
   const listed = scope.cityAlert.mode === "listed";
   const source = "[" + job.company + " · Lever](" + link + ")";
   return [
@@ -168,18 +191,22 @@ function list(
         ? "Which location should I watch for a listing?"
         : "Which location should I watch for removal?",
     alerts.map((alert, i) => start + i + ". " + alert.label).join("\n"),
-    second
+    page === "selected"
       ? hi
-        ? "Pehle brief ke 15 minute ke andar reply karo, jaise “Job location 4 track karo”. Naya alert activate karna hoga."
-        : "Reply before the original brief expires, for example “Watch job location 4”. The new alert needs activation."
-      : hi
-        ? "15 minute mein location ka number likho, jaise “Job location 1 track karo”. Naya alert activate karna hoga. Purana chalta rahega."
-        : "Reply within 15 minutes with the location number, for example “Watch job location 1”. The new alert needs activation. Your current watch stays active.",
+        ? "Pehle sawaal ke 15 minute ke andar “Job location 1 track karo” jaise reply karo. Naya alert activate karna hoga."
+        : "Reply within 15 minutes of your original request, for example “Watch job location 1”. The new alert needs activation."
+      : page === "second"
+        ? hi
+          ? "Pehle brief ke 15 minute ke andar reply karo, jaise “Job location 4 track karo”. Naya alert activate karna hoga."
+          : "Reply before the original brief expires, for example “Watch job location 4”. The new alert needs activation."
+        : hi
+          ? "15 minute mein location ka number likho, jaise “Job location 1 track karo”. Naya alert activate karna hoga. Purana chalta rahega."
+          : "Reply within 15 minutes with the location number, for example “Watch job location 1”. The new alert needs activation. Your current watch stays active.",
   ].join("\n\n");
 }
 
 function firstList(item: Item, hi: boolean, hasNext: boolean) {
-  const text = list(item, hi, false);
+  const text = list(item, hi);
   return hasNext ? text + "\n\n" + moreHint(hi) : text;
 }
 
@@ -211,7 +238,7 @@ export async function cityChoicesForBrief(userId: string, hi: boolean) {
 
 async function linkedChoices(
   userId: string,
-  { bare, job, hinglish: hi }: Lookup,
+  { bare, job, city, hinglish: hi }: Lookup,
 ) {
   if (bare)
     return "What would you like to do with this job? To check saved options, send “Show saved locations for this job” with the link.";
@@ -219,28 +246,76 @@ async function linkedChoices(
     return hi
       ? "Ek public Lever job link ke saath dobara poochho."
       : "Please include one public Lever job link with your request.";
-  const items = await available(userId, job).catch(() => null);
+  if (city === null)
+    return hi
+      ? "Ek baar mein ek hi shehar ka naam aur job link bhejo."
+      : "Please include one city name and the job link.";
+  const items = await available(userId, job, city).catch(() => null);
   if (!items)
     return hi
       ? "Saved locations check nahi hui. Dobara try karo."
       : "I couldn’t check saved locations. Please try again.";
   const [item] = items;
+  if (!item && city)
+    return hi
+      ? "Is job aur shehar ke liye koi nayi saved location nahi mili."
+      : "I found no new saved location options for this job in that city.";
   if (!item)
     return hi
       ? "Is job ke liye koi nayi saved location nahi mili."
       : "I found no new saved location options for this job.";
+  const until = Date.now() + 15 * 60_000;
+  if (city) {
+    const listing = items.find((p) => p.scope.cityAlert.mode === "listed");
+    const removal = items.find((p) => p.scope.cityAlert.mode === "removed");
+    if (listing && removal)
+      return {
+        text: modeQuestion(listing, hi),
+        cursor:
+          tag +
+          JSON.stringify({
+            ...reference(listing),
+            removal: reference(removal),
+            hi,
+            until,
+          }),
+      };
+  }
+  return savedList(item, hi, until);
+}
+
+function modeQuestion(item: Item, hi: boolean) {
+  const label = item.scope.cityAlert.label;
+  return (
+    watchBriefPrefix +
+    "[" +
+    item.job.company +
+    " · Lever](" +
+    item.link +
+    ")\n\n" +
+    (hi
+      ? label +
+        " ke liye listing ka alert ya job hatne ka alert? 15 minute mein “Listing wala alert” ya “Hatne wala alert” likho."
+      : "Which alert for " +
+        label +
+        " do you mean? Reply “Job listing alert” or “Job removal alert” within 15 minutes.")
+  );
+}
+
+function savedList(item: Item, hi: boolean, until: number, page?: "selected") {
   return {
     text:
       watchBriefPrefix +
       (hi ? "Is job ki saved locations" : "Saved job locations") +
       "\n\n" +
-      firstList(item, hi, false),
+      list(item, hi, page),
     cursor:
       tag +
       JSON.stringify({
         ...reference(item),
+        page,
         hi,
-        until: Date.now() + 15 * 60_000,
+        until,
       }),
   };
 }
@@ -263,6 +338,37 @@ export async function chooseCity(
     if (!prior?.cursor?.startsWith(tag) || prior.expired) return unavailable;
     const ref = marker.parse(JSON.parse(prior.cursor.slice(tag.length)));
     if (ref.until <= Date.now()) return unavailable;
+    const removalRef = ref.removal;
+    if (removalRef) {
+      if (index !== "mode") return unavailable;
+      const items = await available(userId, [ref.id, removalRef.id]);
+      const listing = items.find(
+        (p) => p.id === ref.id && p.version === ref.version,
+      );
+      const removal = items.find(
+        (p) => p.id === removalRef.id && p.version === removalRef.version,
+      );
+      if (
+        !listing ||
+        !removal ||
+        Date.now() >= ref.until ||
+        listing.scope.cityAlert.mode !== "listed" ||
+        removal.scope.watchKey !==
+          openingKey(listing.link, {
+            label: listing.scope.cityAlert.label,
+            mode: "removed",
+          }) ||
+        prior.content !== modeQuestion(listing, ref.hi)
+      )
+        return unavailable;
+      return savedList(
+        choice.mode === "listed" ? listing : removal,
+        ref.hi,
+        ref.until,
+        "selected",
+      );
+    }
+    if (index === "mode") return unavailable;
     const second = ref.page === "second";
     const hint = ref.page === "hint";
     const target = hint ? ref : ref.next;
@@ -280,11 +386,12 @@ export async function chooseCity(
       (p) => p.id === ref.id && p.version === ref.version,
     );
     if (!item || Date.now() >= ref.until) return unavailable;
-    const shown = hint
-      ? moreHint(ref.hi)
-      : second
-        ? list(item, ref.hi, true)
-        : firstList(item, ref.hi, !!ref.next);
+    const shown =
+      ref.page === "hint"
+        ? moreHint(ref.hi)
+        : ref.page
+          ? list(item, ref.hi, ref.page)
+          : firstList(item, ref.hi, !!ref.next);
     if (!prior.content.endsWith("\n\n" + shown)) return unavailable;
 
     if (index === "next") {
@@ -297,7 +404,7 @@ export async function chooseCity(
           watchBriefPrefix +
           (hi ? "Job ki locations" : "Job locations") +
           "\n\n" +
-          list(next, hi, true),
+          list(next, hi, "second"),
         cursor:
           tag +
           JSON.stringify({

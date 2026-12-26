@@ -114,3 +114,24 @@ it.each([
 ])("does not treat a different instruction as a saved lookup · %s", (text) => {
   expect(savedJobRequest(text)).toBeUndefined();
 });
+
+it.each([
+  [
+    "Show saved locations for this job in São Paulo " + lever + "?city=Goa",
+    "São Paulo",
+    false,
+  ],
+  [lever + " Is job ki New Delhi wali locations dikhao", "New Delhi", true],
+  ["Show locations for this job in Portland or Pune " + lever, null, false],
+  ["Is job ki Delhi aur Jaipur wali locations batao " + lever, null, true],
+] as const)(
+  "keeps the requested city or rejects it without widening the lookup · %s",
+  (text, city, hinglish) => {
+    expect(savedJobRequest(text)).toMatchObject({
+      city,
+      hinglish,
+      job: { board: "lever" },
+    });
+    expect(parseJobRequest(text)).toBeUndefined();
+  },
+);

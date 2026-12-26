@@ -14561,3 +14561,178 @@ it("saved Lever lookup closes on expiry, later checks and pause, and keeps track
   expect(await tasks()).toHaveLength(1);
   expect(provider).toHaveBeenCalledTimes(2);
 });
+
+it("Lever city lookup filters before ranking and never falls back to a different city", async () => {
+  const { owner, link, waiting, tasks, provider } = await cityChoiceFixture();
+  const before = fake.stream.mock.calls.length;
+  const labels = [
+    "Pune",
+    "Delhi",
+    "Bristol",
+    "London",
+    "Austin",
+    "Paris",
+    "Dublin",
+    "Colombo",
+    "Perth",
+    "Jaipur",
+    "Boston",
+    "Mumbai",
+  ];
+  await db.assistantTask.createMany({
+    data: labels.map((label, i) => {
+      const cityAlert = { label, mode: "listed" as const };
+      return {
+        userId: owner,
+        kind: "opening",
+        goal: "Other city",
+        state: waiting.state,
+        wakeAt: waiting.wakeAt,
+        expiresAt: waiting.expiresAt,
+        version: waiting.version,
+        updatedAt: new Date(+waiting.updatedAt + i + 1000),
+        scope: {
+          ...(waiting.scope as object),
+          cityAlert,
+          watchKey: openingKey(link, cityAlert),
+        },
+      };
+    }),
+  });
+  const ask = async (city: string) =>
+    (
+      await chat(savedJob + "in " + city + " " + link + "/apply?city=Pune")
+    ).text();
+  const result = await ask("PORTLAND");
+  expect(result).toContain("1. Portland, ME");
+  expect(result).not.toMatch(/Mumbai|Pune/);
+  expect(await ask("Port")).toContain("no new saved location");
+  expect(await ask("Portland or Pune")).toContain("one city");
+  expect(await tasks()).toHaveLength(13);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+async function bothCityModes() {
+  const f = await cityChoiceFixture();
+  await (
+    await chat(
+      "Tell me when this job is no longer listed in Portland " + f.link,
+    )
+  ).text();
+  const task = (await f.tasks()).find(
+    (t) => t.state === "waiting_for_approval",
+  )!;
+  await f.account.change({
+    action: "activate",
+    id: task.id,
+    version: task.version,
+  });
+  const removal = await f.check(task.id, ["Pune", "Portland, CA"]);
+  return { ...f, removal };
+}
+
+it("Lever city lookup on Expo asks which condition and preserves removal across reconnect", async () => {
+  const { owner, link, tasks, provider, waiting, removal } =
+    await bothCityModes();
+  const before = fake.stream.mock.calls.length;
+  const phone = await personalClient(owner);
+  let result = "";
+  const receive = (s: string) => {
+    result = s;
+  };
+  const conversationId = await phone.chat(
+    { text: link + " Is job ki Portland wali saved locations dikhao" },
+    receive,
+  );
+  expect(result).toContain("Listing wala alert");
+  expect(result).toContain("Hatne wala alert");
+  expect(result).not.toMatch(/Portland,|1\./);
+  await db.$disconnect();
+  await phone.chat({ conversationId, text: "Hatne wala alert" }, receive);
+  expect(result).toContain("1. Portland, CA");
+  expect(result).not.toMatch(/Portland, (ME|OR)/);
+  await phone.chat(
+    { conversationId, text: "Job location 1 track karo" },
+    receive,
+  );
+  expect(result).toContain("Automations");
+  const proposed = (await tasks()).filter(
+    (t) => t.state === "waiting_for_approval",
+  );
+  expect(proposed).toHaveLength(1);
+  expect(proposed[0]!.scope).toMatchObject({
+    cityAlert: { mode: "removed", label: "Portland, CA" },
+  });
+  expect(await get(waiting.id)).toEqual(waiting);
+  expect(await get(removal.id)).toEqual(removal);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("Lever city lookup rejects a premature number, changed watch and expired original choice", async () => {
+  const { link, account, waiting, tasks, provider } = await bothCityModes();
+  const ask = async () => {
+    const response = await chat(savedJob + "in Portland " + link);
+    expect(await response.text()).toContain("Job listing alert");
+    return response.headers.get("x-conversation-id")!;
+  };
+  await chat("Watch job location 1", await ask());
+  const expires = await ask();
+  vi.setSystemTime(Date.now() + 14 * 60000);
+  const shown = await (await chat("Job listing alert", expires)).text();
+  expect(shown).toContain("1. Portland, ME");
+  expect(shown).not.toContain("Portland, CA");
+  vi.setSystemTime(Date.now() + 60000);
+  await chat("Watch job location 1", expires);
+  const changed = await ask();
+  await account.change({
+    action: "pause",
+    id: waiting.id,
+    version: waiting.version,
+  });
+  expect(await (await chat("Job listing alert", changed)).text()).not.toContain(
+    "Portland,",
+  );
+  expect(await tasks()).toHaveLength(2);
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+it("Lever city lookup keeps prompt choices private and bound to the personal thread", async () => {
+  const { owner, link, tasks, provider } = await bothCityModes();
+  const text = savedJob + "in Portland " + link + "?ref=private-choice";
+  const response = await chat(text);
+  expect(await response.text()).toContain("Job removal alert");
+  const thread = response.headers.get("x-conversation-id")!;
+  expect(await (await chat("Job removal alert")).text()).not.toContain(
+    "Portland",
+  );
+  for (const channel of ["telegram", "whatsapp"]) {
+    expect((await runChannelAgent(owner, channel, text)).text).toContain(
+      "personal chat",
+    );
+    expect(
+      (await runChannelAgent(owner, channel, "Job removal alert")).text,
+    ).toContain("personal chat");
+  }
+  fake.user = other;
+  try {
+    expect(await (await chat(text)).text()).not.toMatch(
+      /Portland|Orbit|Job removal alert/,
+    );
+  } finally {
+    fake.user = owner;
+  }
+  expect(await (await chat("Job removal alert", thread)).text()).toContain(
+    "1. Portland, CA",
+  );
+  await (await chat("What should I ask in an interview?", thread)).text();
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(
+    /Job removal alert|Portland, CA|private-choice|city-choice:v1/i,
+  );
+  await chat("Watch job location 1", thread);
+  expect(await tasks()).toHaveLength(2);
+  expect(provider).toHaveBeenCalledTimes(2);
+});

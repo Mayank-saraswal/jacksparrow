@@ -120,15 +120,17 @@ export function savedJobRequest(text: string) {
     .filter((word) => !isUrl(word))
     .join(" ")
     .replace(/[:.!?]$/, "");
-  const hinglish =
-    /^(?:is|iss|ye|yeh) job ki (?:saved )?locations (?:dikhao|batao)$/i.test(
+  const en =
+    /^show (?:me )?(?:saved )?locations for (?:this|the) job(?: in (.+))?$/i.exec(
       command,
     );
-  if (
-    !hinglish &&
-    !/^show (?:me )?(?:saved )?locations for (?:this|the) job$/i.test(command)
-  )
-    return;
+  const hi =
+    /^(?:is|iss|ye|yeh) job ki (?:(.+?) wali )?(?:saved )?locations (?:dikhao|batao)$/i.exec(
+      command,
+    );
+  if (!en && !hi) return;
+  const label = en?.[1] ?? hi?.[1];
+  const city = cityAlertInput.shape.label.safeParse(label);
   const [url] = links;
   const job =
     url && links.length === 1 && (url === words[0] || url === words.at(-1))
@@ -136,9 +138,26 @@ export function savedJobRequest(text: string) {
       : undefined;
   return {
     bare: false,
-    hinglish,
+    hinglish: !!hi,
+    // Never widen a malformed condition to all watches on the posting.
+    city: label === undefined ? undefined : city.success ? city.data : null,
     job: job?.board === "lever" || job?.board === "lever-eu" ? job : undefined,
   };
+}
+
+export function savedJobMode(text: string) {
+  const match =
+    /^(?:job (listing|removal) alert|(listing|hatne) wala alert)[.!]?$/i.exec(
+      text.trim(),
+    );
+  if (!match) return;
+  return {
+    mode:
+      (match[1] ?? match[2])!.toLowerCase() === "listing"
+        ? "listed"
+        : "removed",
+    hinglish: !!match[2],
+  } as const;
 }
 
 // Alerts use a single literal location label, never a guessed home city.

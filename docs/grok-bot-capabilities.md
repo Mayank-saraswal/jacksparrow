@@ -468,7 +468,19 @@ Send “Show saved locations for this job” or “Is job ki saved locations dik
 * A bare link, invalid host, missing or multiple links, attachment, organization session, Telegram and WhatsApp triggered no saved watch query. Another user saw no choices. A later check, pause, intervening turn or expiry invalidated selection.
 * The later model prompt and rolling summary omitted the saved list and tracking parameter. The summary retained an unrelated interview question.
 
-**Next evaluation.** When several city watches refer to the same posting, only one eligible list appears. Test specifying a city as well as a link so users can choose among saved watches without mixing listing and removal conditions. Live provider timing and physical phones remain unmeasured.
+#### Saved locations by city and condition
+
+In personal web or Expo chat, include one Lever link with “Show saved locations for this job in Portland” or “Is job ki Portland wali saved locations dikhao”. If both types of watch have alternatives, reply “Job listing alert” or “Job removal alert”. In Hinglish use “Listing wala alert” or “Hatne wala alert”. Pick a displayed location within 15 minutes of the original request. Activate the proposed alert separately in Automations.
+
+**Research via Firecrawl on 26 December 2026.** [Lever](https://github.com/lever/postings-api) includes the primary location in `allLocations`. [MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/normalize) describes canonical normalization. [Grok Bot](https://docs.grok.com/grok-bot/approvals-security-and-privacy) recommends checking the target, scope and values of actions. Hedwigs uses its existing exact city keys and asks which condition the user means before offering numbers. It makes no inference about nearby places.
+
+**Verification.** Four new parser cases and three [chat cases](../tests/assistant.integration.ts) failed before implementation. A further regression caught the condition reply in a later model prompt. After the fix, 233 focused unit tests and 45 focused integration cases passed with mocked providers and isolated PostgreSQL.
+
+* Web found Portland behind twelve newer city watches on the same job. A partial name and a two-city request produced no alternatives. The link's tracking parameter could not change the city.
+* After a database reconnect, the Expo client chose removal in Hinglish and proposed one inactive alert for Portland, CA. Both original watches stayed unchanged. Looking up and choosing needed no extra provider call or model stream.
+* An early number, pause, expiry, different thread and intervening question produced no new alert. Another user, Telegram and WhatsApp received no saved choices. The next model prompt excluded the condition reply, location alternatives and tracking parameter.
+
+**Next evaluation.** Saved options describe the last successful check. Test showing when that observation was made in the user's timezone, including stale or missing timestamps. The current shortcut requires the exact city label. Live provider timing and physical phones remain unmeasured.
 
 ## Morning briefs and local deadlines
 
