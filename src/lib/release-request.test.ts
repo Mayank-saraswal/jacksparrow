@@ -284,3 +284,48 @@ it.each([
   expect(request?.repository).toBeUndefined();
   expect(releaseTarget(text)).toBeUndefined();
 });
+
+it.each([
+  ["Is this release retry still pending? " + link, false],
+  ["Is my GitHub release retry pending for " + link + "?", false],
+  ["Is the release retry for " + link + "/releases/ still pending?", false],
+  ["Is repo ka retry abhi bhi pending hai? " + link, true],
+  [link + " ka release retry pending hai?", true],
+  ["Is repo ka GitHub release retry abhi bhi pending hai " + link, true],
+] as const)(
+  "checks the saved retry for one linked repo in %s",
+  (text, hinglish) => {
+    expect(releaseStatusRequest(text)).toEqual({
+      repository: "orbit/tools",
+      retries: "status",
+      hinglish,
+    });
+    expect(releaseTarget(text)).toBeUndefined();
+    expect(parseReleaseRequest(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "",
+  link + "/issues",
+  link + "?ref=private",
+  link + " or " + link,
+  "https://example.test/Orbit/Tools",
+])(
+  "clarifies a retry status question without one public target in %s",
+  (target) => {
+    expect(
+      releaseStatusRequest("Is this release retry still pending? " + target),
+    ).toEqual({ repository: undefined, retries: "status", hinglish: false });
+  },
+);
+
+it.each([
+  "Is my payment retry still pending?",
+  "Is this release retry still pending? Retry now",
+  "Is repo ka retry abhi karo",
+  "Is repo ka retry pending hai aur use chalao",
+  "Watch releases and retry now for",
+])("does not read retry status for %s", (text) => {
+  expect(releaseStatusRequest(text + " " + link)).toBeUndefined();
+});

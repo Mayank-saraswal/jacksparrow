@@ -69,6 +69,17 @@ export function releaseStatusRequest(text: string) {
         : { hinglish: !!hi, ordinal: index + 1 };
     }
   }
+  const statusEn =
+    /^is (?:(?:this|the|my) )?(?:github )?release retry (?:for )?(?:still )?pending(?: for)?$/i.test(
+      request,
+    );
+  const statusHi =
+    /^(?:(?:is repo )?ka (?:(?:github )?release )?|(?:meri )?(?:github )?release )retry (?:abhi bhi )?pending hai$/i.test(
+      request,
+    );
+  if (statusEn || statusHi)
+    return { repository, retries: "status", hinglish: statusHi };
+
   const listEn =
     /^(?:which (?:of my )?(?:github )?release watches are (?:waiting for (?:a )?retry|pending retry|retrying)|(?:show|list)(?: me)? (?:my )?pending (?:github )?release (?:watch )?retries)$/i.test(
       request,

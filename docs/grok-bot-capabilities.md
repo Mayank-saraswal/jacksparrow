@@ -611,7 +611,21 @@ Ask “Meri pending GitHub release retries dikhao” in personal web or Expo cha
 
 Three [integration tests](../tests/assistant.integration.ts) cover web and Expo reconnect across timezones, the exact deadline and an overdue result, a worker reschedule at the same list position, recovery, and private chat boundaries. Providers are mocked. The first full run passed 452 of 453 cases. It correctly rejected the old position after a reschedule from 12:02 to 12:07 UTC and showed 5:37 PM in Kolkata from a fresh list. The Expo assertion expected GMT where the local runtime rendered GMT+0. The corrected check accepts either UTC label while requiring the same repository, date and minute.
 
-**Limits and next evaluation.** Only an immediate reply to a recent list can use a position. No live GitHub account or physical device was tested. Next test a question about an explicit repository link, “Is this release retry still pending?” or “Is repo ka retry abhi bhi pending hai?” Distinguish a scheduled retry, a due attempt, a recovered watch and missing evidence without making a GitHub request.
+**Limits and next evaluation.** Only an immediate reply to a recent list can use a position. No live GitHub account or physical device was tested.
+
+#### Retry status from a repository link
+
+Ask “Is this release retry still pending?” or “Is repo ka retry abhi bhi pending hai?” with one public GitHub repository link in personal web or Expo chat. You can start a new conversation. For a scheduled retry, Hedwigs shows the saved time in your current timezone. At the deadline it reports a pending result until the worker finishes. A successful check can clear the retry even if no new version was published.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot’s results guide](https://docs.grok.com/grok-bot/files-and-results) recommends separating observed facts from inferences. GitHub documents [when clients may retry](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit) and [which published release the API returns](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). The [lookup](../src/server/agent/release-status.ts) reports success only when the worker recorded a successful read for the latest completed attempt on this watch. A deadline or a release publication date alone cannot establish that.
+
+**Local verification.** Before the change, 11 new [request cases](../src/lib/release-request.test.ts) failed. Afterward 381 focused unit cases passed, including 134 release request cases. A fresh PostgreSQL fixture passed 45 [focused integration cases](../tests/assistant.integration.ts). Three new scenarios used synthetic users and mocked providers.
+
+* A 429 kept the prior success separate from the scheduled retry. Web showed 7:05 AM in New York. After reconnect, Expo reported the retry due. A successful read of the same release cleared it at 12:05 UTC, displayed as 5:35 PM in Kolkata. Asking for status triggered no provider, model or notification calls.
+* Missing, older, mismatched or contradictory success references and unfinished or future records could not establish recovery. An additional in-memory PostgreSQL check with 500 synthetic watches exposed a false success for a fabricated attempt zero. The query now requires a positive attempt number. All eight probes passed on rerun, each with one statement returning at most one row in this fixture.
+* Another owner saw no current watch. Linked channels, workspace sessions and attachments could not read the private status. Two links prompted a clarification. A paused watch stayed paused.
+
+**Limits and next evaluation.** A successful latest check does not prove that a previous failure occurred. No live provider or physical device was tested. Next test “Which of my job watches are waiting for a retry?” and “Meri pending job retries dikhao” across providers. Require a verified attempt, distinguish location alerts for the same posting, and drop recovered watches on refresh.
 
 ## Morning briefs and local deadlines
 

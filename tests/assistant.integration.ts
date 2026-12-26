@@ -16384,3 +16384,170 @@ it("release retry time never guesses from a different chat, a link, or a linked 
   );
   expect(provider).toHaveBeenCalledTimes(2);
 });
+
+const repoRetryEn = "Is this release retry still pending? " + releaseRepo;
+const repoRetryHi =
+  "Is repo ka retry abhi bhi pending hai? " + releaseRepo + "/releases/";
+
+it("release retry status follows a linked repo from quota delay through a due retry and verified recovery across web and Expo", async () => {
+  const { owner, id, wake, provider } = await releaseWatchFixture();
+  const calls = () =>
+    [fake.answer, fake.stream, fake.notify, fake.send].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const status = async () => (await chat(repoRetryEn)).text();
+  expect(await status()).toContain("can’t verify the retry status");
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  vi.setSystemTime((await get(id)).wakeAt!);
+  provider.mockResolvedValueOnce(quotaResponse(429, { "Retry-After": "300" }));
+  await wake();
+  const waiting = await get(id);
+  const response = await chat(repoRetryEn, undefined, "America/New_York");
+  const thread = response.headers.get("x-conversation-id")!;
+  const answer = await response.text();
+  expect(answer).toContain(
+    "orbit/tools · Next retry scheduled for Mar 13, 2027, 7:05 AM GMT-5",
+  );
+  expect(answer).not.toMatch(/succeeded|Mar 12|private mail/i);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  const ask = () =>
+    phone.chat({ text: repoRetryHi, conversationId: thread }, (s) => {
+      reply = s;
+    });
+  vi.setSystemTime(waiting.wakeAt!);
+  await ask();
+  expect(reply).toContain("orbit/tools · Retry due hai. Result pending hai.");
+  expect(await get(id)).toEqual(waiting);
+  expect(provider).toHaveBeenCalledTimes(2);
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  const recovered = await get(id);
+  expect(recovered.events).toHaveLength(0);
+  expect(await status()).toContain(
+    "No retry pending. The latest check succeeded at Mar 13, 2027, 5:35 PM GMT+5:30",
+  );
+  await ask();
+  expect(reply).toContain(
+    "Koi retry pending nahi hai. Mar 13, 2027, 12:05 PM GMT",
+  );
+  expect(reply).not.toMatch(/Mar 12|Mar 14|Next retry/);
+  expect(await get(id)).toEqual(recovered);
+  expect(provider).toHaveBeenCalledTimes(3);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(
+    /orbit\/tools|retry abhi bhi|Koi retry|release retry still pending/i,
+  );
+});
+
+it("release retry status requires the latest matching success and a plausible finished attempt", async () => {
+  const { id, wake, provider } = await releaseWatchFixture();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  const first = await get(id);
+  vi.setSystemTime(first.wakeAt!);
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  const saved = await get(id);
+  const { lastReleaseCheck, ...rest } = saved.scope as {
+    lastReleaseCheck: { taskId: string; repository: string; attempt: number };
+  };
+  const unavailable = async () => {
+    const answer = await (await chat(repoRetryEn)).text();
+    expect(answer).toContain("can’t verify the retry status");
+    expect(answer).not.toMatch(/succeeded|No retry pending|scheduled|GMT/);
+  };
+  for (const scope of [
+    rest,
+    { ...rest, lastReleaseCheck: { ...lastReleaseCheck, attempt: 1 } },
+    {
+      ...rest,
+      lastReleaseCheck: { ...lastReleaseCheck, repository: "other/tools" },
+    },
+    {
+      ...rest,
+      lastReleaseCheck: { ...lastReleaseCheck, taskId: randomUUID() },
+    },
+    { ...rest, lastReleaseCheck, failures: 1 },
+  ]) {
+    await db.assistantTask.update({ where: { id }, data: { scope } });
+    await unavailable();
+  }
+  for (const scope of [
+    { ...rest, lastReleaseCheck },
+    { ...rest, failures: 1 },
+  ]) {
+    await db.assistantTask.update({ where: { id }, data: { scope } });
+    for (const endedAt of [null, new Date(Date.now() + 1000)]) {
+      await db.assistantRun.updateMany({
+        where: { taskId: id, attempt: 2 },
+        data: { endedAt },
+      });
+      await unavailable();
+    }
+  }
+  // The worker increments attempts before its first read. Even a matching
+  // reference and finished row cannot establish a successful attempt zero.
+  await db.assistantTask.update({
+    where: { id },
+    data: {
+      attempts: 0,
+      scope: { ...rest, lastReleaseCheck: { ...lastReleaseCheck, attempt: 0 } },
+    },
+  });
+  await db.assistantRun.create({
+    data: {
+      taskId: id,
+      attempt: 0,
+      state: "waiting_for_event",
+      endedAt: new Date(),
+    },
+  });
+  await unavailable();
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+it("release retry status never widens a target or discloses a personal watch to other sessions", async () => {
+  const { id, owner, provider, wake, account } = await releaseWatchFixture();
+  provider.mockResolvedValueOnce(quotaResponse(429, { "Retry-After": "300" }));
+  await wake();
+  const saved = await get(id);
+  fake.user = other;
+  expect(await (await chat(repoRetryEn)).text()).toContain(
+    "No current release watch",
+  );
+  fake.user = owner;
+  fake.org = randomUUID();
+  expect(await (await chat(repoRetryHi)).text()).toContain("personal chat");
+  fake.org = null;
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, repoRetryEn)).text).toContain(
+      "personal chat",
+    );
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: repoRetryHi, attachment: "list all retries" },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("personal chat");
+  const mixed = await (
+    await chat(repoRetryEn + " or https://github.com/orbit/other")
+  ).text();
+  expect(mixed).toContain("Send one public GitHub repository link");
+  expect(mixed).not.toMatch(/orbit|scheduled|GMT/i);
+  expect(await get(id)).toEqual(saved);
+  await account.change({ id, version: saved.version, action: "pause" });
+  expect(await (await chat(repoRetryHi)).text()).toContain(
+    "Release watch paused hai",
+  );
+  expect(provider).toHaveBeenCalledTimes(1);
+});

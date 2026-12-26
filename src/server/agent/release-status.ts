@@ -16,7 +16,8 @@ type Schedule = {
   attempts: number;
   budget: number;
   failures: unknown;
-  settled: boolean;
+  endedAt: Date | null;
+  latestSuccess: boolean | null;
   valid: boolean | null;
   lastAt: Date | null;
 };
@@ -177,12 +178,14 @@ export async function readReleaseStatus(
     return hi
       ? "Repo ka link bhejte waqt position chhod do aur poochho “Agla release check kab hoga?”"
       : "With a repository link, leave out the position and ask “When is my next release check?”";
-  if (!ordinal)
-    return repository
-      ? singleStatus(db, identity, repository, hi, last)
-      : hi
+  if (!ordinal) {
+    if (!repository)
+      return hi
         ? "Ek public GitHub repo ka link bhejo."
         : "Send one public GitHub repository link.";
+    const mode = retries === "status" ? "retry" : last ? "last" : "next";
+    return singleStatus(db, identity, repository, hi, mode);
+  }
 
   const clarify =
     retries === "when"
@@ -231,7 +234,7 @@ export async function readReleaseStatus(
             hi,
             true,
           );
-        return singleStatus(tx, identity, selected.repository, hi, true);
+        return singleStatus(tx, identity, selected.repository, hi, "last");
       },
       { isolationLevel: "RepeatableRead" },
     )
@@ -243,19 +246,24 @@ async function singleStatus(
   { userId, timeZone }: Identity,
   repository: string,
   hi: boolean,
-  last: boolean,
+  mode: "next" | "last" | "retry",
 ) {
+  const last = mode === "last";
   const key = "release:" + repository;
   const label = repository + " · ";
-  const unavailable = last
-    ? label +
-      (hi
+  const unavailable =
+    label +
+    {
+      retry: hi
+        ? "Retry ka status confirm nahi hua. Automations mein watch dekho."
+        : "I can’t verify the retry status. Review the watch in Automations.",
+      last: hi
         ? "Pichhle successful release check ka time confirm nahi hua."
-        : "I can’t verify the time of the last successful release check.")
-    : label +
-      (hi
+        : "I can’t verify the time of the last successful release check.",
+      next: hi
         ? "Agla check confirm nahi hua. Automations mein watch dekho."
-        : "I couldn’t confirm the next check. Review the watch in Automations.");
+        : "I couldn’t confirm the next check. Review the watch in Automations.",
+    }[mode];
 
   // One snapshot of the owner's schedule and its matching attempt. Never
   // read release text, task results, or user-entered goals for this reply.
@@ -274,9 +282,12 @@ async function singleStatus(
       (scope->>'kind'='release' AND scope->>'source'='GitHub releases'
         AND scope->>'repository'=${repository} AND scope->>'watchKey'=${key}
         AND scope->'everyHours'='24'::jsonb) AS valid,
-      EXISTS (SELECT 1 FROM assistant_runs r WHERE r."taskId"=t.id
-        AND r.attempt=t.attempts AND r.state='waiting_for_event'
-        AND r."endedAt" IS NOT NULL) AS settled
+      (SELECT r."endedAt" FROM assistant_runs r WHERE r."taskId"=t.id
+        AND r.attempt=t.attempts AND r.attempt >= 1 AND r.state='waiting_for_event') AS "endedAt",
+      CASE WHEN ${mode === "retry"} THEN
+        scope->'lastReleaseCheck'=jsonb_build_object(
+          'taskId', t.id, 'repository', scope->>'repository', 'attempt', t.attempts)
+      END AS "latestSuccess"
     FROM assistant_tasks t
     WHERE user_id=${userId} AND workspace IS NULL AND kind='release'
       AND (scope->>'repository'=${repository} OR scope->>'watchKey'=${key})
@@ -339,11 +350,28 @@ async function singleStatus(
     wakeAt >= watch.expiresAt ||
     attempts < 0 ||
     attempts >= watch.budget ||
-    (attempts > 0 && !watch.settled) ||
+    (attempts > 0 && !watch.endedAt) ||
     (retry ? failures > attempts : failures !== null && failures !== 0)
   )
     return unavailable;
 
+  if (mode === "retry") {
+    // A cleared failure counter alone cannot prove that a retry succeeded.
+    // Require the latest finished run, not an older success on the same watch.
+    const { endedAt, latestSuccess } = watch;
+    if (!endedAt || +endedAt > now || endedAt >= wakeAt) return unavailable;
+    if (!retry) {
+      if (failures !== 0 || !latestSuccess) return unavailable;
+      const at = localTime(endedAt, timeZone);
+      return (
+        label +
+        (hi
+          ? "Koi retry pending nahi hai. " + at + " par check successful hua."
+          : "No retry pending. The latest check succeeded at " + at + ".")
+      );
+    }
+    if (latestSuccess) return unavailable;
+  }
   return scheduledCheck(repository, wakeAt, timeZone, hi, retry);
 }
 
