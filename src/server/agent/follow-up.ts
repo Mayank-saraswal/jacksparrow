@@ -5,6 +5,7 @@ import type { Prisma } from "../../../generated/prisma";
 export const reminderTag = "reminder:v1:";
 export const cityChoiceTag = "city-choice:v1:";
 export const rangeTag = "calendar-range:v1:";
+export const deploymentTag = "vercel-deployment:v1:";
 export const retryTags = {
   job: "job-retries:v1:",
   jobChoice: "job-retry-choice:v1:",

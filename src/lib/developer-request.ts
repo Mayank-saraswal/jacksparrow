@@ -132,6 +132,26 @@ export function isVercelCommitSha(value: string): boolean {
   return /^[0-9a-f]{40}$/.test(value) && value !== "0".repeat(40);
 }
 
+// A short reply needs a verified prior turn. It never selects a deployment.
+export function deploymentRecheck(text: string) {
+  if (/[\r\n\u2028\u2029]/.test(text)) return;
+  const input = text
+    .trim()
+    .replace(/[ \t]+/g, " ")
+    .replace(/^please /i, "")
+    .replace(/[.!?]$/, "");
+  const en =
+    /^check ((?:(?:that|this|the|the same|my) )?vercel deployment )?again$/i.exec(
+      input,
+    );
+  if (en) return { hinglish: false, explicit: !!en[1] };
+  const hi =
+    /^((?:(?:wahi|yeh?|woh?|us|is|mer[ai]) )?vercel deployment (?:ko )?)?(?:dobara|phir se) check (?:karo|kro)$/i.exec(
+      input,
+    );
+  if (hi) return { hinglish: true, explicit: !!hi[1] };
+}
+
 // Match the full request before parsing list filters. Deployment IDs are
 // case-sensitive and must come directly from the user, never from a URL.
 function exactDeployment(input: string): DeveloperRequest | undefined {

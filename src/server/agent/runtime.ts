@@ -30,9 +30,13 @@ import {
   linkedJobRetryStatus,
   pendingJobRetries,
 } from "./job-retries";
-import { developerPrefix, developerTurn } from "@/lib/developer-request";
+import {
+  deploymentRecheck,
+  developerPrefix,
+  developerTurn,
+} from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
-import { readPersonalList } from "./personal-reader";
+import { readPersonalList, recheckDeployment } from "./personal-reader";
 import {
   parseReleaseRequest,
   releaseStatusRequest,
@@ -552,6 +556,11 @@ export async function turn(args: {
     choiceRequest?.contextOnly && !(existing && personal)
       ? undefined
       : choiceRequest;
+  const refresh = deploymentRecheck(text);
+  const recheck =
+    refresh?.explicit || (existing && personal && !attachment)
+      ? refresh
+      : undefined;
   const developer = developerTurn(text);
   // A branch or project can contain another app's name. Keep the developer
   // clarification too, e.g. for a short commit SHA on feat/onedrive.
@@ -574,6 +583,7 @@ export async function turn(args: {
     retryChoice ??
     hours ??
     cityPick ??
+    recheck ??
     microsoft ??
     developer ??
     jobRetries ??
@@ -601,11 +611,15 @@ export async function turn(args: {
     const result = await chosenJobRetry(identity, retryChoice, incoming.id);
     if (result) return reply(result, watchBriefPrefix);
   }
+  if (recheck) {
+    const result = await recheckDeployment(identity, incoming.id, recheck);
+    if (result) return reply(result, developerPrefix);
+  }
   const list = microsoft ?? developer;
   if (list)
     return reply(
       "plugin" in list
-        ? await readPersonalList(identity, list)
+        ? await readPersonalList(identity, list, incoming)
         : list.clarification,
       microsoft ? microsoftPrefix : developerPrefix,
     );

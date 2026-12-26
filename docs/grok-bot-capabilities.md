@@ -152,7 +152,19 @@ In personal web or Expo chat, replace the example ID with the exact deployment I
 
 **Local verification.** Three unit cases and a [web and Expo conversation](../tests/assistant.integration.ts) first reproduced missing stage information. A follow-up regression covered BUILDING and CANCELED answers. The final focused run passed 358 unit and 24 integration cases using synthetic accounts, mocked providers and fresh local PostgreSQL. Four questions made four detail GETs. Two builds of one commit showed different stages. Rechecking the older build without evidence cleared the earlier promotion claim. The next model prompt excluded deployment details. No task, draft or provider write was created.
 
-**Remaining gaps.** Current production traffic needs separate evidence. Next evaluate a short “check again” follow-up tied to one recent deployment in the same personal chat, including expiry, account changes and revoked access.
+**Remaining gap.** Current production traffic needs separate evidence, even after a [fresh status check](#rechecking-a-vercel-deployment).
+
+### Rechecking a Vercel deployment
+
+Ask “Show my Vercel deployment dpl_Ready for project orchid-web” with your ID and project in personal web or Expo chat. After a successful answer, reply “Check again” or “Dobara check karo” as your next message within 15 minutes. You can switch devices in the same conversation. After that, ask with the ID again. Lists and latest-build questions cannot select an ID for you.
+
+**Research on 26 December 2026.** Firecrawl retrieved the [Grok Bot connected account guide](https://docs.grok.com/grok-bot/computer-and-apps), [Dots app permissions](https://openai.com/index/introducing-dots/), [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) and [Vercel deployment lookup](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url). Vercel can return a reduced view to a non-owner. Hedwigs requires a fresh owner-verified result through self-hosted Corsair.
+
+**Design.** The [personal reader](../src/server/agent/personal-reader.ts) stores a timestamp and a digest in the existing private reply cursor. It checks the preceding request ID, question, answer and account binding, then claims the cursor once. It reparses the original user question to preserve case, project and promotion intent. The current turn supplies the language and time zone. The [permission gate](../src/server/agent/policy.ts) checks the account before and after the read. An unsuccessful refresh cannot reuse the earlier answer.
+
+**Local verification.** Eight [integration cases](../tests/assistant.integration.ts) initially reproduced missing rechecks. Further tests caught a cursor left in place after use and a GitHub repository named Vercel being mistaken for a deployment. The final focused run passed 294 unit and 32 integration cases using synthetic accounts, a fresh local PostgreSQL database and mocked providers. Two lookups and two cross-device refreshes made four detail GETs. STAGED advanced to PROMOTED and a separate ROLLING result lost its stage when the new response lacked evidence. Duplicate processing of one turn made just one refresh GET. Tests covered both clocks, edited questions and replies, changed accounts, disconnects, revocation during a read, HTTP 403, attachments, private scope and model history. No tasks, drafts or provider writes were created.
+
+**Limits and next test.** No live OAuth or physical phone was exercised. Rechecks do not poll in the background. Next evaluate the same one-turn flow for an explicitly named latest deployment, preserving its project and branch while distinguishing a newer build from a change to the previous build.
 
 ## Microsoft read-only connectors
 

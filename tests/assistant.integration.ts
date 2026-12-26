@@ -2,6 +2,7 @@ import { it, expect, vi, beforeAll, afterAll, onTestFinished } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { changeConfirmedReminder } from "@/server/agent/change-reminder";
+import { recheckDeployment } from "@/server/agent/personal-reader";
 import { POST } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
@@ -1855,6 +1856,7 @@ async function vercelFetchFixture() {
     expect(prompt).not.toMatch(
       /Vercel|orchid|feat\/Fix-42|Ignored Build Step|dpl_|private log line/i,
     );
+    expect(prompt).not.toMatch(/check again|dobara check karo/i);
     expect(prompt.toLowerCase()).not.toContain(sharedSha);
   }
   return { owner, teamId, noFallback, provider, verifyReads };
@@ -2392,11 +2394,11 @@ it("Developer · Vercel checks one deployment ID on web and Expo even when anoth
   );
 });
 
-it("Developer · Vercel distinguishes staged and promoted builds of one commit by ID on web and Expo", async () => {
-  const { owner, teamId, provider, verifyReads } = await vercelFetchFixture();
+async function vercelPromotionFixture() {
+  const fixture = await vercelFetchFixture();
   const ready = {
     id: "dpl_Ready",
-    ownerId: teamId,
+    ownerId: fixture.teamId,
     projectId: "prj_Orchid",
     name: "orchid-web",
     gitSource: { type: "github", ref: "main", sha: sharedSha },
@@ -2406,6 +2408,25 @@ it("Developer · Vercel distinguishes staged and promoted builds of one commit b
     url: "private.example",
   };
   const old = { ...ready, id: "dpl_Old", createdAt: ready.createdAt - 120_000 };
+  async function verifyDetails(id: string, reads: { deploymentId: string }[]) {
+    expect(fake.readers.vercel.mock.calls).toEqual(reads.map((args) => [args]));
+    await fixture.verifyReads(
+      id,
+      reads.map(
+        ({ deploymentId }) =>
+          `https://api.vercel.com/v13/deployments/${deploymentId}?teamId=${fixture.teamId}`,
+      ),
+    );
+  }
+  return { ...fixture, ready, old, verifyDetails };
+}
+
+const promotionQuestion =
+  "Was my Vercel deployment dpl_Ready for project orchid-web promoted to production?";
+
+it("Developer · Vercel distinguishes staged and promoted builds of one commit by ID on web and Expo", async () => {
+  const { owner, provider, verifyDetails, ready, old } =
+    await vercelPromotionFixture();
   provider
     .mockResolvedValueOnce(Response.json({ ...ready, readySubstate: "STAGED" }))
     .mockResolvedValueOnce(Response.json({ ...old, readySubstate: "PROMOTED" }))
@@ -2414,9 +2435,7 @@ it("Developer · Vercel distinguishes staged and promoted builds of one commit b
       Response.json({ ...ready, id: "dpl_New", readyState: "BUILDING" }),
     );
 
-  const response = await chat(
-    "Was my Vercel deployment dpl_Ready for project orchid-web promoted to production?",
-  );
+  const response = await chat(promotionQuestion);
   const conversationId = response.headers.get("x-conversation-id")!;
   const web = await response.text();
   expect(web).toContain("`dpl_Ready`");
@@ -2459,14 +2478,211 @@ it("Developer · Vercel distinguishes staged and promoted builds of one commit b
     { deploymentId: old.id },
     { deploymentId: "dpl_New", checkPromotion: true },
   ];
-  expect(fake.readers.vercel.mock.calls).toEqual(reads.map((args) => [args]));
-  await verifyReads(
-    conversationId,
-    reads.map(
-      ({ deploymentId }) =>
-        `https://api.vercel.com/v13/deployments/${deploymentId}?teamId=${teamId}`,
-    ),
+  await verifyDetails(conversationId, reads);
+});
+
+it("Developer · Vercel rechecks one exact deployment across web and Expo with fresh evidence only", async () => {
+  const { owner, provider, verifyDetails, ready, old } =
+    await vercelPromotionFixture();
+  provider
+    .mockResolvedValueOnce(Response.json({ ...ready, readySubstate: "STAGED" }))
+    .mockResolvedValueOnce(
+      Response.json({ ...ready, readySubstate: "PROMOTED" }),
+    )
+    .mockResolvedValueOnce(Response.json({ ...old, readySubstate: "ROLLING" }))
+    .mockResolvedValueOnce(Response.json(old));
+  const response = await chat(promotionQuestion);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  expect(await response.text()).toMatch(/STAGED[\s\S]*Check again/);
+  const cursor = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId, role: "assistant" },
+    select: { summaryAfterId: true },
+  });
+  expect(cursor.summaryAfterId).toMatch(
+    /^vercel-deployment:v1:\d+:[a-f0-9]{64}$/,
   );
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  const update = (text: string) => {
+    mobile = text;
+  };
+  await phone.chat({ text: "Dobara check karo", conversationId }, update);
+  expect(mobile).toContain("`dpl_Ready`");
+  expect(mobile).toContain("PROMOTED");
+  expect(mobile).toContain("Abhi ka traffic verify nahi hua");
+  expect(mobile).not.toMatch(/STAGED|Dobara check karo/);
+  expect(
+    await db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    }),
+  ).toBe(0);
+  expect(await (await chat("Check again", conversationId)).text()).toContain(
+    "deployment ID",
+  );
+
+  const text = "Mera Vercel deployment dpl_Old ka status batao";
+  await phone.chat({ text, conversationId }, update);
+  expect(mobile).toContain("ROLLING");
+  const web = await (await chat("Check again", conversationId)).text();
+  expect(web).toContain("`dpl_Old`");
+  expect(web).toContain("Production promotion unverified");
+  expect(web).not.toMatch(/ROLLING|PROMOTED|dpl_Ready/);
+  const promotion = {
+    deploymentId: ready.id,
+    project: ready.name,
+    checkPromotion: true,
+  };
+  const status = { deploymentId: old.id };
+  await verifyDetails(conversationId, [promotion, promotion, status, status]);
+});
+
+it("Developer · Vercel claims the preceding reply once for duplicate processing of one turn", async () => {
+  const { owner, provider, ready, verifyDetails } =
+    await vercelPromotionFixture();
+  provider.mockImplementation(async () => Response.json(ready));
+  const response = await chat("Show my Vercel deployment dpl_Ready");
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const incoming = await db.chatMessage.create({
+    data: {
+      conversationId,
+      role: "user",
+      content: "Check that Vercel deployment again",
+    },
+  });
+  const refresh = () =>
+    recheckDeployment(
+      { userId: owner, conversationId, timeZone },
+      incoming.id,
+      { explicit: true, hinglish: false },
+    );
+  const results = await Promise.all([refresh(), refresh()]);
+  expect(results).toContainEqual(expect.stringContaining("READY"));
+  expect(results).toContainEqual(expect.stringContaining("deployment ID"));
+  const request = { deploymentId: ready.id };
+  await verifyDetails(conversationId, [request, request]);
+});
+
+it.each([
+  "expired",
+  "old reply",
+  "edited question",
+  "edited answer",
+  "changed account",
+  "disconnected",
+  "revoked during read",
+  "provider denied",
+])("Developer · Vercel rejects a recheck and its retry (%s)", async (mode) => {
+  const { owner, teamId, provider, verifyReads, ready } =
+    await vercelPromotionFixture();
+  const staged = { ...ready, readySubstate: "STAGED" };
+  provider.mockImplementation(async () => Response.json(staged));
+  const response = await chat(promotionQuestion);
+  const id = response.headers.get("x-conversation-id")!;
+  expect(await response.text()).toContain("STAGED");
+  if (mode === "expired") vi.setSystemTime(Date.now() + 15 * 60_000);
+  if (mode === "edited question" || mode === "edited answer") {
+    const role = mode === "edited question" ? "user" : "assistant";
+    await db.chatMessage.updateMany({
+      where: { conversationId: id, role },
+      data: {
+        content:
+          role === "user"
+            ? "Show my Vercel deployment dpl_Old"
+            : "Developer · Vercel · modified",
+      },
+    });
+  }
+  if (mode === "old reply")
+    await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+  if (mode === "changed account")
+    await db.corsairAccount.updateMany({
+      where: { tenantId: owner, integration: { name: "vercel" } },
+      data: { updatedAt: past() },
+    });
+  if (mode === "disconnected") fake.readersConnected = false;
+  if (mode === "revoked during read")
+    provider.mockImplementationOnce(async () => {
+      fake.readersConnected = false;
+      return Response.json(staged);
+    });
+  if (mode === "provider denied")
+    provider.mockResolvedValueOnce(
+      new Response("private failure", { status: 403 }),
+    );
+
+  const reply = await (await chat("Check again", id)).text();
+  expect(reply).toMatch(/deployment ID|Connectors/);
+  expect(reply).not.toMatch(/dpl_Ready|orchid|STAGED|private/i);
+  fake.readersConnected = true;
+  expect(await (await chat("Dobara check karo", id)).text()).toContain(
+    "deployment ki ID",
+  );
+  const url = `https://api.vercel.com/v13/deployments/${ready.id}?teamId=${teamId}`;
+  const attempted =
+    mode === "revoked during read" || mode === "provider denied";
+  await verifyReads(id, attempted ? [url, url] : [url]);
+});
+
+it("Developer · Vercel rechecks require the preceding personal reply in this chat", async () => {
+  const { owner, teamId, provider, verifyReads, ready } =
+    await vercelPromotionFixture();
+  provider.mockImplementation(async () => Response.json(ready));
+  const response = await chat(promotionQuestion);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  expect(await response.text()).toContain("READY");
+  const explicit = "Check that Vercel deployment again";
+  expect(await (await chat(explicit)).text()).toContain("deployment ID");
+  fake.user = other;
+  expect((await chat("Check again", conversationId)).status).toBe(404);
+  fake.user = owner;
+  fake.org = randomUUID();
+  expect(await (await chat(explicit, conversationId)).text()).toContain(
+    "personal chat",
+  );
+  fake.org = null;
+  await chat(promotionQuestion, conversationId);
+  const phone = await personalClient(owner);
+  let attached = "";
+  await phone.chat(
+    { text: explicit, conversationId, attachment: "Check another account" },
+    (reply) => {
+      attached = reply;
+    },
+  );
+  expect(attached).toContain("personal chat");
+  await chat(promotionQuestion, conversationId);
+  provider.mockResolvedValueOnce(Response.json({ deployments: [] }));
+  expect(
+    await (await chat(failedDeployments, conversationId)).text(),
+  ).toContain("ERROR");
+  expect(await (await chat("Check again", conversationId)).text()).toContain(
+    "deployment ID",
+  );
+  const detail = `https://api.vercel.com/v13/deployments/${ready.id}?teamId=${teamId}`;
+  await verifyReads(conversationId, [
+    detail,
+    detail,
+    detail,
+    `https://api.vercel.com/v7/deployments?limit=6&teamId=${teamId}&state=ERROR`,
+  ]);
+  expect(await (await chat("Check again")).text()).toBe("hello");
+});
+
+it("Developer · a GitHub repository named Vercel does not redirect ordinary follow-ups", async () => {
+  const { list } = await readerFixture("github");
+  list.mockResolvedValue([
+    {
+      full_name: "orbit/Vercel",
+      private: true,
+      updated_at: "2027-03-12T12:00:00Z",
+    },
+  ]);
+  const response = await chat("Show my GitHub repositories");
+  const id = response.headers.get("x-conversation-id")!;
+  expect(await response.text()).toContain("orbit/Vercel");
+  expect(await (await chat("Check again", id)).text()).toBe("hello");
+  expect(fake.readers.vercel).not.toHaveBeenCalled();
 });
 
 it("Developer · Vercel withholds the whole page when even the sixth deployment has the wrong state", async () => {

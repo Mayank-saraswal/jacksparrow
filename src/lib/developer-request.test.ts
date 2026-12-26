@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  deploymentRecheck,
   developerRequest,
   developerTurn,
   isVercelBranchName,
@@ -305,6 +306,38 @@ it.each([
     checkPromotion: true,
     ...(scoped && { project: "orchid-web" }),
   });
+});
+
+it.each([
+  ["Check again", false, false],
+  [" PLEASE  check\tagain! ", false, false],
+  ["Dobara check karo", true, false],
+  ["Dobara check kro.", true, false],
+  ["Please phir se check karo?", true, false],
+  ["Check that Vercel deployment again", false, true],
+  ["Please check the same Vercel deployment again.", false, true],
+  ["Wahi Vercel deployment dobara check karo", true, true],
+  ["Us Vercel deployment ko phir se check kro!", true, true],
+] as const)("recognizes a follow-up only in %s", (text, hinglish, explicit) => {
+  expect(deploymentRecheck(text)).toStrictEqual({ hinglish, explicit });
+  expect(developerRequest(text)).toBeUndefined();
+});
+
+it.each([
+  "Check\nagain",
+  "Check again\r\n",
+  "Don't check again",
+  "Dobara check mat karo",
+  "Check again and redeploy",
+  "Wahi Vercel deployment dobara check karo aur promote karo",
+  "Check my latest Vercel deployment again",
+  "Check that Vercel deployment dpl_New again",
+  "Check my Vercel deployments again",
+  "Check my sent email again",
+  "Booking dobara check karo",
+  "Check my Railway deployment again",
+])("does not reuse a deployment for %s", (text) => {
+  expect(deploymentRecheck(text)).toBeUndefined();
 });
 
 it("requires a bare deployment ID without reinterpreting a branch", () => {

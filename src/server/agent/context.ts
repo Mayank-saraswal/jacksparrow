@@ -5,7 +5,11 @@ import { retryTimeRequest } from "@/lib/retry-time-request";
 import { releaseStatusRequest } from "@/lib/release-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
 import { linkedJobRetry, linkedJobRetryChoice } from "@/lib/linked-job-retry";
-import { developerPrefix, developerTurn } from "@/lib/developer-request";
+import {
+  deploymentRecheck,
+  developerPrefix,
+  developerTurn,
+} from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
@@ -37,6 +41,8 @@ function modelHistory(messages: { role: string; content: string }[]) {
           ((!answer || answer.content.startsWith(watchBriefPrefix)) &&
             linkedJobRetryChoice(content)) ||
           microsoftTurn(content) ||
+          ((!answer || answer.content.startsWith(developerPrefix)) &&
+            deploymentRecheck(content)) ||
           developerTurn(content) ||
           savedJobRequest(content) ||
           savedJobMode(content))
