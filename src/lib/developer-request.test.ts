@@ -190,6 +190,38 @@ it.each([
 });
 
 it.each([
+  ["Show CI checks for GitHub PR Orbit/Tools#42", false],
+  [
+    `Please show me the CI checks for my GitHub pull request ${pullLink}.`,
+    false,
+  ],
+  ["GitHub PR Orbit/Tools#42 ke CI checks dikhao", true],
+  ["Mere GitHub pull request #42 in Orbit/Tools ke CI checks batao", true],
+] as const)(
+  "requests CI only for the named GitHub PR in %s",
+  (text, hinglish) => {
+    expect(developerTurn(text)).toStrictEqual({
+      plugin: "github",
+      hinglish,
+      checks: true,
+      pull: { repository: "Orbit/Tools", number: 42 },
+    });
+  },
+);
+
+it.each([
+  ["Show CI checks for GitHub PR #42", false],
+  ["GitHub PR #42 ke CI checks batao", true],
+] as const)("requires a verified repository for CI in %s", (text, hinglish) => {
+  expect(developerRequest(text)).toBeUndefined();
+  expect(developerTurn(text)).toStrictEqual({
+    pullNumber: 42,
+    hinglish,
+    checks: true,
+  });
+});
+
+it.each([
   ["Show GitHub PR #42", false],
   ["Show my GitHub PR #42", false],
   ["Please CHECK the status of GitHub pull request\t#42.", false],
@@ -278,6 +310,12 @@ it.each([
   "Can I merge GitHub PR Orbit/Tools#42?",
   "Resolve merge conflicts in GitHub PR Orbit/Tools#42",
   "GitHub PR #42 mein merge conflicts fix karo",
+  "Don't show CI checks for GitHub PR Orbit/Tools#42",
+  "Show CI checks for GitHub PR #42 and #43",
+  "Show CI checks for GitHub PR Orbit/Tools#42 and rerun them",
+  "Rerun CI checks for GitHub PR Orbit/Tools#42",
+  "GitHub PR #42 ke CI checks mat dikhao",
+  `Show CI checks for GitHub PR ${pullLink}/checks`,
   `Check for merge conflicts in GitHub PR ${pullLink}/files`,
   "Show filenames for GitHub PR Orbit/Tools#42",
   "Show changes for GitHub PR #42 including patches",

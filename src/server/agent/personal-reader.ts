@@ -118,10 +118,11 @@ function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
 }
 
 // A number-only lookup inherits the repository's Metadata grant and visibility
-// checks. On refresh, comparePull also checks the returned PR identity.
+// checks. Bind the original PR before fetching any check runs on refresh.
 function pullChecks({ pull, pullAccess }: Comparison) {
   if (pull?.repositoryIdentity)
     return {
+      expectedPull: pull.binding.identity,
       fromRepository: {
         scope: pull.binding.scope,
         identity: pull.repositoryIdentity,
@@ -259,6 +260,7 @@ function followUpRequest(
       plugin: "github",
       hinglish: followUp.hinglish,
       pull: { repository, number: prior.pullNumber },
+      ...(prior.checks && { checks: prior.checks }),
     };
   }
   if ("pullNumber" in followUp) {
@@ -271,6 +273,7 @@ function followUpRequest(
       plugin: "github",
       hinglish: followUp.hinglish,
       pull: { repository, number: followUp.pullNumber },
+      ...(followUp.checks && { checks: followUp.checks }),
     };
   }
   // A second page supports choices on that page, never another page fetch.
@@ -602,6 +605,8 @@ export async function readPersonalList(
           : "Baad mein";
         if (singleRepo)
           return `GitHub ki rate limit ki wajah se repo verify nahi hua. ${when} owner aur repo ke naam ke saath phir se poochho.`;
+        if (pull && request.checks)
+          return `GitHub ki rate limit ki wajah se CI checks verify nahi hue. ${when} PR link ke saath CI checks phir se maango.`;
         return pull
           ? `GitHub ki rate limit ki wajah se PR ka status verify nahi hua. ${when} PR link ke saath status phir se poochho.`
           : `GitHub ki rate limit ki wajah se repos nahi dikh paaye. ${when} repos ki list phir se maango.`;
@@ -611,6 +616,8 @@ export async function readPersonalList(
         : "later";
       if (singleRepo)
         return `GitHub’s rate limit prevented me from checking that repository. Ask again ${when} with the owner and repository name.`;
+      if (pull && request.checks)
+        return `GitHub’s rate limit prevented me from verifying CI checks. Ask for CI checks again ${when} with the PR link.`;
       return pull
         ? `GitHub’s rate limit prevented me from checking the PR. Ask for the status again ${when} with the PR link.`
         : `GitHub’s rate limit prevented me from listing your repositories. Ask for the list again ${when}.`;

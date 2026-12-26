@@ -102,6 +102,48 @@ it.each([false, true])(
   },
 );
 
+it("distinguishes missing, empty and incomplete PR checks from passing runs", () => {
+  const pull = { repository: "Orbit/Tools", number: 42 };
+  const request = {
+    plugin: "github",
+    pull,
+    hinglish: false,
+    checks: true,
+  } as const;
+  const row = {
+    ...pull,
+    state: "open",
+    updatedAt: "2025-03-12T12:00:00Z",
+    binding: { scope: "a".repeat(64), identity: "b".repeat(64) },
+    headDigest: "c".repeat(64),
+  };
+  const show = (checks: string, hinglish = false) =>
+    developerDisplay({ ...request, hinglish }, { ...row, checks });
+  expect(show("none")).toContain("No check runs");
+  expect(show("incomplete")).toContain("incomplete");
+  expect(show("incomplete", true)).toContain("poore");
+  expect(show("unavailable")).toContain("couldn’t verify");
+  expect(show("permission")).toContain("Checks read permission");
+  const checks = { passed: 1, failed: 0, pending: 0, other: 0 };
+  expect(() =>
+    developerDisplay(request, { ...row, checks: { ...checks, passed: 11 } }),
+  ).toThrow();
+  expect(() =>
+    developerDisplay(request, {
+      ...pull,
+      state: row.state,
+      updatedAt: row.updatedAt,
+      checks,
+    }),
+  ).toThrow();
+  expect(() =>
+    developerDisplay(
+      { plugin: "github", pull, hinglish: false },
+      { ...row, checks },
+    ),
+  ).toThrow();
+});
+
 it("distinguishes zero PR changes from unavailable counts in both languages", () => {
   const pull = { repository: "Orbit/Tools", number: 42 };
   const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };

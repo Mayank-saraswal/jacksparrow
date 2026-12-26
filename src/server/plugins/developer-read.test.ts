@@ -1552,6 +1552,111 @@ it.each([
   expect(request).toHaveBeenCalledTimes(3);
 });
 
+function githubChecksFixture() {
+  const fixture = githubPullFixture();
+  const { authorize, detail, grant, list, pull, repo, reply } = fixture;
+  const sha = "a".repeat(40);
+  const head = { sha, repo };
+  const run = {
+    id: 1,
+    head_sha: sha,
+    status: "completed",
+    conclusion: "success",
+  };
+  function prepare(fields = {}, checks: string | null = "read") {
+    authorize({
+      permissions: { ...grant.permissions, ...(checks && { checks }) },
+    });
+    reply({ ...detail, id: 29, head, ...fields });
+  }
+  const check = () => list({ pull, checks: true });
+  return { ...fixture, head, run, prepare, check };
+}
+
+it("reads GitHub PR checks only on request and returns counts for the verified head", async () => {
+  const { prepare, check, read, reply, request, head, run } =
+    githubChecksFixture();
+  prepare();
+  const ordinary = pullSummary.parse(await read());
+  expect(ordinary).not.toHaveProperty("checks");
+  expect(request).toHaveBeenCalledTimes(3);
+  prepare();
+  reply({
+    total_count: 5,
+    check_runs: [
+      { ...run, name: "Private job", output: { title: "Private logs" } },
+      { ...run, id: 2, conclusion: "failure" },
+      { ...run, id: 3, conclusion: "timed_out" },
+      { ...run, id: 4, conclusion: "skipped" },
+      { ...run, id: 5, status: "in_progress", conclusion: null },
+    ],
+  });
+  expect(await check()).toStrictEqual({
+    ...ordinary,
+    checks: { passed: 1, failed: 2, pending: 1, other: 1 },
+  });
+  expect(request).toHaveBeenCalledTimes(7);
+  const last = new Request(...request.mock.calls[6]!);
+  expect(last.url).toBe(
+    `https://api.github.com/repos/Orbit/Tools/commits/${head.sha}/check-runs?filter=latest&per_page=10`,
+  );
+  expect(last.method).toBe("GET");
+  expect(last.redirect).toBe("error");
+  expect(last.headers.get("X-GitHub-Api-Version")).toBe("2026-03-10");
+});
+
+it("stops before GitHub PR checks without a distinct read grant or same-repository head", async () => {
+  const { prepare, check, request, head } = githubChecksFixture();
+  for (const checks of [null, "write"]) {
+    prepare({}, checks);
+    expect(await check()).toMatchObject({ checks: "permission" });
+  }
+  for (const fields of [
+    { id: undefined },
+    { head: { sha: head.sha } },
+    { head: { ...head, sha: "main" } },
+    { head: { ...head, repo: { ...head.repo, id: 18 } } },
+  ]) {
+    prepare(fields);
+    expect(await check()).toMatchObject({ checks: "unavailable" });
+  }
+  expect(request).toHaveBeenCalledTimes(18);
+});
+
+it("withholds partial, duplicate, mismatched and inconsistent GitHub PR checks", async () => {
+  const { prepare, check, reply, request, run } = githubChecksFixture();
+  prepare();
+  reply({ total_count: 0, check_runs: [] });
+  expect(await check()).toMatchObject({ checks: "none" });
+  prepare();
+  reply({ total_count: 2, check_runs: [run] });
+  expect(await check()).toMatchObject({ checks: "incomplete" });
+  prepare();
+  reply({
+    total_count: 11,
+    check_runs: Array.from({ length: 11 }, (_, i) => ({ ...run, id: i + 1 })),
+  });
+  expect(await check()).toMatchObject({ checks: "incomplete" });
+  prepare();
+  reply(
+    { total_count: 1, check_runs: [run] },
+    { Link: '<https://other.invalid/>; rel="next"' },
+  );
+  expect(await check()).toMatchObject({ checks: "incomplete" });
+  for (const rows of [
+    [run, run],
+    [{ ...run, head_sha: "b".repeat(40) }],
+    [{ ...run, status: "queued" }],
+    [{ ...run, conclusion: null }],
+    [{ ...run, conclusion: "unknown" }],
+  ]) {
+    prepare();
+    reply({ total_count: rows.length, check_runs: rows });
+    expect(await check()).toMatchObject({ checks: "unavailable" });
+  }
+  expect(request).toHaveBeenCalledTimes(36);
+});
+
 it("stops at a GitHub PR quota response and measures the longer wait from GitHub's clock", async () => {
   const { read, request, reply, user } = githubPullFixture();
   reply(user);

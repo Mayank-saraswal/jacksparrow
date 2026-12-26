@@ -21,13 +21,20 @@ const visibility = z.enum(["public", "private"]);
 const repositorySelector = z.strictObject({
   repository: z.string().refine(isGitHubRepositoryLookup),
 });
+const pullLookup = z.strictObject({
+  pull: selector,
+  checks: z.literal(true).exactOptional(),
+});
 const lookup = z.union([
   repositorySelector.extend({
     expected: digest.exactOptional(),
     forPull: z.literal(true).exactOptional(),
   }),
-  z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
-  z.strictObject({ pull: selector, fromRepository: pullBinding }),
+  pullLookup.extend({ expected: pullBinding.exactOptional() }),
+  pullLookup.extend({
+    fromRepository: pullBinding,
+    expectedPull: digest.exactOptional(),
+  }),
 ]);
 export const githubInput = z.union([
   z.strictObject({
@@ -164,6 +171,21 @@ export const repositorySummary = repositorySelector.extend({
   pullAccess: pullBinding.exactOptional(),
 });
 const changeCount = z.int().nonnegative();
+const checkLimit = 10;
+const checkSummary = z.union([
+  z.enum(["permission", "unavailable", "incomplete", "none"]),
+  z
+    .strictObject({
+      passed: changeCount,
+      failed: changeCount,
+      pending: changeCount,
+      other: changeCount,
+    })
+    .refine(({ passed, failed, pending, other }) => {
+      const total = passed + failed + pending + other;
+      return total > 0 && total <= checkLimit;
+    }),
+]);
 // GitHub reports null while computing merge conflicts.
 const mergeable = z.boolean().nullable();
 export const pullSummary = selector.extend({
@@ -172,6 +194,7 @@ export const pullSummary = selector.extend({
   updatedAt,
   binding: pullBinding.exactOptional(),
   headDigest: digest.exactOptional(),
+  checks: checkSummary.exactOptional(),
   changedFiles: changeCount.exactOptional(),
   additions: changeCount.exactOptional(),
   deletions: changeCount.exactOptional(),
@@ -214,6 +237,7 @@ const installation = z.object({
   suspended_at: timestamp.nullable(),
   permissions: z.object({
     pull_requests: z.string().optional(),
+    checks: z.string().optional().catch(undefined),
     metadata: z.string().optional(),
   }),
   repository_selection: z.enum(["all", "selected"]),
@@ -238,7 +262,13 @@ const detail = page.extend({
   id: id.exactOptional(),
   number: id,
   base: z.object({ repo: repository }),
-  head: z.object({ sha: headSha }).optional().catch(undefined),
+  head: z
+    .object({
+      sha: headSha,
+      repo: repository.optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
   state: z.enum(["open", "closed"]),
   draft: z.boolean(),
   merged: z.boolean(),
@@ -272,6 +302,68 @@ function pullInRepository(data: unknown, identity: string) {
 }
 
 type Get = (path: string) => Promise<{ data: unknown; link: string | null }>;
+
+const checkPage = collection.extend({
+  message: z.never().optional(),
+  check_runs: z.array(z.unknown()),
+});
+const checkIdentity = z.object({ id, head_sha: headSha });
+const checkRun = z.union([
+  checkIdentity.extend({
+    status: z.enum([
+      "queued",
+      "in_progress",
+      "waiting",
+      "requested",
+      "pending",
+    ]),
+    conclusion: z.null(),
+  }),
+  checkIdentity.extend({
+    status: z.literal("completed"),
+    conclusion: z.enum([
+      "success",
+      "failure",
+      "timed_out",
+      "cancelled",
+      "skipped",
+      "neutral",
+      "action_required",
+      "stale",
+    ]),
+  }),
+]);
+
+async function readChecks(
+  get: Get,
+  slug: string,
+  sha: string,
+): Promise<z.infer<typeof checkSummary>> {
+  const { data, link } = await get(
+    `/repos/${slug}/commits/${sha}/check-runs?filter=latest&per_page=${checkLimit}`,
+  );
+  const result = checkPage.safeParse(data);
+  if (!result.success) return "unavailable";
+  const { total_count: total, check_runs: runs } = result.data;
+  if (link !== null || total > checkLimit || total !== runs.length)
+    return "incomplete";
+  if (!total) return "none";
+
+  // Summarize only a complete page for this head. Never forward names or logs.
+  const counts = { passed: 0, failed: 0, pending: 0, other: 0 };
+  const seen = new Set<number>();
+  for (const row of runs) {
+    const run = checkRun.safeParse(row).data;
+    if (run?.head_sha !== sha || seen.has(run.id)) return "unavailable";
+    seen.add(run.id);
+    if (run.conclusion === null) counts.pending++;
+    else if (run.conclusion === "success") counts.passed++;
+    else if (run.conclusion === "failure" || run.conclusion === "timed_out")
+      counts.failed++;
+    else counts.other++;
+  }
+  return counts;
+}
 
 // Accept only the immediate next page of the same GitHub collection.
 function nextPage(
@@ -555,7 +647,9 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   const binding = row.id
     ? { scope, identity: fingerprint([repo.id, row.id, row.number]) }
     : undefined;
-  if ("expected" in input && input.expected?.identity !== binding?.identity)
+  const expectedPull =
+    "fromRepository" in input ? input.expectedPull : input.expected?.identity;
+  if (expectedPull && expectedPull !== binding?.identity)
     throw Error("GitHub pull request changed");
   const closed = row.state === "closed";
   if (
@@ -568,7 +662,7 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
       Date.parse(row.merged_at) > Date.parse(row.closed_at))
   )
     throw Error("Inconsistent GitHub pull request");
-  return pullSummary.parse({
+  const summary = pullSummary.parse({
     ...request,
     ...(binding && { binding }),
     ...(!closed && row.mergeable !== undefined && { mergeable: row.mergeable }),
@@ -588,4 +682,12 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
           : "open",
     updatedAt: row.updated_at,
   });
+  if (!input.checks) return summary;
+  // Only an explicit request may read the verified base repository's own head.
+  const head = row.head;
+  if (grant.permissions.checks !== "read") summary.checks = "permission";
+  else if (!binding || head?.repo?.id !== repo.id || !matches(head.repo))
+    summary.checks = "unavailable";
+  else summary.checks = await readChecks(get, request.repository, head.sha);
+  return summary;
 }

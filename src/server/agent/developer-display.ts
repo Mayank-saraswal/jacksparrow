@@ -64,6 +64,33 @@ function promotionNote(
 
 const pullHeader = "GitHub · PR `";
 
+function pullChecks(
+  { checks, headDigest, binding }: z.infer<typeof pullSummary>,
+  hi: boolean,
+) {
+  if (checks === "permission")
+    return hi
+      ? "CI dekhne ke liye GitHub App ko Checks ki read permission chahiye."
+      : "The GitHub App needs Checks read permission to show CI.";
+  if (!checks || checks === "unavailable")
+    return hi
+      ? "Is PR ke latest commit ke checks verify nahi hue."
+      : "I couldn’t verify check runs for the latest PR commit.";
+  if (!binding || !headDigest) throw Error("Unverified PR head");
+  if (checks === "incomplete")
+    return hi
+      ? "GitHub se poore CI results nahi mile. Saare checks GitHub par dekho."
+      : "The CI results are incomplete. See GitHub for the full list.";
+  if (checks === "none")
+    return hi
+      ? "PR ke latest commit par koi check run nahi mila."
+      : "No check runs found for the latest PR commit.";
+  const { passed, failed, pending, other } = checks;
+  return hi
+    ? `PR ke latest commit par checks · ${passed} pass · ${failed} fail · ${pending} pending · ${other} baaki`
+    : `Latest PR commit checks · ${passed} passed · ${failed} failed · ${pending} pending · ${other} other`;
+}
+
 function pullConflicts(
   mergeable: z.infer<typeof pullSummary>["mergeable"],
   hi: boolean,
@@ -184,7 +211,10 @@ export function developerDisplay(
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
-      const lines = [header, pullChanges(pr, hi)];
+      if (pr.checks && !request.checks) throw Error("Unexpected CI results");
+      const lines = [header];
+      if (request.checks) lines.push(pullChecks(pr, hi));
+      lines.push(pullChanges(pr, hi));
       if (pr.state === "open" || pr.state === "draft")
         lines.push(pullConflicts(pr.mergeable, hi));
       return lines.join("\n");

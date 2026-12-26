@@ -61,7 +61,7 @@ export type DeveloperRequest =
       state?: never;
       explainLatest?: never;
     } & (
-      | { pull: { repository: string; number: number } }
+      | { pull: { repository: string; number: number }; checks?: true }
       | { repository: string }
     ))
   | {
@@ -195,8 +195,22 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
   };
 }
 
-function pullTarget(input: string) {
+function pullTarget(
+  input: string,
+): { target: string; hinglish: boolean; checks?: true } | undefined {
   const request = input.replace(/[.!?]$/, "");
+  const enChecks =
+    /^(?:please )?show(?: me)? (?:the )?ci checks for (?:my )?github (?:pr|pull request) (.+)$/i.exec(
+      request,
+    );
+  const hiChecks =
+    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+) ke ci checks (?:dikhao|batao)$/i.exec(
+      request,
+    );
+  const checksTarget = (enChecks ?? hiChecks)?.[1];
+  if (checksTarget)
+    return { target: checksTarget, hinglish: !!hiChecks, checks: true };
+
   const en =
     /^does (?:my )?github (?:pr|pull request) (.+) have (?:a merge conflict|(?:any )?merge conflicts)$/i.exec(
       request,
@@ -220,14 +234,17 @@ function pullTarget(input: string) {
   if (target) return { target, hinglish: !!hi };
 }
 
-export type PullNumber = { pullNumber: number; hinglish: boolean };
+export type PullNumber = {
+  pullNumber: number;
+  hinglish: boolean;
+  checks?: true;
+};
 
 function exactPull(input: string): DeveloperRequest | undefined {
   const parsed = pullTarget(input);
   if (!parsed) return;
-  const { target, hinglish } = parsed;
-  // Match the original spelling before any URL normalization. Only the
-  // repository and PR number go to the existing permission-checked reader.
+  const { target, ...options } = parsed;
+  // Match the original spelling before any URL normalization.
   const compact =
     /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/([1-9]\d*)\/?$/.exec(
       target,
@@ -242,7 +259,7 @@ function exactPull(input: string): DeveloperRequest | undefined {
     !Number.isSafeInteger(number)
   )
     return;
-  return { plugin: "github", hinglish, pull: { repository, number } };
+  return { plugin: "github", ...options, pull: { repository, number } };
 }
 
 function exactRepository(input: string): DeveloperRequest | undefined {
@@ -518,9 +535,9 @@ export function developerTurn(
     if (!/[\r\n\u2028\u2029]/.test(text)) {
       const parsed = pullTarget(text.trim().replace(/[ \t]+/g, " "));
       if (parsed && /^#[1-9]\d*$/.test(parsed.target)) {
-        const pullNumber = Number(parsed.target.slice(1));
-        if (Number.isSafeInteger(pullNumber))
-          return { pullNumber, hinglish: parsed.hinglish };
+        const { target, ...options } = parsed;
+        const pullNumber = Number(target.slice(1));
+        if (Number.isSafeInteger(pullNumber)) return { pullNumber, ...options };
       }
     }
     return {
