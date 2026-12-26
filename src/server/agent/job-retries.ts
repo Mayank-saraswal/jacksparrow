@@ -1,12 +1,21 @@
 import "server-only";
+import { watchBriefPrefix } from "@/lib/brief-request";
 import { cityAlertInput, jobLink, openingKey, type Goal } from "@/lib/goal";
 import type { jobRetryRequest } from "@/lib/job-retry-request";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
 import { jobBoardNames } from "./job-providers";
-import { formatRetries, retryLimit, settledRetry } from "./retry-list";
+import {
+  formatRetries,
+  retryCursor,
+  retryLimit,
+  settledRetry,
+  type RetryReader,
+} from "./retry-list";
 
 type Retry = {
+  id: string;
+  version: number;
   board: NonNullable<Goal["board"]>;
   company: string;
   jobId: string;
@@ -36,22 +45,18 @@ function retryTarget(
   return link + " · " + condition;
 }
 
-export async function pendingJobRetries(
-  { userId, timeZone }: Identity,
-  { hinglish: hi, clarify }: NonNullable<ReturnType<typeof jobRetryRequest>>,
+export async function jobRetrySnapshot(
+  client: RetryReader,
+  userId: string,
+  hi: boolean,
 ) {
-  if (clarify)
-    return hi
-      ? "Saari pending job retries ke liye bina link ke poochho."
-      : "Ask without a link to see all pending job retries.";
-
   const now = new Date();
   // Include healthy and paused watches when checking uniqueness. A posting
   // can have several independent alerts, even for the same location.
   const scanLimit = 64;
-  const rows = await db.$queryRaw<Retry[]>`
+  const rows = await client.$queryRaw<Retry[]>`
     WITH watches AS (
-      SELECT id, state, paused, attempts, budget, "wakeAt", "expiresAt",
+      SELECT id, version, state, paused, attempts, budget, "wakeAt", "expiresAt",
         COALESCE(scope->>'board', 'greenhouse') AS board,
         scope->>'company' AS company, scope->>'jobId' AS "jobId",
         scope->>'watchKey' AS key, scope->'cityAlert' AS alert,
@@ -71,7 +76,7 @@ export async function pendingJobRetries(
       WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
         AND state NOT IN ('failed','canceled','completed') AND "expiresAt" > ${now}
     )
-    SELECT w.board, w.company, w."jobId", w.key, w.alert, w."wakeAt", w."expiresAt"
+    SELECT w.id, w.version, w.board, w.company, w."jobId", w.key, w.alert, w."wakeAt", w."expiresAt"
     FROM watches w
     JOIN assistant_runs r ON r."taskId"=w.id AND r.attempt=w.attempts
     WHERE w.valid AND w.key_count=1 AND w.target_count=1 AND ${settledRetry(now)}
@@ -87,21 +92,50 @@ export async function pendingJobRetries(
   for (const row of rows ?? []) {
     const target = retryTarget(row, hi);
     if (target && +row.expiresAt > at)
-      items.push({ target, wakeAt: row.wakeAt });
+      items.push({
+        target,
+        id: row.id,
+        version: row.version,
+        key: row.key,
+        wakeAt: row.wakeAt,
+      });
     if (items.length > retryLimit) break;
   }
   // A truncated scan full of malformed targets cannot prove an empty list.
-  if (!rows || (rows.length > scanLimit && items.length <= retryLimit))
+  if (!rows || (rows.length > scanLimit && items.length <= retryLimit)) return;
+  return {
+    at,
+    shown: items.slice(0, retryLimit),
+    more: items.length > retryLimit,
+  };
+}
+
+export async function pendingJobRetries(
+  { userId, timeZone }: Identity,
+  { hinglish: hi, clarify }: NonNullable<ReturnType<typeof jobRetryRequest>>,
+  incomingId: string,
+) {
+  if (clarify)
+    return hi
+      ? "Saari pending job retries ke liye bina link ke poochho."
+      : "Ask without a link to see all pending job retries.";
+  const snapshot = await jobRetrySnapshot(db, userId, hi);
+  if (!snapshot)
     return hi
       ? "Abhi job retries check nahi ho paayi. Thodi der baad poochho."
       : "I couldn’t check job retries right now. Try again shortly.";
-  if (!items.length)
+  const { shown, at, more } = snapshot;
+  if (!shown.length)
     return hi
       ? "Koi verified job retry pending nahi hai."
       : "No verified job retries are pending.";
-  return formatRetries(
+  const text = formatRetries(
     hi ? "Jobs ki pending retries" : "Pending job retries",
-    items.slice(0, retryLimit),
-    { at, more: items.length > retryLimit, timeZone, hi },
+    shown,
+    { at, more, timeZone, hi },
   );
+  return {
+    text,
+    cursor: retryCursor("job", incomingId, watchBriefPrefix + text, snapshot),
+  };
 }

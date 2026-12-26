@@ -613,7 +613,22 @@ Ask “Which of my job watches are waiting for a retry?” or “Meri pending jo
 * A matching settled run and a saved failure count were required. Expired, exhausted, ambiguous and contradictory rows did not displace eligible watches. Six tied deadlines yielded five results in stable order. Canceling the sixth removed the overflow hint.
 * Another owner saw an empty list. Linked Telegram and WhatsApp chats, organization sessions, attachments and link-qualified requests did not read the list. The next model prompt omitted it. A database error produced an unavailable response.
 
-**Limits and next evaluation.** One ordered query returns at most 65 candidates for validation. If it reaches that bound without six verified results, Hedwigs reports that it could not verify the list. No live boards or physical devices were tested. Next test a retry question about one displayed job after another device pauses a different location alert. Require the original posting, region and condition before answering by position.
+**Limits.** One ordered query returns at most 65 candidates for validation. If it reaches that bound without six verified results, Hedwigs reports that it could not verify the list.
+
+#### Next retry from a job list
+
+In personal web or Expo chat, ask “Meri pending job retries dikhao” and then “Doosri wali ka retry kab hoga?” or “When will the second job retry?” Use positions one to five in the very next turn, within 15 minutes. The answer names the posting, includes any location condition and shows the time in the current chat timezone. A due check still awaits a result. Asking does not run it.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot’s chat guide](https://docs.grok.com/grok-bot/chat-and-collaboration) describes replying to a specific message. [Lever](https://github.com/lever/postings-api) has separate global and EU destinations. [HTTP Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) describes a wait before a follow-up request. Hedwigs checks the [previous reply](../src/server/agent/follow-up.ts) against the [current list](../src/server/agent/job-retries.ts) before reporting a saved deadline. A generic “second one” works after either a job or a release list. Explicit job and repository questions require the matching list.
+
+**Local verification.** Before implementation, three new [app cases](../tests/assistant.integration.ts) reproduced an unrelated GitHub clarification or a generic model response. The final focused run passed 651 unit cases including 40 [request tests](../src/lib/retry-time-request.test.ts), and 37 integration cases on a fresh PostgreSQL database. Four new scenarios used synthetic identities and mocked providers.
+
+* Web and Expo agreed on the Pune listing alert for a Lever EU posting despite a removal alert and a global posting with the same ID. After reconnect the same deadline appeared as 12:02 PM UTC and 7:02 AM in New York. At and after the deadline the result stayed pending. The follow-up made no model, board or notification calls. Neither the private list reference nor the selected alert entered the next model prompt.
+* Pausing another watch on a second client shifted the order. The old position required a fresh list. Replacing a watch with the same link and deadline also invalidated the position.
+* Changing only the location condition from listing to removal invalidated the earlier reply even with the same task version and timestamp.
+* Cross-list requests, another owner, linked Telegram and WhatsApp chats, links, intervening turns and expired references yielded no job details. Neither retry list could continue a quiet-hours summary.
+
+**Limits and next evaluation.** No live boards or physical devices were tested. Next evaluate a direct job link when a posting has several current alerts. Ask which region and condition the user means before reporting any ambiguous retry.
 
 #### GitHub release checks during rate limits
 

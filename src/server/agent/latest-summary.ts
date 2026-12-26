@@ -1,5 +1,5 @@
 import "server-only";
-import { cityChoiceTag, rangeTag, reminderTag } from "./follow-up";
+import { cityChoiceTag, rangeTag, reminderTag, retryTags } from "./follow-up";
 import { z } from "zod";
 import { activityLabel } from "@/lib/activity-label";
 import { summaryMoreRequest, type QuietRequest } from "@/lib/quiet-hours";
@@ -13,7 +13,9 @@ const pageIds = z.array(z.string().min(1)).min(1).max(limit);
 // still allow pagination but cannot establish which item was second.
 export function summaryPage(cursor: string) {
   if (
-    [reminderTag, cityChoiceTag, rangeTag].some((tag) => cursor.startsWith(tag))
+    [reminderTag, cityChoiceTag, rangeTag, ...Object.values(retryTags)].some(
+      (tag) => cursor.startsWith(tag),
+    )
   )
     return;
   if (!cursor.startsWith("v1:")) return { afterId: cursor };

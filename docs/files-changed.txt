@@ -250,6 +250,8 @@ A	src/lib/reminder-time.test.ts
 A	src/lib/reminder-time.ts
 A	src/lib/renewal-agenda.test.ts
 A	src/lib/renewal-agenda.ts
+A	src/lib/retry-time-request.test.ts
+A	src/lib/retry-time-request.ts
 A	src/lib/routine.test.ts
 A	src/lib/routine.ts
 A	src/lib/summary-reminder.test.ts

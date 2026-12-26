@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { retryTimeRequest } from "./retry-time-request";
 import {
   parseReleaseRequest,
   releaseStatusRequest,
@@ -253,8 +254,8 @@ it.each([
   ["Chauthi wali ka retry kab hai?", 4, true],
   ["Paanchvi wali ka retry kab hoga?", 5, true],
 ] as const)("reads the saved retry time for %s", (text, ordinal, hinglish) => {
-  expect(releaseStatusRequest(text)).toEqual({
-    retries: "when",
+  expect(retryTimeRequest(text)).toEqual({
+    kind: /repo|release watch/i.test(text) ? "release" : "either",
     ordinal,
     hinglish,
   });
@@ -270,7 +271,7 @@ it.each([
   "Doosri wali ka retry abhi karo",
   "Doosri ya teesri wali ka retry kab hoga?",
 ])("does not select a retry time for %s", (text) => {
-  expect(releaseStatusRequest(text)).toBeUndefined();
+  expect(retryTimeRequest(text)).toBeUndefined();
 });
 
 it.each([
@@ -278,10 +279,10 @@ it.each([
   link + " Doosri wali ka retry kab hoga?",
   "When will the first one retry? " + link + " or " + link,
 ])("does not choose between an ordinal and links in %s", (text) => {
-  const request = releaseStatusRequest(text);
-  expect(request?.retries).toBe("when");
+  const request = retryTimeRequest(text);
+  expect(request?.kind).toBe("either");
   expect(request?.ordinal).toBeUndefined();
-  expect(request?.repository).toBeUndefined();
+  expect(request).not.toHaveProperty("repository");
   expect(releaseTarget(text)).toBeUndefined();
 });
 

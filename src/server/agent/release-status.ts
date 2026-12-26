@@ -1,14 +1,18 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { Prisma } from "../../../generated/prisma";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { githubRepository } from "@/lib/goal";
 import type { releaseStatusRequest } from "@/lib/release-request";
+import type { retryTimeRequest } from "@/lib/retry-time-request";
+import { jobRetrySnapshot } from "./job-retries";
 import { db } from "@/server/db";
 import {
   formatRetries,
   localTime,
   retryLimit,
+  retryContext,
+  retryCursor,
+  type RetryReader,
   settledRetry,
 } from "./retry-list";
 import { previousReply } from "./follow-up";
@@ -28,7 +32,6 @@ type Schedule = {
   lastAt: Date | null;
 };
 
-type Reader = Pick<Prisma.TransactionClient, "$queryRaw">;
 type Retry = {
   id: string;
   version: number;
@@ -47,7 +50,7 @@ const successInWindow = Prisma.sql`(
       'taskId', t.id, 'repository', t.scope->>'repository', 'attempt', t.attempts - 1))
 )`;
 
-async function retrySnapshot(client: Reader, userId: string) {
+async function retrySnapshot(client: RetryReader, userId: string) {
   const now = new Date();
   // Check uniqueness across all current watches before narrowing to retries.
   // A paused or healthy duplicate still makes that repository ambiguous.
@@ -82,30 +85,11 @@ async function retrySnapshot(client: Reader, userId: string) {
   });
   return {
     at,
-    shown: valid.slice(0, retryLimit),
+    shown: valid
+      .slice(0, retryLimit)
+      .map((row) => ({ ...row, key: row.repository })),
     more: valid.length > retryLimit || valid.length !== rows.length,
   };
-}
-
-type Snapshot = NonNullable<Awaited<ReturnType<typeof retrySnapshot>>>;
-
-// Bind the original assistant reply to the ordered watches behind its links.
-// Reaching a deadline alone doesn't change a watch or its saved retry time.
-function retryCursor(
-  requestId: string,
-  content: string,
-  { shown, more, at }: Snapshot,
-) {
-  const refs = shown.map(({ id, version, repository, wakeAt }) => [
-    id,
-    version,
-    repository,
-    wakeAt,
-  ]);
-  const digest = createHash("sha256")
-    .update(JSON.stringify([requestId, content, refs, more, at]))
-    .digest("hex");
-  return "release-retries:v1:" + at + ":" + digest;
 }
 
 async function pendingRetries(
@@ -137,47 +121,53 @@ async function pendingRetries(
   );
   return {
     text,
-    cursor: retryCursor(incomingId, watchBriefPrefix + text, snapshot),
+    cursor: retryCursor(
+      "release",
+      incomingId,
+      watchBriefPrefix + text,
+      snapshot,
+    ),
   };
 }
 
-export async function readReleaseStatus(
+export async function readWatchStatus(
   identity: Identity,
-  {
-    repository,
-    hinglish: hi,
-    last = false,
-    retries,
-    ordinal,
-  }: NonNullable<ReturnType<typeof releaseStatusRequest>>,
+  request: NonNullable<
+    ReturnType<typeof releaseStatusRequest | typeof retryTimeRequest>
+  >,
   incomingId: string,
 ) {
-  if (retries === "clarify")
-    return hi
-      ? "Saari pending retries ke liye bina link ke poochho."
-      : "Ask without a link to see all pending release retries.";
-  if (retries === "list") return pendingRetries(identity, hi, incomingId);
-  if (retries === "when" && !ordinal)
-    return hi
-      ? "Repo ka link bhejte waqt position chhod do aur poochho “Agla release check kab hoga?”"
-      : "With a repository link, leave out the position and ask “When is my next release check?”";
-  if (!ordinal) {
-    if (!repository)
+  const { hinglish: hi, ordinal } = request;
+  const timing = "kind" in request;
+  if (!timing) {
+    const { repository, last, retries } = request;
+    if (retries === "clarify")
       return hi
-        ? "Ek public GitHub repo ka link bhejo."
-        : "Send one public GitHub repository link.";
-    const mode = retries === "status" ? "retry" : last ? "last" : "next";
-    return singleStatus(db, identity, repository, hi, mode);
+        ? "Saari pending retries ke liye bina link ke poochho."
+        : "Ask without a link to see all pending release retries.";
+    if (retries === "list") return pendingRetries(identity, hi, incomingId);
+    if (!ordinal) {
+      if (!repository)
+        return hi
+          ? "Ek public GitHub repo ka link bhejo."
+          : "Send one public GitHub repository link.";
+      const mode = retries === "status" ? "retry" : last ? "last" : "next";
+      return singleStatus(db, identity, repository, hi, mode);
+    }
   }
+  if (!ordinal)
+    return hi
+      ? "Position aur link saath mat bhejo. List ke baad sirf position se poochho."
+      : "With a link, leave out the position. To use a position, ask after the list without a link.";
 
-  const clarify =
-    retries === "when"
-      ? hi
-        ? "Repo confirm nahi hui. “Meri pending GitHub release retries dikhao” bolkar nayi list lo, phir retry ka time poochho."
-        : "I couldn’t confirm that position. Ask “Show my pending GitHub release retries” for a fresh list, then ask when it will retry."
-      : hi
-        ? "Pichhli retry list se repo confirm nahi hui. Ek public GitHub repo ka link bhejo aur saath mein poochho “Last successful release check kab hua tha?”"
-        : "I couldn’t match that position to a recent retry list. Send one public GitHub repository link with “When was the last successful release check?”";
+  const kind = timing ? request.kind : "release";
+  const clarify = timing
+    ? hi
+      ? "Position confirm nahi hui. Pending retries ki nayi list lo, phir retry ka time poochho."
+      : "I couldn’t confirm that position. Ask for a fresh list of pending retries, then ask when it will retry."
+    : hi
+      ? "Pichhli retry list se repo confirm nahi hui. Ek public GitHub repo ka link bhejo aur saath mein poochho “Last successful release check kab hua tha?”"
+      : "I couldn’t match that position to a recent retry list. Send one public GitHub repository link with “When was the last successful release check?”";
   const { userId, conversationId } = identity;
   if (!conversationId || identity.workspace) return clarify;
   // Keep the list and the success evidence in one snapshot if the worker
@@ -192,32 +182,33 @@ export async function readReleaseStatus(
           incomingId,
         );
         if (!prior?.requestId || prior.expired || !prior.cursor) return clarify;
-        const match = /^release-retries:v1:(\d+):[a-f0-9]{64}$/.exec(
-          prior.cursor,
-        );
-        if (!match) return clarify;
-        const at = Number(match[1]);
-        const age = Date.now() - at;
-        if (age < 0 || age >= 15 * 60_000) return clarify;
-        const current = await retrySnapshot(tx, userId);
+        const context = retryContext(prior.cursor);
+        if (!context || (kind !== "either" && kind !== context.kind))
+          return clarify;
+        const current =
+          context.kind === "job"
+            ? await jobRetrySnapshot(tx, userId, hi)
+            : await retrySnapshot(tx, userId);
         if (
           !current ||
           prior.cursor !==
-            retryCursor(prior.requestId, prior.content, { ...current, at })
+            retryCursor(context.kind, prior.requestId, prior.content, {
+              ...current,
+              at: context.at,
+            })
         )
           return clarify;
         const selected = current.shown[ordinal - 1];
         if (!selected) return clarify;
-        // The revalidated list already includes the saved retry deadline.
-        if (retries === "when")
+        if (timing)
           return scheduledCheck(
-            selected.repository,
+            "target" in selected ? selected.target : selected.repository,
             selected.wakeAt,
             identity.timeZone,
             hi,
             true,
           );
-        return singleStatus(tx, identity, selected.repository, hi, "last");
+        return singleStatus(tx, identity, selected.key, hi, "last");
       },
       { isolationLevel: "RepeatableRead" },
     )
@@ -225,7 +216,7 @@ export async function readReleaseStatus(
 }
 
 async function singleStatus(
-  client: Reader,
+  client: RetryReader,
   { userId, timeZone }: Identity,
   repository: string,
   hi: boolean,
@@ -356,13 +347,13 @@ async function singleStatus(
 }
 
 function scheduledCheck(
-  repository: string,
+  target: string,
   wakeAt: Date,
   timeZone: string,
   hi: boolean,
   retry: boolean,
 ) {
-  const label = repository + " · ";
+  const label = target + " · ";
   if (+wakeAt <= Date.now())
     return (
       label +

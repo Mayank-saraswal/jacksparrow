@@ -1,3 +1,4 @@
+import { retryOrdinals } from "./retry-time-request";
 import { publicRepoFromUrl } from "./goal";
 
 // Keep words inside URLs out of intent detection. Count every link, including
@@ -24,14 +25,6 @@ function singleCommand(command: string, repository?: string) {
     : command.replace(/^(?:aur|ya|or|and) | (?:aur|ya|or|and)$/gi, "");
 }
 
-const retryOrdinals = [
-  ["first", "1st", "pehli", "pahli"],
-  ["second", "2nd", "doosri", "dusri"],
-  ["third", "3rd", "teesri", "tisri"],
-  ["fourth", "4th", "chauthi"],
-  ["fifth", "5th", "paanchvi", "panchvi"],
-];
-
 // Timings come from a saved watch. A question cannot authorize a new one.
 export function releaseStatusRequest(text: string) {
   // Drop a separator only between links. Keep both URLs for the target count.
@@ -53,26 +46,12 @@ export function releaseStatusRequest(text: string) {
     /^(\w+)(?: wali)?(?: repo)? (?:last successfully kab check hui thi|ka last successful release check kab (?:hua )?tha)$/i.exec(
       request,
     );
-  const whenEn =
-    /^when will (?:the )?(\w+) (?:one|repo|release watch) retry$/i.exec(
-      request,
-    );
-  const whenHi =
-    /^(\w+)(?: wali)?(?: repo)? ka (?:(?:agla|next) )?retry kab (?:hai|hoga)$/i.exec(
-      request,
-    );
-  const position = (en ?? hi ?? whenEn ?? whenHi)?.[1]?.toLowerCase();
+  const position = (en ?? hi)?.[1]?.toLowerCase();
   if (position) {
     const index = retryOrdinals.findIndex((names) => names.includes(position));
     if (index >= 0) {
       // A link alongside an ordinal is ambiguous. Never silently strip it.
       const linked = /https?:\/\//i.test(text);
-      if (whenEn || whenHi)
-        return {
-          retries: "when",
-          hinglish: !!whenHi,
-          ordinal: linked ? undefined : index + 1,
-        };
       return linked
         ? { hinglish: !!hi }
         : { hinglish: !!hi, ordinal: index + 1 };

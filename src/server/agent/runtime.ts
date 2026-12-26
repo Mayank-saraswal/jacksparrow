@@ -21,7 +21,8 @@ import { changeConfirmedReminder } from "./change-reminder";
 import { confirmedReminder, rangeTag, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
-import { readReleaseStatus } from "./release-status";
+import { readWatchStatus } from "./release-status";
+import { retryTimeRequest } from "@/lib/retry-time-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
 import { pendingJobRetries } from "./job-retries";
 import { developerPrefix, developerTurn } from "@/lib/developer-request";
@@ -536,7 +537,7 @@ export async function turn(args: {
   }
   const repeat = summaryReminderRequest(text);
   const cityPick = cityChoiceRequest(text);
-  const releaseStatus = releaseStatusRequest(text);
+  const watchStatus = retryTimeRequest(text) ?? releaseStatusRequest(text);
   const jobRetries = jobRetryRequest(text);
   const microsoft = microsoftTurn(text);
   const developer = developerTurn(text);
@@ -559,7 +560,7 @@ export async function turn(args: {
     microsoft ??
     developer ??
     jobRetries ??
-    releaseStatus ??
+    watchStatus ??
     repeat ??
     change ??
     upcoming ??
@@ -584,12 +585,12 @@ export async function turn(args: {
     );
   if (jobRetries)
     return reply(
-      await pendingJobRetries(identity, jobRetries),
+      await pendingJobRetries(identity, jobRetries, incoming.id),
       watchBriefPrefix,
     );
-  if (releaseStatus)
+  if (watchStatus)
     return reply(
-      await readReleaseStatus(identity, releaseStatus, incoming.id),
+      await readWatchStatus(identity, watchStatus, incoming.id),
       watchBriefPrefix,
     );
   if (hours)

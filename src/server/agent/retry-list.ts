@@ -1,5 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { Prisma } from "../../../generated/prisma";
+import { retryTags } from "./follow-up";
 
 export function localTime(at: Date, timeZone: string) {
   return at.toLocaleString("en-US", {
@@ -14,6 +16,44 @@ export function localTime(at: Date, timeZone: string) {
 }
 
 export const retryLimit = 5;
+
+export type RetryReader = Pick<Prisma.TransactionClient, "$queryRaw">;
+type RetrySnapshot = {
+  at: number;
+  more: boolean;
+  shown: { id: string; version: number; key: string; wakeAt: Date }[];
+};
+
+// Bind the displayed order to the exact message and watch identities.
+// Reaching a deadline or changing the reply language doesn't change a watch.
+export function retryCursor(
+  kind: keyof typeof retryTags,
+  requestId: string,
+  content: string,
+  { shown, more, at }: RetrySnapshot,
+) {
+  const refs = shown.map(({ id, version, key, wakeAt }) => [
+    id,
+    version,
+    key,
+    wakeAt,
+  ]);
+  const digest = createHash("sha256")
+    .update(JSON.stringify([requestId, content, refs, more, at]))
+    .digest("hex");
+  return retryTags[kind] + at + ":" + digest;
+}
+
+export function retryContext(cursor: string) {
+  const kind = cursor.startsWith(retryTags.job) ? "job" : "release";
+  const tag = retryTags[kind];
+  if (!cursor.startsWith(tag)) return;
+  const match = /^(\d+):[a-f0-9]{64}$/.exec(cursor.slice(tag.length));
+  if (!match) return;
+  const at = Number(match[1]);
+  const age = Date.now() - at;
+  if (age >= 0 && age < 15 * 60_000) return { kind, at } as const;
+}
 
 // Both watch types settle a temporary failure and its attempt together.
 // Ordinary daily polls can also be waiting_for_event, even after a success.
