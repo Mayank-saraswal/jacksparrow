@@ -27,7 +27,19 @@ function singleCommand(command: string, repository?: string) {
 // Timings come from a saved watch. A question cannot authorize a new one.
 export function releaseStatusRequest(text: string) {
   const { command, repository } = parts(text.trim().replace(/\?$/, ""));
-  const request = singleCommand(command.replace(/\?$/, ""), repository);
+  const request = singleCommand(command, repository).replace(/\?$/, "");
+  if (
+    /^(?:when was (?:the |my )?last successful (?:github )?release check|when did you last (?:successfully )?check (?:github )?releases)(?: for)?$/i.test(
+      request,
+    )
+  )
+    return { repository, hinglish: false, last: true };
+  if (
+    /^(?:(?:is repo )?(?:ko |ki releases? )last (?:successfully )?kab check (?:kiya tha|ki thi)|(?:is repo ka |ka )?last successful release check kab (?:hua )?tha)$/i.test(
+      request,
+    )
+  )
+    return { repository, hinglish: true, last: true };
   if (
     /^(?:when is (?:my |the )?next release check|when will you (?:next )?check releases|(?:show (?:me )?)?(?:my )?release watch status)(?: for)?$/i.test(
       request,

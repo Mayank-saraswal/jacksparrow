@@ -15702,3 +15702,202 @@ it("release status withholds timing for an inconsistent target or duplicate watc
   });
   expect(await status()).toContain("couldn’t confirm");
 });
+
+const lastReleaseEn =
+  "When was the last successful release check for " + releaseRepo + "?";
+const lastReleaseHi =
+  "Is repo ko last successfully kab check kiya tha? " +
+  releaseRepo +
+  "/releases/";
+const stableRelease = () =>
+  Response.json({
+    id: 1,
+    tag_name: "v1",
+    draft: false,
+    prerelease: false,
+    published_at: "2027-03-01T00:00:00Z",
+  });
+
+it("last release check survives two failed reads and Expo reconnect, then advances on an unchanged release", async () => {
+  const { owner, id, provider, wake, account } = await releaseWatchFixture();
+  const calls = () =>
+    [fake.stream, fake.answer].map((m) => m.mock.calls.length);
+  const before = calls();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  const first = await get(id);
+  const queried = await chat(lastReleaseHi);
+  expect(await queried.text()).toContain(
+    "orbit/tools · Pichhla successful release check Mar 12, 2027, 5:30 PM GMT+5:30",
+  );
+  expect(
+    (await account.list()).tasks.find((t) => t.id === id)!.scope,
+  ).not.toHaveProperty("lastReleaseCheck");
+  for (const status of [429, 503]) {
+    vi.setSystemTime((await get(id)).wakeAt!);
+    provider.mockResolvedValueOnce(
+      quotaResponse(status, { "Retry-After": "300" }),
+    );
+    await wake();
+  }
+  await db.$disconnect();
+  const waiting = await get(id);
+  expect(waiting.scope).toMatchObject({
+    failures: 2,
+    lastReleaseCheck: { attempt: 1 },
+  });
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: lastReleaseHi }, (s) => {
+    reply = s;
+  });
+  expect(reply).toContain("Pichhla successful release check Mar 12, 2027");
+  const answer = await (
+    await chat(lastReleaseEn, undefined, "America/New_York")
+  ).text();
+  expect(answer).toContain(
+    "Last successful release check was Mar 12, 2027, 7:00 AM GMT-5",
+  );
+  expect(answer).not.toMatch(/instructions|Mar 13|private mail/i);
+  expect(await (await chat(releaseStatusEn)).text()).toContain(
+    "Next retry scheduled for Mar 13, 2027, 5:40 PM",
+  );
+  expect(await get(id)).toEqual(waiting);
+  expect(provider).toHaveBeenCalledTimes(3);
+  vi.setSystemTime(waiting.wakeAt!);
+  provider.mockResolvedValueOnce(stableRelease());
+  await Promise.all([wake(), wake()]);
+  const recovered = await get(id);
+  expect(recovered.scope).toMatchObject({
+    baseline: (first.scope as { baseline: string }).baseline,
+    failures: 0,
+    lastReleaseCheck: { attempt: 4 },
+  });
+  expect(recovered.events).toHaveLength(0);
+  expect(await (await chat(lastReleaseEn)).text()).toContain(
+    "Mar 13, 2027, 5:40 PM GMT+5:30",
+  );
+  expect(provider).toHaveBeenCalledTimes(4);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", queried.headers.get("x-conversation-id")!);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(
+    /Pichhla successful|last successfully|lastReleaseCheck|Mar 12, 2027/,
+  );
+});
+
+it("last release check requires a validated public read, including an empty repository", async () => {
+  const { id, provider, wake, account } = await releaseWatchFixture();
+  const status = async () => (await chat(lastReleaseEn)).text();
+  expect(await status()).toContain("can’t verify");
+  const missing = () => new Response(null, { status: 404 });
+  provider
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(
+      Response.json({ full_name: "orbit/tools", private: true }),
+    );
+  await wake();
+  const retry = await get(id);
+  expect(retry.scope).not.toHaveProperty("lastReleaseCheck");
+  expect(await status()).toContain("can’t verify");
+  vi.setSystemTime(retry.wakeAt!);
+  provider
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(
+      Response.json({ full_name: "Orbit/Tools", private: false }),
+    );
+  await wake();
+  const saved = await get(id);
+  expect(saved.scope).toMatchObject({
+    baseline: "none",
+    lastReleaseCheck: { attempt: 2 },
+  });
+  await account.change({ id, version: saved.version, action: "pause" });
+  expect(await status()).toContain(
+    "Mar 12, 2027, 5:31 PM GMT+5:30. Watch is paused.",
+  );
+  vi.setSystemTime(saved.expiresAt);
+  expect(await status()).toContain("No current release watch");
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it("last release check refuses legacy, mismatched, retry, unfinished and future evidence", async () => {
+  const { id, provider, wake } = await releaseWatchFixture();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  vi.setSystemTime((await get(id)).wakeAt!);
+  provider.mockResolvedValueOnce(quotaResponse(429, {}));
+  await wake();
+  const saved = await get(id);
+  const { lastReleaseCheck, ...rest } = saved.scope as {
+    lastReleaseCheck: { taskId: string; repository: string; attempt: number };
+  };
+  const unavailable = async () => {
+    const reply = await (await chat(lastReleaseEn)).text();
+    expect(reply).toContain("can’t verify");
+    expect(reply).not.toContain("GMT");
+  };
+  for (const scope of [
+    rest,
+    {
+      ...rest,
+      lastReleaseCheck: { ...lastReleaseCheck, repository: "other/tools" },
+    },
+    {
+      ...rest,
+      lastReleaseCheck: { ...lastReleaseCheck, taskId: randomUUID() },
+    },
+    { ...rest, lastReleaseCheck: { ...lastReleaseCheck, attempt: 2 } },
+  ]) {
+    await db.assistantTask.update({ where: { id }, data: { scope } });
+    await unavailable();
+  }
+  await db.assistantTask.update({
+    where: { id },
+    data: { scope: { ...rest, lastReleaseCheck } },
+  });
+  for (const endedAt of [null, new Date(Date.now() + 60000)]) {
+    await db.assistantRun.updateMany({
+      where: { taskId: id, attempt: 1 },
+      data: { endedAt },
+    });
+    await unavailable();
+  }
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+it("last release check keeps history private and discards a successful read superseded by cancellation", async () => {
+  const { id, owner, provider, wake, account } = await releaseWatchFixture();
+  provider.mockResolvedValueOnce(stableRelease());
+  await wake();
+  const first = await get(id);
+  fake.user = other;
+  expect(await (await chat(lastReleaseEn)).text()).toContain(
+    "No current release watch",
+  );
+  fake.user = owner;
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, lastReleaseHi)).text,
+    ).toContain("personal chat");
+  vi.setSystemTime(first.wakeAt!);
+  provider.mockImplementationOnce(async () => {
+    await account.change({
+      id,
+      action: "cancel",
+      version: (await get(id)).version,
+    });
+    return stableRelease();
+  });
+  await wake();
+  expect(await get(id)).toMatchObject({
+    state: "canceled",
+    scope: { lastReleaseCheck: { attempt: 1 } },
+    events: [],
+  });
+  expect(await (await chat(lastReleaseEn)).text()).toContain(
+    "No current release watch",
+  );
+  expect(provider).toHaveBeenCalledTimes(2);
+});

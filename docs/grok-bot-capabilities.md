@@ -555,7 +555,22 @@ In personal web or Expo chat, try “Is repo ki release watch kab check hogi? ht
 * A mocked HTTP 429 with a five-minute wait showed a retry at 5:35 PM in Kolkata. Expo recovered the retry after reconnect. At the deadline, chat reported a pending result. The original worker read was the only GitHub request.
 * Pending activation, running, expired, exhausted, inconsistent and duplicate watches yielded no future time. The tests also cover an unfinished attempt, a storage outage, other owners, workspace scope, linked channels, attachments and competing links.
 
-**Limits and next evaluation.** These phrases require an explicit link. Live timing and physical devices remain unmeasured. Next test “Is repo ko last successfully kab check kiya tha?” across a successful check followed by a failed retry. Require independent evidence of success before showing a timestamp, since a finished attempt can also be a retry.
+**Limits.** These phrases require an explicit link. Live timing and physical devices remain unmeasured.
+
+#### Last successful GitHub release check
+
+In personal web or Expo chat, ask “Is repo ko last successfully kab check kiya tha? https://github.com/owner/repository” or “When was the last successful release check for https://github.com/owner/repository?” with one public repository link. Hedwigs reports when its last verified check finished in your current timezone. Asking leaves the watch alone. A paused watch retains its history and the answer mentions the pause. Canceled and expired watches drop out.
+
+**Research via Firecrawl on 26 December 2026.** GitHub’s [latest release response](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) carries the release’s publication time. That value can stay the same through many checks. In Hedwigs a retry can also finish with the run state `waiting_for_event`. The [worker](../src/inngest/jobs/assistant.ts) records a reference to the verified attempt in the same [PostgreSQL transaction](https://www.postgresql.org/docs/current/tutorial-transactions.html) that finishes the run. The [status query](../src/server/agent/release-status.ts) matches the task, repository and attempt using [JSONB comparison](https://www.postgresql.org/docs/current/functions-json.html) before reporting the run’s end time. Upcoming checks and historical checks use separate phrases.
+
+**Local verification.** 307 focused unit tests passed, including 60 [release request cases](../src/lib/release-request.test.ts). A fresh PostgreSQL database passed 32 [focused integration cases](../tests/assistant.integration.ts), including four new scenarios using synthetic accounts and mocked providers.
+
+* A successful check on 12 March survived a 429 and a 503 on 13 March. Expo recovered the original date after reconnect. New York and Kolkata displayed the same instant. Duplicate worker wakes made one recovery read and advanced the time without a duplicate alert on the unchanged release. Status questions made no provider or model calls.
+* A missing release counted only after the fallback confirmed the public repository. A private response supplied no success time. A paused watch retained the timestamp until expiry.
+* Missing, mismatched, unfinished, future and retry evidence produced no timestamp. The internal reference stayed out of the task list and the previous answer stayed out of model history. Other accounts and linked channels received no history.
+* Cancellation during a successful provider response prevented the superseded worker from updating the reference or sending an alert.
+
+**Limits and next evaluation.** Existing watches need a fresh successful read to establish this evidence. The lookup covers current personal watches and specific phrases. No live provider or physical device was tested. Next test “Which of my release watches are waiting for a retry?” across several repositories. Bound the list, verify each retry independently, exclude paused or expired watches and make no GitHub requests.
 
 ## Morning briefs and local deadlines
 

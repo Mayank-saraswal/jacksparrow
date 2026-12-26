@@ -287,6 +287,16 @@ export async function runDue(id: string, userId: string) {
           scope.repository!,
           (task.scope as Record<string, string>).baseline,
         );
+        // Only a verified GitHub read advances this pointer. settle() saves
+        // it together with the baseline and the matching run's end time.
+        nextScope = {
+          ...(task.scope as Record<string, string>),
+          lastReleaseCheck: {
+            taskId: task.id,
+            repository: scope.repository!,
+            attempt: task.attempts,
+          },
+        };
         result = update.message;
         baseline = update.baseline;
         wakeAt = new Date(Date.now() + day);

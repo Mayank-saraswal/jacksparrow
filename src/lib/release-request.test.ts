@@ -109,3 +109,43 @@ it.each([
     expect(releaseStatusRequest(request + link)).toBeUndefined();
   },
 );
+
+it.each([
+  ["Is repo ko last successfully kab check kiya tha? " + link, true],
+  [link + "/releases/ ki releases last kab check ki thi?", true],
+  [link + " ka last successful release check kab hua tha?", true],
+  ["When did you last check releases for " + link + "?", false],
+  ["When did you last successfully check GitHub releases for " + link, false],
+  ["When was the last successful release check for " + link, false],
+] as const)("asks for the last successful check in %s", (text, hinglish) => {
+  expect(releaseStatusRequest(text)).toEqual({
+    repository: "orbit/tools",
+    hinglish,
+    last: true,
+  });
+  expect(parseReleaseRequest(text)).toBeUndefined();
+  expect(releaseTarget(text)).toBeUndefined();
+});
+
+it.each(["", link + "?ref=private", link + "/issues", link + " aur " + link])(
+  "requires one public GitHub link for a last check in %s",
+  (target) => {
+    expect(
+      releaseStatusRequest(
+        "Is repo ko last successfully kab check kiya tha? " + target,
+      ),
+    ).toEqual({
+      repository: undefined,
+      hinglish: true,
+      last: true,
+    });
+  },
+);
+
+it.each([
+  "When did they last publish a release for ",
+  "When was the last failed release check for ",
+  "Check releases now for ",
+])("does not use saved success time for %s", (request) => {
+  expect(releaseStatusRequest(request + link)).toBeUndefined();
+});
