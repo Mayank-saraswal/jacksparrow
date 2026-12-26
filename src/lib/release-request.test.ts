@@ -239,3 +239,48 @@ it.each([
     });
   },
 );
+
+it.each([
+  ["When will the first release watch retry?", 1, false],
+  ["When will the second one retry?", 2, false],
+  ["When will the 3rd repo retry?", 3, false],
+  ["When will the fourth one retry?", 4, false],
+  ["When will the 5th one retry?", 5, false],
+  ["Pehli wali ka agla retry kab hai?", 1, true],
+  ["Doosri wali ka retry kab hoga?", 2, true],
+  ["Dusri repo ka next retry kab hai?", 2, true],
+  ["Teesri wali repo ka retry kab hoga?", 3, true],
+  ["Chauthi wali ka retry kab hai?", 4, true],
+  ["Paanchvi wali ka retry kab hoga?", 5, true],
+] as const)("reads the saved retry time for %s", (text, ordinal, hinglish) => {
+  expect(releaseStatusRequest(text)).toEqual({
+    retries: "when",
+    ordinal,
+    hinglish,
+  });
+  expect(releaseTarget(text)).toBeUndefined();
+  expect(parseReleaseRequest(text)).toBeUndefined();
+});
+
+it.each([
+  "When will the first or second one retry?",
+  "When will the second payment retry?",
+  "When will the second one retry and notify me?",
+  "Retry the second release watch now",
+  "Doosri wali ka retry abhi karo",
+  "Doosri ya teesri wali ka retry kab hoga?",
+])("does not select a retry time for %s", (text) => {
+  expect(releaseStatusRequest(text)).toBeUndefined();
+});
+
+it.each([
+  "When will the second one retry? " + link,
+  link + " Doosri wali ka retry kab hoga?",
+  "When will the first one retry? " + link + " or " + link,
+])("does not choose between an ordinal and links in %s", (text) => {
+  const request = releaseStatusRequest(text);
+  expect(request?.retries).toBe("when");
+  expect(request?.ordinal).toBeUndefined();
+  expect(request?.repository).toBeUndefined();
+  expect(releaseTarget(text)).toBeUndefined();
+});

@@ -599,7 +599,19 @@ In the same personal chat, follow the list with “When did the second one last 
 * Recreating the same repository with the same retry deadline, adding a visible entry or pausing the first watch made the old list unusable. Hedwigs asked for a link each time.
 * Missing positions, a different chat, changed reply text, an intervening attachment or a 15-minute delay prevented selection. Another user received HTTP 404. Workspace, Telegram and WhatsApp requests directed the user to personal chat.
 
-**Limits and next evaluation.** No live provider or physical device was tested. The reference lasts for one follow-up. Next test “When will the second one retry?” and “Doosri wali ka retry kab hoga?” against the same list. Verify that passing the deadline shows a pending result, while a worker reschedule requires a fresh list.
+**Limits and next evaluation.** No live provider or physical device was tested. The reference lasts for one follow-up.
+
+#### Next retry from a release list
+
+Ask “Meri pending GitHub release retries dikhao” in personal web or Expo chat. In the very next turn, ask “Doosri wali ka retry kab hoga?” or “When will the second one retry?” Positions one through five follow the displayed order. Hedwigs checks the list again and names the repository alongside its scheduled time in the requesting timezone. When the deadline arrives, the answer says the result is pending. If the worker changes the schedule or recovers, ask for a new list. Use either a position or a repository link in a question.
+
+**Research via Firecrawl on 26 December 2026.** [Grok Bot’s routines guide](https://docs.grok.com/grok-bot/skills-routines-and-automations) distinguishes scheduled work from a manual run. [GitHub’s REST guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api) explains how long to wait after a rate limit. The [chat lookup](../src/server/agent/release-status.ts) reads the deadline saved by the worker without polling GitHub or starting another attempt.
+
+**Local evidence.** Before implementation, 14 new [parser cases](../src/lib/release-request.test.ts) failed. Afterward, 365 focused unit tests passed, including all 118 release request cases. A separate in-memory PostgreSQL check ran the application lookup with 500 synthetic watches. The follow-up read two chat rows and six watch rows, selected the second of five visible links and reported its due result as pending. No extra query for the last successful check was needed. These row counts measure what the queries returned, not database scan cost or production latency.
+
+Three [integration tests](../tests/assistant.integration.ts) cover web and Expo reconnect across timezones, the exact deadline and an overdue result, a worker reschedule at the same list position, recovery, and private chat boundaries. Providers are mocked.
+
+**Limits and next evaluation.** Only an immediate reply to a recent list can use a position. No live GitHub account or physical device was tested. Next test a question about an explicit repository link, “Is this release retry still pending?” or “Is repo ka retry abhi bhi pending hai?” Distinguish a scheduled retry, a due attempt, a recovered watch and missing evidence without making a GitHub request.
 
 ## Morning briefs and local deadlines
 

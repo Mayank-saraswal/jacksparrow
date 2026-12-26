@@ -16274,3 +16274,112 @@ it("release retry follow-up requires a recent intact list in the same personal c
   await ask(expired);
   expect(provider).toHaveBeenCalledTimes(2);
 });
+
+const retryTimeEn = "When will the second one retry?";
+const retryTimeHi = "Doosri wali ka retry kab hoga?";
+
+it("release retry time follows the displayed order across devices and reports a due retry without running it", async () => {
+  const { owner, provider, add } = await retryListFixture();
+  const second = await add("alpha", 300);
+  const first = await add("beta", 60);
+  const calls = () =>
+    [fake.answer, fake.stream, fake.send, fake.notify].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const thread = await retryThread();
+  const dueThread = await retryThread();
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  const receive = (text: string) => {
+    reply = text;
+  };
+  await phone.chat({ text: retryTimeHi, conversationId: thread }, receive);
+  expect(reply).toContain(
+    "orbit/alpha · Agla retry Mar 12, 2027, 12:05 PM GMT ke liye scheduled hai.",
+  );
+  expect(reply).not.toMatch(/orbit\/beta|private label|release-retries:v1/);
+  const web = await phone.chat({ text: releaseRetriesHi }, receive);
+  expect(reply.match(/\[orbit\/\w+\]/g)).toEqual([
+    "[orbit/beta]",
+    "[orbit/alpha]",
+  ]);
+  const answer = await (
+    await chat(retryTimeEn, web, "America/New_York")
+  ).text();
+  expect(answer).toContain(
+    "orbit/alpha · Next retry scheduled for Mar 12, 2027, 7:05 AM GMT-5",
+  );
+  vi.setSystemTime(second.wakeAt!);
+  const due = await (await chat(retryTimeEn, dueThread)).text();
+  expect(due).toContain("orbit/alpha · Retry is due. Result pending.");
+  expect(due).not.toMatch(/scheduled|success|Mar 12/i);
+  vi.setSystemTime(Date.now() + 60_000);
+  await phone.chat(
+    { text: retryTimeHi, conversationId: await retryThread() },
+    receive,
+  );
+  expect(reply).toContain("orbit/alpha · Retry due hai. Result pending hai.");
+  expect(await get(second.id)).toEqual(second);
+  expect(await get(first.id)).toEqual(first);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(calls()).toEqual(before);
+  await chat("Tell me something", thread);
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/orbit\/alpha|Doosri wali|Agla retry|release-retries:v1/i);
+});
+
+it("release retry time requires a new list after the worker reschedules the same position or recovers", async () => {
+  const { add, owner, provider } = await retryListFixture();
+  await add("early", 60);
+  const second = await add("second", 120);
+  const old = await retryThread();
+  vi.setSystemTime(second.wakeAt!);
+  provider.mockResolvedValueOnce(quotaResponse(503, { "Retry-After": "300" }));
+  await wakeReminder(second.id, owner);
+  const rescheduled = await get(second.id);
+  expect(rescheduled.wakeAt).toEqual(new Date("2027-03-12T12:07Z"));
+  const stale = await (await chat(retryTimeEn, old)).text();
+  expect(stale).toContain("fresh list");
+  expect(stale).not.toMatch(/orbit\/|Mar 12|due|success/i);
+  const updated = await (await chat(retryTimeHi, await retryThread())).text();
+  expect(updated).toContain(
+    "orbit/second · Agla retry Mar 12, 2027, 5:37 PM GMT+5:30",
+  );
+  const refreshed = await retryThread();
+  vi.setSystemTime(rescheduled.wakeAt!);
+  provider.mockResolvedValueOnce(stableRelease());
+  await wakeReminder(second.id, owner);
+  const recovered = await (await chat(retryTimeHi, refreshed)).text();
+  expect(recovered).toContain("nayi list");
+  expect(recovered).not.toMatch(/orbit\/|Mar 12|due|success/i);
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it("release retry time never guesses from a different chat, a link, or a linked channel", async () => {
+  const { add, owner, provider } = await retryListFixture();
+  await add("first", 60);
+  await add("second", 300);
+  const thread = await retryThread();
+  fake.user = other;
+  expect((await chat(retryTimeEn, thread)).status).toBe(404);
+  fake.user = owner;
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, retryTimeHi)).text).toContain(
+      "personal chat",
+    );
+  const missing = await (await chat(retryTimeEn)).text();
+  expect(missing).toContain("fresh list");
+  const mixed = await (
+    await chat(retryTimeEn + " " + releaseRepo, thread)
+  ).text();
+  expect(mixed).toContain("leave out the position");
+  const intervening = await (await chat(retryTimeHi, thread)).text();
+  expect(intervening).toContain("nayi list");
+  expect([mixed, missing, intervening].join(" ")).not.toMatch(
+    /orbit\/|Mar 12|last successful/i,
+  );
+  expect(provider).toHaveBeenCalledTimes(2);
+});

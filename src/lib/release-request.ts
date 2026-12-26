@@ -44,14 +44,30 @@ export function releaseStatusRequest(text: string) {
     /^(\w+)(?: wali)?(?: repo)? (?:last successfully kab check hui thi|ka last successful release check kab (?:hua )?tha)$/i.exec(
       request,
     );
-  const position = (en ?? hi)?.[1]?.toLowerCase();
+  const whenEn =
+    /^when will (?:the )?(\w+) (?:one|repo|release watch) retry$/i.exec(
+      request,
+    );
+  const whenHi =
+    /^(\w+)(?: wali)?(?: repo)? ka (?:(?:agla|next) )?retry kab (?:hai|hoga)$/i.exec(
+      request,
+    );
+  const position = (en ?? hi ?? whenEn ?? whenHi)?.[1]?.toLowerCase();
   if (position) {
     const index = retryOrdinals.findIndex((names) => names.includes(position));
-    if (index >= 0)
+    if (index >= 0) {
       // A link alongside an ordinal is ambiguous. Never silently strip it.
-      return /https?:\/\//i.test(text)
+      const linked = /https?:\/\//i.test(text);
+      if (whenEn || whenHi)
+        return {
+          retries: "when",
+          hinglish: !!whenHi,
+          ordinal: linked ? undefined : index + 1,
+        };
+      return linked
         ? { hinglish: !!hi }
         : { hinglish: !!hi, ordinal: index + 1 };
+    }
   }
   const listEn =
     /^(?:which (?:of my )?(?:github )?release watches are (?:waiting for (?:a )?retry|pending retry|retrying)|(?:show|list)(?: me)? (?:my )?pending (?:github )?release (?:watch )?retries)$/i.test(
