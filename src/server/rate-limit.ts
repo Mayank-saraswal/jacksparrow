@@ -7,6 +7,13 @@
  * `sleep` used by `withRetry` is injectable so tests stay instant.
  */
 
+/** Pass the minimum wait to the durable worker without keeping a timer alive. */
+export class TemporaryReadFailure extends Error {
+  constructor(readonly retryAfterMs = 0) {
+    super();
+  }
+}
+
 /** Exponential backoff for a 1-indexed attempt, capped at `maxMs`. */
 export function computeBackoff(
   attempt: number,

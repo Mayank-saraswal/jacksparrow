@@ -4,7 +4,7 @@ import { inngest } from "../client";
 import { dueScheduledReceipts } from "./scheduled-receipt";
 import { dueNotifications } from "./delivery";
 import { db } from "@/server/db";
-import { parseRetryAfter } from "@/server/rate-limit";
+import { parseRetryAfter, TemporaryReadFailure } from "@/server/rate-limit";
 import {
   approvalTimeoutMs,
   recoverReceipt,
@@ -104,11 +104,6 @@ async function checkDocument(task: AssistantTask) {
     return { message, baseline: digest, matched };
   } finally {
     clearTimeout(timer);
-  }
-}
-class TemporaryReadFailure extends Error {
-  constructor(readonly retryAfterMs = 0) {
-    super();
   }
 }
 
@@ -385,13 +380,15 @@ export async function runDue(id: string, userId: string) {
         error instanceof TemporaryReadFailure ? error.retryAfterMs : 0,
       );
     if (
-      error instanceof TemporaryReadFailure &&
+      (task.kind === "opening" || task.kind === "release") &&
       retryAt >= task.expiresAt.getTime()
     ) {
       return settle(
         task,
         "failed",
-        "I can’t retry this job check before the watch expires.",
+        task.kind === "release"
+          ? "I can’t check GitHub again before the release watch expires."
+          : "I can’t retry this job check before the watch expires.",
         "blocked",
       );
     }

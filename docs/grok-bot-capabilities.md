@@ -515,7 +515,19 @@ Public job watches for Lever (global and EU), Greenhouse, Ashby and SmartRecruit
 * A Lever 429 requested 300 seconds. After reconnect, chat showed 5:36 PM in Kolkata. A subsequent 503 specified a date seven minutes later. Wakes one millisecond early made no request. Concurrent wakes at each deadline fetched once each. The recovered city match emitted one event and stopped.
 * A delay ending exactly at expiry and a date beyond it each produced one blocked event and no pending retry. Greenhouse kept its one and two minute minimums for a malformed and a short hint, then stopped on the third failure.
 
-**Next evaluation.** Test GitHub release watches against documented rate limits on both the latest release and repository visibility reads. Live recovery and physical phones remain unmeasured.
+#### GitHub release checks during rate limits
+
+An activated public GitHub watch keeps its last verified version while GitHub asks it to wait. If the latest release check returns 404 and uses the final request, the [reader](../src/server/agent/releases.ts) waits before attempting any more reads. A subsequent wake starts with the latest release again. Until GitHub confirms that the repository is public, the worker will not record an empty initial baseline.
+
+**Research via Firecrawl on 26 December 2026.** GitHub documents [unauthenticated public release reads](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) and [ambiguous 404 responses](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). Its [rate limit guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit) describes 403 and 429 responses, secondary limits and quota reset times. Hedwigs uses the latest of the reset when quota is exhausted, a valid retry hint and the existing one or two minute backoff. Each watch retains its attempt budget and three consecutive failure limit.
+
+**Verification.** Four of five new [worker cases](../tests/assistant.integration.ts) failed before the change. Afterward, 24 focused integration cases passed on a fresh local PostgreSQL database with mocked providers, plus 228 focused unit tests.
+
+* A ten minute reset outlasted a three minute retry hint. After reconnect, an early wake made no request and concurrent due wakes fetched once. The change from v1 to v2 produced one event and appeared in a Hinglish brief without another fetch.
+* An exhausted 404 skipped the immediate second read. A later visibility check requested a seven minute wait. A verified public repository without a release then established an empty baseline with no alert.
+* Invalid or unrelated reset values left local delays intact. Cancellation stopped the next read. A wait reaching expiry produced one blocked event without disclosing the provider error.
+
+**Limits and next evaluation.** Separate watches do not coordinate a shared GitHub quota. Live throttling and physical devices remain unmeasured. Test a Hinglish request to watch one public repository, including duplicate, ambiguous and negated requests, with explicit activation before the first read.
 
 ## Morning briefs and local deadlines
 
