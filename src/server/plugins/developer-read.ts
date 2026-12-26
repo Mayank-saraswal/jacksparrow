@@ -12,6 +12,7 @@ import {
   productionStage,
   vercelInput,
 } from "./deployment-summary";
+import { githubInput, readGitHubPull } from "./github-pull";
 import { readPage } from "./reader-page";
 
 // GitHub App permissions and Vercel Integration scopes are configured at
@@ -129,7 +130,9 @@ async function authorize(id: Reader, ctx: Context) {
 const empty = z.strictObject({});
 type ListInput<Id extends Reader> = Id extends "vercel"
   ? z.infer<typeof vercelInput>
-  : z.infer<typeof empty>;
+  : Id extends "github"
+    ? z.infer<typeof githubInput>
+    : z.infer<typeof empty>;
 
 const noErrors = { error: z.never().optional(), errors: z.never().optional() };
 const deploymentIdentity = z.object({
@@ -239,7 +242,7 @@ const deploymentDetail = deploymentIdentity.extend({
   project: z.object({ id: z.string(), name: z.string() }).nullish(),
 });
 
-async function readVercel(key: string, input: ListInput<"vercel">) {
+async function readVercel(key: string, input: unknown) {
   const args = vercelInput.parse(input);
   const grant = vercelKey.parse(JSON.parse(key));
   const { accessToken, teamId, userId } = grant;
@@ -480,7 +483,10 @@ function reader<Id extends Reader>(id: Id) {
         async list({ key }: { key: string }, input: ListInput<Id>) {
           try {
             if (!key) throw Error("Missing authorization");
-            if (id !== "vercel") empty.parse(input);
+            if (id === "github") {
+              const args = githubInput.parse(input);
+              if ("pull" in args) return await readGitHubPull(key, args.pull);
+            } else if (id === "railway") empty.parse(input);
             const page =
               id === "vercel"
                 ? await readVercel(key, input)

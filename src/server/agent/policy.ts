@@ -39,6 +39,7 @@ export const registry = {
   readGoogleDoc: policy("googledocs"),
   readSheetCells: policy("googlesheets"),
   githubRepositories: policy("github"),
+  githubPullRequest: policy("github"),
   vercelDeployments: policy("vercel"),
   railwayProjects: policy("railway"),
   oneDriveRoot: policy("onedrive"),

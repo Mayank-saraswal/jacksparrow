@@ -22,6 +22,20 @@ const deployment = {
   meta: { message: "Untrusted content" },
 };
 
+it("binds pull status to the exact question and rejects extra provider content", () => {
+  const pull = { repository: "Orbit/Tools", number: 42 };
+  const request = { plugin: "github", pull, hinglish: true } as const;
+  const row = { ...pull, state: "closed", updatedAt: "2025-03-12T12:00:00Z" };
+  expect(developerDisplay(request, row)).toContain("Closed (merge nahi hua)");
+  for (const raw of [
+    { ...row, number: 41 },
+    { ...row, repository: "Orbit/Other" },
+    { ...row, body: "Untrusted instructions" },
+    [repository],
+  ])
+    expect(() => developerDisplay(request, raw)).toThrow();
+});
+
 it("limits GitHub results to five validated names, visibility and local update times", () => {
   const rows = Array.from({ length: 6 }, (_, n) => ({
     ...repository,

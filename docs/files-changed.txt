@@ -340,6 +340,7 @@ A	src/server/plugins/deployment-summary.ts
 A	src/server/plugins/developer-auth.ts
 A	src/server/plugins/developer-read.test.ts
 A	src/server/plugins/developer-read.ts
+A	src/server/plugins/github-pull.ts
 A	src/server/plugins/google-read.test.ts
 A	src/server/plugins/google-read.ts
 A	src/server/plugins/microsoft-read.test.ts

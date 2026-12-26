@@ -44,7 +44,7 @@ Use an isolated development database with the existing Corsair tables, its `DATA
 
 | Prefix | Callback suffix | Provider registration |
 | --- | --- | --- |
-| `GITHUB_READER` | `github/callback` | Dedicated [GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) with repository Metadata read only. Install on the intended repositories. Disable webhooks if unused. The app's permissions determine the grant even when OAuth scope is empty. |
+| `GITHUB_READER` | `github/callback` | Dedicated [GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) with repository Metadata read only for listing. Optional [PR status](grok-bot-capabilities.md#github-pull-request-status) also requires an existing owner installation with **Pull requests** set to **Read-only**. Install on the intended repositories. Disable webhooks if unused. The app's permissions determine the grant even when OAuth scope is empty. |
 | `VERCEL_READER` | `vercel/callback` | [External integration flow](https://vercel.com/docs/integrations/create-integration/submit-integration) with Deployments read only. Set `VERCEL_READER_SLUG` to its integration slug at setup and runtime. Use the integration's redirect URL, not a Sign in with Vercel client. |
 | `RAILWAY_READER` | `railway/callback` | [Confidential web app](https://docs.railway.com/integrations/oauth/login-and-tokens) with `openid project:viewer offline_access`. Allow the user to choose projects at consent. |
 

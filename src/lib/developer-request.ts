@@ -49,6 +49,18 @@ type ListRequest =
 export type DeveloperRequest =
   | ListRequest
   | {
+      plugin: "github";
+      hinglish: boolean;
+      pull: { repository: string; number: number };
+      deploymentId?: never;
+      project?: never;
+      branch?: never;
+      commitSha?: never;
+      target?: never;
+      state?: never;
+      explainLatest?: never;
+    }
+  | {
       plugin: "vercel";
       hinglish: boolean;
       deploymentId: string;
@@ -97,6 +109,15 @@ function deploymentRequest(
         : word.toUpperCase();
   const state = deploymentStates.find((value) => value === canonical);
   if (state) return { ...read, state };
+}
+
+// Validate the original ASCII spelling before any case-insensitive comparison.
+export function isGitHubRepository(value: string): boolean {
+  return (
+    /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\/[a-z0-9._-]{1,100}$/i.test(
+      value,
+    ) && !/www\.|\.\.|\.$/i.test(value)
+  );
 }
 
 // The API also accepts project IDs. Only pass explicit, URL-free names.
@@ -152,6 +173,32 @@ export function deploymentRecheck(text: string) {
   if (hi) return { hinglish: true, explicit: !!hi[1] };
 }
 
+function exactPull(input: string): DeveloperRequest | undefined {
+  const request = input.replace(/[.!?]$/, "");
+  const en =
+    /^(?:please )?(?:(?:show(?: me)?|check)(?: (?:the )?status of)?|what(?: is|['’]s) the status of) (?:my )?github (?:pr|pull request) (.+)$/i.exec(
+      request,
+    );
+  const hi =
+    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+?) (?:ka status (?:batao|dikhao|kya hai)|dikhao)$/i.exec(
+      request,
+    );
+  const target = (en ?? hi)?.[1];
+  if (!target) return;
+  const compact = /^(\S+) ?#([1-9]\d*)$/.exec(target);
+  const separate =
+    /^#([1-9]\d*) (?:in|for|on) (?:(?:repo|repository) )?(\S+)$/i.exec(target);
+  const repository = compact?.[1] ?? separate?.[2];
+  const number = Number(compact?.[2] ?? separate?.[1]);
+  if (
+    !repository ||
+    !isGitHubRepository(repository) ||
+    !Number.isSafeInteger(number)
+  )
+    return;
+  return { plugin: "github", hinglish: !!hi, pull: { repository, number } };
+}
+
 // Match the full request before parsing list filters. Deployment IDs are
 // case-sensitive and must come directly from the user, never from a URL.
 function exactDeployment(input: string): DeveloperRequest | undefined {
@@ -197,7 +244,7 @@ function exactDeployment(input: string): DeveloperRequest | undefined {
 // list request, but an attached "!" could be part of a different Git ref.
 export function developerRequest(text: string): DeveloperRequest | undefined {
   const input = text.trim().replace(/[ \t]+/g, " ");
-  const exact = exactDeployment(input);
+  const exact = exactPull(input) ?? exactDeployment(input);
   if (exact) return exact;
   const en =
     /^(.+? deployments?)(?: for project (\S+?))?(?: on branch ([^\s?]+))?(?: for commit(?: sha)? ([a-f0-9]+)(?:\.$)?)?( (?:get )?cancell?ed[.!?]?|[!?]?)$/i.exec(
@@ -282,8 +329,43 @@ export function developerTurn(text: string) {
   // URL hosts are not app requests. Preserve public release watches, their
   // read-only status checks, reminders and general product questions.
   const words = text.trim().replace(/https?:\/\/\S+/gi, "");
+  if (
+    /^(?:please )?(?:remind me|set (?:a )?reminder)\b/i.test(words) ||
+    (/^(?:mujhe )?(?:aaj|kal|\d{1,4}|yaad|remind)\b/i.test(words) &&
+      /\b(?:yaad dila\w*|remind kar\w*)\b/i.test(words))
+  )
+    return;
+  const hinglish =
+    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon|kya)\b/i.test(
+      words,
+    );
+  const howTo = /^(?:please )?(?:explain|how (?:do|can) i|how to)\b/i.test(
+    words,
+  );
+  const action =
+    /\b(?:my|mer[iae]|show|list|display|read|open|find|check|share|send|create|delete|edit|deploy|redeploy|rollback|cancel|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
+      words,
+    );
   // Even shorthand ID questions can contain a private identifier. Keep
   // them out of the model prompt without inferring permission to read.
+  const pullAction =
+    !howTo &&
+    (action || /\b(?:status|merge|approve|close|review)\b/i.test(words));
+  const mentionsPull =
+    /\b(?:prs?|pull[\s-]+requests?)\b/i.test(words) &&
+    (words.includes("#") ||
+      (/\bgithub\b/i.test(words) && (/[/\d]/.test(text) || pullAction)));
+  if (
+    mentionsPull ||
+    /\bgithub\.com\/[^/\s]+\/[^/\s]+\/pulls?\//i.test(text) ||
+    /\b[\w-]{1,39}\/[\w.-]{1,100}#\d+/.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek PR ka status poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
+        : "No apps accessed. Ask about one pull request, for example “Show my GitHub PR owner/repo#42”.",
+    };
   const mentionsDeploymentId =
     /\bvercel\s+deployment\b/i.test(words) &&
     (/\bdpl_/i.test(words) || /\bdeployment\s+https?:\/\//i.test(text));
@@ -292,23 +374,11 @@ export function developerTurn(text: string) {
     !/\b(?:repos?|repositor(?:y|ies)|projects?|deployments?|deploy|redeploy|rollback)\b/i.test(
       words,
     ) ||
-    (!mentionsDeploymentId &&
-      !/\b(?:my|mer[iae]|show|list|display|read|open|find|check|share|send|create|delete|edit|deploy|redeploy|rollback|cancel|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
-        words,
-      )) ||
-    /^(?:please )?(?:remind me|set (?:a )?reminder)\b/i.test(words) ||
-    (!mentionsDeploymentId &&
-      /^(?:please )?(?:explain|how (?:do|can) i|how to)\b/i.test(words)) ||
-    (/^(?:mujhe )?(?:aaj|kal|\d{1,4}|yaad|remind)\b/i.test(words) &&
-      /\b(?:yaad dila\w*|remind kar\w*)\b/i.test(words)) ||
+    (!mentionsDeploymentId && (!action || howTo)) ||
     parseReleaseRequest(text) ||
     releaseStatusRequest(text)
   )
     return;
-  const hinglish =
-    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon|kya)\b/i.test(
-      words,
-    );
   if (mentionsDeploymentId && /\bpromote[ds]?\b/i.test(words))
     return {
       hinglish,

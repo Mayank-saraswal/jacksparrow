@@ -10,6 +10,7 @@ import {
   latestDeploymentPage,
   singleDeploymentPage,
 } from "@/server/plugins/deployment-summary";
+import { pullSummary } from "@/server/plugins/github-pull";
 import { label } from "./reader-label";
 
 const name = z.string().trim().min(1).max(1024);
@@ -87,6 +88,26 @@ export function developerDisplay(
   let rows: string[];
   let more = false;
   if (plugin === "github") {
+    if ("pull" in request) {
+      const pr = pullSummary.parse(raw);
+      if (
+        pr.repository !== request.pull.repository ||
+        pr.number !== request.pull.number
+      )
+        throw Error("Unexpected GitHub pull request");
+      const state = {
+        open: "Open",
+        draft: "Draft",
+        merged: "Merged",
+        closed: hi ? "Closed (merge nahi hua)" : "Closed without merging",
+      }[pr.state];
+      return [
+        "GitHub · PR `" + pr.repository + "#" + pr.number + "`",
+        state,
+        (hi ? "Aakhri update " : "Last updated ") +
+          stamp.format(Date.parse(pr.updatedAt)),
+      ].join(" · ");
+    }
     heading = hi
       ? "GitHub · Aapke repos · Aakhri update"
       : "GitHub · Repositories you own · Last updated";

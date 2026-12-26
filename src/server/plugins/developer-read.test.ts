@@ -1045,6 +1045,131 @@ it("uses a non-expiring GitHub App token only when both expiry and refresh are a
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+function githubPullFixture() {
+  const { request, tenant, keys } = fixture();
+  keys.get_access_token.mockResolvedValue("github-test");
+  const user = { id: 5, login: "Orbit", type: "User" };
+  const repo = { id: 17, full_name: "Orbit/Tools", owner: user };
+  const grant = {
+    id: 11,
+    account: user,
+    suspended_at: null,
+    repository_selection: "all",
+    permissions: { metadata: "read", pull_requests: "read" },
+  };
+  const pull = { repository: repo.full_name, number: 42 };
+  const detail = {
+    number: 42,
+    state: "open",
+    draft: true,
+    merged: false,
+    merged_at: null,
+    closed_at: null,
+    updated_at: "2025-02-03T10:00:00Z",
+    base: { repo },
+    title: "Private PR title",
+    body: "Private instructions",
+  };
+  const reply = (body: unknown, headers: Record<string, string> = {}) =>
+    request.mockResolvedValueOnce(
+      Response.json(body, {
+        headers: { Date: new Date().toUTCString(), ...headers },
+      }),
+    );
+  const authorize = (overrides = {}) => {
+    reply(user);
+    reply({ total_count: 1, installations: [{ ...grant, ...overrides }] });
+  };
+  const read = (selector = pull) =>
+    tenant.github.api.items.list({ pull: selector });
+  return { request, user, repo, detail, pull, authorize, reply, read };
+}
+
+it("exposes only verified draft and closed status through self-hosted Corsair", async () => {
+  const { authorize, reply, detail, pull, read } = githubPullFixture();
+  authorize();
+  reply(detail);
+  const expected = { ...pull, updatedAt: detail.updated_at };
+  expect(await read()).toEqual({ ...expected, state: "draft" });
+  authorize();
+  reply({ ...detail, state: "closed", closed_at: detail.updated_at });
+  expect(await read()).toEqual({ ...expected, state: "closed" });
+});
+
+it("rejects invalid GitHub selectors before fetching and checks owner before looking up installations", async () => {
+  const { read, request, pull, reply, user } = githubPullFixture();
+  for (const invalid of [
+    { ...pull, number: 0 },
+    { ...pull, number: 1.1 },
+    { ...pull, repository: "Orbit/.." },
+    { ...pull, repository: "Orbit/Tools?token=1" },
+    { ...pull, url: "https://example.test" },
+  ])
+    await expect(read(invalid)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  reply({ ...user, login: "Other" });
+  await expect(read()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { permissions: { metadata: "read" } },
+  { permissions: { pull_requests: "write" } },
+  { suspended_at: "2025-02-03T10:00:00Z" },
+  { account: { id: 99, login: "Orbit", type: "User" } },
+])(
+  "requires the owner's active read-only pull request grant %j",
+  async (override) => {
+    const { read, authorize, request } = githubPullFixture();
+    authorize(override);
+    await expect(read()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("stops before fetching even a public PR outside the installation selection", async () => {
+  const { read, authorize, request, reply, repo } = githubPullFixture();
+  authorize({ repository_selection: "selected" });
+  reply({
+    total_count: 1,
+    repositories: [{ ...repo, full_name: "Orbit/Other" }],
+  });
+  await expect(read()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("rejects cached or undated installation evidence before reading the PR", async () => {
+  const stale: Record<string, string>[] = [{ Age: "30" }, { Date: "" }];
+  for (const headers of stale) {
+    const { read, authorize, reply, repo, request } = githubPullFixture();
+    authorize({ repository_selection: "selected" });
+    reply({ total_count: 1, repositories: [repo] }, headers);
+    await expect(read()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
+  }
+});
+
+it("withholds unverified GitHub status even when the repository name matches", async () => {
+  const { read, authorize, reply, repo, detail } = githubPullFixture();
+  for (const change of [
+    { number: 43 },
+    { base: { repo: { ...repo, id: 18 } } },
+    { merged: true },
+    { closed_at: detail.updated_at },
+    {
+      state: "closed",
+      closed_at: detail.updated_at,
+      merged_at: detail.updated_at,
+    },
+    { updated_at: "2999-01-01T00:00:00Z" },
+  ]) {
+    authorize({ repository_selection: "selected" });
+    reply({ total_count: 1, repositories: [repo] });
+    reply({ ...detail, ...change });
+    await expect(read()).rejects.toThrow("Could not verify reader results");
+  }
+});
+
 it("uses HTTP Basic for a Railway refresh before the fixed project-name query", async () => {
   const { request, tenant, keys } = fixture();
   keys.get_access_token.mockResolvedValue("expired");

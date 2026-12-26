@@ -41,6 +41,16 @@ On 26 December 2026 Firecrawl checked [Grok Bot apps](https://docs.grok.com/grok
 
 The [Connectors screen](../src/app/(app)/integrations/_components/integrations-list.tsx) reuses existing cards. [Keyboard access and disabled states](https://x.com/hooeem/status/2135683811614564405) informed the desktop and mobile checks, including 320 px. The three local SVGs from [Simple Icons 16.41.0](https://github.com/simple-icons/simple-icons/releases/tag/16.41.0) total 1,727 bytes under CC0. No new client dependency.
 
+### GitHub pull request status
+
+Ask **“Show my GitHub PR Orbit/Tools#42”** or **“Mere GitHub PR Orbit/Tools#42 ka status batao”** in personal web or Expo chat. Substitute your own repository and PR number. Each question checks GitHub again and shows Open, Draft, Merged or Closed without merging, plus the last change in local time. It creates no watch, review or merge.
+
+On 26 December 2026 Firecrawl checked [Grok Bot GitHub events](https://docs.grok.com/grok-bot/routine-triggers), [Dots app controls](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups). Hedwigs uses an explicit request and the existing self-hosted Corsair account. The [reader](../src/server/plugins/github-pull.ts) checks the [authenticated user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user), their [installation and repository access](https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token), then the [pull request](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request) against its base repository. The installation must already grant Pull requests read access, even for public PRs. Metadata alone still works for listing repositories.
+
+**Limits.** Only personal owners qualify. The reader checks the first 30 installations and, for selected access, the first 10 repositories of the matching installation. It withholds status if the target falls outside those pages. All requests share six seconds, with a 128 KiB limit per response. A response needs a current HTTP date within two minutes and no positive cache age. An old PR can still have a fresh response.
+
+**Evidence.** Before wiring the reader, the new tests reproduced a missing status and an unsupported request reaching model fallback. Afterward 355 focused parser, reader and display tests and 54 [chat integration cases](../tests/assistant.integration.ts) passed with synthetic data on fresh local Postgres. One conversation changed from Open on web to Merged on Expo. A different base repository, stale response and 403 each withheld the earlier answer. Revocation, duplicate accounts, attachments and linked chats also withheld data. Titles, bodies and fork data stayed out of the reply. The next model prompt omitted the private exchange.
+
 ### Vercel deployment state
 
 Ask **“Show my failed Vercel deployments”** or **“Meri Vercel ki cancelled deployments dikhao”** in personal web or Expo chat after [connecting Vercel](local_development.md#self-hosted-corsair-developer-readers). The first request selects `ERROR`. The second selects `CANCELED`. The reader also understands `BLOCKED`, `BUILDING`, `INITIALIZING`, `QUEUED` and `READY` individually. A plain list still shows recent deployments across states.
@@ -193,7 +203,7 @@ On 26 December 2026 Firecrawl retrieved Grok Bot’s [connected app guide](https
 | --- | --- |
 | Gmail, Google Calendar, Drive, Docs, Sheets, Slides, Outlook mail, Slack, Teams, Asana, Linear and Notion | Already registered. Check provider grants, plan and UI availability independently. A registered connector may still need setup. |
 | OneDrive, Outlook Calendar, Microsoft Power BI | Three new personal readers. See the exact operations below. Power BI needs a work or school account. Report rendering, document contents and calendar edits are outside these grants. |
-| GitHub, Sentry and PagerDuty events | The public GitHub release watcher checks published releases. It provides no private issue or pull request access. Next evaluate a read-only pull request status check for a repository selected by its owner. Test revoked access, an unrelated repository and a stale status. |
+| GitHub, Sentry and PagerDuty events | The public release watcher and personal [GitHub PR status](#github-pull-request-status) reader are separate. Next evaluate a short-lived recheck bound to the same PR and account, including a changed grant or transferred repository. No PR event subscription or background access. |
 | Stripe, X, BigQuery, Databricks Genie and Vanta | Separate provider decisions remain. Check reconnection, paid API requirements, query cost, tenant administration and regional restrictions before adding these services. |
 
 **Try in a personal web or Expo conversation** after [connecting each account](local_development.md#personal-microsoft-readers) on the web. The app shows at most five entries and flags a partial page. Each question checks only the named app.

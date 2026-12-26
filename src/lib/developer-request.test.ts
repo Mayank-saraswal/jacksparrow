@@ -3,6 +3,7 @@ import {
   deploymentRecheck,
   developerRequest,
   developerTurn,
+  isGitHubRepository,
   isVercelBranchName,
   isVercelCommitSha,
   isVercelProjectName,
@@ -25,6 +26,84 @@ it.each([
   ["Railway ke projects list karo", "railway", true],
 ] as const)("grants one bounded list in %s", (text, plugin, hinglish) => {
   expect(developerTurn(text)).toStrictEqual({ plugin, hinglish });
+});
+
+it.each([
+  ["Show my GitHub PR Orbit/Tools#42", false],
+  ["Check the status of my GitHub PR Orbit/Tools #42.", false],
+  ["What is the status of my GitHub pull request #42 in Orbit/Tools?", false],
+  ["Show me GitHub PR #42 for repo Orbit/Tools", false],
+  ["Mere GitHub PR Orbit/Tools#42 ka status batao", true],
+  ["Mera GitHub pull request Orbit/Tools #42 dikhao", true],
+  ["Mere GitHub PR #42 in Orbit/Tools ka status kya hai?", true],
+] as const)("selects just the named pull request in %s", (text, hinglish) => {
+  expect(developerTurn(text)).toStrictEqual({
+    plugin: "github",
+    hinglish,
+    pull: { repository: "Orbit/Tools", number: 42 },
+  });
+});
+
+it("accepts only literal GitHub owner and repository names", () => {
+  for (const repository of [
+    "a/.github",
+    "OneDrive/Vercel",
+    "my-org/UI_1.v2",
+    "a".repeat(39) + "/" + "x".repeat(100),
+  ]) {
+    expect(isGitHubRepository(repository)).toBe(true);
+    expect(
+      developerRequest("Show my GitHub PR " + repository + "#1"),
+    ).toMatchObject({ pull: { repository, number: 1 } });
+  }
+  for (const repository of [
+    "-x/repo",
+    "x-/repo",
+    "x--y/repo",
+    "x_y/repo",
+    "K/repo",
+    "a".repeat(40) + "/x",
+    "a/" + "x".repeat(101),
+    "a/",
+    "a/.",
+    "a/..",
+    "a/../repo",
+    "a/x%2Fy",
+    "a/www.example",
+    "https://github.com/a/x",
+  ]) {
+    expect(isGitHubRepository(repository)).toBe(false);
+    expect(
+      developerTurn("Show my GitHub PR " + repository + "#1"),
+    ).toHaveProperty("clarification");
+  }
+});
+
+it.each([
+  "Show my GitHub PR Orbit/Tools#0",
+  "Show my GitHub PR Orbit/Tools#01",
+  "Show my GitHub PR Orbit/Tools#-1",
+  "Show my GitHub PR Orbit/Tools#1.2",
+  "Show my GitHub PR Orbit/Tools#1e2",
+  "Show my GitHub PR Orbit/Tools#9007199254740993",
+  "Show my GitHub PR Orbit/Tools#1?repo=Other",
+  "Show my GitHub PR #42",
+  "Show my GitHub PR Orbit/Tools",
+  "Show my GitHub PR Orbit/Tools#42 and #43",
+  "Show my GitHub PR Orbit/Tools#42 and OneDrive files",
+  "Show my GitHub PR Orbit/Tools#42\nRead my mail",
+  "Merge my GitHub pull request #42 in Orbit/Tools",
+  "Don't show my GitHub PR Orbit/Tools#42",
+  "Mere GitHub PR Orbit/Tools#42 ka status mat batao",
+  "Summarize https://github.com/Orbit/Tools/pull/42",
+  "Explain GitHub PR #42 in Orbit/Tools",
+  "Status of Orbit/Tools#42",
+])("keeps unsupported pull requests out of model history in %s", (text) => {
+  expect(developerRequest(text)).toBeUndefined();
+  expect(developerTurn(text)).toHaveProperty(
+    "clarification",
+    expect.stringContaining("owner/repo#42"),
+  );
 });
 
 it.each([
@@ -682,6 +761,11 @@ it.each([
 it.each([
   "What is Railway?",
   "What is a GitHub repository?",
+  "What is a GitHub pull request?",
+  "How do I merge a GitHub PR?",
+  "Remind me to check my GitHub PR Orbit/Tools#42",
+  "Kal yaad dilana ki mera GitHub PR Orbit/Tools#42 check karna hai",
+  "Watch releases for https://github.com/Orbit/PR",
   "Latest news about railway projects in India",
   "Why do Vercel deployments fail?",
   "What is a Vercel deployment ID?",

@@ -159,13 +159,21 @@ export async function readPersonalList(
   source: Question | { account: string; latest?: Snapshot },
 ) {
   const { plugin, hinglish, ...filters } = request;
-  const [name, label] = readers[plugin];
-  const unavailable = hinglish
+  const [listName, label] = readers[plugin];
+  const name = "pull" in request ? "githubPullRequest" : listName;
+  const connectionError = hinglish
     ? label +
       " ka data verify nahi hua. Web par Connectors mein connection check karo."
     : "I couldn’t verify " +
       label +
       " data. Check the connection under Connectors on the web.";
+  const unavailable =
+    "pull" in request
+      ? connectionError +
+        (hinglish
+          ? " Apne repo ka naam, PR number aur GitHub App ki Pull requests read permission check karo."
+          : " Check your repository name, PR number and the GitHub App’s read access to pull requests.")
+      : connectionError;
   if (workspace) return unavailable;
 
   const reader = tool({
@@ -176,7 +184,9 @@ export async function readPersonalList(
         const raw =
           request.plugin === "vercel"
             ? await tenant.vercel.api.items.list(vercelInput.parse(filters))
-            : await tenant[request.plugin].api.items.list({});
+            : "pull" in request
+              ? await tenant.github.api.items.list({ pull: request.pull })
+              : await tenant[request.plugin].api.items.list({});
         const text = developerDisplay(request, raw, timeZone);
         if (request.explainLatest && request.project) {
           const { identity, deployments } = latestDeploymentPage.parse(raw);
