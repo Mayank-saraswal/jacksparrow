@@ -24,6 +24,18 @@ export const pullSummary = selector.extend({
   binding: pullBinding.exactOptional(),
 });
 
+const api = "https://api.github.com";
+const installationPageSize = 30;
+const installationLimit = installationPageSize * 2;
+const repositoryPageSize = 10;
+const selectedRepositoryLimit = repositoryPageSize * 3;
+export const limitedPull = z.union([
+  z.strictObject({ installationLimit: z.literal(installationLimit) }),
+  z.strictObject({
+    selectedRepositoryLimit: z.literal(selectedRepositoryLimit),
+  }),
+]);
+
 const page = z.object({
   error: z.never().optional(),
   errors: z.never().optional(),
@@ -32,34 +44,20 @@ const asciiName = z.string().regex(/^[!-~]+$/);
 const owner = z.object({ id, login: asciiName });
 const userPage = page.extend(owner.shape);
 const repository = z.object({ id, full_name: asciiName, owner });
-function uniqueIds(rows: { id: number }[]) {
-  return new Set(rows.map((row) => row.id)).size === rows.length;
-}
-const installations = page.extend({
-  installations: z
-    .array(
-      z.object({
-        id,
-        account: owner.extend({ type: z.string() }),
-        suspended_at: timestamp.nullable(),
-        permissions: z.object({ pull_requests: z.string().optional() }),
-        repository_selection: z.enum(["all", "selected"]),
-      }),
-    )
-    .max(30)
-    .refine(uniqueIds),
+const installation = z.object({
+  id,
+  account: owner.extend({ type: z.string() }),
+  suspended_at: timestamp.nullable(),
+  permissions: z.object({ pull_requests: z.string().optional() }),
+  repository_selection: z.enum(["all", "selected"]),
 });
-const api = "https://api.github.com";
-const pageSize = 10;
-const pageLimit = 3;
-const selectedRepositoryLimit = pageSize * pageLimit;
-export const limitedPull = z.strictObject({
-  selectedRepositoryLimit: z.literal(selectedRepositoryLimit),
+const collection = page.extend({ total_count: z.int().nonnegative() });
+const installations = collection.extend({
+  installations: z.array(installation).max(installationPageSize),
 });
-const repositories = page.extend({
-  total_count: z.int().nonnegative(),
+const repositories = collection.extend({
   repository_selection: z.literal("selected").optional(),
-  repositories: z.array(repository).max(pageSize),
+  repositories: z.array(repository).max(repositoryPageSize),
 });
 
 const detail = page.extend({
@@ -74,9 +72,15 @@ const detail = page.extend({
   updated_at: timestamp,
 });
 
-// Authorize only the immediate next page of this installation. The bearer
-// token must never be sent to an arbitrary continuation URL.
-function nextSelection(link: string | null, path: string, next: number) {
+type Get = (path: string) => Promise<{ data: unknown; link: string | null }>;
+
+// Accept only the immediate next page of the same GitHub collection.
+function nextPage(
+  link: string | null,
+  path: string,
+  pageSize: number,
+  next: number,
+) {
   const allowed = [
     path + "?per_page=" + pageSize + "&page=" + next,
     path + "?page=" + next + "&per_page=" + pageSize,
@@ -96,25 +100,72 @@ function nextSelection(link: string | null, path: string, next: number) {
   return result;
 }
 
+async function personalInstallation(get: Get, user: z.infer<typeof owner>) {
+  const path = "/user/installations";
+  let target = path + "?per_page=" + installationPageSize;
+  const login = user.login.toLowerCase();
+  const ids = new Set<number>();
+  const accounts = new Set<number>();
+  const names = new Set<string>();
+  let total: number | undefined;
+  for (let n = 1; ids.size < installationLimit; n++) {
+    const { data, link } = await get(target);
+    const list = installations.parse(data);
+    total ??= list.total_count;
+    if (
+      list.total_count !== total ||
+      list.installations.length !==
+        Math.min(installationPageSize, total - ids.size)
+    )
+      throw Error("Inconsistent GitHub installations");
+    let match: z.infer<typeof installation> | undefined;
+    for (const grant of list.installations) {
+      const { account } = grant;
+      const name = account.login.toLowerCase();
+      if (ids.has(grant.id) || accounts.has(account.id) || names.has(name))
+        throw Error("Ambiguous GitHub installation");
+      ids.add(grant.id);
+      accounts.add(account.id);
+      names.add(name);
+      if (account.id !== user.id && name !== login) continue;
+      // Never page past an owner conflict, suspension or denied grant.
+      if (
+        account.id !== user.id ||
+        name !== login ||
+        account.type !== "User" ||
+        grant.suspended_at !== null ||
+        grant.permissions.pull_requests !== "read"
+      )
+        throw Error("Unverified GitHub installation");
+      match = grant;
+    }
+    if (match) return match;
+    if (ids.size === total) throw Error("Missing GitHub installation");
+    target = nextPage(link, path, installationPageSize, n + 1);
+  }
+  return null;
+}
+
 async function selectedRepositoryId(
-  get: (path: string) => Promise<{ data: unknown; link: string | null }>,
+  get: Get,
   installation: number,
   slug: string,
   sameOwner: (value: z.infer<typeof owner>) => boolean,
 ) {
   const prefix = slug.slice(0, slug.indexOf("/") + 1);
   const path = "/user/installations/" + installation + "/repositories";
-  let target = path + "?per_page=" + pageSize;
+  let target = path + "?per_page=" + repositoryPageSize;
   const ids = new Set<number>();
   const names = new Set<string>();
   let total: number | undefined;
-  for (let n = 1; n <= pageLimit; n++) {
+  for (let n = 1; ids.size < selectedRepositoryLimit; n++) {
     const { data, link } = await get(target);
     const list = repositories.parse(data);
     total ??= list.total_count;
     if (
       list.total_count !== total ||
-      list.repositories.length !== Math.min(pageSize, total - ids.size)
+      list.repositories.length !==
+        Math.min(repositoryPageSize, total - ids.size)
     )
       throw Error("Inconsistent GitHub selection");
     let selectedId: number | undefined;
@@ -133,12 +184,11 @@ async function selectedRepositoryId(
       if (name === slug) selectedId = repo.id;
     }
     if (selectedId) return selectedId;
-    if (ids.size === total) break;
+    if (ids.size === total) throw Error("Unverified GitHub repository");
     // A full last page alone doesn't prove there are more results.
-    target = nextSelection(link, path, n + 1);
-    if (n === pageLimit) return null;
+    target = nextPage(link, path, repositoryPageSize, n + 1);
   }
-  throw Error("Unverified GitHub repository");
+  return null;
 }
 
 export async function readGitHubPull(
@@ -183,23 +233,8 @@ export async function readGitHubPull(
   if (login !== slug.split("/")[0]) throw Error("Unexpected GitHub user");
   const sameOwner = (value: z.infer<typeof owner>) =>
     value.id === user.id && value.login.toLowerCase() === login;
-  const grants = installations.parse(
-    (await get("/user/installations?per_page=30")).data,
-  );
-  const matches = grants.installations.filter(
-    ({ account }) =>
-      account.id === user.id || account.login.toLowerCase() === login,
-  );
-  const [grant] = matches;
-  if (
-    matches.length !== 1 ||
-    !grant ||
-    !sameOwner(grant.account) ||
-    grant.account.type !== "User" ||
-    grant.suspended_at !== null ||
-    grant.permissions.pull_requests !== "read"
-  )
-    throw Error("Unverified GitHub installation");
+  const grant = await personalInstallation(get, user);
+  if (!grant) return { installationLimit };
 
   const selectedId =
     grant.repository_selection === "selected"

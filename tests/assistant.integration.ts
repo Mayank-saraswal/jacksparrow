@@ -2119,6 +2119,83 @@ it("Developer · GitHub explains the selected repository limit on web and a one-
   );
 });
 
+it("Developer · GitHub finds the personal installation on page two and explains a capped Expo recheck", async () => {
+  const { owner, provider, headers, installation, repo, open, noFallback } =
+    await pullFixture();
+  const user = "https://api.github.com/user";
+  const first = user + "/installations?per_page=30";
+  const reply = (data: unknown, next?: number) =>
+    provider.mockResolvedValueOnce(
+      Response.json(data, {
+        headers: next
+          ? { ...headers, Link: `<${first}&page=${next}>; rel="next"` }
+          : headers,
+      }),
+    );
+  const orgs = (offset: number) =>
+    Array.from({ length: 30 }, (_, i) => ({
+      ...installation,
+      id: 100 + offset + i,
+      account: {
+        id: 200 + offset + i,
+        login: "PrivateOrg" + (offset + i),
+        type: "Organization",
+      },
+    }));
+  reply(repo.owner);
+  reply({ total_count: 31, installations: orgs(0) }, 2);
+  reply({ total_count: 31, installations: [installation] });
+  reply({ total_count: 1, repositories: [repo] });
+  reply(open);
+  const response = await chat(pullQuestion);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toMatch(/Orbit\/Tools#42.*Open[\s\S]*Check again/);
+  expect(web).not.toContain("PrivateOrg");
+
+  const capped = () => {
+    reply(repo.owner);
+    reply({ total_count: 61, installations: orgs(0) }, 2);
+    reply({ total_count: 61, installations: orgs(30) }, 3);
+  };
+  capped();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: "Dobara check karo", conversationId }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toMatch(
+    /verify nahi hua.*pehli 60 GitHub App installations.*seedha GitHub/i,
+  );
+  capped();
+  const direct = await (await chat(pullQuestion, conversationId)).text();
+  expect(direct).toMatch(
+    /unverified.*first 60 GitHub App installations.*directly on GitHub/i,
+  );
+  for (const result of [mobile, direct])
+    expect(result).not.toMatch(
+      /Orbit|Tools|#42|private|61|Open|Connectors|permission|Dobara check karo|Check again/i,
+    );
+  expect(
+    await db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    }),
+  ).toBe(0);
+  const pages = [user, first, first + "&page=2"];
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    ...pages,
+    user + "/installations/23/repositories?per_page=10",
+    "https://api.github.com/repos/Orbit/Tools/pulls/42",
+    ...pages,
+    ...pages,
+  ]);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/GitHub|Orbit|#42|PrivateOrg|Dobara check karo/i);
+});
+
 async function promptedPull() {
   const fixture = await pullFixture();
   const { queue, headers, open } = fixture;

@@ -328,11 +328,17 @@ export async function readPersonalList(
   // Report only the search bound after the account check. There is no
   // verified PR to compare with an earlier status or offer to refresh.
   if ("pull" in request) {
-    const limit = limitedPull.safeParse(result).data?.selectedRepositoryLimit;
-    if (limit)
+    const bound = limitedPull.safeParse(result).data;
+    if (bound && "installationLimit" in bound)
+      return hinglish
+        ? `GitHub PR ka status verify nahi hua. Sirf pehli ${bound.installationLimit} GitHub App installations check hui. PR seedha GitHub par dekho.`
+        : `GitHub PR status unverified. I checked only the first ${bound.installationLimit} GitHub App installations. Check the PR directly on GitHub.`;
+    if (bound) {
+      const limit = bound.selectedRepositoryLimit;
       return hinglish
         ? `GitHub PR ka status verify nahi hua. Sirf pehle ${limit} selected repos check hue. PR seedha GitHub par dekho.`
         : `GitHub PR status unverified. I checked only the first ${limit} selected repositories. Check the PR directly on GitHub.`;
+    }
   }
   const verified = z
     .strictObject({

@@ -1085,7 +1085,18 @@ function githubPullFixture() {
     tenant.github.api.items.list({ pull: selector });
   const recheck = (expected: { scope: string; identity: string }) =>
     tenant.github.api.items.list({ pull, expected });
-  return { request, user, repo, detail, pull, authorize, reply, read, recheck };
+  return {
+    request,
+    user,
+    grant,
+    repo,
+    detail,
+    pull,
+    authorize,
+    reply,
+    read,
+    recheck,
+  };
 }
 
 it("exposes only verified draft and closed status through self-hosted Corsair", async () => {
@@ -1154,10 +1165,123 @@ const selectedPath =
   "https://api.github.com/user/installations/11/repositories";
 const selectedUrl = selectedPath + "?per_page=10";
 const nextSelection = (url: string) => ({ Link: `<${url}>; rel="next"` });
+const installationsUrl =
+  "https://api.github.com/user/installations?per_page=30";
+const secondInstallations = nextSelection(installationsUrl + "&page=2");
 
-function selectedPullFixture() {
+function organizations(offset = 0) {
+  return Array.from({ length: 30 }, (_, i) => ({
+    id: 100 + offset + i,
+    account: {
+      id: 200 + offset + i,
+      login: "Org-" + (offset + i),
+      type: "Organization",
+    },
+    suspended_at: null,
+    repository_selection: "all",
+    permissions: { metadata: "read" },
+  }));
+}
+
+it.each([
+  "missing link",
+  "wrong path",
+  "owner collision",
+  "denied",
+  "missing count",
+  "short page",
+])("stops on the first GitHub installation page for %s", async (issue) => {
+  const { user, reply, read, request } = githubPullFixture();
+  const installations = organizations();
+  if (issue === "owner collision") installations[0]!.account.login = "ORBIT";
+  if (issue === "denied") installations[0]!.account = user;
+  if (issue === "short page") installations.pop();
+  const total_count = issue === "missing count" ? undefined : 31;
+  reply(user);
+  reply(
+    { total_count, installations },
+    issue === "missing link"
+      ? {}
+      : issue === "wrong path"
+        ? nextSelection(selectedPath + "?per_page=30&page=2")
+        : secondInstallations,
+  );
+  await expect(read()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  "installation ID",
+  "account ID",
+  "login",
+  "changed count",
+  "cached page",
+])(
+  "rejects inconsistent GitHub installation pages for %s even after a match",
+  async (issue) => {
+    const { user, grant, reply, read, request } = githubPullFixture();
+    const first = organizations();
+    reply(user);
+    reply({ total_count: 32, installations: first }, secondInstallations);
+    const other = organizations(30)[0]!;
+    if (issue === "installation ID") other.id = first[0]!.id;
+    if (issue === "account ID") other.account.id = first[0]!.account.id;
+    if (issue === "login")
+      other.account.login = first[0]!.account.login.toUpperCase();
+    const changed = issue === "changed count";
+    reply(
+      {
+        total_count: changed ? 31 : 32,
+        installations: changed ? [grant] : [grant, other],
+      },
+      issue === "cached page" ? { Age: "1" } : {},
+    );
+    await expect(read()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
+  },
+);
+
+it.each([
+  [60, 3],
+  [61, 0],
+  [61, 4],
+  [61, 3],
+])(
+  "requires a verified installation limit for %i grants and next page %i",
+  async (total_count, next) => {
+    const { user, reply, read, request } = githubPullFixture();
+    reply(user);
+    reply({ total_count, installations: organizations() }, secondInstallations);
+    reply(
+      { total_count, installations: organizations(30) },
+      next ? nextSelection(installationsUrl + "&page=" + next) : {},
+    );
+    if (total_count === 61 && next === 3)
+      expect(await read()).toStrictEqual({ installationLimit: 60 });
+    else await expect(read()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(3);
+  },
+);
+
+function selectedPullFixture(secondPage = false) {
   const fixture = githubPullFixture();
-  fixture.authorize({ repository_selection: "selected" });
+  if (secondPage) {
+    fixture.reply(fixture.user);
+    fixture.reply(
+      { total_count: 61, installations: organizations() },
+      secondInstallations,
+    );
+    fixture.reply(
+      {
+        total_count: 61,
+        installations: [
+          ...organizations(30).slice(0, 29),
+          { ...fixture.grant, repository_selection: "selected" },
+        ],
+      },
+      nextSelection(installationsUrl + "&page=3"),
+    );
+  } else fixture.authorize({ repository_selection: "selected" });
   const page = (n: number) =>
     Array.from({ length: 10 }, (_, i) => ({
       ...fixture.repo,
@@ -1167,9 +1291,9 @@ function selectedPullFixture() {
   return { ...fixture, page };
 }
 
-it("checks a GitHub PR on the third selected repository page within one deadline", async () => {
+it("checks a GitHub PR across two installation and three repository pages within one deadline", async () => {
   const { page, reply, read, request, repo, detail, pull } =
-    selectedPullFixture();
+    selectedPullFixture(true);
   reply(
     { total_count: 21, repositories: page(1) },
     nextSelection(selectedUrl + "&page=2"),
@@ -1207,7 +1331,8 @@ it("checks a GitHub PR on the third selected repository page within one deadline
   });
   expect(urls).toEqual([
     "https://api.github.com/user",
-    "https://api.github.com/user/installations?per_page=30",
+    installationsUrl,
+    "https://api.github.com/user/installations?page=2&per_page=30",
     selectedUrl,
     selectedPath + "?page=2&per_page=10",
     selectedPath + "?page=3&per_page=10",
