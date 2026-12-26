@@ -138,6 +138,9 @@ A	public/logo/contacts-reader.svg
 A	public/logo/docs-reader.svg
 A	public/logo/drive-reader.svg
 A	public/logo/hedwigs.svg
+A	public/logo/onedrive-reader.svg
+A	public/logo/outlook-calendar-reader.svg
+A	public/logo/powerbi-reader.svg
 A	public/logo/sheets-reader.svg
 A	public/logo/slides-reader.svg
 A	railway.json
@@ -222,6 +225,8 @@ M	src/lib/idb-persister.ts
 M	src/lib/inbox-list.test.ts
 A	src/lib/job-request.test.ts
 A	src/lib/landing-draft.ts
+A	src/lib/microsoft-request.test.ts
+A	src/lib/microsoft-request.ts
 A	src/lib/move-reminder.test.ts
 A	src/lib/move-reminder.ts
 M	src/lib/pending-kinds.ts
@@ -264,6 +269,9 @@ A	src/server/agent/job-providers.test.ts
 A	src/server/agent/job-providers.ts
 A	src/server/agent/latest-summary.ts
 A	src/server/agent/mail-review.ts
+A	src/server/agent/microsoft-display.test.ts
+A	src/server/agent/microsoft-display.ts
+A	src/server/agent/microsoft.ts
 M	src/server/agent/pending.ts
 A	src/server/agent/people-and-slides.ts
 A	src/server/agent/policy.ts
@@ -312,6 +320,8 @@ A	src/server/models.test.ts
 M	src/server/models.ts
 A	src/server/plugins/google-read.test.ts
 A	src/server/plugins/google-read.ts
+A	src/server/plugins/microsoft-read.test.ts
+A	src/server/plugins/microsoft-read.ts
 M	src/server/rate-limit.test.ts
 M	src/server/rate-limit.ts
 M	src/server/style.ts

@@ -2,6 +2,7 @@ import "server-only";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { releaseStatusRequest } from "@/lib/release-request";
+import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
@@ -23,6 +24,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
         role === "user" &&
         (workingHoursRequest(content) ||
           releaseStatusRequest(content) ||
+          microsoftTurn(content) ||
           savedJobRequest(content) ||
           savedJobMode(content))
       )
@@ -31,6 +33,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
       if (
         role === "assistant" &&
         (content.startsWith(hoursPrefix) ||
+          content.startsWith(microsoftPrefix) ||
           content.startsWith(recapPrefix) ||
           content.startsWith(quietPrefix) ||
           content.startsWith(renewalPrefix) ||

@@ -54,6 +54,12 @@ const fake = vi.hoisted(() => {
     doc: vi.fn(),
     files: vi.fn(),
     cells: vi.fn(),
+    microsoft: {
+      onedrive: vi.fn(),
+      outlookcalendar: vi.fn(),
+      powerbi: vi.fn(),
+    },
+    microsoftConnected: true,
     send: vi.fn(),
     search: vi.fn(),
     answer: vi.fn(),
@@ -90,6 +96,11 @@ vi.mock("@/server/corsair", () => ({
     googledocs: { api: { documents: { getDocumentPlaintext: fake.doc } } },
     googledrive: { api: { files: { list: fake.files } } },
     googlesheets: { api: { sheets: { getRows: fake.cells } } },
+    onedrive: { api: { items: { list: fake.microsoft.onedrive } } },
+    outlookcalendar: {
+      api: { items: { list: fake.microsoft.outlookcalendar } },
+    },
+    powerbi: { api: { items: { list: fake.microsoft.powerbi } } },
     gmail: {
       keys: { get_access_token: async () => "fixture" },
       api: { messages: { send: fake.send }, threads: { list: fake.search } },
@@ -104,6 +115,9 @@ vi.mock("@/server/corsair", () => ({
     googledocs: fake.connected ? "connected" : "not_connected",
     googledrive: fake.connected ? "connected" : "not_connected",
     googlesheets: fake.connected ? "connected" : "not_connected",
+    onedrive: fake.microsoftConnected ? "connected" : "not_connected",
+    outlookcalendar: fake.microsoftConnected ? "connected" : "not_connected",
+    powerbi: fake.microsoftConnected ? "connected" : "not_connected",
     gmail:
       (fake.gmailAccess() ?? fake.connected) ? "connected" : "not_connected",
   }),
@@ -1634,6 +1648,165 @@ it("reads only visible Google Slides shape text from a selected deck, with no no
   ]);
   expect(fake.slide).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(data)).not.toContain("Private");
+});
+
+async function microsoftFixture(plugin: keyof typeof fake.microsoft) {
+  const { owner } = await upcomingFixture();
+  const connect = () =>
+    db.corsairAccount.create({
+      data: {
+        id: randomUUID(),
+        tenantId: owner,
+        integration: { create: { id: randomUUID(), name: plugin } },
+      },
+    });
+  await connect();
+  onTestFinished(() => {
+    fake.microsoftConnected = true;
+    for (const list of Object.values(fake.microsoft)) list.mockReset();
+  });
+  const calls = () =>
+    [
+      fake.answer,
+      fake.stream,
+      fake.send,
+      fake.notify,
+      fake.files,
+      fake.search,
+      fake.calendar,
+      fake.freeBusy,
+    ].map((m) => m.mock.calls.length);
+  const before = calls();
+  return {
+    owner,
+    connect,
+    list: fake.microsoft[plugin],
+    noFallback: () => expect(calls()).toEqual(before),
+  };
+}
+
+it.each([
+  {
+    plugin: "onedrive",
+    en: "Show my OneDrive files",
+    hi: "Meri OneDrive files dikhao",
+    label: "OneDrive",
+    item: { name: "Orchid archive", folder: {}, webUrl: "private.example" },
+    args: {},
+  },
+  {
+    plugin: "powerbi",
+    en: "Show my Power BI workspaces",
+    hi: "Mere Power BI workspaces dikhao",
+    label: "Power BI",
+    item: { name: "Orchid analytics", id: "private-id" },
+    args: {},
+  },
+  {
+    plugin: "outlookcalendar",
+    en: "Show my Outlook calendar",
+    hi: "Mera Outlook calendar dikhao",
+    label: "Outlook Calendar",
+    item: {
+      subject: "Orchid review",
+      start: { dateTime: "2027-03-12T13:00:00.0000000", timeZone: "UTC" },
+      end: { dateTime: "2027-03-12T14:00:00.0000000", timeZone: "UTC" },
+      isCancelled: false,
+      body: "private notes",
+    },
+    args: {
+      startDateTime: "2027-03-12T12:00:00.000Z",
+      endDateTime: "2027-03-13T12:00:00.000Z",
+    },
+  },
+] as const)(
+  "Microsoft $plugin reads only the requested account on web and Expo and stays out of model history",
+  async ({ plugin, en, hi, label, item, args }) => {
+    const { owner, list, noFallback } = await microsoftFixture(plugin);
+    list.mockResolvedValue({ value: [item] });
+    const response = await chat(en);
+    const conversationId = response.headers.get("x-conversation-id")!;
+    const web = await response.text();
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text: hi, conversationId }, (text) => {
+      mobile = text;
+    });
+    for (const reply of [web, mobile]) {
+      expect(reply.startsWith("Microsoft · " + label)).toBe(true);
+      expect(reply).toContain("name" in item ? item.name : item.subject);
+      expect(reply).not.toContain("private");
+    }
+    expect(list.mock.calls).toEqual([[args], [args]]);
+    for (const otherList of Object.values(fake.microsoft))
+      if (otherList !== list) expect(otherList).not.toHaveBeenCalled();
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).toContain("Tell me something");
+    expect(prompt).not.toMatch(/Orchid|Microsoft · /);
+    expect(prompt).not.toContain(en);
+    expect(prompt).not.toContain(hi);
+  },
+);
+
+it("Microsoft rejects unsupported filters and mixed actions without routing to Google Calendar or mail", async () => {
+  const { noFallback } = await microsoftFixture("outlookcalendar");
+  for (const question of [
+    "Show my Outlook calendar for tomorrow",
+    "Kal ka Outlook calendar dikhao",
+    "Outlook calendar aur OneDrive files dikhao",
+    "Don't show my OneDrive files",
+    "Show my Power BI reports and send them",
+  ]) {
+    const response = await (await chat(question)).text();
+    expect(response).toContain("Microsoft · ");
+    expect(response).toContain("24");
+  }
+  for (const list of Object.values(fake.microsoft))
+    expect(list).not.toHaveBeenCalled();
+  noFallback();
+});
+
+it("Microsoft refuses non-personal reads, provider failures, revocation and ambiguous accounts", async () => {
+  const { owner, list, connect, noFallback } =
+    await microsoftFixture("onedrive");
+  const text = "Show my OneDrive files";
+  const ask = async () => (await chat(text)).text();
+  fake.org = randomUUID();
+  expect(await ask()).toContain("personal chat");
+  fake.org = null;
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, text)).text).toContain(
+      "personal chat",
+    );
+  const phone = await personalClient(owner);
+  let attached = "";
+  await phone.chat({ text, attachment: "Read all drives" }, (reply) => {
+    attached = reply;
+  });
+  expect(attached).toContain("personal chat");
+  fake.user = other;
+  expect(await ask()).toContain("Connectors");
+  fake.user = owner;
+  expect(list).not.toHaveBeenCalled();
+  list
+    .mockRejectedValueOnce(Error("private failure"))
+    .mockImplementationOnce(async () => {
+      fake.microsoftConnected = false;
+      return { value: [{ name: "private archive" }] };
+    });
+  for (const reply of [await ask(), await ask(), await ask()]) {
+    expect(reply).toContain("Connectors");
+    expect(reply).not.toContain("private");
+  }
+  fake.microsoftConnected = true;
+  await connect();
+  expect(await (await chat("Meri OneDrive files dikhao")).text()).toContain(
+    "Connectors",
+  );
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
 });
 
 it("resumes multi-app research at the failed stage, then synthesizes without tools and publishes once", async () => {

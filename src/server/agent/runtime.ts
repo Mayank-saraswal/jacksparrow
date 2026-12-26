@@ -22,6 +22,8 @@ import { confirmedReminder, rangeTag, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
 import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
 import { readReleaseStatus } from "./release-status";
+import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
+import { readMicrosoft } from "./microsoft";
 import {
   parseReleaseRequest,
   releaseStatusRequest,
@@ -532,6 +534,7 @@ export async function turn(args: {
   const repeat = summaryReminderRequest(text);
   const cityPick = cityChoiceRequest(text);
   const releaseStatus = releaseStatusRequest(text);
+  const microsoft = microsoftTurn(text);
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??
@@ -548,6 +551,7 @@ export async function turn(args: {
   const followUp =
     hours ??
     cityPick ??
+    microsoft ??
     releaseStatus ??
     repeat ??
     change ??
@@ -562,6 +566,13 @@ export async function turn(args: {
         ? "Bina attachment ke Hedwigs mein personal chat kholo."
         : "Use a personal chat in Hedwigs without an attachment.",
       repeat ? quietPrefix : "",
+    );
+  if (microsoft)
+    return reply(
+      "plugin" in microsoft
+        ? await readMicrosoft(identity, microsoft)
+        : microsoft.clarification,
+      microsoftPrefix,
     );
   if (releaseStatus)
     return reply(

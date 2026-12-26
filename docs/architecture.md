@@ -47,6 +47,12 @@ Google Drive metadata, Docs plain text and Google Sheets ranges use separate rea
 
 Google Contacts requires an explicit search string in the request and returns up to five name and email matches. The Google Slides reader accepts a selected deck and reads shape text from up to three page positions. Skipped slides and speaker notes are omitted from model output. The provider SDK may retrieve more data to enumerate pages.
 
+### Personal Microsoft readers
+
+The [request matcher](../src/lib/microsoft-request.ts) resolves a single operation before the general report planner can infer Outlook mail or Google Calendar. The runtime requires a personal, attachment-free web or Expo turn. Each [reader](../src/server/agent/microsoft.ts) exposes one operation through the existing read-only tool gate. It verifies the connected account fingerprint before and after execution. A changed, missing or ambiguous binding withholds the result. No reader is offered to the model or the background report worker.
+
+The [adapters](../src/server/plugins/microsoft-read.ts) use distinct Corsair OAuth registrations, fixed HTTPS destinations and one GET per read. The six-second data request has a 128 KiB decoded limit, no redirects and no continuation fetch. Six requested rows allow a five-row preview. The [formatter](../src/server/agent/microsoft-display.ts) checks the response shape, suppresses unsafe labels and normalizes UTC times before localization. The private transcript retains the visible answer. Model history and rolling summaries exclude both the request and the marked response. No schema change or data backfill is required.
+
 ## Data model and ownership
 
 | Relation | Semantics |

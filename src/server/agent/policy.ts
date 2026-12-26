@@ -38,6 +38,9 @@ export const registry = {
   findDriveFiles: policy("googledrive"),
   readGoogleDoc: policy("googledocs"),
   readSheetCells: policy("googlesheets"),
+  oneDriveRoot: policy("onedrive"),
+  outlookAgenda: policy("outlookcalendar"),
+  powerBIWorkspaces: policy("powerbi"),
   listThreads: mail,
   getThread: mail,
   listEvents: policy("googlecalendar"),
@@ -141,6 +144,9 @@ export function gateTools(
             );
             if (
               plugin === "googlecalendar" ||
+              plugin === "onedrive" ||
+              plugin === "outlookcalendar" ||
+              plugin === "powerbi" ||
               name === "gmailBrief" ||
               name === "gmailReceipt"
             )

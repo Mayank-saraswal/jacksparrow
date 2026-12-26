@@ -27,6 +27,29 @@ Research on 23 December 2026 used Firecrawl to read the public documentation lin
 
 The tests use controlled examples, a real database and synthetic providers. Measure successful outcomes, cost per successful task, first useful response, evidence fidelity, notification precision, recovery and unauthorized actions on a representative consented bilingual set. Compare like-for-like tasks under the same permission constraints. Neither provider access nor a passing fixture suite establishes equal intelligence.
 
+## Microsoft read-only connectors
+
+On 26 December 2026 Firecrawl retrieved Grok Bot’s [connected app guide](https://docs.grok.com/grok-bot/computer-and-apps), [use cases](https://docs.grok.com/grok-bot/use-cases) and [trigger reference](https://docs.grok.com/grok-bot/routine-triggers). They describe examples and some account requirements. They do not give an exhaustive, versioned catalog. Matching an app name does not establish matching capabilities.
+
+| Public examples | Hedwigs coverage and remaining work |
+| --- | --- |
+| Gmail, Google Calendar, Drive, Docs, Sheets, Slides, Outlook mail, Slack, Teams, Asana, Linear and Notion | Already registered. Check provider grants, plan and UI availability independently. A registered connector may still need setup. |
+| OneDrive, Outlook Calendar, Microsoft Power BI | Three new personal readers. See the exact operations below. Power BI needs a work or school account. Report rendering, document contents and calendar edits are outside these grants. |
+| GitHub, Sentry and PagerDuty events | The public GitHub release watcher checks published releases. It provides no private issue or pull request access. Next evaluate a read-only pull request status check for a repository selected by its owner. Test revoked access, an unrelated repository and a stale status. |
+| Stripe, X, BigQuery, Databricks Genie and Vanta | Separate provider decisions remain. Check reconnection, paid API requirements, query cost, tenant administration and regional restrictions before adding these services. |
+
+**Try in a personal web or Expo conversation** after [connecting each account](local_development.md#personal-microsoft-readers) on the web. The app shows at most five entries and flags a partial page. Each question checks only the named app.
+
+| Example | Operation and requested data permission |
+| --- | --- |
+| “Meri OneDrive files dikhao” | [List children](https://learn.microsoft.com/en-us/graph/api/driveitem-list-children?view=graph-rest-1.0) in the root of the signed-in user’s drive, including folder labels. `Files.Read` allows more than the names the reader actually requests. |
+| “Show my Outlook calendar” | [Calendar view](https://learn.microsoft.com/en-us/graph/api/user-list-calendarview?view=graph-rest-1.0) on the primary calendar over the next 24 hours, including ongoing events. Show subjects and local times, skip canceled entries. `Calendars.ReadBasic`. |
+| “Mere Power BI workspaces dikhao” | [List workspaces](https://learn.microsoft.com/en-us/rest/api/power-bi/groups/get-groups) visible to the signed-in user. Display names only. `Workspace.Read.All` on the [Power BI resource](https://learn.microsoft.com/en-us/power-bi/developer/embedded/troubleshoot-rest-api). |
+
+**Local evidence.** 90 focused unit cases passed across [request handling](../src/lib/microsoft-request.test.ts), [display](../src/server/agent/microsoft-display.test.ts) and [provider transport](../src/server/plugins/microsoft-read.test.ts). A regression for “Show my Outlook calendar for tomorrow” first reached the general model stub. Unsupported windows and mixed requests now get a clarification without an app read. All six focused integration cases passed on a fresh local database. The [OAuth fixture](../tests/connectors.integration.ts) used real Corsair state, callbacks and tenant storage with simulated Microsoft responses, then checked the three reads after all accounts were connected. [Chat tests](../tests/assistant.integration.ts) exercised web and Expo, grant changes, account ambiguity, personal scope and exclusion from later prompts. Live consent, tenant policies, physical phones and provider availability remain unverified.
+
+The [Connectors screen](../src/app/(app)/integrations/_components/integrations-list.tsx) retains the existing card layout. [Design engineering notes on X](https://x.com/hooeem/status/2135683811614564405) prompted checks for named controls and disabled states. No new client library was added. The existing [Motion 12.40.0](https://github.com/motiondivision/motion/blob/v12.40.0/CHANGELOG.md) dependency is MIT licensed. The three local icons total 758 bytes before compression. Desktop and mobile Chromium fixtures checked connected, disconnected and setup-required states, including a 320 px viewport.
+
 ## Calendar behavior
 
 The [local scheduler](../src/lib/routine.ts) distinguishes calendar times from elapsed-hour intervals. If a DST transition removes a time, the scheduler skips that occurrence. A repeated hour is used once. The [calendar writer](../src/lib/calendar-file.ts) follows [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html) for UTC event times, escaping, line folding and display alarms. Only the displayed dates are exported. Importing a file is a user action. The app has no delivery receipt for calendar alarms.
