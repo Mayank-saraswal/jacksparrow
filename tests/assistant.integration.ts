@@ -15358,3 +15358,152 @@ it("GitHub quota waits on secondary limits with quota remaining and respects can
   expect(provider).toHaveBeenCalledTimes(1);
   expect((await get(id)).events).toHaveLength(0);
 });
+
+const releaseRepo = "https://github.com/Orbit/Tools";
+
+it("Hinglish release requests share one inactive watch across web, Expo and both linked channels", async () => {
+  const { owner, account } = await recapOwner();
+  const provider = vi.fn();
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const calls = () =>
+    [fake.stream, fake.answer].map((m) => m.mock.calls.length);
+  const before = calls();
+  const command = "Is repo ki releases track karo " + releaseRepo;
+  const web = await (await chat(command)).text();
+  expect(web).toContain("orbit/tools");
+  expect(web).toContain("Automations");
+  expect(web).toContain("roz");
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: releaseRepo + "/releases/ ki nayi release aaye toh mujhe batana" },
+    (s) => {
+      reply = s;
+    },
+  );
+  expect(reply).toContain("activate karo");
+  for (const channel of ["telegram", "whatsapp"]) {
+    const answer = await runChannelAgent(
+      owner,
+      channel,
+      "GitHub releases pe nazar rakho " + releaseRepo.toLowerCase(),
+    );
+    expect(answer.text).toContain("activate karo");
+  }
+  const tasks = () =>
+    db.assistantTask.findMany({ where: { userId: owner, kind: "release" } });
+  const proposals = await tasks();
+  expect(proposals).toHaveLength(1);
+  const task = proposals[0]!;
+  expect(task).toMatchObject({
+    state: "waiting_for_approval",
+    scope: {
+      repository: "orbit/tools",
+      watchKey: "release:orbit/tools",
+      everyHours: 24,
+    },
+  });
+  await wakeReminder(task.id, owner);
+  expect(provider).not.toHaveBeenCalled();
+  await account.change({
+    action: "activate",
+    id: task.id,
+    version: task.version,
+  });
+  expect(await (await chat(command)).text()).toContain("pehle se");
+  provider.mockResolvedValueOnce(
+    Response.json({
+      id: 1,
+      tag_name: "v1",
+      draft: false,
+      prerelease: false,
+      published_at: "2026-01-01T00:00:00Z",
+    }),
+  );
+  await due(task.id);
+  await wakeReminder(task.id, owner);
+  const active = await get(task.id);
+  expect(active.events).toHaveLength(0);
+  expect(provider).toHaveBeenCalledWith(
+    "https://api.github.com/repos/orbit/tools/releases/latest",
+    expect.objectContaining({ redirect: "error" }),
+  );
+  await account.change({
+    action: "pause",
+    id: task.id,
+    version: active.version,
+  });
+  const paused = await get(task.id);
+  expect(await (await chat(command)).text()).toContain("pause");
+  expect(
+    await (
+      await chat("Is repo ki releases track mat karo " + releaseRepo)
+    ).text(),
+  ).toContain("koi badlav nahi");
+  expect(await get(task.id)).toEqual(paused);
+  expect(await tasks()).toHaveLength(1);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(calls()).toEqual(before);
+});
+
+it("Hinglish release requests clarify missing, invalid and competing targets without a model or watch", async () => {
+  const { owner } = await recapOwner();
+  const before = fake.stream.mock.calls.length;
+  for (const target of [
+    "",
+    "https://github.com.invalid/Orbit/Tools",
+    releaseRepo + "/issues",
+    releaseRepo + "?ref=private",
+    releaseRepo + " aur https://github.com/example/widgets",
+  ]) {
+    const answer = await (
+      await chat(("Releases track kro " + target).trim())
+    ).text();
+    expect(answer).toContain("Ek public GitHub");
+    expect(answer).not.toContain("private");
+  }
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+});
+
+it("Hinglish release boundaries also hold when a model proposes a watch directly", async () => {
+  const { owner } = await recapOwner();
+  const { buildAgentTools } = await import("@/server/agent/tools");
+  const propose = async (request: string): Promise<unknown> => {
+    const tools = buildAgentTools(
+      owner,
+      "web",
+      null,
+      undefined,
+      false,
+      undefined,
+      timeZone,
+      request,
+    );
+    return tools.proposeGoal!.execute!(
+      { kind: "release", repository: "orbit/tools", goal: "Release check" },
+      { toolCallId: "test", messages: [] },
+    );
+  };
+  for (const request of [
+    "Inki releases track nahi karna " + releaseRepo,
+    "Track issues for " + releaseRepo,
+    "Notify me only for prereleases of " + releaseRepo,
+    "Never monitor releases for " + releaseRepo,
+    "Track releases for " + releaseRepo + " or https://github.com/other/repo",
+    "Track releases for https://github.com/other/repo",
+  ])
+    expect(await propose(request)).toContain("Ask");
+  const tasks = () => db.assistantTask.findMany({ where: { userId: owner } });
+  expect(await tasks()).toHaveLength(0);
+  expect(
+    await propose("Please notify me when a release ships for " + releaseRepo),
+  ).toContain("activation");
+  expect(await tasks()).toMatchObject([
+    { state: "waiting_for_approval", scope: { repository: "orbit/tools" } },
+  ]);
+});

@@ -20,7 +20,8 @@ import { cancelReminderRequest } from "@/lib/cancel-reminder";
 import { changeConfirmedReminder } from "./change-reminder";
 import { confirmedReminder, rangeTag, reminderCursor } from "./follow-up";
 import { askMeridian, chooseMeridian, confirmation } from "./time-choice";
-import { tomorrow, zone, publicRepoFromUrl, parseJobRequest } from "@/lib/goal";
+import { tomorrow, zone, parseJobRequest } from "@/lib/goal";
+import { parseReleaseRequest } from "@/lib/release-request";
 import {
   assertWithinLimit,
   incrementUsage,
@@ -801,21 +802,37 @@ export async function turn(args: {
         : "Activate this watch in Automations. I’ll check daily and tell you when the opening changes or disappears.",
     );
   }
-  const releaseWatch =
-    /^(?:watch|monitor|track) (?:github )?releases (?:for|of|on) (https:\/\/github\.com\/\S+)$/i.exec(
-      text,
-    );
-  if (releaseWatch && !attachment) {
-    const repository = publicRepoFromUrl(releaseWatch[1]!);
+  const releaseWatch = !attachment && parseReleaseRequest(text);
+  if (releaseWatch) {
+    const { repository, hinglish } = releaseWatch;
+    if (releaseWatch.negated)
+      return reply(
+        "Maine koi badlav nahi kiya. Pehle se chal rahi watch ko Automations mein pause ya cancel kar sakte ho.",
+      );
     if (!repository)
       return reply(
-        "Which public repository should I track? Use https://github.com/owner/repository.",
+        hinglish
+          ? "Ek public GitHub repo ka link bhejo, jaise https://github.com/owner/repository. Saath mein ‘releases track karo’ likho."
+          : "Which public repository should I track? Use https://github.com/owner/repository.",
       );
     const watch = await schedule(
       identity,
       { kind: "release", goal: "Releases for " + repository, repository },
       true,
     );
+    if (hinglish) {
+      if (watch.paused)
+        return reply(repository + " ki watch Automations mein paused hai.");
+      if (watch.state !== "waiting_for_approval")
+        return reply(
+          "Main " + repository + " ki releases pehle se track kar raha hoon.",
+        );
+      return reply(
+        "Automations mein " +
+          repository +
+          " ki watch activate karo. Main roz check karunga. Pehle check ke baad nayi stable release aayegi toh bataunga.",
+      );
+    }
     return reply(
       watch.state === "waiting_for_approval"
         ? "Activate the watch in Automations. I’ll check " +

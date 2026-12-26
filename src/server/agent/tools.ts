@@ -1,11 +1,7 @@
 import "server-only";
 
-import {
-  goalInput,
-  jobLink,
-  parseJobLink,
-  publicRepoFromUrl,
-} from "@/lib/goal";
+import { goalInput, jobLink, parseJobLink } from "@/lib/goal";
+import { releaseTarget } from "@/lib/release-request";
 import { schedule } from "./goals";
 import { propose } from "./approval";
 import { workspaceReaders } from "./workspace-readers";
@@ -147,10 +143,7 @@ export function buildAgentTools(
           return "Ask for the exact Google Doc link and optional phrase.";
         if (
           args.kind === "release" &&
-          (!args.repository ||
-            !request
-              .split(/\s+/)
-              .some((word) => publicRepoFromUrl(word) === args.repository))
+          (!args.repository || releaseTarget(request) !== args.repository)
         )
           return "Ask for the exact public GitHub repository URL.";
         proposed = true;

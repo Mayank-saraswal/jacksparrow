@@ -227,6 +227,8 @@ A	src/lib/move-reminder.ts
 M	src/lib/pending-kinds.ts
 A	src/lib/quiet-hours.test.ts
 A	src/lib/quiet-hours.ts
+A	src/lib/release-request.test.ts
+A	src/lib/release-request.ts
 A	src/lib/reminder-recap.test.ts
 A	src/lib/reminder-recap.ts
 A	src/lib/reminder-status.test.ts

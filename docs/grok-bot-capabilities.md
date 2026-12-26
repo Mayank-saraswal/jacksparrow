@@ -527,7 +527,21 @@ An activated public GitHub watch keeps its last verified version while GitHub as
 * An exhausted 404 skipped the immediate second read. A later visibility check requested a seven minute wait. A verified public repository without a release then established an empty baseline with no alert.
 * Invalid or unrelated reset values left local delays intact. Cancellation stopped the next read. A wait reaching expiry produced one blocked event without disclosing the provider error.
 
-**Limits and next evaluation.** Separate watches do not coordinate a shared GitHub quota. Live throttling and physical devices remain unmeasured. Test a Hinglish request to watch one public repository, including duplicate, ambiguous and negated requests, with explicit activation before the first read.
+**Limits.** Separate watches do not coordinate a shared GitHub quota. Live throttling and physical devices remain unmeasured.
+
+#### Hinglish GitHub release watches
+
+Try “Is repo ki releases track karo https://github.com/owner/repository” or “https://github.com/owner/repository ki nayi release aaye toh mujhe batana”. Use the real owner and repository. Web, Expo, Telegram and WhatsApp share this command. Activate the proposal in Automations. The first verified check establishes a baseline. Later daily checks report a newer stable release. Repeating the command leaves paused watches paused. “Track mat karo” makes no change to an existing watch. Use Automations to pause or cancel one.
+
+**Research via Firecrawl on 26 December 2026.** GitHub’s [latest release endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) supports unauthenticated public reads and excludes drafts and prereleases. GitHub also offers [repository notification settings](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications). Hedwigs stores a local watch and does not change those settings.
+
+**Local verification.** 279 focused unit cases passed, including 32 [release request cases](../src/lib/release-request.test.ts). A fresh PostgreSQL run passed 20 [focused integration tests](../tests/assistant.integration.ts) with synthetic users and mocked providers. No baseline failure count was measured.
+
+* Web, Expo after reconnect, Telegram and WhatsApp produced one inactive watch for the same owner despite mixed case and a releases page URL. No inference or GitHub read occurred before activation. The first read after activation used the normalized URL and emitted no alert.
+* Duplicate requests on active and paused watches reported the current state. A negative command left the saved task unchanged. Missing, invalid and competing links yielded a clarification without a proposal or model call.
+* Direct tool calls with a mismatched target, multiple URLs, common negations, issue tracking or a prerelease request created nothing. A valid natural-language release request still needed activation.
+
+**Limits and next evaluation.** These rules cover specific phrases. No live provider or physical device was exercised. Test answering “Is repo ki release watch kab check hogi?” for one explicit link using only the owner’s saved schedule. Verify that a paused or expired watch never promises a check.
 
 ## Morning briefs and local deadlines
 

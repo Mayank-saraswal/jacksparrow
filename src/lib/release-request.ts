@@ -1,0 +1,67 @@
+import { publicRepoFromUrl } from "./goal";
+
+// Keep words inside URLs out of intent detection. Count every link, including
+// invalid destinations, before considering a target for either proposal path.
+function parts(text: string) {
+  const words = text.trim().split(/\s+/);
+  const links = words.filter((word) => /^https?:\/\//i.test(word));
+  const command = words
+    .filter((word) => !/^https?:\/\//i.test(word))
+    .join(" ")
+    .replace(/[:.!]$/, "")
+    .trim();
+  const repository =
+    links.length === 1 && !/https?:\/\//i.test(command)
+      ? publicRepoFromUrl(links[0]!)
+      : undefined;
+  return { command, repository };
+}
+
+// The model may handle less structured wording, but must not pick a repository
+// from alternatives or turn a refusal into a draft.
+export function releaseTarget(text: string) {
+  const { command, repository } = parts(text);
+  if (
+    !/\b(?:releases?|versions?)\b/i.test(command) ||
+    !/\b(?:watch|monitor|track|notify|alert|tell me when|let me know|nazar|batana|bata dena)\b/i.test(
+      command,
+    ) ||
+    /\b(?:mat|mt|nahin?|nhi|na|band|rok|no|not|don['’]?t|never|stop|cancel|avoid|skip|without|instead|except|unwatch|how to|pre[- ]?releases?|alpha|beta|nightly|rc)\b/i.test(
+      command,
+    )
+  )
+    return;
+  return repository;
+}
+
+export function parseReleaseRequest(text: string) {
+  const { command, repository } = parts(text);
+  // A separator left by multiple links may only lead to a clarification.
+  const request = repository
+    ? command
+    : command.replace(/^(?:aur|ya|or|and) | (?:aur|ya|or|and)$/gi, "");
+  if (
+    /^(?:watch|monitor|track) (?:github )?releases (?:for|of|on)$/i.test(
+      request,
+    )
+  )
+    return { hinglish: false, repository };
+
+  const subject = request.replace(
+    /^(?:mujhe )?(?:jab )?(?:(?:is |yeh? )?(?:github )?(?:repo|repository) )?(?:iski |ki |ke |ka )?(?:github )?/i,
+    "",
+  );
+  const track =
+    /^(?:stable )?releases?(?: ko)? (?:track|monitor|watch) (mat )?(?:karo|kro|kar do|karna)$/i.exec(
+      subject,
+    );
+  const observe =
+    /^(?:stable )?releases? (?:pe|par) nazar (?:rakho|rakhna)$/i.test(subject);
+  const notify =
+    /^(?:(?:nayi|nai) (?:stable )?release|naya (?:stable )?version) (?:aaye|aye) (?:toh?|tab) (?:mujhe )?(?:batana|bata dena)$/i.test(
+      subject,
+    );
+  if (track?.[1])
+    return { hinglish: true, negated: true, repository: undefined };
+  if (track || observe || notify) return { hinglish: true, repository };
+}
