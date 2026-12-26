@@ -5,7 +5,7 @@ import { developerSetup } from "../../../scripts/developer-setup";
 import { deploymentStates } from "../../lib/developer-request";
 import { latestDeploymentPage } from "./deployment-summary";
 import { developerReaders, vercelSlug } from "./developer-read";
-import { pullSummary } from "./github-pull";
+import { pullSummary, repositoryBinding } from "./github-pull";
 import { readPage } from "./reader-page";
 
 afterEach(() => {
@@ -1057,6 +1057,9 @@ it("never widens invalid GitHub visibility filters into a repository or PR read"
     { visibility: "internal" },
     { visibility: "public&affiliation=collaborator" },
     { visibility: "private", affiliation: "owner" },
+    { continuation: undefined },
+    { continuation: "https://example.test/repos?page=2" },
+    { continuation: "a".repeat(64), page: 2 },
     { visibility: "public", pull: { repository: "Orbit/Tools", number: 42 } },
   ];
   for (const input of invalid)
@@ -1065,6 +1068,70 @@ it("never widens invalid GitHub visibility filters into a repository or PR read"
       "Could not verify reader results",
     );
   expect(request).not.toHaveBeenCalled();
+});
+
+const owned = Array.from({ length: 11 }, (_, i) => ({
+  id: i + 1,
+  owner: { login: "Orbit", id: 101 },
+  full_name: "Orbit/Tools-" + i,
+  private: true,
+  visibility: "private",
+  updated_at: new Date(Date.UTC(2025, 1, 15 - i)).toISOString(),
+}));
+
+it("continues a verified GitHub list at the sixth repository with one bounded read", async () => {
+  const { request, tenant, keys } = fixture();
+  keys.get_access_token.mockResolvedValue("github-test");
+  const list = tenant.github.api.items.list;
+  request.mockResolvedValueOnce(Response.json(owned.slice(0, 6)));
+  const initial = await list({ visibility: "private" });
+  const continuation = repositoryBinding(initial, "private")!;
+  expect(continuation).toMatch(/^[a-f0-9]{64}$/);
+  expect(repositoryBinding(initial)).not.toBe(continuation);
+  for (const length of [6, 10, 11]) {
+    request.mockResolvedValueOnce(Response.json(owned.slice(0, length)));
+    await expect(
+      list({ visibility: "private", continuation }),
+    ).resolves.toEqual(owned.slice(5, length));
+  }
+  expect(request.mock.calls.slice(1).map(([url]) => url)).toEqual(
+    Array(3).fill(
+      "https://api.github.com/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=11&visibility=private",
+    ),
+  );
+});
+
+it("withholds a changed GitHub prefix or an inconsistent overflow repository", async () => {
+  const { request, tenant, keys } = fixture();
+  keys.get_access_token.mockResolvedValue("github-test");
+  const first = owned.slice(0, 6);
+  const continuation = repositoryBinding(first, "private")!;
+  expect(repositoryBinding(first.slice(1))).toBeUndefined();
+  expect(
+    repositoryBinding(first.map(({ id: _id, ...row }) => row)),
+  ).toBeUndefined();
+  const pages = [
+    first.slice(0, 5),
+    [...first.slice(0, 5), { ...owned[5], id: 505 }],
+    [...owned, owned[0]],
+    ...[
+      { id: 1 },
+      { id: undefined },
+      { full_name: "orbit/tools-0" },
+      { full_name: "Other/Tools" },
+      { owner: undefined },
+      { owner: { id: 202, login: "Orbit" } },
+      { visibility: "public", private: false },
+      { updated_at: owned[0]!.updated_at },
+    ].map((change) => [...owned.slice(0, 10), { ...owned[10], ...change }]),
+  ];
+  for (const page of pages) {
+    request.mockResolvedValueOnce(Response.json(page));
+    await expect(
+      tenant.github.api.items.list({ visibility: "private", continuation }),
+    ).rejects.toThrow("Could not verify reader results");
+  }
+  expect(request).toHaveBeenCalledTimes(pages.length);
 });
 
 it.each(["public", "private"] as const)(

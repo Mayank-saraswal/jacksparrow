@@ -6,6 +6,7 @@ export const reminderTag = "reminder:v1:";
 export const cityChoiceTag = "city-choice:v1:";
 export const rangeTag = "calendar-range:v1:";
 export const deploymentTag = "vercel-deployment:v1:";
+export const repositoryTag = "github-repositories:v1:";
 export const pullTag = "github-pull:v1:";
 export const retryTags = {
   job: "job-retries:v1:",

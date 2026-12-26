@@ -1953,6 +1953,141 @@ it("Developer · GitHub scopes web and Expo repository lists and refuses a misma
   expect(prompt).not.toMatch(/GitHub|Orbit|Connectors/i);
 });
 
+const nextRepos = "Show the next 5 GitHub repos";
+const nextReposHi = "Agle 5 GitHub repos dikhao";
+
+async function firstRepositories(visibility?: "public" | "private") {
+  const fixture = await pullFixture();
+  const rows = Array.from({ length: 11 }, (_, i) => ({
+    id: i + 1,
+    full_name: "Orbit/Repo-" + (i + 1),
+    owner: { id: 123, login: "Orbit" },
+    visibility: visibility ?? (i % 2 ? "private" : "public"),
+    private: visibility ? visibility === "private" : Boolean(i % 2),
+    updated_at: `2027-03-12T11:${55 - i}:00Z`,
+  }));
+  fixture.provider.mockResolvedValueOnce(
+    Response.json(rows.slice(0, 6), { headers: fixture.headers }),
+  );
+  const hi = visibility === "private";
+  const response = await chat(
+    hi ? privateReposHi : visibility ? publicRepos : "Show my GitHub repos",
+  );
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const reply = await response.text();
+  expect(reply.match(/Orbit\/Repo-\d+/g)).toEqual(
+    rows.slice(0, 5).map((row) => row.full_name),
+  );
+  expect(reply).toContain(hi ? nextReposHi : nextRepos);
+  return { ...fixture, conversationId, rows };
+}
+
+it.each(["public", "private"] as const)(
+  "Developer · GitHub next five preserves the %s filter once across web and Expo",
+  async (visibility) => {
+    const { owner, provider, headers, conversationId, rows, noFallback } =
+      await firstRepositories(visibility);
+    const cursor = await db.chatMessage.findFirstOrThrow({
+      where: { conversationId, role: "assistant" },
+      select: { summaryAfterId: true },
+    });
+    expect(cursor.summaryAfterId).toMatch(
+      /^github-repositories:v1:[0-9a-f:]+$/,
+    );
+    await db.$disconnect();
+    provider.mockResolvedValueOnce(Response.json(rows, { headers }));
+    const phone = await personalClient(owner);
+    const hi = visibility === "public";
+    const text = hi ? nextReposHi : nextRepos;
+    let page = "";
+    await phone.chat({ text, conversationId }, (reply) => {
+      page = reply;
+    });
+    expect(page.match(/Orbit\/Repo-\d+/g)).toEqual(
+      rows.slice(5, 10).map((row) => row.full_name),
+    );
+    expect(page).toContain(hi ? "Adhuri list" : "Partial list");
+    expect(page).toContain(hi ? "Pehle 10" : "first 10");
+    expect(page).not.toMatch(/next 5|agle 5|[a-f0-9]{64}/i);
+    const replay = await (await chat(text, conversationId)).text();
+    expect(replay).not.toContain("Orbit");
+    const url =
+      "https://api.github.com/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=";
+    const calls = provider.mock.calls.map(([target, init]) => [
+      init?.method,
+      target,
+    ]);
+    expect(calls).toEqual([
+      ["GET", url + "6&visibility=" + visibility],
+      ["GET", url + "11&visibility=" + visibility],
+    ]);
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).toContain("Tell me something");
+    expect(prompt).not.toMatch(/GitHub|Orbit|Connectors/i);
+  },
+);
+
+it("Developer · GitHub next five shows the last unfiltered repo once for duplicate turns", async () => {
+  const { owner, provider, rows, conversationId, noFallback } =
+    await firstRepositories();
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, nextRepos)).text).toContain(
+      "personal chat",
+    );
+  provider.mockResolvedValueOnce(Response.json(rows.slice(0, 6)));
+  const incoming = await db.chatMessage.create({
+    data: { conversationId, role: "user", content: nextRepos },
+  });
+  const read = () =>
+    recheckDeveloper({ userId: owner, conversationId, timeZone }, incoming.id, {
+      moreRepositories: true,
+      hinglish: false,
+    });
+  const results = await Promise.all([read(), read()]);
+  const replies = results.filter((result) => typeof result === "string");
+  expect(replies).toHaveLength(2);
+  const answer = replies.join(" ");
+  expect(answer.match(/Orbit\/Repo-\d+/g)).toEqual(["Orbit/Repo-6"]);
+  expect(answer).not.toMatch(/Partial list|first 10/);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(provider.mock.calls[1]![0]).toMatch(/per_page=11$/);
+  noFallback();
+});
+
+it.each([
+  "expired",
+  "changed account",
+  "changed prefix",
+  "changed during read",
+])(
+  "Developer · GitHub next five withholds all names after %s",
+  async (mode) => {
+    const { owner, provider, headers, rows, conversationId, noFallback } =
+      await firstRepositories("private");
+    const switchAccount = () =>
+      db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "github" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "expired") vi.setSystemTime(Date.now() + 15 * 60_000);
+    if (mode === "changed account") await switchAccount();
+    if (mode === "changed prefix") rows[5]!.id = 99;
+    provider.mockImplementationOnce(async () => {
+      if (mode === "changed during read") await switchAccount();
+      return Response.json(rows, { headers });
+    });
+    const reply = await (await chat(nextRepos, conversationId)).text();
+    expect(reply).toMatch(/GitHub|Connectors/);
+    expect(reply).not.toMatch(/Orbit|[0-9a-f]{64}/);
+    expect(provider).toHaveBeenCalledTimes(
+      mode === "expired" || mode === "changed account" ? 1 : 2,
+    );
+    noFallback();
+  },
+);
+
 it("Developer · GitHub explains repository list rate limits only for the same account on web and Expo", async () => {
   const { owner, provider, headers, noFallback } = await pullFixture();
   const error = { message: "private details for Orbit/Tools" };

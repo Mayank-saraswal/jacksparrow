@@ -356,7 +356,18 @@ function baseRequest(
   }
 }
 
-export function developerTurn(text: string) {
+export type RepositoryContinuation = {
+  moreRepositories: true;
+  hinglish: boolean;
+};
+
+export function developerTurn(
+  text: string,
+):
+  | DeveloperRequest
+  | RepositoryContinuation
+  | { hinglish: boolean; clarification: string }
+  | undefined {
   const read = developerRequest(text);
   if (read) return read;
   // URL hosts are not app requests. Preserve public release watches, their
@@ -375,6 +386,36 @@ export function developerTurn(text: string) {
   const howTo = /^(?:please )?(?:explain|how (?:do|can) i|how to)\b/i.test(
     words,
   );
+  // Only the immediately preceding verified list can supply the account and
+  // visibility. A changed selector must never silently start another list.
+  if (
+    !howTo &&
+    /\b(?:next|agl[ei])\s+(?:\d+|five|paa?nch)(?:\s+(?:github|public|private|internal)){0,3}\s+(?:repos|repositories)\b/i.test(
+      words,
+    )
+  ) {
+    const input = text
+      .trim()
+      .replace(/[ \t]+/g, " ")
+      .replace(/^please /i, "")
+      .replace(/[.!?]$/, "");
+    const en =
+      /^(?:(?:show(?: me)?|list) (?:the )?)?next (?:5|five) (?:github )?(?:repos|repositories)$/i.test(
+        input,
+      );
+    const hi =
+      /^(?:mujhe )?(?:agl[ei]|next) (?:5|five|paa?nch) (?:github )?(?:repos|repositories) (?:dikhao|dikha do|batao)$/i.test(
+        input,
+      );
+    if ((en || hi) && !/[\r\n\u2028\u2029]/.test(text))
+      return { moreRepositories: true, hinglish: hi };
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. GitHub repos ki nayi list maango, phir “Agle 5 repos dikhao” likho."
+        : "No apps accessed. Ask for a fresh GitHub list, then say “Next five repos”.",
+    };
+  }
   const action =
     /\b(?:my|mer[iae]|show|list|display|read|open|find|check|share|send|create|delete|edit|deploy|redeploy|rollback|cancel|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
       words,

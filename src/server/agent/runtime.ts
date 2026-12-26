@@ -36,7 +36,11 @@ import {
   developerTurn,
 } from "@/lib/developer-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
-import { readPersonalList, recheckDeveloper } from "./personal-reader";
+import {
+  readPersonalList,
+  recheckDeveloper,
+  repositoryRestart,
+} from "./personal-reader";
 import {
   parseReleaseRequest,
   releaseStatusRequest,
@@ -610,6 +614,13 @@ export async function turn(args: {
   if (retryChoice) {
     const result = await chosenJobRetry(identity, retryChoice, incoming.id);
     if (result) return reply(result, watchBriefPrefix);
+  }
+  if (developer && "moreRepositories" in developer) {
+    const result = await recheckDeveloper(identity, incoming.id, developer);
+    return reply(
+      result ?? repositoryRestart(developer.hinglish),
+      developerPrefix,
+    );
   }
   if (recheck) {
     const result = await recheckDeveloper(identity, incoming.id, recheck);

@@ -8,19 +8,26 @@ import {
   developerRequest,
   type DeveloperRecheck,
   type DeveloperRequest,
+  type RepositoryContinuation,
 } from "@/lib/developer-request";
 import { developerDisplay } from "./developer-display";
 import type { MicrosoftRequest } from "@/lib/microsoft-request";
 import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
-import { deploymentTag, previousReply, pullTag } from "./follow-up";
+import {
+  deploymentTag,
+  previousReply,
+  pullTag,
+  repositoryTag,
+} from "./follow-up";
 import {
   githubInput,
   githubRateLimit,
   limitedPull,
   pullBinding,
   pullSummary,
+  repositoryBinding,
 } from "@/server/plugins/github-pull";
 import {
   deploymentSummary,
@@ -56,13 +63,24 @@ const latestSnapshot = latestIdentity.extend({
   created: deploymentSummary.shape.created,
 });
 type Snapshot = z.infer<typeof latestSnapshot>;
+const snapshotDigest = z.string().regex(/^[a-f0-9]{64}$/);
 const pullSnapshot = z.strictObject({
   binding: pullBinding,
   updated: z.int().nonnegative(),
-  status: z.string().regex(/^[a-f0-9]{64}$/),
+  status: snapshotDigest,
 });
 type PullSnapshot = z.infer<typeof pullSnapshot>;
-type Comparison = { latest?: Snapshot; pull?: PullSnapshot };
+type Comparison = {
+  latest?: Snapshot;
+  pull?: PullSnapshot;
+  repositories?: string;
+};
+
+export function repositoryRestart(hi: boolean) {
+  return hi
+    ? "Pichhli GitHub list verify nahi hui. Wahi filter laga kar repos ki list phir se maango."
+    : "I couldn’t continue the previous GitHub list. Ask for your repositories again with the same filter.";
+}
 
 function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
   return createHash("sha256")
@@ -107,26 +125,24 @@ function developerCursor(
   question: Question,
   answer: string,
   account: string,
-  { latest, pull }: Comparison,
+  { latest, pull, repositories }: Comparison,
 ) {
-  const comparison = pull
-    ? ":" +
-      [
-        pull.updated,
-        pull.binding.scope,
-        pull.binding.identity,
-        pull.status,
-      ].join(":")
-    : latest
-      ? ":" + [latest.created, latest.project, latest.deployment].join(":")
-      : "";
+  const fields = repositories
+    ? [repositories]
+    : pull
+      ? [pull.updated, pull.binding.scope, pull.binding.identity, pull.status]
+      : latest
+        ? [latest.created, latest.project, latest.deployment]
+        : [];
+  const comparison = fields.length ? ":" + fields.join(":") : "";
   const digest = createHash("sha256")
     .update(
       JSON.stringify([at, question.id, question.content, answer, account]),
     )
     .update(comparison)
     .digest("hex");
-  return (pull ? pullTag : deploymentTag) + at + ":" + digest + comparison;
+  const tag = repositories ? repositoryTag : pull ? pullTag : deploymentTag;
+  return tag + at + ":" + digest + comparison;
 }
 
 function previousProvider(
@@ -154,17 +170,25 @@ function previousProvider(
 export async function recheckDeveloper(
   identity: Identity & { conversationId: string },
   incomingId: string,
-  { hinglish, explicit }: DeveloperRecheck,
+  followUp: DeveloperRecheck | RepositoryContinuation,
 ) {
+  const { hinglish } = followUp;
+  const more = "moreRepositories" in followUp;
+  const explicit = more ? "github" : followUp.explicit;
   const { userId, conversationId } = identity;
   const last = await previousReply(db, userId, conversationId, incomingId);
   const prior = last?.requestContent ?? "";
   const request = developerRequest(prior);
   const provider = explicit ?? previousProvider(last, request);
   if (!provider) return;
-  const tag = provider === "github" ? pullTag : deploymentTag;
-  const missing =
-    provider === "github"
+  const tag = more
+    ? repositoryTag
+    : provider === "github"
+      ? pullTag
+      : deploymentTag;
+  const missing = more
+    ? repositoryRestart(hinglish)
+    : provider === "github"
       ? hinglish
         ? "GitHub PR check nahi kiya. Repo aur PR number ke saath phir poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
         : "GitHub PR wasn’t checked. Include the repository and PR number, for example “Show my GitHub PR owner/repo#42”."
@@ -177,7 +201,7 @@ export async function recheckDeveloper(
     !last.cursor?.startsWith(tag) ||
     !last.requestId ||
     request?.plugin !== provider ||
-    (provider === "github" && !("pull" in request))
+    (provider === "github" && !more && !("pull" in request))
   )
     return missing;
   const [stamp, , ...comparison] = last.cursor.slice(tag.length).split(":");
@@ -187,7 +211,12 @@ export async function recheckDeveloper(
     return missing;
   let latest: Snapshot | undefined;
   let pull: PullSnapshot | undefined;
-  if ("pull" in request) {
+  let repositories: string | undefined;
+  if (more) {
+    if (request.plugin !== "github" || "pull" in request) return missing;
+    repositories = snapshotDigest.safeParse(comparison[0]).data;
+    if (!repositories) return missing;
+  } else if ("pull" in request) {
     const [updated, scope, identity, status] = comparison;
     pull = pullSnapshot.safeParse({
       updated: Number(updated),
@@ -211,7 +240,11 @@ export async function recheckDeveloper(
   if (
     !account ||
     last.cursor !==
-      developerCursor(at, question, last.content, account, { latest, pull })
+      developerCursor(at, question, last.content, account, {
+        latest,
+        pull,
+        repositories,
+      })
   )
     return missing;
   // Two overlapping requests may see the same reply. Only one can claim it.
@@ -228,7 +261,7 @@ export async function recheckDeveloper(
   return readPersonalList(
     identity,
     { ...request, hinglish },
-    { account, latest, pull },
+    { account, latest, pull, repositories },
   );
 }
 
@@ -254,8 +287,10 @@ export async function readPersonalList(
     : "I couldn’t verify " +
       label +
       " data. Check the connection under Connectors on the web.";
-  const unavailable =
-    "pull" in request
+  const continuation = "account" in source ? source.repositories : undefined;
+  const unavailable = continuation
+    ? repositoryRestart(hinglish)
+    : "pull" in request
       ? hinglish
         ? "GitHub PR verify nahi hua. Repo, PR number, GitHub App ki read permission aur web par Connectors check karo."
         : "GitHub PR status unavailable. Check the repository, PR number, GitHub App read access and your connection under Connectors."
@@ -274,6 +309,7 @@ export async function readPersonalList(
               ? await tenant.github.api.items.list(
                   githubInput.parse({
                     ...filters,
+                    ...(continuation && { continuation }),
                     ...("pull" in request &&
                       "pull" in source &&
                       source.pull && { expected: source.pull.binding }),
@@ -282,6 +318,15 @@ export async function readPersonalList(
               : await tenant.railway.api.items.list({});
         if (limitSchema?.safeParse(raw).success) return raw;
         const text = developerDisplay(request, raw, timeZone);
+        if (continuation && Array.isArray(raw) && raw.length > 5)
+          return {
+            text:
+              text +
+              "\n\n" +
+              (hinglish
+                ? "Pehle 10 ke baad ke repos GitHub par dekho."
+                : "For repositories beyond the first 10, open GitHub."),
+          };
         if ("pull" in request) {
           const { binding, state, updatedAt } = pullSummary.parse(raw);
           if (binding)
@@ -294,6 +339,15 @@ export async function readPersonalList(
               },
             };
         }
+        if (
+          request.plugin === "github" &&
+          !("pull" in request) &&
+          !continuation
+        )
+          return {
+            text,
+            repositories: repositoryBinding(raw, request.visibility),
+          };
         if (request.explainLatest && request.project) {
           const { identity, deployments } = latestDeploymentPage.parse(raw);
           if (identity && deployments[0])
@@ -316,7 +370,7 @@ export async function readPersonalList(
     },
   });
   const recheckable =
-    "pull" in request ||
+    request.plugin === "github" ||
     (request.plugin === "vercel" &&
       (request.deploymentId ?? (request.explainLatest && request.project)));
   const account = recheckable
@@ -371,10 +425,11 @@ export async function readPersonalList(
       text: z.string().min(1),
       latest: latestSnapshot.optional(),
       pull: pullSnapshot.optional(),
+      repositories: snapshotDigest.optional(),
     })
     .safeParse(result);
   if (!verified.success) return unavailable;
-  const { text: answer, latest, pull } = verified.data;
+  const { text: answer, latest, pull, repositories } = verified.data;
   if ("account" in source) {
     if (source.pull) {
       const change = pull && comparePull(source.pull, pull, hinglish);
@@ -386,19 +441,26 @@ export async function readPersonalList(
   }
   if (
     !account ||
-    (!pull && !latest && !("deploymentId" in request && request.deploymentId))
+    (!repositories &&
+      !pull &&
+      !latest &&
+      !("deploymentId" in request && request.deploymentId))
   )
     return answer;
   const text =
     answer +
     "\n\n" +
-    (latest
+    (repositories
       ? hinglish
-        ? "Latest deployment ke liye 15 minute ke andar agle message mein “Dobara check karo” likho."
-        : "To compare the latest deployment, send “Check again” as your next message within 15 minutes."
-      : hinglish
-        ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
-        : "To refresh this status, send “Check again” as your next message within 15 minutes.");
+        ? "Aur repos dekhne ke liye 15 minute ke andar agle message mein “Agle 5 GitHub repos dikhao” likho."
+        : "To see up to five more, send “Show the next 5 GitHub repos” as your next message within 15 minutes."
+      : latest
+        ? hinglish
+          ? "Latest deployment ke liye 15 minute ke andar agle message mein “Dobara check karo” likho."
+          : "To compare the latest deployment, send “Check again” as your next message within 15 minutes."
+        : hinglish
+          ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
+          : "To refresh this status, send “Check again” as your next message within 15 minutes.");
   return {
     text,
     cursor: developerCursor(
@@ -406,7 +468,7 @@ export async function readPersonalList(
       source,
       developerPrefix + text,
       account,
-      { latest, pull },
+      { latest, pull, repositories },
     ),
   };
 }

@@ -46,6 +46,35 @@ it.each([
   },
 );
 
+it.each([
+  ["Show the next 5 GitHub repos", false],
+  ["Next five repos", false],
+  ["Please show me the next five GitHub repositories?", false],
+  ["Agle 5 GitHub repos dikhao", true],
+  ["Agli 5 repos dikhao", true],
+  ["Mujhe agle paanch GitHub repositories dikha do.", true],
+  [" NEXT  5\trepos dikhao! ", true],
+] as const)("continues a previous list in %s", (text, hinglish) => {
+  expect(developerRequest(text)).toBeUndefined();
+  expect(developerTurn(text)).toStrictEqual({
+    moreRepositories: true,
+    hinglish,
+  });
+});
+
+it.each([
+  "Next 5 private GitHub repos",
+  "Show me the next five public repos",
+  "Next 5 repos and send them",
+  "Agle 5 repos mat dikhao",
+  "Next 10 GitHub repos",
+  "Next 5 repos https://example.org",
+  "Next 5\nGitHub repos",
+  "Next five repos\r\n",
+])("does not grant a modified continuation in %s", (text) => {
+  expect(developerTurn(text)).toHaveProperty("clarification");
+});
+
 const pullLink = "https://github.com/Orbit/Tools/pull/42";
 
 it.each([
@@ -826,6 +855,12 @@ it.each([
 });
 
 it.each([
+  "Next",
+  "Show the next five",
+  "Agle 5 dikhao",
+  "Next 5 reminders",
+  "Which repos should I review in the next 5 days?",
+  "Remind me to check my next 5 GitHub repos",
   "What is Railway?",
   "What is a GitHub repository?",
   "How do I list my private GitHub repos?",

@@ -11,18 +11,25 @@ const selector = z.strictObject({
 });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const pullBinding = z.strictObject({ scope: digest, identity: digest });
-function fingerprint(values: (number | string | null)[]) {
+function fingerprint(values: unknown[]) {
   return createHash("sha256").update(JSON.stringify(values)).digest("hex");
 }
 const visibility = z.enum(["public", "private"]);
 export const githubInput = z.union([
-  z.strictObject({ visibility: visibility.exactOptional() }),
+  z.strictObject({
+    visibility: visibility.exactOptional(),
+    continuation: digest.exactOptional(),
+  }),
   z.strictObject({ pull: selector, expected: pullBinding.exactOptional() }),
 ]);
 const timestamp = z.iso.datetime({ offset: true });
+const asciiName = z.string().regex(/^[!-~]+$/);
+const owner = z.object({ id, login: asciiName });
 const repositoryList = z
   .array(
     z.object({
+      id: id.optional(),
+      owner: owner.optional(),
       full_name: z
         .string()
         .regex(/^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/i)
@@ -32,13 +39,56 @@ const repositoryList = z
       updated_at: timestamp,
     }),
   )
-  .max(6);
+  .max(11);
+
+function repositoryPrefix(
+  rows: z.infer<typeof repositoryList>,
+  requested?: z.infer<typeof visibility>,
+) {
+  const first = rows[0];
+  if (!first?.owner || rows.length < 6) return;
+  const login = first.owner.login.toLowerCase();
+  const ids = new Set<number>();
+  const names = new Set<string>();
+  let previous = Infinity;
+  for (const row of rows) {
+    const name = row.full_name.toLowerCase();
+    const updated = Date.parse(row.updated_at);
+    if (
+      !row.id ||
+      ids.has(row.id) ||
+      names.has(name) ||
+      !name.startsWith(login + "/") ||
+      row.owner?.id !== first.owner.id ||
+      row.owner.login.toLowerCase() !== login ||
+      !Number.isFinite(updated) ||
+      updated > previous
+    )
+      return;
+    ids.add(row.id);
+    names.add(name);
+    previous = updated;
+  }
+  // Bind the five displayed rows and the unseen first row of the next page.
+  return fingerprint([requested ?? null, rows.slice(0, 6)]);
+}
+
+export function repositoryBinding(
+  raw: unknown,
+  requested?: z.infer<typeof visibility>,
+) {
+  if (!Array.isArray(raw) || raw.length !== 6) return;
+  return repositoryPrefix(githubRepositories(raw, requested), requested);
+}
 
 export function githubRepositories(
   raw: unknown,
   requested?: z.infer<typeof visibility>,
+  continuation?: string,
 ) {
-  const rows = repositoryList.parse(raw);
+  const rows = (continuation ? repositoryList : repositoryList.max(6)).parse(
+    raw,
+  );
   // Verify the overflow row too. A mixed page cannot establish the selected list.
   for (const row of rows) {
     if (
@@ -47,7 +97,10 @@ export function githubRepositories(
     )
       throw Error("Unverified GitHub repository visibility");
   }
-  return rows;
+  if (!continuation) return rows;
+  if (repositoryPrefix(rows, requested) !== continuation)
+    throw Error("Unverified GitHub repository continuation");
+  return rows.slice(5);
 }
 
 export const pullSummary = selector.extend({
@@ -78,8 +131,6 @@ const page = z.object({
   error: z.never().optional(),
   errors: z.never().optional(),
 });
-const asciiName = z.string().regex(/^[!-~]+$/);
-const owner = z.object({ id, login: asciiName });
 const userPage = page.extend(owner.shape);
 const repository = z.object({ id, full_name: asciiName, owner });
 const installation = z.object({
@@ -290,16 +341,19 @@ export async function readGitHub(key: string, input: unknown) {
   try {
     if ("pull" in request)
       return await lookupPull(get, request.pull, request.expected);
+    // Page two at six per page would skip the first unseen repository.
+    // Re-read a bounded prefix to detect changes across the two turns.
     const path =
-      "/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=6";
+      "/user/repos?affiliation=owner&sort=updated&direction=desc&per_page=" +
+      (request.continuation ? 11 : 6);
     const filter = request.visibility
       ? "&visibility=" + request.visibility
       : "";
     const { data } = await get(path + filter);
     // Unfiltered Corsair callers can consume partial metadata. Chat still
     // validates the whole page before displaying it.
-    return request.visibility
-      ? githubRepositories(data, request.visibility)
+    return request.visibility || request.continuation
+      ? githubRepositories(data, request.visibility, request.continuation)
       : z.array(z.unknown()).max(6).parse(data);
   } catch (error) {
     if (!(error instanceof GitHubRateLimit)) throw error;

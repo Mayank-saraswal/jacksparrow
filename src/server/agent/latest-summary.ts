@@ -5,6 +5,7 @@ import {
   pullTag,
   rangeTag,
   reminderTag,
+  repositoryTag,
   retryTags,
 } from "./follow-up";
 import { z } from "zod";
@@ -26,6 +27,7 @@ export function summaryPage(cursor: string) {
       rangeTag,
       deploymentTag,
       pullTag,
+      repositoryTag,
       ...Object.values(retryTags),
     ].some((tag) => cursor.startsWith(tag))
   )
