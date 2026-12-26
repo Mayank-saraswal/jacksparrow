@@ -1150,6 +1150,148 @@ it("stops GitHub rechecks before PR detail if the installation or selection chan
     expect(new Request(url).url).not.toContain("/pulls/");
 });
 
+const selectedPath =
+  "https://api.github.com/user/installations/11/repositories";
+const selectedUrl = selectedPath + "?per_page=10";
+const nextSelection = (url: string) => ({ Link: `<${url}>; rel="next"` });
+
+function selectedPullFixture() {
+  const fixture = githubPullFixture();
+  fixture.authorize({ repository_selection: "selected" });
+  const page = (n: number) =>
+    Array.from({ length: 10 }, (_, i) => ({
+      ...fixture.repo,
+      id: 100 + n * 10 + i,
+      full_name: `Orbit/Other-${n}-${i}`,
+    }));
+  return { ...fixture, page };
+}
+
+it("checks a GitHub PR on the third selected repository page within one deadline", async () => {
+  const { page, reply, read, request, repo, detail, pull } =
+    selectedPullFixture();
+  reply(
+    { total_count: 21, repositories: page(1) },
+    nextSelection(selectedUrl + "&page=2"),
+  );
+  reply(
+    { total_count: 21, repositories: page(2) },
+    {
+      Link: [
+        `<${selectedUrl}&page=1>; rel="prev"`,
+        `<${selectedPath}?page=3&per_page=10>; rel="next"`,
+        `<${selectedUrl}&page=3>; rel="last"`,
+        `<${selectedUrl}&page=1>; rel="first"`,
+      ].join(", "),
+    },
+  );
+  reply({ total_count: 21, repositories: [repo] });
+  reply(detail);
+  expect(await read()).toEqual({
+    ...pull,
+    state: "draft",
+    updatedAt: detail.updated_at,
+  });
+  const signal = request.mock.calls[0]?.[1]?.signal;
+  expect(signal).toBeInstanceOf(AbortSignal);
+  const urls = request.mock.calls.map(([url, options]) => {
+    expect(options).toMatchObject({
+      method: "GET",
+      redirect: "error",
+      cache: "no-store",
+    });
+    expect(options?.signal).toBe(signal);
+    const target = new URL(new Request(url).url);
+    target.searchParams.sort();
+    return target.href;
+  });
+  expect(urls).toEqual([
+    "https://api.github.com/user",
+    "https://api.github.com/user/installations?per_page=30",
+    selectedUrl,
+    selectedPath + "?page=2&per_page=10",
+    selectedPath + "?page=3&per_page=10",
+    "https://api.github.com/repos/Orbit/Tools/pulls/42",
+  ]);
+});
+
+it("keeps the GitHub PR recheck bound to the repository when its page changes", async () => {
+  const { page, reply, read, request, repo, detail, authorize, recheck } =
+    selectedPullFixture();
+  const next = nextSelection(selectedUrl + "&page=2");
+  const rows = page(1);
+  const initial = [...rows.slice(1), repo];
+  reply({ total_count: 11, repositories: initial }, next);
+  reply({ ...detail, id: 29 });
+  const binding = pullSummary.parse(await read()).binding!;
+  expect(request).toHaveBeenCalledTimes(4);
+  authorize({ repository_selection: "selected" });
+  reply({ total_count: 11, repositories: rows }, next);
+  reply({ total_count: 11, repositories: [repo] });
+  reply({ ...detail, id: 29 });
+  expect(await recheck(binding)).toMatchObject({ binding, state: "draft" });
+  expect(request).toHaveBeenCalledTimes(9);
+});
+
+it("stops the GitHub selection search after three pages even with another next link", async () => {
+  const { page, reply, read, request } = selectedPullFixture();
+  for (const n of [1, 2, 3])
+    reply(
+      { total_count: 31, repositories: page(n) },
+      nextSelection(selectedUrl + "&page=" + (n + 1)),
+    );
+  await expect(read()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(new Request(request.mock.calls[4]![0]).url).toContain("page=3");
+});
+
+const nextLink = nextSelection(selectedUrl + "&page=2").Link;
+it.each([
+  undefined,
+  nextLink.replace("api.github.com", "example.test"),
+  nextLink.replace("/11/", "/12/"),
+  nextLink.replace("&page=2", "&page=3"),
+  nextLink.replace("&page=2", "&page=2&page=3"),
+  nextLink + ", " + nextLink,
+])("stops before a missing or invalid GitHub continuation %s", async (link) => {
+  const { page, reply, read, request } = selectedPullFixture();
+  reply({ total_count: 11, repositories: page(1) }, link ? { Link: link } : {});
+  await expect(read()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  "duplicate ID",
+  "duplicate name",
+  "wrong owner",
+  "changed count",
+  "missing count",
+  "short page",
+  "cached page",
+])("rejects a GitHub selection with a %s on page two", async (issue) => {
+  const { page, reply, read, request, repo } = selectedPullFixture();
+  const first = page(1);
+  reply(
+    { total_count: 12, repositories: first },
+    nextSelection(selectedUrl + "&page=2"),
+  );
+  const other = page(2)[0]!;
+  if (issue === "duplicate ID") other.id = first[0]!.id;
+  if (issue === "duplicate name")
+    other.full_name = first[0]!.full_name.toUpperCase();
+  if (issue === "wrong owner") other.owner = { ...other.owner, id: 99 };
+  const total_count =
+    issue === "changed count" ? 13 : issue === "missing count" ? undefined : 12;
+  const rows = issue === "short page" ? [repo] : [repo, other];
+  if (issue === "changed count") rows.push(page(2)[1]!);
+  reply(
+    { total_count, repositories: rows },
+    issue === "cached page" ? { Age: "1" } : {},
+  );
+  await expect(read()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
 it("rejects invalid GitHub selectors before fetching and checks owner before looking up installations", async () => {
   const { read, request, pull, reply, user } = githubPullFixture();
   for (const invalid of [

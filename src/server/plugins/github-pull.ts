@@ -49,9 +49,15 @@ const installations = page.extend({
     .max(30)
     .refine(uniqueIds),
 });
+const api = "https://api.github.com";
+const pageSize = 10;
+const pageLimit = 3;
 const repositories = page.extend({
-  repositories: z.array(repository).max(10).refine(uniqueIds),
+  total_count: z.int().nonnegative(),
+  repository_selection: z.literal("selected").optional(),
+  repositories: z.array(repository).max(pageSize),
 });
+
 const detail = page.extend({
   id: id.exactOptional(),
   number: id,
@@ -64,6 +70,71 @@ const detail = page.extend({
   updated_at: timestamp,
 });
 
+// Authorize only the immediate next page of this installation. The bearer
+// token must never be sent to an arbitrary continuation URL.
+function nextSelection(link: string | null, path: string, next: number) {
+  const allowed = [
+    path + "?per_page=" + pageSize + "&page=" + next,
+    path + "?page=" + next + "&per_page=" + pageSize,
+  ];
+  let result: string | undefined;
+  for (const part of (link ?? "").split(",")) {
+    const match = /^<([^<>\s]+)>;\s*rel="(next|prev|first|last)"$/.exec(
+      part.trim(),
+    );
+    if (!match) throw Error("Malformed GitHub pagination");
+    if (match[2] !== "next") continue;
+    if (result) throw Error("Ambiguous GitHub pagination");
+    result = allowed.find((candidate) => api + candidate === match[1]);
+    if (!result) throw Error("Unexpected GitHub page");
+  }
+  if (!result) throw Error("Missing GitHub page");
+  return result;
+}
+
+async function selectedRepositoryId(
+  get: (path: string) => Promise<{ data: unknown; link: string | null }>,
+  installation: number,
+  slug: string,
+  sameOwner: (value: z.infer<typeof owner>) => boolean,
+) {
+  const prefix = slug.slice(0, slug.indexOf("/") + 1);
+  const path = "/user/installations/" + installation + "/repositories";
+  let target = path + "?per_page=" + pageSize;
+  const ids = new Set<number>();
+  const names = new Set<string>();
+  let total: number | undefined;
+  for (let n = 1; n <= pageLimit; n++) {
+    const { data, link } = await get(target);
+    const list = repositories.parse(data);
+    total ??= list.total_count;
+    if (
+      list.total_count !== total ||
+      list.repositories.length !== Math.min(pageSize, total - ids.size)
+    )
+      throw Error("Inconsistent GitHub selection");
+    let selectedId: number | undefined;
+    // Check the whole page, including rows after a possible match.
+    for (const repo of list.repositories) {
+      const name = repo.full_name.toLowerCase();
+      if (
+        !sameOwner(repo.owner) ||
+        !name.startsWith(prefix) ||
+        ids.has(repo.id) ||
+        names.has(name)
+      )
+        throw Error("Ambiguous GitHub selection");
+      ids.add(repo.id);
+      names.add(name);
+      if (name === slug) selectedId = repo.id;
+    }
+    if (selectedId) return selectedId;
+    if (ids.size === total || n === pageLimit) break;
+    target = nextSelection(link, path, n + 1);
+  }
+  throw Error("Unverified GitHub repository");
+}
+
 export async function readGitHubPull(
   key: string,
   pull: z.infer<typeof selector>,
@@ -73,7 +144,7 @@ export async function readGitHubPull(
   const slug = request.repository.toLowerCase();
   const signal = AbortSignal.timeout(6000);
   const get = async (path: string) => {
-    const response = await fetch("https://api.github.com" + path, {
+    const response = await fetch(api + path, {
       method: "GET",
       cache: "no-store",
       redirect: "error",
@@ -97,17 +168,17 @@ export async function readGitHubPull(
       !/^0+$/.test(response.headers.get("age") ?? "0")
     )
       throw Error("Unverified GitHub response time");
-    return data;
+    return { data, link: response.headers.get("link") };
   };
 
   // Public repository visibility alone doesn't prove installation access.
-  const user = userPage.parse(await get("/user"));
+  const user = userPage.parse((await get("/user")).data);
   const login = user.login.toLowerCase();
   if (login !== slug.split("/")[0]) throw Error("Unexpected GitHub user");
   const sameOwner = (value: z.infer<typeof owner>) =>
     value.id === user.id && value.login.toLowerCase() === login;
   const grants = installations.parse(
-    await get("/user/installations?per_page=30"),
+    (await get("/user/installations?per_page=30")).data,
   );
   const matches = grants.installations.filter(
     ({ account }) =>
@@ -124,21 +195,10 @@ export async function readGitHubPull(
   )
     throw Error("Unverified GitHub installation");
 
-  let selectedId: number | undefined;
-  if (grant.repository_selection === "selected") {
-    const list = repositories.parse(
-      await get(
-        "/user/installations/" + grant.id + "/repositories?per_page=10",
-      ),
-    );
-    const rows = list.repositories.filter(
-      (repo) => repo.full_name.toLowerCase() === slug,
-    );
-    const [selected] = rows;
-    if (rows.length !== 1 || !selected || !sameOwner(selected.owner))
-      throw Error("Unverified GitHub repository");
-    selectedId = selected.id;
-  }
+  const selectedId =
+    grant.repository_selection === "selected"
+      ? await selectedRepositoryId(get, grant.id, slug, sameOwner)
+      : undefined;
 
   // Stop before requesting detail if the original installation changed.
   const scope = fingerprint([
@@ -150,7 +210,8 @@ export async function readGitHubPull(
   if (expected && expected.scope !== scope)
     throw Error("GitHub installation changed");
   const row = detail.parse(
-    await get("/repos/" + request.repository + "/pulls/" + request.number),
+    (await get("/repos/" + request.repository + "/pulls/" + request.number))
+      .data,
   );
   // A fork's head may belong to someone else. Bind the base repository.
   const { repo } = row.base;

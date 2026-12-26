@@ -1969,6 +1969,67 @@ it("Developer · GitHub checks a selected PR afresh on web and Expo and withhold
   expect(prompt).not.toMatch(/GitHub|Orbit|#42|Merged|private notes/i);
 });
 
+it("Developer · GitHub finds a PR on page two and stops when that page is revoked on Expo", async () => {
+  const { owner, provider, headers, installation, repo, open, noFallback } =
+    await pullFixture();
+  const first =
+    "https://api.github.com/user/installations/23/repositories?per_page=10";
+  const second = first + "&page=2";
+  const repositories = Array.from({ length: 10 }, (_, i) => ({
+    id: 100 + i,
+    full_name: "Orbit/Private" + i,
+    owner: repo.owner,
+  }));
+  const pages = (next: Response) =>
+    provider
+      .mockResolvedValueOnce(Response.json(repo.owner, { headers }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { total_count: 1, installations: [installation] },
+          { headers },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { total_count: 11, repositories },
+          { headers: { ...headers, Link: `<${second}>; rel="next"` } },
+        ),
+      )
+      .mockResolvedValueOnce(next);
+  pages(
+    Response.json({ total_count: 11, repositories: [repo] }, { headers }),
+  ).mockResolvedValueOnce(Response.json({ ...open, number: 81 }, { headers }));
+  const response = await chat("Show my GitHub PR Orbit/Tools#81");
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toMatch(/Orbit\/Tools#81.*Open[\s\S]*Check again/);
+  expect(web).not.toMatch(/private/i);
+
+  pages(Response.json({ message: "private failure" }, { status: 403, headers }));
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toContain("Connectors");
+  expect(mobile).not.toMatch(/Orbit|#81|Open|private/i);
+  const retry = await (await chat("Check again", conversationId)).text();
+  expect(retry).toMatch(/GitHub.*PR/);
+  expect(retry).not.toMatch(/Orbit|#81|Open|private/i);
+  const selection = [
+    "https://api.github.com/user",
+    "https://api.github.com/user/installations?per_page=30",
+    first,
+    second,
+  ];
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    ...selection,
+    "https://api.github.com/repos/Orbit/Tools/pulls/81",
+    ...selection,
+  ]);
+  noFallback();
+});
+
 async function promptedPull() {
   const fixture = await pullFixture();
   const { queue, headers, open } = fixture;
