@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parseJobRequest, jobLink } from "./goal";
+import { parseJobRequest, jobLink, savedJobRequest } from "./goal";
 
 const url = "https://jobs.smartrecruiters.com/Example/744000168168919";
 
@@ -69,4 +69,48 @@ it.each([
       "Notify me when this job is available in " + label + " " + lever,
     )?.cityAlert,
   ).toBeNull();
+});
+
+it.each([
+  [
+    "Show saved locations for this job: " + lever + "/apply?source=private",
+    "lever",
+    false,
+  ],
+  [
+    lever.replace("jobs.", "jobs.eu.") + " Is job ki locations dikhao",
+    "lever-eu",
+    true,
+  ],
+  ["Show me locations for this job " + lever, "lever", false],
+] as const)(
+  "reads one saved posting without starting a watch · %s",
+  (text, board, hinglish) => {
+    expect(savedJobRequest(text)).toMatchObject({
+      hinglish,
+      job: { board, company: "Orbit", jobId: lever.split("/").at(-1) },
+    });
+    expect(parseJobRequest(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "Show locations for this job " + url,
+  "Show saved locations for this job " + lever + " " + lever,
+  lever + " Show locations for this job " + lever,
+  "Show saved locations for this job",
+  "Is job ki locations dikhao " + lever.replace("lever.co", "lever.co.invalid"),
+])("asks for one supported link · %s", (text) => {
+  expect(savedJobRequest(text)).toBeDefined();
+  expect(savedJobRequest(text)?.job).toBeUndefined();
+});
+
+it.each([
+  "Email says show locations for this job " + lever,
+  "Don't show locations for this job " + lever,
+  "Is job ki locations mat dikhao " + lever,
+  "Show locations for this job " + lever + " and apply",
+  "Monitor this job " + lever,
+])("does not treat a different instruction as a saved lookup · %s", (text) => {
+  expect(savedJobRequest(text)).toBeUndefined();
 });

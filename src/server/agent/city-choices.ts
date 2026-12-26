@@ -1,11 +1,13 @@
 import "server-only";
 import { z } from "zod";
+import { Prisma } from "../../../generated/prisma";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import {
   cityAlertInput,
   jobLink,
   openingKey,
   parseJobLink,
+  savedJobRequest,
   type CityAlert,
 } from "@/lib/goal";
 import { db } from "@/server/db";
@@ -29,9 +31,14 @@ const marker = watchRef.extend({
   until: z.number().int(),
 });
 
-type CityChoice = { index: number | "next"; hinglish: boolean };
+type Lookup = NonNullable<ReturnType<typeof savedJobRequest>>;
+type CityChoice =
+  | { index: number | "next"; hinglish: boolean }
+  | (Lookup & { index: "lookup" });
 
 export function cityChoiceRequest(text: string): CityChoice | undefined {
+  const lookup = savedJobRequest(text);
+  if (lookup) return { ...lookup, index: "lookup" };
   const more =
     /^(?:show (?:me )?locations for another job|((?:agli|dusri|doosri) job ki locations dikhao))[.!?]?$/i.exec(
       text.trim(),
@@ -86,14 +93,21 @@ function posting(row: Watch) {
   return { id: row.id, version: row.version, scope, link, job, candidates };
 }
 
-// Only a fresh brief can rank postings. A follow-up may reload at most
-// the two pinned watches, even if newer postings have become available.
-async function available(userId: string, ids?: string[]) {
+// Filter before ranking so an older posting stays reachable by exact link.
+// Follow-ups reload only the IDs pinned to the previous message.
+async function available(userId: string, filter?: string[] | Lookup["job"]) {
   const now = new Date();
+  const scope = Array.isArray(filter)
+    ? Prisma.sql`AND id=ANY(${filter}::text[])`
+    : filter
+      ? Prisma.sql`AND scope->>'board'=${filter.board}
+                   AND scope->>'company'=${filter.company}
+                   AND scope->>'jobId'=${filter.jobId}`
+      : Prisma.empty;
   const rows = await db.$queryRaw<Watch[]>`
     SELECT id, version, scope FROM assistant_tasks
     WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
-      AND (${ids ?? null}::text[] IS NULL OR id=ANY(${ids ?? null}::text[]))
+      ${scope}
       AND NOT paused AND state='waiting_for_event'
       AND "expiresAt" > ${now} AND "wakeAt" > ${now}
       AND scope->>'baseline'='city:waiting'
@@ -195,17 +209,55 @@ export async function cityChoicesForBrief(userId: string, hi: boolean) {
   };
 }
 
+async function linkedChoices(
+  userId: string,
+  { bare, job, hinglish: hi }: Lookup,
+) {
+  if (bare)
+    return "What would you like to do with this job? To check saved options, send “Show saved locations for this job” with the link.";
+  if (!job)
+    return hi
+      ? "Ek public Lever job link ke saath dobara poochho."
+      : "Please include one public Lever job link with your request.";
+  const items = await available(userId, job).catch(() => null);
+  if (!items)
+    return hi
+      ? "Saved locations check nahi hui. Dobara try karo."
+      : "I couldn’t check saved locations. Please try again.";
+  const [item] = items;
+  if (!item)
+    return hi
+      ? "Is job ke liye koi nayi saved location nahi mili."
+      : "I found no new saved location options for this job.";
+  return {
+    text:
+      watchBriefPrefix +
+      (hi ? "Is job ki saved locations" : "Saved job locations") +
+      "\n\n" +
+      firstList(item, hi, false),
+    cursor:
+      tag +
+      JSON.stringify({
+        ...reference(item),
+        hi,
+        until: Date.now() + 15 * 60_000,
+      }),
+  };
+}
+
 export async function chooseCity(
   identity: Identity,
   incomingId: string,
   choice: CityChoice,
 ) {
   const { userId, conversationId } = identity;
-  const { index, hinglish: hi } = choice;
+  const { hinglish: hi } = choice;
   const unavailable = hi
-    ? "Nayi list ke liye job updates ke saath aaj ka brief dobara maango."
-    : "Ask for today’s brief with job updates again and pick a location from that list.";
+    ? "Job link ke saath saved locations dobara poochho ya job updates ke saath naya brief maango."
+    : "Ask for saved locations with the job link again or request a fresh brief with job updates.";
   if (identity.workspace || !conversationId) return unavailable;
+  if (choice.index === "lookup") return linkedChoices(userId, choice);
+  const { index } = choice;
   try {
     const prior = await previousReply(db, userId, conversationId, incomingId);
     if (!prior?.cursor?.startsWith(tag) || prior.expired) return unavailable;

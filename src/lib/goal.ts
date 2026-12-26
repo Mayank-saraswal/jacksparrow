@@ -106,6 +106,41 @@ export function parseJobLink(url: string) {
     return { board, company, jobId } as const;
 }
 
+// A public link alone doesn't authorize reading saved watches. Match only
+// a complete request, with one URL before or after the command.
+export function savedJobRequest(text: string) {
+  const input = text.trim();
+  if (/^https:\/\/jobs\.(?:eu\.)?lever\.co\/\S+$/i.test(input))
+    return { bare: true, hinglish: false, job: undefined };
+  if (!/locations/i.test(input)) return;
+  const words = input.split(/\s+/);
+  const isUrl = (word: string) => /^https?:\/\//i.test(word);
+  const links = words.filter(isUrl);
+  const command = words
+    .filter((word) => !isUrl(word))
+    .join(" ")
+    .replace(/[:.!?]$/, "");
+  const hinglish =
+    /^(?:is|iss|ye|yeh) job ki (?:saved )?locations (?:dikhao|batao)$/i.test(
+      command,
+    );
+  if (
+    !hinglish &&
+    !/^show (?:me )?(?:saved )?locations for (?:this|the) job$/i.test(command)
+  )
+    return;
+  const [url] = links;
+  const job =
+    url && links.length === 1 && (url === words[0] || url === words.at(-1))
+      ? parseJobLink(url)
+      : undefined;
+  return {
+    bare: false,
+    hinglish,
+    job: job?.board === "lever" || job?.board === "lever-eu" ? job : undefined,
+  };
+}
+
 // Alerts use a single literal location label, never a guessed home city.
 export const cityAlertInput = z
   .object({

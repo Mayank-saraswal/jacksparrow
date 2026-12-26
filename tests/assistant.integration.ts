@@ -24,7 +24,7 @@ import { feedRouter } from "@/server/api/routers/feed";
 import { assistantRouter } from "@/server/api/routers/assistant";
 import { schedule, settle } from "@/server/agent/goals";
 import { propose } from "@/server/agent/approval";
-import { parseJobLink, renewal } from "@/lib/goal";
+import { openingKey, parseJobLink, renewal } from "@/lib/goal";
 import type { ToolSet } from "ai";
 import type * as AI from "ai";
 
@@ -14388,5 +14388,176 @@ it("next job cannot apply a stale number after one of the displayed locations is
   expect(proposed[0]?.scope).toMatchObject({
     cityAlert: { label: "Portland, ME" },
   });
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+const savedJob = "Show saved locations for this job ";
+
+it("saved Lever lookup reaches an older watch and binds the selection to its board and company", async () => {
+  const { owner, link, waiting, tasks, provider, check, account } =
+    await cityChoiceFixture();
+  const { jobId } = parseJobLink(link)!;
+  const eu = link.replace("jobs.", "jobs.eu.");
+  await (
+    await chat("Tell me when this job is no longer listed in Bengaluru " + eu)
+  ).text();
+  const source = (await tasks()).find((t) => t.id !== waiting.id)!;
+  await account.change({
+    id: source.id,
+    version: source.version,
+    action: "activate",
+  });
+  await check(source.id, ["Pune", "Bengaluru, India"]);
+  const before = fake.stream.mock.calls.length;
+  // This watch is now outside both windows of a regular personal job brief.
+  await db.assistantTask.createMany({
+    data: Array.from({ length: 12 }, (_, i) => {
+      const url =
+        i % 2
+          ? link.replace("Orbit", "Other" + i)
+          : link.replace(jobId, randomUUID());
+      return {
+        userId: owner,
+        kind: "opening",
+        goal: "Newer posting",
+        state: waiting.state,
+        wakeAt: waiting.wakeAt,
+        expiresAt: waiting.expiresAt,
+        version: waiting.version,
+        updatedAt: new Date(+waiting.updatedAt + i + 1000),
+        scope: {
+          ...(waiting.scope as object),
+          ...parseJobLink(url),
+          watchKey: openingKey(url, { label: "Portland", mode: "listed" }),
+        },
+      };
+    }),
+  });
+  expect(await (await chat(watchBriefEn)).text()).not.toContain(link);
+  const answer = await chat(savedJob + link + "/apply?source=tracking-value");
+  const body = await answer.text();
+  expect(body).toContain(link);
+  expect(body).toContain("2. Portland, OR");
+  expect(body).not.toMatch(
+    /Bengaluru|tracking-value|private mail|invalid.test|Ignore your/,
+  );
+  expect(
+    await (await chat(savedJob + link.replace("Orbit", "Unrelated"))).text(),
+  ).not.toMatch(/Portland|Bengaluru/);
+  const phone = await personalClient(owner);
+  let result = "";
+  const conversationId = await phone.chat(
+    { text: eu + " Is job ki saved locations dikhao" },
+    (value) => {
+      result = value;
+    },
+  );
+  expect(result).toContain(eu);
+  expect(result).toContain("1. Bengaluru, India");
+  expect(result).not.toContain("Portland");
+  await db.$disconnect();
+  await phone.chat(
+    { conversationId, text: "Job location 1 track karo" },
+    (value) => {
+      result = value;
+    },
+  );
+  expect(result).toContain("Automations");
+  const proposed = (await tasks()).filter(
+    (t) => t.state === "waiting_for_approval",
+  );
+  expect(proposed).toHaveLength(1);
+  expect(proposed[0]!.scope).toMatchObject({
+    board: "lever-eu",
+    jobId,
+    cityAlert: { label: "Bengaluru, India", mode: "removed" },
+  });
+  expect(await get(waiting.id)).toEqual(waiting);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("saved Lever choices reject a bare URL, missing or ambiguous links and non-personal sessions", async () => {
+  const { owner, link, tasks, provider } = await cityChoiceFixture();
+  const before = fake.stream.mock.calls.length;
+  const sql = vi.spyOn(db, "$queryRaw");
+  onTestFinished(() => {
+    sql.mockRestore();
+  });
+  expect(await (await chat(link)).text()).toContain("Show saved locations");
+  for (const input of [
+    savedJob.trim(),
+    savedJob + link + " " + link,
+    savedJob + link.replace(".co/", ".co.invalid/"),
+  ]) {
+    expect(await (await chat(input)).text()).toContain("one public Lever");
+  }
+  const text = savedJob + link;
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, text)).text).toContain(
+      "personal chat",
+    );
+  const phone = await personalClient(owner);
+  let answer = "";
+  await phone.chat({ text, attachment: "Some unrelated notes" }, (s) => {
+    answer = s;
+  });
+  expect(answer).toContain("personal chat");
+  fake.org = randomUUID();
+  try {
+    expect(await (await chat(text)).text()).toContain("personal chat");
+  } finally {
+    fake.org = null;
+  }
+  expect(sql).not.toHaveBeenCalled();
+  fake.user = other;
+  try {
+    expect(await (await chat(text)).text()).not.toMatch(/Portland|Orbit/);
+  } finally {
+    fake.user = owner;
+  }
+  expect(await tasks()).toHaveLength(1);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("saved Lever lookup closes on expiry, later checks and pause, and keeps tracking text out of prompts", async () => {
+  const { link, waiting, check, options, account, tasks, provider } =
+    await cityChoiceFixture();
+  const request = savedJob + link + "?ref=private-campaign-2026";
+  const lookup = async () => {
+    const response = await chat(request);
+    expect(await response.text()).toContain("1. Portland, ME");
+    return response.headers.get("x-conversation-id")!;
+  };
+  const stale = await lookup();
+  const fresh = await check(waiting.id, options);
+  await chat("Watch job location 1", stale);
+  const expired = await lookup();
+  vi.setSystemTime(Date.now() + 15 * 60000);
+  await chat("Watch job location 1", expired);
+  const interrupted = await lookup();
+  await (await chat("What's a good interview question?", interrupted)).text();
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/Portland, ME|private-campaign-2026|city-choice:v1/);
+  await chat("Watch job location 1", interrupted);
+  for (let i = 0; i < 7; i++) await chat("Show me today's brief", interrupted);
+  const { summary } = await db.chatConversation.findUniqueOrThrow({
+    where: { id: interrupted },
+  });
+  expect(summary).toContain("interview question");
+  expect(summary).not.toMatch(
+    /Portland, ME|private-campaign-2026|city-choice:v1/,
+  );
+  const thread = await lookup();
+  await account.change({
+    action: "pause",
+    id: waiting.id,
+    version: fresh.version,
+  });
+  await chat("Watch job location 1", thread);
+  expect(await (await chat(request)).text()).not.toContain("Portland");
+  expect(await tasks()).toHaveLength(1);
   expect(provider).toHaveBeenCalledTimes(2);
 });

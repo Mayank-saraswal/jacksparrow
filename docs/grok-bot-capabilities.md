@@ -456,7 +456,19 @@ When a personal job brief offers another posting, reply “Agli job ki locations
 * An intervening turn, old number, replay, expiry, a new poll or a location saved elsewhere could not create a new watch. A seventh watch was reachable and a thirteenth stayed outside the limit.
 * Telegram and WhatsApp requested a personal chat. Another owner received HTTP 404. The later model prompt omitted the alternative locations and private cursor.
 
-**Next evaluation.** A chat currently shows at most two postings. Test an explicit request by Lever link for an older saved watch, including the same posting ID on different regional boards. A pasted URL alone should never activate a watch. Live provider timing and physical phones remain unmeasured.
+#### Saved locations by Lever link
+
+Send “Show saved locations for this job” or “Is job ki saved locations dikhao” with one Lever posting or application link in personal web or Expo chat. The [lookup](../src/server/agent/city-choices.ts) can reach a watch that no longer appears in a brief. It shows up to three unsaved alternatives from the most recent eligible location watch for that posting. These are saved observations and may have changed. Reply with a displayed number within 15 minutes to propose an alert. Review and activate it separately in Automations.
+
+**Sources checked via Firecrawl on 26 December 2026.** [Lever’s Postings API](https://github.com/lever/postings-api) documents separate global and EU hosts, posting and application URLs, and the primary location in `allLocations`. [PostgreSQL](https://www.postgresql.org/docs/current/functions-json.html) documents JSON field extraction and missing keys. [Grok Bot’s action guidance](https://docs.grok.com/grok-bot/approvals-security-and-privacy) describes reviewing the target, scope and values. Hedwigs matches the exact board, company and posting ID before ranking. Only the owner’s active personal watches with current, validated choices qualify. A link alone prompts for intent.
+
+**Evidence.** Three [chat regressions](../tests/assistant.integration.ts) reached the mock model before the change. The first typecheck caught a redundant string ID passed to a UUID fixture. Reusing the fixture ID fixed it. All 41 focused integration tests and 229 [job](../src/lib/job-request.test.ts), provider and brief unit cases passed with synthetic data.
+
+* With twelve newer postings and one UUID shared across boards, web found the global posting from its application link. Expo showed the EU choices in Hinglish. After reconnect, selecting a location proposed one inactive EU removal alert. The original watch stayed unchanged. No additional model stream or provider fetch occurred.
+* A bare link, invalid host, missing or multiple links, attachment, organization session, Telegram and WhatsApp triggered no saved watch query. Another user saw no choices. A later check, pause, intervening turn or expiry invalidated selection.
+* The later model prompt and rolling summary omitted the saved list and tracking parameter. The summary retained an unrelated interview question.
+
+**Next evaluation.** When several city watches refer to the same posting, only one eligible list appears. Test specifying a city as well as a link so users can choose among saved watches without mixing listing and removal conditions. Live provider timing and physical phones remain unmeasured.
 
 ## Morning briefs and local deadlines
 
