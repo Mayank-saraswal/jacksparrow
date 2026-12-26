@@ -87,7 +87,7 @@ Firecrawl checked [Grok Bot app connections](https://docs.grok.com/grok-bot/comp
 
 **Local verification.** Two [display tests](../src/server/agent/developer-display.test.ts) reproduced a missing environment on empty results and acceptance of mismatched evidence. Both passed after the change. 175 focused unit cases and 13 [chat](../tests/assistant.integration.ts) and [OAuth](../tests/connectors.integration.ts) cases passed with mocked providers and fresh local Postgres. One conversation switched from a production error list on web to a preview cancellation on Expo. A conflicting production detail then withheld the explanation. Those three requests made five provider GETs and created no draft.
 
-**Remaining gaps.** Custom environments and actual traffic promotion still need separate verification. Manual and superseded cancellations still need distinct provider evidence.
+**Remaining gaps.** Use the [exact deployment ID](#vercel-production-promotion) for production promotion evidence. Lists, custom environments and current traffic still need separate verification. Manual and superseded cancellations still need distinct provider evidence.
 
 ### Vercel deployments on one branch
 
@@ -135,7 +135,24 @@ In personal web or Expo chat, replace the example ID with the full case-sensitiv
 
 **Local verification.** Four unit and two integration cases reproduced missing support. The [web and Expo regression](../tests/assistant.integration.ts) distinguished two builds with the same project, branch and commit. Four valid lookups and four rejected responses made eight exact GETs. Mismatched ID, project, owner and HTTP 403 withheld details. An unsupported ID question made no read. No task or draft was created, and the next model prompt omitted the IDs and results. The test checks the device and web time zones independently. The final focused run passed 346 unit and 23 integration cases with synthetic accounts, mocked providers and fresh local PostgreSQL.
 
-**Remaining gaps.** No live OAuth installation or physical phone was exercised. The reader requires the actual deployment ID. Next evaluate safely distinguishing a ready production build from a promoted one using provider evidence.
+**Limits.** No live OAuth installation or physical phone was exercised. The reader requires the actual deployment ID.
+
+### Vercel production promotion
+
+In personal web or Expo chat, replace the example ID with the exact deployment ID. Ask “Was my Vercel deployment dpl_Ready for project orchid-web promoted to production?” or “Kya mera Vercel deployment dpl_Old production pe promote hua hai?” The existing self-hosted Corsair connection reads one deployment. Commands to promote a build make no request.
+
+| Vercel evidence | What the answer establishes |
+| --- | --- |
+| STAGED | The ready build is waiting for production traffic. |
+| ROLLING | Vercel reports a partial rollout. No percentage is inferred. |
+| PROMOTED | Vercel promoted the build at some point. A newer build may have taken over. |
+| No verified stage | The build state is shown. Promotion remains unverified. |
+
+**Research on 26 December 2026.** Firecrawl retrieved [Grok Bot's account-bound apps](https://docs.grok.com/grok-bot/computer-and-apps), the [Vercel deployment API](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url), [staged deployments](https://vercel.com/docs/deployments/promoting-a-deployment) and [rolling releases](https://vercel.com/docs/rolling-releases). The [Vercel OpenAPI schema](https://openapi.vercel.sh/) documents that `readySubstate` can remain PROMOTED after another deployment takes production. The [reader](../src/server/plugins/developer-read.ts) checks the owner, ID and project before accepting the three documented values on a READY production deployment without a custom environment. Lists and aliases cannot supply this evidence.
+
+**Local verification.** Three unit cases and a [web and Expo conversation](../tests/assistant.integration.ts) first reproduced missing stage information. A follow-up regression covered BUILDING and CANCELED answers. The final focused run passed 358 unit and 24 integration cases using synthetic accounts, mocked providers and fresh local PostgreSQL. Four questions made four detail GETs. Two builds of one commit showed different stages. Rechecking the older build without evidence cleared the earlier promotion claim. The next model prompt excluded deployment details. No task, draft or provider write was created.
+
+**Remaining gaps.** Current production traffic needs separate evidence. Next evaluate a short “check again” follow-up tied to one recent deployment in the same personal chat, including expiry, account changes and revoked access.
 
 ## Microsoft read-only connectors
 

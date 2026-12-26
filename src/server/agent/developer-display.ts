@@ -42,6 +42,31 @@ const railway = z.object({
   }),
 });
 
+// PROMOTED persists even when a newer build takes over production traffic.
+function promotionNote(
+  stage: z.infer<typeof singleDeploymentPage>["verifiedPromotion"],
+  hi: boolean,
+) {
+  switch (stage) {
+    case "STAGED":
+      return hi
+        ? "STAGED · Is build par production traffic nahi aa raha hai."
+        : "STAGED · This build isn’t serving production traffic.";
+    case "ROLLING":
+      return hi
+        ? "ROLLING · Production ka kuch traffic is build par aa raha hai."
+        : "ROLLING · Vercel reports a partial rollout to production.";
+    case "PROMOTED":
+      return hi
+        ? "PROMOTED · Vercel ne is build ko production mein promote kiya tha. Abhi ka traffic verify nahi hua."
+        : "PROMOTED · Vercel promoted this build to production. Current traffic is unverified.";
+    default:
+      return hi
+        ? "Production promotion verify nahi hua."
+        : "Production promotion unverified.";
+  }
+}
+
 export function developerDisplay(
   request: DeveloperRequest,
   raw: unknown,
@@ -149,11 +174,14 @@ export function developerDisplay(
       const result = singleDeploymentPage.parse(raw);
       if (result.deploymentId !== request.deploymentId)
         throw Error("Unexpected deployment ID");
-      return details(
+      const summary = details(
         "Deployment `" + result.deploymentId + "`",
         result.deployment,
         result.ignoredBuildStep,
       );
+      return result.deployment.state === "READY" || "checkPromotion" in request
+        ? summary + "\n\n" + promotionNote(result.verifiedPromotion, hi)
+        : summary;
     }
     if (request.explainLatest) {
       const { deployments, ignoredBuildStep } = latestDeploymentPage.parse(raw);

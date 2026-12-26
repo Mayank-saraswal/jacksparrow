@@ -21,7 +21,11 @@ const scope = {
   target: environment.exactOptional(),
 };
 export const vercelInput = z.union([
-  z.strictObject({ deploymentId, project: scope.project }),
+  z.strictObject({
+    deploymentId,
+    project: scope.project,
+    checkPromotion: z.literal(true).exactOptional(),
+  }),
   z.strictObject({ ...scope, state: state.exactOptional() }),
   z.strictObject({ ...scope, explainLatest: z.literal(true) }),
 ]);
@@ -41,12 +45,20 @@ export const deploymentSummary = z.object({
   created: z.int().min(1_000_000_000_000).max(253_402_300_799_999),
 });
 
+// Only the owner-checked detail path can supply production promotion evidence.
+export const productionStage = z.enum(["STAGED", "ROLLING", "PROMOTED"]);
 export const singleDeploymentPage = z
   .strictObject({
     deploymentId,
     deployment: deploymentSummary,
     ignoredBuildStep: z.boolean(),
+    verifiedPromotion: productionStage.optional(),
   })
+  .refine(
+    ({ deployment, verifiedPromotion }) =>
+      !verifiedPromotion ||
+      (deployment.state === "READY" && deployment.environment === "production"),
+  )
   .refine(
     (page) => !page.ignoredBuildStep || page.deployment.state === "CANCELED",
   );

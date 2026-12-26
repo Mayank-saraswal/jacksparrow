@@ -280,6 +280,33 @@ it.each([
   });
 });
 
+it.each([
+  [
+    "Was my Vercel deployment dpl_R9aDy for project orchid-web promoted to production?",
+    false,
+    true,
+  ],
+  ["Is my Vercel deployment dpl_R9aDy promoted to production?", false, false],
+  [
+    "Kya mera Vercel deployment dpl_R9aDy production pe promote hua hai?",
+    true,
+    false,
+  ],
+  [
+    "Kya mere project orchid-web ka Vercel deployment dpl_R9aDy production par promote hua?",
+    true,
+    true,
+  ],
+] as const)("checks one build's promotion in %s", (text, hinglish, scoped) => {
+  expect(developerTurn(text)).toStrictEqual({
+    plugin: "vercel",
+    hinglish,
+    deploymentId: "dpl_R9aDy",
+    checkPromotion: true,
+    ...(scoped && { project: "orchid-web" }),
+  });
+});
+
 it("requires a bare deployment ID without reinterpreting a branch", () => {
   expect(
     developerRequest("List Vercel deployments on branch dpl_Fix"),
@@ -500,6 +527,10 @@ it.each([
   "Why was my latest Vercel deployment dpl_A canceled?",
   "Why was my Vercel deployment dpl_A not canceled?",
   "Cancel my Vercel deployment dpl_A",
+  "Promote my Vercel deployment dpl_A to production",
+  "Was my Vercel deployment dpl_A promoted to production? If not, promote it.",
+  "Mera Vercel deployment dpl_A production pe promote karo",
+  "Kya mera Vercel deployment dpl_A production par promote hua aur redeploy karo",
   "Mera Vercel deployment dpl_A ka status mat batao",
   "Mere project app.test ka Vercel deployment dpl_A cancel kyu hua?",
   "Mera Vercel deployment dpl_A cancel kyu hua aur fix karo",

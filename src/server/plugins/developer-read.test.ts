@@ -716,6 +716,65 @@ it("checks one deployment under the installation owner and returns only verified
   }
 });
 
+const productionDetail = {
+  ...ownedDetail,
+  readyState: "READY",
+  readySubstate: "PROMOTED",
+  target: "production",
+  verifiedPromotion: "PROMOTED",
+  alias: ["private.example"],
+};
+
+it("reads the production promotion stage from the selected deployment alone", async () => {
+  const { request, tenant } = fixture();
+  for (const readySubstate of ["STAGED", "ROLLING", "PROMOTED"]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(
+        Response.json({ ...productionDetail, readySubstate }),
+      );
+    expect(
+      await runReadonly(() => tenant.vercel.api.items.list(exact)),
+    ).toStrictEqual({
+      deploymentId: detail.id,
+      deployment: { ...row, state: "READY", environment: "production" },
+      ignoredBuildStep: false,
+      verifiedPromotion: readySubstate,
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("keeps build status without claiming promotion from aliases or ambiguous evidence", async () => {
+  const { request, tenant } = fixture();
+  for (const change of [
+    { readySubstate: undefined },
+    { readySubstate: null },
+    { readySubstate: "UNKNOWN" },
+    { readySubstate: "promoted" },
+    { readySubstate: ["PROMOTED"] },
+    { customEnvironment: { id: "env_Custom" } },
+    { target: null },
+    { target: undefined },
+    { target: "preview" },
+    { readyState: "BUILDING" },
+    { readyState: "CANCELED" },
+  ]) {
+    const payload = { ...productionDetail, ...change };
+    request
+      .mockClear()
+      .mockResolvedValueOnce(Response.json(installation))
+      .mockResolvedValueOnce(Response.json(payload));
+    expect(await tenant.vercel.api.items.list(exact)).toStrictEqual({
+      deploymentId: detail.id,
+      deployment: { ...row, state: payload.readyState },
+      ignoredBuildStep: payload.readyState === "CANCELED",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
 it("rejects reduced, contradictory or cross-account detail without a list fallback", async () => {
   const { request, tenant } = fixture();
   for (const change of [
@@ -761,6 +820,8 @@ it("rejects reduced, contradictory or cross-account detail without a list fallba
 it("never widens malformed or unsupported filters to an unfiltered list", async () => {
   const { request, tenant, keys } = fixture();
   const invalid: unknown[] = [
+    { checkPromotion: true },
+    { ...exact, checkPromotion: false },
     { deploymentId: undefined },
     { deploymentId: "dpl_Example?teamId=team_Other" },
     { deploymentId: "https://example.org" },

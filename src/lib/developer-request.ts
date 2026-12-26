@@ -52,6 +52,7 @@ export type DeveloperRequest =
       plugin: "vercel";
       hinglish: boolean;
       deploymentId: string;
+      checkPromotion?: true;
       project?: string;
       branch?: never;
       commitSha?: never;
@@ -135,7 +136,16 @@ export function isVercelCommitSha(value: string): boolean {
 // case-sensitive and must come directly from the user, never from a URL.
 function exactDeployment(input: string): DeveloperRequest | undefined {
   const request = input.replace(/[.!?]$/, "");
+  const promotionEn =
+    /^(?:was|is) my vercel deployment (\S+)(?: for project (\S+))? promoted to production$/i.exec(
+      request,
+    );
+  const promotionHi =
+    /^kya (?:mer[ai]|mere project (\S+) k[aei]) vercel deployment (\S+) production (?:pe|par) promote hu[ai](?: hai)?$/i.exec(
+      request,
+    );
   const en =
+    promotionEn ??
     /^(?:show(?: me)?|what is the status of) my vercel deployment (\S+)(?: for project (\S+))?$/i.exec(
       request,
     ) ??
@@ -146,6 +156,7 @@ function exactDeployment(input: string): DeveloperRequest | undefined {
       request,
     );
   const hi =
+    promotionHi ??
     /^(?:mer[ai]|mere project (\S+) k[aei]) vercel deployment (\S+) (?:ka status (?:batao|dikhao|kya hai)|(?:cancel (?:kyu|kyun|kyon)|(?:kyu|kyun|kyon) cancel) hu[ai])$/i.exec(
       request,
     );
@@ -157,6 +168,7 @@ function exactDeployment(input: string): DeveloperRequest | undefined {
     plugin: "vercel",
     hinglish: !!hi,
     deploymentId,
+    ...((promotionEn ?? promotionHi) && { checkPromotion: true as const }),
     ...(project && { project }),
   };
 }
@@ -265,6 +277,13 @@ export function developerTurn(text: string) {
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro|kyu|kyun|kyon|kya)\b/i.test(
       words,
     );
+  if (mentionsDeploymentId && /\bpromote[ds]?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Main sirf status check kar sakta hoon. Poochho “Kya mera Vercel deployment dpl_Example production pe promote hua hai?”"
+        : "No apps accessed. I can only check the status. Ask “Was my Vercel deployment dpl_Example promoted to production?”",
+    };
   if (
     mentionsDeploymentId ||
     /\bvercel\s+deployment\b.*\bstatus\b/i.test(words)

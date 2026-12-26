@@ -8,6 +8,7 @@ import { isVercelBranchName } from "../../lib/developer-request";
 import {
   deploymentId,
   deploymentSummary,
+  productionStage,
   vercelInput,
 } from "./deployment-summary";
 import { readPage } from "./reader-page";
@@ -229,6 +230,7 @@ const deploymentDetail = deploymentIdentity.extend({
   createdAt: deploymentSummary.shape.created,
   created: deploymentSummary.shape.created.optional(),
   readyState: deploymentSummary.shape.state,
+  readySubstate: z.unknown().optional(),
   state: deploymentSummary.shape.state.optional(),
   status: deploymentSummary.shape.state.optional(),
   errorLink: z.string().nullish(),
@@ -291,12 +293,21 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
           detail.project.name !== detail.name))
     )
       throw Error("Unverified deployment context");
+    // Preserve the verified build state if Vercel omits or adds a substate.
+    const verifiedPromotion =
+      detail.readyState === "READY" &&
+      detail.target === "production" &&
+      detail.customEnvironment == null
+        ? productionStage.safeParse(detail.readySubstate).data
+        : undefined;
     return {
       deploymentId: detail.id,
+      ...(verifiedPromotion && { verifiedPromotion }),
       deployment: {
         name: detail.name,
         state: detail.readyState,
         created: detail.createdAt,
+        ...(verifiedPromotion && { environment: "production" }),
       },
       ignoredBuildStep,
     };

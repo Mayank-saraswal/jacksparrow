@@ -319,7 +319,61 @@ it("identifies one deployment without implying recency or traffic", () => {
   expect(ready).toContain("`" + deploymentId + "`");
   expect(ready).toContain("orbit-web");
   expect(ready).toContain("READY · Mar 12, 2027, 5:30 PM");
+  expect(ready).toContain("Production promotion unverified");
   expect(ready).not.toMatch(/latest|traffic|cancel|Ignored|Untrusted|example/i);
+});
+
+it("explains the selected build's production stage without promising current traffic", () => {
+  const ready = { ...deployment, state: "READY", environment: "production" };
+  for (const [verifiedPromotion, en, hi] of [
+    ["STAGED", "isn’t serving production traffic", "production traffic nahi"],
+    ["ROLLING", "partial rollout", "kuch traffic"],
+    [
+      "PROMOTED",
+      "Current traffic is unverified",
+      "Abhi ka traffic verify nahi hua",
+    ],
+  ] as const) {
+    const page = {
+      deploymentId,
+      deployment: ready,
+      verifiedPromotion,
+      ignoredBuildStep: false,
+    };
+    expect(developerDisplay(single, page)).toContain(en);
+    expect(developerDisplay({ ...single, hinglish: true }, page)).toContain(hi);
+  }
+  // Raw list fields and aliases cannot establish an owner-verified promotion.
+  const spoof = {
+    ...ready,
+    readySubstate: "PROMOTED",
+    verifiedPromotion: "PROMOTED",
+  };
+  expect(show("vercel", { deployments: [spoof] })).not.toContain("PROMOTED");
+  expect(
+    developerDisplay(single, {
+      deploymentId,
+      deployment: spoof,
+      ignoredBuildStep: false,
+    }),
+  ).not.toContain("PROMOTED");
+});
+
+it("rejects contradictory or unknown promotion summaries", () => {
+  const ready = { ...deployment, state: "READY", environment: "production" };
+  const page = {
+    deploymentId,
+    deployment: ready,
+    verifiedPromotion: "PROMOTED",
+    ignoredBuildStep: false,
+  };
+  for (const bad of [
+    { ...page, deployment: { ...ready, state: "BUILDING" } },
+    { ...page, deployment: { ...ready, environment: "preview" } },
+    { ...page, deployment: { ...ready, environment: undefined } },
+    { ...page, verifiedPromotion: "unknown" },
+  ])
+    expect(() => developerDisplay(single, bad)).toThrow();
 });
 
 it("explains only verified cancellations for the selected deployment", () => {
@@ -328,6 +382,11 @@ it("explains only verified cancellations for the selected deployment", () => {
   expect(canceled).toContain("`orbit-web`");
   expect(canceled).toMatch(/CANCELED[\s\S]*Ignored Build Step.*exit code 0/);
   expect(canceled).not.toMatch(/Sabse naya|Untrusted|example/);
+  expect(canceled).not.toContain("promotion");
+  const question = { ...request, checkPromotion: true } as const;
+  const asked = developerDisplay(question, detail);
+  expect(asked).toContain("Production promotion verify nahi hua");
+  expect(asked).toContain("CANCELED");
   const unknown = developerDisplay(request, {
     ...detail,
     ignoredBuildStep: false,

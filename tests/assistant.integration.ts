@@ -2392,6 +2392,83 @@ it("Developer · Vercel checks one deployment ID on web and Expo even when anoth
   );
 });
 
+it("Developer · Vercel distinguishes staged and promoted builds of one commit by ID on web and Expo", async () => {
+  const { owner, teamId, provider, verifyReads } = await vercelFetchFixture();
+  const ready = {
+    id: "dpl_Ready",
+    ownerId: teamId,
+    projectId: "prj_Orchid",
+    name: "orchid-web",
+    gitSource: { type: "github", ref: "main", sha: sharedSha },
+    createdAt: Date.now(),
+    target: "production",
+    readyState: "READY",
+    url: "private.example",
+  };
+  const old = { ...ready, id: "dpl_Old", createdAt: ready.createdAt - 120_000 };
+  provider
+    .mockResolvedValueOnce(Response.json({ ...ready, readySubstate: "STAGED" }))
+    .mockResolvedValueOnce(Response.json({ ...old, readySubstate: "PROMOTED" }))
+    .mockResolvedValueOnce(Response.json(old))
+    .mockResolvedValueOnce(
+      Response.json({ ...ready, id: "dpl_New", readyState: "BUILDING" }),
+    );
+
+  const response = await chat(
+    "Was my Vercel deployment dpl_Ready for project orchid-web promoted to production?",
+  );
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toContain("`dpl_Ready`");
+  expect(web).toContain("STAGED");
+  expect(web).not.toMatch(/PROMOTED|dpl_Old/);
+
+  const phone = await personalClient(owner);
+  const text =
+    "Kya mera Vercel deployment dpl_Old production pe promote hua hai?";
+  let mobile = "";
+  await phone.chat({ text, conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toContain("`dpl_Old`");
+  expect(mobile).toContain("PROMOTED");
+  expect(mobile).toContain("Abhi ka traffic verify nahi hua");
+  expect(mobile).not.toMatch(/STAGED|dpl_Ready/);
+
+  const status = "What is the status of my Vercel deployment dpl_Old?";
+  const recheck = await (await chat(status, conversationId)).text();
+  expect(recheck).toContain("`dpl_Old`");
+  expect(recheck).toContain("Production promotion unverified");
+  expect(recheck).not.toMatch(/PROMOTED|STAGED|dpl_Ready/);
+  const building = await (
+    await chat(
+      "Is my Vercel deployment dpl_New promoted to production?",
+      conversationId,
+    )
+  ).text();
+  expect(building).toContain("BUILDING");
+  expect(building).toContain("Production promotion unverified");
+  for (const reply of [web, mobile, recheck]) {
+    expect(reply).toContain("READY");
+    expect(reply).not.toContain("private.example");
+    expect(reply).not.toContain(sharedSha);
+  }
+  const reads = [
+    { deploymentId: ready.id, project: ready.name, checkPromotion: true },
+    { deploymentId: old.id, checkPromotion: true },
+    { deploymentId: old.id },
+    { deploymentId: "dpl_New", checkPromotion: true },
+  ];
+  expect(fake.readers.vercel.mock.calls).toEqual(reads.map((args) => [args]));
+  await verifyReads(
+    conversationId,
+    reads.map(
+      ({ deploymentId }) =>
+        `https://api.vercel.com/v13/deployments/${deploymentId}?teamId=${teamId}`,
+    ),
+  );
+});
+
 it("Developer · Vercel withholds the whole page when even the sixth deployment has the wrong state", async () => {
   const { list, noFallback } = await readerFixture("vercel");
   list.mockResolvedValueOnce({
@@ -2418,6 +2495,8 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
     "Show my Vercel deployment dpl_Old?teamId=team_Other",
     "Show my Vercel deployment dpl_Old and dpl_Ready",
     "Show my Vercel deployment dpl_Old and redeploy",
+    "Promote my Vercel deployment dpl_Ready to production",
+    "Mera Vercel deployment dpl_Ready production pe promote karo",
     "Mera Vercel deployment dpl_Old ka status mat batao",
     "Show my Vercel deployments for commit 0123456",
     `Show my Vercel deployments for commit ${sharedSha} for commit ${otherSha}`,
@@ -2441,8 +2520,10 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
     "GitHub repos mat dikhao",
   ]) {
     const reply = await (await chat(question)).text();
+    if (question.startsWith("Promote ") || question.includes("promote karo"))
+      expect(reply).toContain("dpl_Example");
     expect(reply).toContain(
-      question.includes("mat")
+      /\b(?:mat|karo)\b/.test(question)
         ? "Koi app access nahi ki."
         : "No apps accessed.",
     );
