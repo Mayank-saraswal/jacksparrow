@@ -16296,8 +16296,9 @@ it("release retry time follows the displayed order across devices and reports a 
     reply = text;
   };
   await phone.chat({ text: retryTimeHi, conversationId: thread }, receive);
-  expect(reply).toContain(
-    "orbit/alpha · Agla retry Mar 12, 2027, 12:05 PM GMT ke liye scheduled hai.",
+  // ICU versions can render the UTC short offset as GMT or GMT+0.
+  expect(reply).toMatch(
+    /orbit\/alpha · Agla retry Mar 12, 2027, 12:05 PM GMT(?:\+0)? ke liye scheduled hai\./,
   );
   expect(reply).not.toMatch(/orbit\/beta|private label|release-retries:v1/);
   const web = await phone.chat({ text: releaseRetriesHi }, receive);
