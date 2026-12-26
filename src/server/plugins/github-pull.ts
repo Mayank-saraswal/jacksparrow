@@ -168,6 +168,7 @@ export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
   updatedAt,
   binding: pullBinding.exactOptional(),
+  headDigest: digest.exactOptional(),
   changedFiles: changeCount.exactOptional(),
   additions: changeCount.exactOptional(),
   deletions: changeCount.exactOptional(),
@@ -225,10 +226,16 @@ const repositories = collection.extend({
 
 // Missing or malformed counts leave the verified status and other counts intact.
 const reportedCount = changeCount.optional().catch(undefined);
+// Only a full, nonzero Git object ID can support a head comparison.
+const headSha = z
+  .string()
+  .regex(/^[a-f0-9]{40}$/)
+  .refine((sha) => sha !== "0".repeat(40));
 const detail = page.extend({
   id: id.exactOptional(),
   number: id,
   base: z.object({ repo: repository }),
+  head: z.object({ sha: headSha }).optional().catch(undefined),
   state: z.enum(["open", "closed"]),
   draft: z.boolean(),
   merged: z.boolean(),
@@ -560,6 +567,10 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   return pullSummary.parse({
     ...request,
     ...(binding && { binding }),
+    ...(binding &&
+      row.head && {
+        headDigest: fingerprint([binding.identity, row.head.sha]),
+      }),
     ...(row.changed_files !== undefined && { changedFiles: row.changed_files }),
     ...(row.additions !== undefined && { additions: row.additions }),
     ...(row.deletions !== undefined && { deletions: row.deletions }),

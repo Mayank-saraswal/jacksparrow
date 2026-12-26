@@ -1601,6 +1601,51 @@ it("derives a stable GitHub PR binding from verified IDs alone", async () => {
   }
 });
 
+it("keeps the PR binding stable and exposes only a PR-scoped head digest", async () => {
+  const { read, recheck, authorize, reply, detail, request } =
+    githubPullFixture();
+  const sha = "a".repeat(40);
+  const row = { ...detail, id: 29, headDigest: "f".repeat(64) };
+  authorize();
+  reply({ ...row, head: { sha, repo: { full_name: "Private/Fork" } } });
+  const first = pullSummary.parse(await read());
+  const binding = first.binding!;
+  expect(first.headDigest).toBe(
+    createHash("sha256")
+      .update(JSON.stringify([binding.identity, sha]))
+      .digest("hex"),
+  );
+  expect(JSON.stringify(first)).not.toMatch(/Private|Fork|a{40}/);
+  authorize();
+  reply({ ...row, head: { sha }, merge_commit_sha: "b".repeat(40) });
+  expect(await recheck(binding)).toEqual(first);
+  authorize();
+  reply({ ...row, head: { sha: "c".repeat(40) } });
+  const next = pullSummary.parse(await recheck(binding));
+  expect(next.binding).toEqual(binding);
+  expect(next.headDigest).toBeDefined();
+  expect(next.headDigest).not.toBe(first.headDigest);
+  expect(request).toHaveBeenCalledTimes(9);
+});
+
+it.each([undefined, null, "a123456", "0".repeat(40), "x".repeat(40)])(
+  "keeps PR status without inferring a head from %j",
+  async (sha) => {
+    const { read, authorize, reply, detail } = githubPullFixture();
+    authorize();
+    reply({
+      ...detail,
+      id: 29,
+      head: { sha },
+      headDigest: "a".repeat(64),
+      merge_commit_sha: "b".repeat(40),
+    });
+    const summary = await read();
+    expect(summary).toMatchObject({ state: "draft" });
+    expect(summary).not.toHaveProperty("headDigest");
+  },
+);
+
 it("stops GitHub rechecks before PR detail if the installation or selection changes", async () => {
   const { request, authorize, reply, repo, detail, read, recheck } =
     githubPullFixture();

@@ -1936,9 +1936,10 @@ it.each(["name", "position"])(
     expect(await web.text()).toContain("GitHub PR #42");
     // The example in the hint must never supply the requested number.
     const number = thread ? 73 : 42;
+    const head = thread ? { sha: "a".repeat(40) } : fixture.open.head;
     queue(
       Response.json(
-        { ...fixture.open, number, base: { repo: detail } },
+        { ...fixture.open, number, head, base: { repo: detail } },
         { headers },
       ),
     );
@@ -1951,12 +1952,12 @@ it.each(["name", "position"])(
     });
     expect(reply).toContain("Orbit/Tools#" + number);
     expect(reply).toContain("Open");
-    expect(reply).not.toMatch(/private|[0-9a-f]{64}/i);
+    expect(reply).not.toMatch(/private|[0-9a-f]{40}/i);
     const retry = thread ? "Check again" : "Dobara check karo";
     expect(reply).toContain(retry);
     queue(
       Response.json(
-        { ...fixture.merged, number, base: { repo: detail } },
+        { ...fixture.merged, number, head, base: { repo: detail } },
         { headers },
       ),
     );
@@ -1964,8 +1965,10 @@ it.each(["name", "position"])(
     const result = await (await chat(retry, conversationId)).text();
     expect(result).toContain("Orbit/Tools#" + number);
     expect(result).toContain("Merged");
-    expect(result).toContain(thread ? "Status changed" : "Status badal gaya");
-    expect(result).not.toMatch(/private|check again|dobara|[0-9a-f]{64}/i);
+    expect(result).toContain(
+      thread ? "Status changed · Latest commit unchanged" : "Status badal gaya",
+    );
+    expect(result).not.toMatch(/private|check again|dobara|[0-9a-f]{40}/i);
     const replay = await (await chat("Check again", conversationId)).text();
     expect(replay).toContain("owner/repo#42");
     expect(replay).not.toContain("Orbit");
@@ -1978,7 +1981,7 @@ it.each(["name", "position"])(
     await chat("Tell me something", conversationId);
     const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
     expect(prompt).not.toMatch(
-      /GitHub|Orbit|#42|#73|private title|Check again|Dobara check karo|Merged/i,
+      /GitHub|Orbit|#42|#73|private title|Check again|Dobara check karo|Merged|Latest commit|a{40}/i,
     );
   },
 );
@@ -1991,6 +1994,7 @@ it.each([
   ["missing refreshed ID", 9],
   ["missing PR ID", 6],
   ["edited reply", 6],
+  ["removed head digest", 6],
   ["expired", 6],
 ] as const)(
   "Developer · GitHub repo PR number refuses a recheck and replay after %s",
@@ -2005,12 +2009,24 @@ it.each([
     const initial = {
       ...open,
       id: mode === "missing PR ID" ? undefined : open.id,
+      head: { sha: "a".repeat(40) },
       base: { repo: detail },
     };
     queue(Response.json(initial, { headers }));
     const first = await (await chat(numberedPR, id)).text();
     expect(first).toContain("Open");
     expect(first.includes("Check again")).toBe(mode !== "missing PR ID");
+    if (mode === "removed head digest") {
+      const message = await db.chatMessage.findFirstOrThrow({
+        where: { conversationId: id, role: "assistant", content: first },
+      });
+      // Removing the head would recreate the shape of a legacy cursor.
+      const cursor = message.summaryAfterId!;
+      await db.chatMessage.update({
+        where: { id: message.id },
+        data: { summaryAfterId: cursor.slice(0, cursor.lastIndexOf(":")) },
+      });
+    }
     if (mode === "edited reply") {
       const edited = await db.chatMessage.updateMany({
         where: { conversationId: id, role: "assistant", content: first },
@@ -2564,6 +2580,7 @@ it("Developer · GitHub PR changes refresh on Expo without confusing zero with m
     Response.json(
       {
         ...open,
+        head: { ...open.head, sha: "b".repeat(40) },
         changed_files: 3,
         additions: 173,
         deletions: 2,
@@ -2578,11 +2595,18 @@ it("Developer · GitHub PR changes refresh on Expo without confusing zero with m
   expect(answer).toContain(
     "\n3 files changed · 173 lines added · 2 lines deleted",
   );
+  const cursor = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId, role: "assistant" },
+    select: { summaryAfterId: true },
+  });
+  expect(cursor.summaryAfterId).not.toContain("b".repeat(40));
+  await db.$disconnect();
 
   queue(
     Response.json(
       {
         ...open,
+        head: { ...open.head, sha: "c".repeat(40) },
         updated_at: merged.updated_at,
         changed_files: 0,
         deletions: 0,
@@ -2596,12 +2620,12 @@ it("Developer · GitHub PR changes refresh on Expo without confusing zero with m
     mobile = reply;
   });
   expect(mobile).toContain(
-    "Status wahi hai\n0 files badli · Additions nahi mile · 0 lines hati",
+    "Status wahi hai · Latest commit badal gaya\n0 files badli · Additions nahi mile · 0 lines hati",
   );
   expect(mobile).not.toMatch(/3 files|173|2 lines/);
   for (const reply of [answer, mobile]) {
     expect(reply).toMatch(/Orbit\/Tools#42.*Open/);
-    expect(reply).not.toMatch(/private|github\.com|[0-9a-f]{64}/i);
+    expect(reply).not.toMatch(/private|github\.com|[0-9a-f]{40}/i);
   }
   expect(provider).toHaveBeenCalledTimes(8);
   for (const [url, options] of provider.mock.calls) {
@@ -2611,6 +2635,30 @@ it("Developer · GitHub PR changes refresh on Expo without confusing zero with m
   }
   noFallback();
 });
+
+it.each(["conflicting", "missing initially", "missing on refresh"])(
+  "Developer · GitHub PR recheck at the same timestamp with head %s",
+  async (mode) => {
+    const { queue, headers, open, provider, noFallback } = await pullFixture();
+    const previous = mode === "missing initially" ? undefined : "d".repeat(40);
+    const next = mode === "missing on refresh" ? undefined : "e".repeat(40);
+    for (const sha of [previous, next])
+      queue(
+        Response.json({ ...open, head: { ...open.head, sha } }, { headers }),
+      );
+    const first = await chat(pullQuestion);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain("Check again");
+    const result = await (await chat("Check again", id)).text();
+    if (mode === "conflicting") {
+      expect(result).toContain("Connectors");
+      expect(result).not.toMatch(/Orbit|Open|Status unchanged/);
+    } else expect(result).toContain("Status unchanged");
+    expect(result).not.toMatch(/Latest commit|[0-9a-f]{40}/i);
+    expect(provider).toHaveBeenCalledTimes(8);
+    noFallback();
+  },
+);
 
 it("Developer · GitHub checks a selected PR afresh on web and Expo and withholds unrelated, stale or denied results", async () => {
   const fixture = await pullFixture();

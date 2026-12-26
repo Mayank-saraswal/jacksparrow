@@ -75,6 +75,7 @@ const pullSnapshot = z.strictObject({
   updated: z.int().nonnegative(),
   status: snapshotDigest,
   repositoryIdentity: snapshotDigest.optional(),
+  headDigest: snapshotDigest.optional(),
 });
 type PullSnapshot = z.infer<typeof pullSnapshot>;
 const repositoryPage = z.strictObject({
@@ -137,15 +138,22 @@ function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
     after.updated < before.updated
   )
     return;
-  if (before.status === after.status)
-    return hi ? "Status wahi hai" : "Status unchanged";
+  const statusChanged = before.status !== after.status;
+  const headChanged =
+    before.headDigest && after.headDigest
+      ? before.headDigest !== after.headDigest
+      : undefined;
   // A tie cannot establish change, and a merge is final.
   if (
-    after.updated === before.updated ||
-    before.status === pullStatus(before.binding, "merged")
+    (after.updated === before.updated && (statusChanged || headChanged)) ||
+    (statusChanged && before.status === pullStatus(before.binding, "merged"))
   )
     return;
-  return hi ? "Status badal gaya" : "Status changed";
+  const changed = hi ? "badal gaya" : "changed";
+  const same = hi ? "wahi hai" : "unchanged";
+  const status = "Status " + (statusChanged ? changed : same);
+  if (headChanged === undefined) return status;
+  return status + " · Latest commit " + (headChanged ? changed : same);
 }
 
 function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
@@ -178,7 +186,12 @@ function cursorFields({
       pull.binding.scope,
       pull.binding.identity,
       pull.status,
-      ...(pull.repositoryIdentity ? [pull.repositoryIdentity] : []),
+      // Keep the repository slot distinct from the optional head. Older
+      // status-only cursors end at status or repositoryIdentity.
+      ...(pull.repositoryIdentity || pull.headDigest
+        ? [pull.repositoryIdentity ?? "0"]
+        : []),
+      ...(pull.headDigest ? [pull.headDigest] : []),
     ];
   if (latest)
     return [deploymentTag, latest.created, latest.project, latest.deployment];
@@ -336,7 +349,9 @@ export async function recheckDeveloper(
     }).data;
     if (!repositories || (!choosing && !repositories.next)) return missing;
   } else if ("pull" in request) {
-    const [updated, scope, identity, status, repositoryIdentity] = comparison;
+    const [updated, scope, identity, status, repository, headDigest] =
+      comparison;
+    const repositoryIdentity = repository === "0" ? undefined : repository;
     // Never downgrade a number-only lookup to an ordinary PR recheck.
     if (
       Boolean(repositoryIdentity) !==
@@ -348,6 +363,7 @@ export async function recheckDeveloper(
       binding: { scope, identity },
       status,
       repositoryIdentity,
+      headDigest,
     }).data;
     if (!pull) return missing;
   } else if (!request.deploymentId) {
@@ -515,7 +531,8 @@ export async function readPersonalList(
           };
         }
         if ("pull" in request) {
-          const { binding, state, updatedAt } = pullSummary.parse(raw);
+          const { binding, state, updatedAt, headDigest } =
+            pullSummary.parse(raw);
           const access = "account" in source ? source.pullAccess : undefined;
           if (binding && access && binding.scope !== access.scope)
             throw Error("GitHub installation changed");
@@ -527,6 +544,7 @@ export async function readPersonalList(
                 updated: Date.parse(updatedAt),
                 status: pullStatus(binding, state),
                 repositoryIdentity: access?.identity,
+                headDigest,
               },
             };
         }
@@ -631,7 +649,7 @@ export async function readPersonalList(
     if (source.pull) {
       const change = pull && comparePull(source.pull, pull, hinglish);
       if (!change) return unavailable;
-      // Compare the status only. The next line shows fresh PR totals.
+      // The next line shows fresh PR totals, independent of the comparison.
       const [header, ...details] = answer.split("\n");
       return [header + " · " + change, ...details].join("\n");
     }
