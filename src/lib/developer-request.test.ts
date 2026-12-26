@@ -103,6 +103,16 @@ it.each([
 it.each([
   ["Show my Vercel deployments for project orchid-web", false, {}],
   [
+    "Show my latest Vercel deployment for project orchid-web",
+    false,
+    { explainLatest: true },
+  ],
+  [
+    "Mere project orchid-web ka latest Vercel deployment dikhao",
+    true,
+    { explainLatest: true },
+  ],
+  [
     "Show my failed production Vercel deployments for project orchid-web",
     false,
     { state: "ERROR", target: "production" },
@@ -230,6 +240,16 @@ it.each([
   ],
   [
     "Mere project orchid-web ki branch feat/Fix-42 ka latest preview Vercel deployment cancel kyu hua?",
+    true,
+    {
+      project: "orchid-web",
+      branch: "feat/Fix-42",
+      target: "preview",
+      explainLatest: true,
+    },
+  ],
+  [
+    "Mere project orchid-web ki branch feat/Fix-42 ka latest preview Vercel deployment ka status batao",
     true,
     {
       project: "orchid-web",
@@ -379,6 +399,16 @@ const commitSha = "0123456789abcdef0123456789abcdef01234567";
 it.each([
   [`List Vercel deployments for commit ${commitSha}?`, false, {}],
   [`Show my Vercel deployments for commit ${commitSha}.`, false, {}],
+  [
+    `Show my latest preview Vercel deployment for project orchid-web on branch feat/Fix-42 for commit ${commitSha.toUpperCase()}`,
+    false,
+    {
+      project: "orchid-web",
+      branch: "feat/Fix-42",
+      target: "preview",
+      explainLatest: true,
+    },
+  ],
   [
     `Show my failed preview Vercel deployments for project orchid-web on branch feat/Fix-42 for commit SHA ${commitSha.toUpperCase()}`,
     false,
@@ -557,6 +587,19 @@ it.each([
   "Show my Vercel deployment dpl_A on branch main",
   `Show my Vercel deployment dpl_A for commit ${commitSha}`,
   "Show my failed preview Vercel deployment dpl_A",
+  "Show my latest Vercel deployment",
+  "Show my latest Vercel deployment on branch main",
+  `Show my latest Vercel deployment for commit ${commitSha}`,
+  "Mera latest Vercel deployment dikhao",
+  "Meri branch main ka latest Vercel deployment ka status batao",
+  "Show my latest Vercel deployment for project MixedCase",
+  "Show my latest Vercel deployment for project app on branch main!",
+  "Show my latest Vercel deployment for project app for commit 1234567",
+  "Show my latest canceled Vercel deployment for project app",
+  "Show my latest Vercel deployment for project app and redeploy",
+  "Show my latest Vercel deployment for project app and GitHub repos",
+  "Mere project app ka latest Vercel deployment ka status mat batao",
+  "Mere project app ka latest Vercel deployment dikhao aur promote karo",
   "Why was my latest Vercel deployment dpl_A canceled?",
   "Why was my Vercel deployment dpl_A not canceled?",
   "Cancel my Vercel deployment dpl_A",

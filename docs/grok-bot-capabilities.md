@@ -91,7 +91,7 @@ Firecrawl checked [Grok Bot app connections](https://docs.grok.com/grok-bot/comp
 
 ### Vercel deployments on one branch
 
-In personal web or Expo chat, use the existing read-only Vercel connection. Repeat the branch on each question. Include a project to distinguish branches with the same name across apps.
+In personal web or Expo chat, use the existing read-only Vercel connection. Include a project to distinguish branches with the same name across apps. Repeat the branch on each new question. A prompted [latest deployment recheck](#comparing-the-latest-vercel-deployment) preserves the branch.
 
 | Ask | What Hedwigs checks |
 | --- | --- |
@@ -164,7 +164,26 @@ Ask “Show my Vercel deployment dpl_Ready for project orchid-web” with your I
 
 **Local verification.** Eight [integration cases](../tests/assistant.integration.ts) initially reproduced missing rechecks. Further tests caught a cursor left in place after use and a GitHub repository named Vercel being mistaken for a deployment. The final focused run passed 294 unit and 32 integration cases using synthetic accounts, a fresh local PostgreSQL database and mocked providers. Two lookups and two cross-device refreshes made four detail GETs. STAGED advanced to PROMOTED and a separate ROLLING result lost its stage when the new response lacked evidence. Duplicate processing of one turn made just one refresh GET. Tests covered both clocks, edited questions and replies, changed accounts, disconnects, revocation during a read, HTTP 403, attachments, private scope and model history. No tasks, drafts or provider writes were created.
 
-**Limits and next test.** No live OAuth or physical phone was exercised. Rechecks do not poll in the background. Next evaluate the same one-turn flow for an explicitly named latest deployment, preserving its project and branch while distinguishing a newer build from a change to the previous build.
+**Limits.** No live OAuth or physical phone was exercised. Rechecks do not poll in the background.
+
+### Comparing the latest Vercel deployment
+
+Ask “Show my latest preview Vercel deployment for project orchid-web on branch main” or “Mere project orchid-web ki branch main ka latest preview Vercel deployment dikhao”. When prompted, send “Check again” or “Dobara check karo” as the next message in the same personal web or Expo chat within 15 minutes.
+
+The [reader](../src/server/agent/personal-reader.ts) repeats the latest lookup once with the original project and any branch, environment and full commit filters. “Check the same Vercel deployment again” requires an [exact ID](#one-vercel-deployment-by-id) because the latest build may have changed.
+
+| Fresh evidence in the same project | Reply |
+| --- | --- |
+| Same deployment ID and creation time | Same deployment, with its current status |
+| Different ID created later | Newer deployment |
+| Different ID created earlier or at the same millisecond | Different deployment |
+| Owner, project ID or connection changed, result disappeared, or one ID has conflicting creation times | Withhold the comparison and prior status |
+
+**Research on 26 December 2026.** Firecrawl retrieved [Grok Bot account access](https://docs.grok.com/grok-bot/computer-and-apps), [Dots permissions](https://openai.com/index/introducing-dots/), [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups), and Vercel’s [list](https://vercel.com/docs/rest-api/deployments/list-deployments) and [detail](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url) APIs. The [Vercel schema](https://openapi.vercel.sh/) identifies `uid` and `id` as aliases. The self-hosted Corsair [adapter](../src/server/plugins/developer-read.ts) derives private digests for the owner and project together and for the deployment separately. A cancellation must match its detail record. The cursor contains only digests and timestamps.
+
+**Local evidence.** Eight [integration cases](../tests/assistant.integration.ts) first reproduced the missing recheck. The final focused run passed 314 unit and 45 integration cases with mocked providers and fresh local PostgreSQL. Four web and Expo turns made four filtered list GETs and one cancellation detail GET. A build advanced from BUILDING to READY. When a newer build appeared on the same commit, the reply omitted the previous cancellation reason. Tests also covered changed branch case, edited timestamps, switched accounts, missing identity, empty results, consumed cursors and model history. No task, draft or provider write was created.
+
+**Remaining gap.** This comparison cannot verify current production traffic. A separate test should check whether a deployment still serves the requested production domain after a later promotion, including missing or conflicting domain evidence. No live installation or physical phone was tested.
 
 ## Microsoft read-only connectors
 

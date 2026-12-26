@@ -3,6 +3,7 @@ import {
   type KeyBuilderContext,
   type OAuthConfig,
 } from "corsair/core";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isVercelBranchName } from "../../lib/developer-request";
 import {
@@ -174,13 +175,14 @@ function gitValue(
 
 function checkScope(
   row: z.infer<typeof deploymentIdentity>,
-  teamId: string | null,
+  { teamId, userId }: z.infer<typeof vercelKey>,
   args: z.infer<typeof vercelInput>,
 ) {
+  const owner = teamId ?? userId;
   if (
     (row.team && row.team.id !== teamId) ||
-    (row.ownerId &&
-      (teamId ? row.ownerId !== teamId : row.ownerId.startsWith("team_")))
+    (owner && row.ownerId && row.ownerId !== owner) ||
+    (!teamId && row.ownerId?.startsWith("team_"))
   )
     throw Error("Unexpected deployment owner");
   if ("deploymentId" in args) return;
@@ -239,7 +241,8 @@ const deploymentDetail = deploymentIdentity.extend({
 
 async function readVercel(key: string, input: ListInput<"vercel">) {
   const args = vercelInput.parse(input);
-  const { accessToken, teamId, userId } = vercelKey.parse(JSON.parse(key));
+  const grant = vercelKey.parse(JSON.parse(key));
+  const { accessToken, teamId, userId } = grant;
   const options = {
     ...requestOptions,
     method: "GET",
@@ -268,7 +271,7 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
       (detail.status && detail.status !== detail.readyState)
     )
       throw Error("Inconsistent deployment detail");
-    const ref = checkScope(detail, teamId, args);
+    const ref = checkScope(detail, grant, args);
     // Never follow a provider link or fetch logs to infer a reason.
     const ignoredBuildStep =
       detail.readyState === "CANCELED" &&
@@ -330,7 +333,7 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   let ownerId: string | undefined;
   let projectId: string | undefined;
   // Retain original refs for the detail check even if unsafe to display.
-  const refs = rows.map((row) => checkScope(row, teamId, args));
+  const refs = rows.map((row) => checkScope(row, grant, args));
   const deployments = rows.map((row, index) => {
     const ref = refs[index];
     ownerId ??= row.ownerId;
@@ -366,8 +369,28 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
   const id = row.id ?? row.uid;
   if (rows.length !== 1 || !id || (row.uid && row.uid !== id))
     throw Error("Inconsistent deployment");
+  // Compare the project and build separately. Never retain provider IDs or
+  // trust identity fields supplied by the page.
+  const identity =
+    project &&
+    row.ownerId &&
+    row.ownerId === (teamId ?? userId) &&
+    !/\s/.test(row.ownerId) &&
+    row.projectId &&
+    !/\s/.test(row.projectId)
+      ? {
+          project: createHash("sha256")
+            .update(JSON.stringify([row.ownerId, row.projectId]))
+            .digest("hex"),
+          deployment: createHash("sha256").update(id).digest("hex"),
+        }
+      : undefined;
   if (summary.state !== "CANCELED")
-    return { deployments, ignoredBuildStep: false };
+    return {
+      deployments,
+      ignoredBuildStep: false,
+      ...(identity && { identity }),
+    };
 
   const {
     detail,
@@ -375,8 +398,12 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
     ignoredBuildStep,
   } = await getDetail(id, branch !== undefined || commitSha !== undefined);
   const [listRef] = refs;
+  const expectedProject = row.projectId ?? detail.projectId;
   if (
     detail.name !== summary.name ||
+    (detail.project &&
+      (detail.project.name !== summary.name ||
+        (expectedProject && detail.project.id !== expectedProject))) ||
     detail.createdAt !== summary.created ||
     detail.readyState !== summary.state ||
     (listRef !== undefined &&
@@ -386,7 +413,11 @@ async function readVercel(key: string, input: ListInput<"vercel">) {
     (row.projectId && detail.projectId && row.projectId !== detail.projectId)
   )
     throw Error("Deployment context mismatch");
-  return { deployments, ignoredBuildStep };
+  return {
+    deployments,
+    ignoredBuildStep,
+    ...(identity && detail.ownerId && detail.projectId && { identity }),
+  };
 }
 
 async function fetchPage(id: "github" | "railway", key: string) {

@@ -217,6 +217,7 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
   // Parse the rest exactly once. Repeated selectors cannot replace the first.
   const read = baseRequest(
     en ? `${en[1]}${en[5]}` : `mer${hi?.[6]} ${hi?.[7]}`,
+    !!project,
   );
   if (read?.plugin === "vercel" && read.hinglish === !!hi)
     return {
@@ -228,8 +229,19 @@ export function developerRequest(text: string): DeveloperRequest | undefined {
     };
 }
 
-function baseRequest(input: string): ListRequest | undefined {
+function baseRequest(
+  input: string,
+  namedProject = false,
+): ListRequest | undefined {
   const request = input.toLowerCase().replace(/[.!?]$/, "");
+  if (namedProject) {
+    const show = /^show my latest (.+)$/.exec(request)?.[1];
+    if (show) return deploymentRequest(show, false, true);
+    const status = /^mera latest (.+) (?:dikhao|ka status batao)$/.exec(
+      request,
+    )?.[1];
+    if (status) return deploymentRequest(status, true, true);
+  }
   const why =
     /^why was my (?:latest|last) (.+) cancell?ed$/.exec(request)?.[1] ??
     /^why did my (?:latest|last) (.+) get cancell?ed$/.exec(request)?.[1];

@@ -2296,6 +2296,182 @@ it("Developer · Vercel distinguishes a shared commit from one branch's cancella
   ]);
 });
 
+const latestPreview = `Show my latest preview Vercel deployment for project orchid-web on branch feat/Fix-42 for commit ${sharedSha}`;
+
+async function latestRecheckFixture() {
+  const fixture = await vercelFetchFixture();
+  const { teamId, provider } = fixture;
+  const row = {
+    id: "dpl_Fix",
+    ownerId: teamId,
+    projectId: "prj_Orchid",
+    name: "orchid-web",
+    created: past().getTime(),
+    state: "BUILDING",
+    target: null,
+    gitSource: { type: "github", ref: "feat/Fix-42", sha: sharedSha },
+  };
+  const page = (changes: object = {}) =>
+    provider.mockResolvedValueOnce(
+      Response.json({ deployments: [{ ...row, ...changes }] }),
+    );
+  const latest = `https://api.vercel.com/v7/deployments?limit=1&teamId=${teamId}&projectId=orchid-web&target=preview&branch=feat%2FFix-42`;
+  return {
+    ...fixture,
+    row,
+    page,
+    latest,
+    commit: latest + "&sha=" + sharedSha,
+  };
+}
+
+it("Developer · Vercel rechecks the latest scoped build across web and Expo without pinning its ID", async () => {
+  const { owner, provider, row, page, latest, commit, verifyReads } =
+    await latestRecheckFixture();
+  page();
+  page({ state: "READY" });
+  page({ state: "CANCELED" });
+  provider.mockResolvedValueOnce(
+    Response.json({
+      ...row,
+      state: "CANCELED",
+      readyState: "CANCELED",
+      createdAt: row.created,
+      errorLink: "https://vercel.com/docs/platform/projects#ignored-build-step",
+      errorMessage: "private log line",
+    }),
+  );
+  page({ id: "dpl_New", created: Date.now(), state: "READY" });
+
+  const response = await chat(latestPreview);
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const first = await response.text();
+  expect(first).toMatch(/BUILDING[\s\S]*Check again/);
+  const cursor = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId, role: "assistant" },
+    select: { summaryAfterId: true },
+  });
+  expect(cursor.summaryAfterId).toBeTruthy();
+  expect(cursor.summaryAfterId).not.toMatch(/dpl_|orchid|feat\/|team_|prj_/i);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  const update = (text: string) => {
+    mobile = text;
+  };
+  await phone.chat({ text: "Dobara check karo", conversationId }, update);
+  for (const label of ["Wahi deployment", "READY", "feat/Fix-42", sharedSha])
+    expect(mobile).toContain(label);
+  expect(mobile).not.toMatch(/BUILDING|Dobara check karo|dpl_/);
+  expect(
+    await db.chatMessage.count({
+      where: { conversationId, summaryAfterId: { not: null } },
+    }),
+  ).toBe(0);
+  await phone.chat({ text: branchWhyHi, conversationId }, update);
+  expect(mobile).toMatch(/Ignored Build Step[\s\S]*Dobara check karo/);
+  const web = await (await chat("Check again", conversationId)).text();
+  expect(web).toContain("Newer deployment");
+  expect(web).toContain("READY");
+  expect(web).not.toMatch(/Ignored Build Step|CANCELED|Check again/);
+  expect(first + mobile + web).not.toMatch(/dpl_|private|prj_|team_/i);
+  const detail =
+    "https://api.vercel.com/v13/deployments/dpl_Fix?teamId=team_Orchid&withGitRepoInfo=true";
+  await verifyReads(conversationId, [commit, commit, latest, detail, latest]);
+});
+
+it.each([0, -1])(
+  "Developer · Vercel avoids claiming a different latest ID is newer (offset %i)",
+  async (offset) => {
+    const { row, page, commit, verifyReads } = await latestRecheckFixture();
+    page();
+    page({ id: "dpl_Other", created: row.created + offset });
+    const response = await chat(latestPreview);
+    const id = response.headers.get("x-conversation-id")!;
+    expect(await response.text()).toContain("Check again");
+    const reply = await (await chat("Check again", id)).text();
+    expect(reply).toContain("Different deployment");
+    expect(reply).not.toMatch(/newer|same deployment|dpl_/i);
+    await verifyReads(id, [commit, commit]);
+  },
+);
+
+it.each([
+  "missing owner",
+  "missing project",
+  "same-build request",
+  "edited timestamp",
+  "changed account",
+])("Developer · Vercel skips a latest recheck (%s)", async (mode) => {
+  const { owner, row, page, commit, verifyReads } =
+    await latestRecheckFixture();
+  page({
+    ...(mode === "missing owner" && { ownerId: undefined }),
+    ...(mode === "missing project" && { projectId: undefined }),
+  });
+  const response = await chat(latestPreview);
+  const id = response.headers.get("x-conversation-id")!;
+  const first = await response.text();
+  if (mode.startsWith("missing")) expect(first).not.toContain("Check again");
+  else expect(first).toContain("Check again");
+  if (mode === "edited timestamp") {
+    const message = await db.chatMessage.findFirstOrThrow({
+      where: { conversationId: id, role: "assistant" },
+    });
+    const edited = message.summaryAfterId!.replace(
+      ":" + row.created + ":",
+      ":" + (row.created - 1) + ":",
+    );
+    expect(edited).not.toBe(message.summaryAfterId);
+    await db.chatMessage.update({
+      where: { id: message.id },
+      data: { summaryAfterId: edited },
+    });
+  }
+  if (mode === "changed account")
+    await db.corsairAccount.updateMany({
+      where: { tenantId: owner, integration: { name: "vercel" } },
+      data: { updatedAt: past() },
+    });
+  const text =
+    mode === "same-build request"
+      ? "Check the same Vercel deployment again"
+      : "Check again";
+  const reply = await (await chat(text, id)).text();
+  if (mode === "same-build request") expect(reply).toContain("deployment ID");
+  expect(reply).not.toMatch(/orchid|feat\/|BUILDING|dpl_Fix/i);
+  await verifyReads(id, [commit]);
+});
+
+it.each(["project", "owner", "creation time", "result count", "branch"])(
+  "Developer · Vercel withholds a latest recheck after the %s changes",
+  async (field) => {
+    const { provider, row, page, commit, verifyReads } =
+      await latestRecheckFixture();
+    page();
+    if (field === "result count")
+      provider.mockResolvedValueOnce(Response.json({ deployments: [] }));
+    else
+      page({
+        state: "READY",
+        ...(field === "branch" && {
+          gitSource: { ...row.gitSource, ref: "feat/fix-42" },
+        }),
+        ...(field === "project" && { projectId: "prj_Other" }),
+        ...(field === "owner" && { ownerId: "team_Other" }),
+        ...(field === "creation time" && { created: row.created + 1 }),
+      });
+    const response = await chat(latestPreview);
+    const id = response.headers.get("x-conversation-id")!;
+    expect(await response.text()).toContain("Check again");
+    const reply = await (await chat("Check again", id)).text();
+    expect(reply).toContain("Connectors");
+    const retry = await (await chat("Check again", id)).text();
+    expect(reply + retry).not.toMatch(/orchid|feat\/|BUILDING|READY|dpl_Fix/i);
+    await verifyReads(id, [commit, commit]);
+  },
+);
+
 const deploymentWhyHi =
   "Mere project orchid-web ka Vercel deployment dpl_Old cancel kyu hua?";
 

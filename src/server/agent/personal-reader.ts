@@ -14,7 +14,12 @@ import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { deploymentTag, previousReply } from "./follow-up";
-import { vercelInput } from "@/server/plugins/deployment-summary";
+import {
+  deploymentSummary,
+  latestDeploymentPage,
+  latestIdentity,
+  vercelInput,
+} from "@/server/plugins/deployment-summary";
 import type { Identity } from "./goals";
 import { microsoftDisplay } from "./microsoft-display";
 import { gateTools } from "./policy";
@@ -39,21 +44,41 @@ function isDeveloperRequest(
 }
 
 type Question = { id: string; content: string };
+const latestSnapshot = latestIdentity.extend({
+  created: deploymentSummary.shape.created,
+});
+type Snapshot = z.infer<typeof latestSnapshot>;
 
-// Keep only a timestamp and digest in the private cursor. The ID and filters
-// must come from the matching user request, never from the provider's text.
+function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
+  if (before.project !== after.project) return;
+  if (before.deployment === after.deployment) {
+    if (before.created !== after.created) return;
+    return hi ? "Wahi deployment" : "Same deployment";
+  }
+  if (after.created > before.created)
+    return hi ? "Naya deployment" : "Newer deployment";
+  return hi ? "Alag deployment" : "Different deployment";
+}
+
+// Only digests and timestamps enter this cursor. A latest lookup compares
+// builds but always gets its selectors from the original user request.
 function deploymentCursor(
   at: number,
   question: Question,
   answer: string,
   account: string,
+  latest?: Snapshot,
 ) {
+  const comparison = latest
+    ? ":" + [latest.created, latest.project, latest.deployment].join(":")
+    : "";
   const digest = createHash("sha256")
     .update(
       JSON.stringify([at, question.id, question.content, answer, account]),
     )
+    .update(comparison)
     .digest("hex");
-  return deploymentTag + at + ":" + digest;
+  return deploymentTag + at + ":" + digest + comparison;
 }
 
 export async function recheckDeployment(
@@ -79,18 +104,33 @@ export async function recheckDeployment(
     last.expired ||
     !last.cursor?.startsWith(deploymentTag) ||
     !last.requestId ||
-    !request?.deploymentId
+    request?.plugin !== "vercel"
   )
     return missing;
-  const at = Number(last.cursor.slice(deploymentTag.length).split(":")[0]);
+  const [stamp, , created, project, deployment] = last.cursor
+    .slice(deploymentTag.length)
+    .split(":");
+  const at = Number(stamp);
   const age = Date.now() - at;
   if (!Number.isSafeInteger(at) || age < 0 || age >= 15 * 60_000)
     return missing;
+  let latest: Snapshot | undefined;
+  if (!request.deploymentId) {
+    // “That deployment” must never silently switch to a different build.
+    if (explicit || !request.explainLatest || !request.project) return missing;
+    latest = latestSnapshot.safeParse({
+      created: Number(created),
+      project,
+      deployment,
+    }).data;
+    if (!latest) return missing;
+  }
   const account = await accountKey(userId, "vercel").catch(() => null);
   const question = { id: last.requestId, content: prior };
   if (
     !account ||
-    last.cursor !== deploymentCursor(at, question, last.content, account)
+    last.cursor !==
+      deploymentCursor(at, question, last.content, account, latest)
   )
     return missing;
   // Two overlapping requests may see the same reply. Only one can claim it.
@@ -104,7 +144,11 @@ export async function recheckDeployment(
     data: { summaryAfterId: null },
   });
   if (!claimed.count) return missing;
-  return readPersonalList(identity, { ...request, hinglish }, { account });
+  return readPersonalList(
+    identity,
+    { ...request, hinglish },
+    { account, latest },
+  );
 }
 
 // Bind just the named reader to this turn. The model and background reports
@@ -112,7 +156,7 @@ export async function recheckDeployment(
 export async function readPersonalList(
   { userId, workspace, timeZone }: Identity,
   request: MicrosoftRequest | DeveloperRequest,
-  source: Question | { account: string },
+  source: Question | { account: string; latest?: Snapshot },
 ) {
   const { plugin, hinglish, ...filters } = request;
   const [name, label] = readers[plugin];
@@ -133,7 +177,16 @@ export async function readPersonalList(
           request.plugin === "vercel"
             ? await tenant.vercel.api.items.list(vercelInput.parse(filters))
             : await tenant[request.plugin].api.items.list({});
-        return { text: developerDisplay(request, raw, timeZone) };
+        const text = developerDisplay(request, raw, timeZone);
+        if (request.explainLatest && request.project) {
+          const { identity, deployments } = latestDeploymentPage.parse(raw);
+          if (identity && deployments[0])
+            return {
+              text,
+              latest: { ...identity, created: deployments[0].created },
+            };
+        }
+        return { text };
       }
       const now = new Date();
       const raw =
@@ -146,8 +199,10 @@ export async function readPersonalList(
       return { text: microsoftDisplay(request, raw, now, timeZone) };
     },
   });
-  const exact = request.plugin === "vercel" && request.deploymentId;
-  const account = exact
+  const recheckable =
+    request.plugin === "vercel" &&
+    (request.deploymentId ?? (request.explainLatest && request.project));
+  const account = recheckable
     ? "account" in source
       ? source.account
       : await accountKey(userId, "vercel").catch(() => null)
@@ -165,16 +220,34 @@ export async function readPersonalList(
     { toolCallId: name, messages: [] },
   );
   const verified = z
-    .strictObject({ text: z.string().min(1) })
+    .strictObject({
+      text: z.string().min(1),
+      latest: latestSnapshot.optional(),
+    })
     .safeParse(result);
   if (!verified.success) return unavailable;
-  // Only the original successful ID lookup grants one adjacent recheck.
-  if (!account || "account" in source) return verified.data.text;
+  const { text: answer, latest } = verified.data;
+  if ("account" in source) {
+    if (!source.latest) return answer;
+    const label = latest && compareLatest(source.latest, latest, hinglish);
+    return label ? label + " · " + answer : unavailable;
+  }
+  if (
+    !account ||
+    request.plugin !== "vercel" ||
+    (!request.deploymentId && !latest)
+  )
+    return answer;
   const text =
-    verified.data.text +
-    (hinglish
-      ? "\n\n15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
-      : "\n\nReply “Check again” within 15 minutes to refresh this status.");
+    answer +
+    "\n\n" +
+    (latest
+      ? hinglish
+        ? "Latest deployment ke liye 15 minute ke andar agle message mein “Dobara check karo” likho."
+        : "To compare the latest deployment, send “Check again” as your next message within 15 minutes."
+      : hinglish
+        ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
+        : "Reply “Check again” within 15 minutes to refresh this status.");
   return {
     text,
     cursor: deploymentCursor(
@@ -182,6 +255,7 @@ export async function readPersonalList(
       source,
       developerPrefix + text,
       account,
+      latest,
     ),
   };
 }

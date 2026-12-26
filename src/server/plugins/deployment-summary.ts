@@ -63,11 +63,18 @@ export const singleDeploymentPage = z
     (page) => !page.ignoredBuildStep || page.deployment.state === "CANCELED",
   );
 
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const latestIdentity = z.strictObject({
+  project: digest,
+  deployment: digest,
+});
 export const latestDeploymentPage = z
   .strictObject({
     deployments: z.array(deploymentSummary).max(1),
     ignoredBuildStep: z.boolean(),
+    identity: latestIdentity.exactOptional(),
   })
+  .refine((page) => !page.identity || page.deployments.length === 1)
   .refine(
     (page) =>
       !page.ignoredBuildStep || page.deployments[0]?.state === "CANCELED",

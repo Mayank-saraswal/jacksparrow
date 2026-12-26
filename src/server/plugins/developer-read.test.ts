@@ -1,7 +1,9 @@
 import { createCorsair, runReadonly } from "corsair/core";
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { developerSetup } from "../../../scripts/developer-setup";
 import { deploymentStates } from "../../lib/developer-request";
+import { latestDeploymentPage } from "./deployment-summary";
 import { developerReaders, vercelSlug } from "./developer-read";
 import { readPage } from "./reader-page";
 
@@ -677,6 +679,111 @@ const ownedDetail = {
   ownerId: installation.team_id,
   projectId: deployment.projectId,
 };
+
+const namedLatest = { ...latest, project: row.name };
+const forged = { project: "a".repeat(64), deployment: "b".repeat(64) };
+
+it("derives private latest identities from either ID alias and the verified project owner", async () => {
+  const { request, tenant } = fixture();
+  const hash = (value: string) =>
+    createHash("sha256").update(value).digest("hex");
+  const ready = { ...deployment, readyState: "READY", identity: forged };
+  for (const team_id of [installation.team_id, null]) {
+    const user_id = "personal123";
+    const ownerId = team_id ?? user_id;
+    for (const selector of [
+      { uid: detail.id },
+      { id: detail.id, uid: undefined },
+      { id: "dpl_example", uid: "dpl_example" },
+    ]) {
+      request
+        .mockResolvedValueOnce(
+          Response.json({ ...installation, team_id, user_id }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            deployments: [{ ...ready, ownerId, ...selector }],
+            identity: forged,
+          }),
+        );
+      const result = await tenant.vercel.api.items.list(namedLatest);
+      expect(result).toStrictEqual({
+        deployments: [{ ...row, state: "READY" }],
+        ignoredBuildStep: false,
+        identity: {
+          project: hash(JSON.stringify([ownerId, deployment.projectId])),
+          deployment: hash(selector.id ?? detail.id),
+        },
+      });
+    }
+  }
+  expect(request).toHaveBeenCalledTimes(12);
+});
+
+it("requires consistent owner and project evidence on both cancellation reads for a recheck", async () => {
+  const { request, tenant } = fixture();
+  const ownerId = "personal123";
+  const read = (listChange: object, detailChange?: object) => {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(
+        Response.json({ ...installation, team_id: null, user_id: ownerId }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          deployments: [{ ...deployment, ownerId, ...listChange }],
+          identity: forged,
+        }),
+      );
+    if (detailChange)
+      request.mockResolvedValueOnce(
+        Response.json({ ...ownedDetail, ownerId, ...detailChange }),
+      );
+    return tenant.vercel.api.items.list(namedLatest);
+  };
+  const project = { id: deployment.projectId, name: row.name };
+  const result = latestDeploymentPage.parse(await read({}, { project }));
+  expect(result.identity).toBeDefined();
+  expect(result.identity).not.toEqual(forged);
+  expect(request).toHaveBeenCalledTimes(3);
+  const once = { deployments: [row], ignoredBuildStep: true };
+  for (const missing of [{ ownerId: undefined }, { projectId: undefined }]) {
+    expect(await read(missing, {})).toStrictEqual(once);
+    expect(await read({}, missing)).toStrictEqual(once);
+  }
+  const blank = { projectId: " " };
+  expect(await read(blank, blank)).toStrictEqual(once);
+  for (const mismatch of [
+    { ownerId: "other" },
+    { projectId: "prj_Other" },
+    { project: { ...project, id: "prj_Other" } },
+    { project: { ...project, name: "other" } },
+  ])
+    await expect(read({}, mismatch)).rejects.toThrow(
+      "Could not verify reader results",
+    );
+  await expect(read({ ownerId: "other" })).rejects.toThrow(
+    "Could not verify reader results",
+  );
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("rejects malformed or orphaned latest identity fields", () => {
+  const page = {
+    deployments: [row],
+    ignoredBuildStep: false,
+    identity: forged,
+  };
+  for (const change of [
+    { deployments: [] },
+    { identity: { ...forged, id: detail.id } },
+    { identity: { ...forged, project: "A".repeat(64) } },
+    { identity: { ...forged, deployment: detail.id } },
+  ])
+    expect(latestDeploymentPage.safeParse({ ...page, ...change }).success).toBe(
+      false,
+    );
+});
 
 it("checks one deployment under the installation owner and returns only verified fields", async () => {
   const { request, tenant } = fixture();
