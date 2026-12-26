@@ -630,7 +630,10 @@ export async function readPersonalList(
   if ("account" in source && !repositories && !pullAccess) {
     if (source.pull) {
       const change = pull && comparePull(source.pull, pull, hinglish);
-      return change ? answer + " · " + change : unavailable;
+      if (!change) return unavailable;
+      // Compare the status only. The next line shows fresh PR totals.
+      const [header, ...details] = answer.split("\n");
+      return [header + " · " + change, ...details].join("\n");
     }
     if (source.latest) {
       const label = latest && compareLatest(source.latest, latest, hinglish);

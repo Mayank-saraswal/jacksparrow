@@ -65,6 +65,31 @@ it("binds pull status to the exact question and rejects extra provider content",
     expect(() => developerDisplay(request, raw)).toThrow();
 });
 
+it("distinguishes zero PR changes from unavailable counts in both languages", () => {
+  const pull = { repository: "Orbit/Tools", number: 42 };
+  const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };
+  function summary(counts: object, hinglish = false) {
+    return developerDisplay(
+      { plugin: "github", pull, hinglish },
+      { ...row, ...counts },
+    ).split("\n")[1];
+  }
+  expect(summary({})).toBe("Change counts unavailable");
+  expect(summary({}, true)).toBe("Changes ke counts nahi mile");
+  expect(summary({ changedFiles: 0, additions: 0, deletions: 0 })).toBe(
+    "0 files changed · 0 lines added · 0 lines deleted",
+  );
+  expect(summary({ changedFiles: 1, additions: 1, deletions: 1 })).toBe(
+    "1 file changed · 1 line added · 1 line deleted",
+  );
+  expect(summary({ additions: 4 })).toBe(
+    "File count unavailable · 4 lines added · Deletions unavailable",
+  );
+  expect(summary({ changedFiles: 1, deletions: 0 }, true)).toBe(
+    "1 file badli · Additions nahi mile · 0 lines hati",
+  );
+});
+
 it.each([false, true])(
   "recovers only the leading PR reference for Hinglish=%s",
   (hinglish) => {

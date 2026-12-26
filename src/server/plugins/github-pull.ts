@@ -163,10 +163,14 @@ export const repositorySummary = repositorySelector.extend({
   updatedAt,
   pullAccess: pullBinding.exactOptional(),
 });
+const changeCount = z.int().nonnegative();
 export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
   updatedAt,
   binding: pullBinding.exactOptional(),
+  changedFiles: changeCount.exactOptional(),
+  additions: changeCount.exactOptional(),
+  deletions: changeCount.exactOptional(),
 });
 
 const api = "https://api.github.com";
@@ -219,6 +223,8 @@ const repositories = collection.extend({
   repositories: z.array(repository).max(repositoryPageSize),
 });
 
+// Missing or malformed counts leave the verified status and other counts intact.
+const reportedCount = changeCount.optional().catch(undefined);
 const detail = page.extend({
   id: id.exactOptional(),
   number: id,
@@ -229,6 +235,9 @@ const detail = page.extend({
   closed_at: timestamp.nullable(),
   merged_at: timestamp.nullable(),
   updated_at: timestamp,
+  changed_files: reportedCount,
+  additions: reportedCount,
+  deletions: reportedCount,
 });
 
 const boundDetail = detail.extend({
@@ -551,6 +560,9 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   return pullSummary.parse({
     ...request,
     ...(binding && { binding }),
+    ...(row.changed_files !== undefined && { changedFiles: row.changed_files }),
+    ...(row.additions !== undefined && { additions: row.additions }),
+    ...(row.deletions !== undefined && { deletions: row.deletions }),
     state: row.merged
       ? "merged"
       : closed

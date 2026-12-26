@@ -198,11 +198,11 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
 function pullTarget(input: string) {
   const request = input.replace(/[.!?]$/, "");
   const en =
-    /^(?:please )?(?:(?:show(?: me)?|check)(?: (?:the )?status of)?|what(?: is|['’]s) the status of) (?:my )?github (?:pr|pull request) (.+)$/i.exec(
+    /^(?:please )?(?:(?:show(?: me)?|check)(?: (?:the )?(?:status of|changes for))?|what(?: is|['’]s) the status of|how many files changed in) (?:my )?github (?:pr|pull request) (.+)$/i.exec(
       request,
     ) ?? /^check pr (https:\/\/\S+)$/i.exec(request);
   const hi =
-    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+?) (?:ka status (?:batao|dikhao|kya hai)|dikhao)$/i.exec(
+    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+?) (?:ka status (?:batao|dikhao|kya hai)|mein kitni files badli|(?:ke changes )?dikhao)$/i.exec(
       request,
     ) ?? /^is pr ka status batao (https:\/\/\S+)$/i.exec(request);
   const target = (en ?? hi)?.[1];

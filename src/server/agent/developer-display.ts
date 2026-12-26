@@ -64,6 +64,48 @@ function promotionNote(
 
 const pullHeader = "GitHub · PR `";
 
+function pullChanges(
+  { changedFiles, additions, deletions }: z.infer<typeof pullSummary>,
+  hi: boolean,
+) {
+  if (
+    changedFiles === undefined &&
+    additions === undefined &&
+    deletions === undefined
+  )
+    return hi ? "Changes ke counts nahi mile" : "Change counts unavailable";
+
+  function count(
+    value: number | undefined,
+    unit: string,
+    verb: string,
+    missing: string,
+  ) {
+    if (value === undefined) return missing;
+    return `${value} ${unit}${value === 1 ? "" : "s"} ${verb}`;
+  }
+  return [
+    count(
+      changedFiles,
+      "file",
+      hi ? "badli" : "changed",
+      hi ? "File count nahi mila" : "File count unavailable",
+    ),
+    count(
+      additions,
+      "line",
+      hi ? "judi" : "added",
+      hi ? "Additions nahi mile" : "Additions unavailable",
+    ),
+    count(
+      deletions,
+      "line",
+      hi ? "hati" : "deleted",
+      hi ? "Deletions nahi mile" : "Deletions unavailable",
+    ),
+  ].join(" · ");
+}
+
 // This recovers a candidate only. The caller verifies the account-bound reply.
 export function displayedPullRepository(
   answer: string,
@@ -111,12 +153,13 @@ export function developerDisplay(
         merged: "Merged",
         closed: hi ? "Closed (merge nahi hua)" : "Closed without merging",
       }[pr.state];
-      return [
+      const header = [
         pullHeader + pr.repository + "#" + pr.number + "`",
         state,
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
+      return header + "\n" + pullChanges(pr, hi);
     }
     if ("repository" in request) {
       const repo = repositorySummary.parse(raw);

@@ -1485,6 +1485,36 @@ it("exposes only verified draft and closed status through self-hosted Corsair", 
   expect(await read()).toEqual({ ...expected, state: "closed" });
 });
 
+it.each([
+  {
+    counts: { changed_files: 3, additions: 19, deletions: 5 },
+    expected: { changedFiles: 3, additions: 19, deletions: 5 },
+  },
+  {
+    counts: { changed_files: 0, additions: 0, deletions: 0 },
+    expected: { changedFiles: 0, additions: 0, deletions: 0 },
+  },
+  {
+    counts: { changed_files: null, additions: 2, deletions: "4" },
+    expected: { additions: 2 },
+  },
+  {
+    counts: { changed_files: -1, additions: 0.5, deletions: 2 ** 53 },
+    expected: {},
+  },
+])("keeps valid PR counts in $counts", async ({ counts, expected }) => {
+  const { authorize, reply, detail, pull, read, request } = githubPullFixture();
+  authorize();
+  reply({ ...detail, changedFiles: 99, ...counts });
+  expect(await read()).toStrictEqual({
+    ...pull,
+    state: "draft",
+    updatedAt: detail.updated_at,
+    ...expected,
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it("stops at a GitHub PR quota response and measures the longer wait from GitHub's clock", async () => {
   const { read, request, reply, user } = githubPullFixture();
   reply(user);

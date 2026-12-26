@@ -2557,6 +2557,61 @@ it("Developer · GitHub explains repository list rate limits only for the same a
   expect(prompt).not.toMatch(/GitHub|Orbit|rate limit|Connectors/i);
 });
 
+it("Developer · GitHub PR changes refresh on Expo without confusing zero with missing counts", async () => {
+  const { owner, queue, headers, open, merged, provider, noFallback } =
+    await pullFixture();
+  queue(
+    Response.json(
+      {
+        ...open,
+        changed_files: 3,
+        additions: 173,
+        deletions: 2,
+        patch: "private diff",
+      },
+      { headers },
+    ),
+  );
+  const web = await chat("Show changes for GitHub PR Orbit/Tools#42");
+  const conversationId = web.headers.get("x-conversation-id")!;
+  const answer = await web.text();
+  expect(answer).toContain(
+    "\n3 files changed · 173 lines added · 2 lines deleted",
+  );
+
+  queue(
+    Response.json(
+      {
+        ...open,
+        updated_at: merged.updated_at,
+        changed_files: 0,
+        deletions: 0,
+      },
+      { headers },
+    ),
+  );
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+    mobile = reply;
+  });
+  expect(mobile).toContain(
+    "Status wahi hai\n0 files badli · Additions nahi mile · 0 lines hati",
+  );
+  expect(mobile).not.toMatch(/3 files|173|2 lines/);
+  for (const reply of [answer, mobile]) {
+    expect(reply).toMatch(/Orbit\/Tools#42.*Open/);
+    expect(reply).not.toMatch(/private|github\.com|[0-9a-f]{64}/i);
+  }
+  expect(provider).toHaveBeenCalledTimes(8);
+  for (const [url, options] of provider.mock.calls) {
+    expect(options?.method).toBe("GET");
+    const path = new URL(url instanceof Request ? url.url : url).pathname;
+    expect(path).not.toContain("/files");
+  }
+  noFallback();
+});
+
 it("Developer · GitHub checks a selected PR afresh on web and Expo and withholds unrelated, stale or denied results", async () => {
   const fixture = await pullFixture();
   const { owner, list, noFallback, provider } = fixture;
