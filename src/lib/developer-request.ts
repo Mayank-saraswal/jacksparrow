@@ -198,13 +198,24 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
 function pullTarget(input: string) {
   const request = input.replace(/[.!?]$/, "");
   const en =
+    /^does (?:my )?github (?:pr|pull request) (.+) have (?:a merge conflict|(?:any )?merge conflicts)$/i.exec(
+      request,
+    ) ??
+    /^(?:please )?check (?:for )?merge conflicts in (?:my )?github (?:pr|pull request) (.+)$/i.exec(
+      request,
+    ) ??
     /^(?:please )?(?:(?:show(?: me)?|check)(?: (?:the )?(?:status of|changes for))?|what(?: is|['’]s) the status of|how many files changed in) (?:my )?github (?:pr|pull request) (.+)$/i.exec(
       request,
-    ) ?? /^check pr (https:\/\/\S+)$/i.exec(request);
+    ) ??
+    /^check pr (https:\/\/\S+)$/i.exec(request);
   const hi =
+    /^(?:kya )?(?:mer[iae] )?github (?:pr|pull request) (.+) mein merge conflicts? hain?$/i.exec(
+      request,
+    ) ??
     /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+?) (?:ka status (?:batao|dikhao|kya hai)|mein kitni files badli|(?:ke changes )?dikhao)$/i.exec(
       request,
-    ) ?? /^is pr ka status batao (https:\/\/\S+)$/i.exec(request);
+    ) ??
+    /^is pr ka status batao (https:\/\/\S+)$/i.exec(request);
   const target = (en ?? hi)?.[1];
   if (target) return { target, hinglish: !!hi };
 }

@@ -65,6 +65,43 @@ it("binds pull status to the exact question and rejects extra provider content",
     expect(() => developerDisplay(request, raw)).toThrow();
 });
 
+it.each([false, true])(
+  "distinguishes pending, unavailable and completed conflict checks for Hinglish=%s",
+  (hinglish) => {
+    const pull = { repository: "Orbit/Tools", number: 42 };
+    const request = { plugin: "github", pull, hinglish } as const;
+    const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };
+    const show = (fields: object) =>
+      developerDisplay(request, { ...row, ...fields });
+    expect(show({})).toContain(
+      hinglish
+        ? "Merge conflicts ka result nahi mila."
+        : "Merge conflict status unavailable.",
+    );
+    expect(show({ mergeable: null })).toContain(
+      hinglish
+        ? "GitHub abhi merge conflicts check kar raha hai."
+        : "GitHub is checking for merge conflicts.",
+    );
+    expect(show({ mergeable: false })).toContain(
+      hinglish
+        ? "GitHub ko merge conflict mila."
+        : "GitHub reports merge conflicts.",
+    );
+    const draft = show({ state: "draft", mergeable: true });
+    expect(draft).toContain("Draft");
+    expect(draft).toContain(
+      hinglish
+        ? "GitHub ko merge conflict nahi mila."
+        : "GitHub reports no merge conflicts.",
+    );
+    expect(draft).toMatch(/reviews .*checks/i);
+    expect(draft).not.toMatch(/ready|approved|merge kar sakte/i);
+    for (const state of ["merged", "closed"])
+      expect(show({ state, mergeable: false })).not.toMatch(/conflict/i);
+  },
+);
+
 it("distinguishes zero PR changes from unavailable counts in both languages", () => {
   const pull = { repository: "Orbit/Tools", number: 42 };
   const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };

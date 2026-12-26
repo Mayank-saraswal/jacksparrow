@@ -2636,6 +2636,53 @@ it("Developer · GitHub PR changes refresh on Expo without confusing zero with m
   noFallback();
 });
 
+it.each([true, false])(
+  "Developer · GitHub PR conflict check goes from pending to mergeable=%s on Expo",
+  async (mergeable) => {
+    const { owner, queue, headers, open, provider, noFallback } =
+      await pullFixture();
+    const pr = { ...open, head: { ...open.head, sha: "b".repeat(40) } };
+    queue(
+      Response.json(
+        { ...pr, mergeable: null, mergeable_state: "clean" },
+        { headers },
+      ),
+    );
+    const web = await chat(
+      "Does GitHub PR Orbit/Tools#42 have merge conflicts?",
+    );
+    const conversationId = web.headers.get("x-conversation-id")!;
+    const answer = await web.text();
+    expect(answer).toContain("GitHub is checking for merge conflicts.");
+    expect(answer).toContain("Check again");
+    expect(provider).toHaveBeenCalledTimes(4);
+
+    // GitHub can finish computing mergeability without a new commit or update.
+    await db.$disconnect();
+    queue(Response.json({ ...pr, mergeable }, { headers }));
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+      mobile = reply;
+    });
+    expect(mobile).toContain("Status wahi hai · Latest commit wahi hai");
+    expect(mobile).toContain(
+      mergeable
+        ? "GitHub ko merge conflict nahi mila."
+        : "GitHub ko merge conflict mila.",
+    );
+    expect(mobile).not.toMatch(/checking|dobara check karo/i);
+    for (const reply of [answer, mobile]) {
+      expect(reply).toMatch(/Orbit\/Tools#42.*Open/);
+      expect(reply).not.toMatch(/private|[0-9a-f]{40}|ready|approved|clean/i);
+    }
+    expect(provider).toHaveBeenCalledTimes(8);
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
+    noFallback();
+  },
+);
+
 it.each(["conflicting", "missing initially", "missing on refresh"])(
   "Developer · GitHub PR recheck at the same timestamp with head %s",
   async (mode) => {
@@ -3242,8 +3289,9 @@ it("Developer · GitHub PR rechecks cannot select a different provider or chat",
   expect((await chat(again, conversationId)).status).toBe(404);
   fake.user = owner;
   const linked = "Check PR https://github.com/Orbit/Tools/pull/42";
+  const conflicts = "Kya GitHub PR Orbit/Tools#42 mein merge conflict hai?";
   for (const channel of ["telegram", "whatsapp"])
-    for (const text of [again, linked])
+    for (const text of [again, linked, conflicts])
       expect((await runChannelAgent(owner, channel, text)).text).toContain(
         "personal chat",
       );

@@ -64,6 +64,31 @@ function promotionNote(
 
 const pullHeader = "GitHub · PR `";
 
+function pullConflicts(
+  mergeable: z.infer<typeof pullSummary>["mergeable"],
+  hi: boolean,
+) {
+  // GitHub computes the test merge asynchronously. Branch rules apply separately.
+  switch (mergeable) {
+    case null:
+      return hi
+        ? "GitHub abhi merge conflicts check kar raha hai."
+        : "GitHub is checking for merge conflicts.";
+    case false:
+      return hi
+        ? "GitHub ko merge conflict mila."
+        : "GitHub reports merge conflicts.";
+    case true:
+      return hi
+        ? "GitHub ko merge conflict nahi mila. Reviews aur checks abhi bhi zaroori ho sakte hain."
+        : "GitHub reports no merge conflicts. Reviews and checks may still be required.";
+    default:
+      return hi
+        ? "Merge conflicts ka result nahi mila."
+        : "Merge conflict status unavailable.";
+  }
+}
+
 function pullChanges(
   { changedFiles, additions, deletions }: z.infer<typeof pullSummary>,
   hi: boolean,
@@ -159,7 +184,10 @@ export function developerDisplay(
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
-      return header + "\n" + pullChanges(pr, hi);
+      const lines = [header, pullChanges(pr, hi)];
+      if (pr.state === "open" || pr.state === "draft")
+        lines.push(pullConflicts(pr.mergeable, hi));
+      return lines.join("\n");
     }
     if ("repository" in request) {
       const repo = repositorySummary.parse(raw);

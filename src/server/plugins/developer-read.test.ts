@@ -1486,6 +1486,43 @@ it("exposes only verified draft and closed status through self-hosted Corsair", 
 });
 
 it.each([
+  { state: "open", mergeable: true, expected: { mergeable: true } },
+  { state: "draft", mergeable: false, expected: { mergeable: false } },
+  { state: "open", mergeable: null, expected: { mergeable: null } },
+  { state: "open", mergeable: undefined, expected: {} },
+  { state: "open", mergeable: "false", expected: {} },
+  { state: "closed", mergeable: false, expected: {} },
+  { state: "merged", mergeable: true, expected: {} },
+])(
+  "reads $state PR conflict signal $mergeable once",
+  async ({ state, mergeable, expected }) => {
+    const { authorize, reply, detail, pull, read, request } =
+      githubPullFixture();
+    const closed = state === "closed" || state === "merged";
+    authorize();
+    reply({
+      ...detail,
+      state: closed ? "closed" : "open",
+      draft: state === "draft",
+      closed_at: closed ? detail.updated_at : null,
+      merged: state === "merged",
+      merged_at: state === "merged" ? detail.updated_at : null,
+      mergeable,
+      mergeable_state: "clean",
+      rebaseable: true,
+      merge_commit_sha: "a".repeat(40),
+    });
+    expect(await read()).toStrictEqual({
+      ...pull,
+      state,
+      updatedAt: detail.updated_at,
+      ...expected,
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+  },
+);
+
+it.each([
   {
     counts: { changed_files: 3, additions: 19, deletions: 5 },
     expected: { changedFiles: 3, additions: 19, deletions: 5 },

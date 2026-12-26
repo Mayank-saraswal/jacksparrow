@@ -164,8 +164,11 @@ export const repositorySummary = repositorySelector.extend({
   pullAccess: pullBinding.exactOptional(),
 });
 const changeCount = z.int().nonnegative();
+// GitHub reports null while computing merge conflicts.
+const mergeable = z.boolean().nullable();
 export const pullSummary = selector.extend({
   state: z.enum(["open", "draft", "merged", "closed"]),
+  mergeable: mergeable.exactOptional(),
   updatedAt,
   binding: pullBinding.exactOptional(),
   headDigest: digest.exactOptional(),
@@ -239,6 +242,7 @@ const detail = page.extend({
   state: z.enum(["open", "closed"]),
   draft: z.boolean(),
   merged: z.boolean(),
+  mergeable: mergeable.optional().catch(undefined),
   closed_at: timestamp.nullable(),
   merged_at: timestamp.nullable(),
   updated_at: timestamp,
@@ -567,6 +571,7 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   return pullSummary.parse({
     ...request,
     ...(binding && { binding }),
+    ...(!closed && row.mergeable !== undefined && { mergeable: row.mergeable }),
     ...(binding &&
       row.head && {
         headDigest: fingerprint([binding.identity, row.head.sha]),
