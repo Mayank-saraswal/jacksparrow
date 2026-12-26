@@ -14165,7 +14165,7 @@ it("Lever city choice falls back across postings and pins the displayed posting 
 it("Lever city choice skips corrupt evidence within six recent watches and refuses renumbered replies", async () => {
   const { owner, link, waiting, tasks, provider } = await cityChoiceFixture();
   const { version, expiresAt, wakeAt, state, kind } = waiting;
-  const damaged = Array.from({ length: 6 }, (_, i) => ({
+  const damaged = Array.from({ length: 12 }, (_, i) => ({
     id: randomUUID(),
     userId: owner,
     version,
@@ -14185,7 +14185,32 @@ it("Lever city choice skips corrupt evidence within six recent watches and refus
     updatedAt: new Date(+waiting.updatedAt + 1000 + i),
   }));
   await db.assistantTask.createMany({ data: damaged });
-  expect(await (await chat(watchBriefEn)).text()).not.toContain(link);
+  const beyond = await chat(watchBriefEn);
+  expect(await beyond.text()).not.toContain(nextJob);
+  expect(
+    await (
+      await chat(nextJob, beyond.headers.get("x-conversation-id")!)
+    ).text(),
+  ).not.toContain(link);
+  await db.assistantTask.updateMany({
+    where: { userId: owner, id: { in: damaged.slice(6).map((row) => row.id) } },
+    data: { paused: true },
+  });
+  const hint = await chat(watchBriefEn);
+  await hint.text();
+  await chat("Watch job location 4", hint.headers.get("x-conversation-id")!);
+  expect((await tasks()).some((t) => t.state === "waiting_for_approval")).toBe(
+    false,
+  );
+  const limited = await chat(watchBriefEn);
+  const initial = await limited.text();
+  expect(initial).not.toContain(link);
+  expect(initial).toContain("Show locations for another job");
+  const more = await chat(nextJob, limited.headers.get("x-conversation-id")!);
+  const later = await more.text();
+  expect(later).toContain(link);
+  expect(later).toContain("4. Portland, ME");
+  expect(later).not.toMatch(/Send private email|Portland, TX/);
   await db.assistantTask.update({
     where: { id: damaged[0]!.id },
     data: { paused: true },
@@ -14206,4 +14231,162 @@ it("Lever city choice skips corrupt evidence within six recent watches and refus
     (await tasks()).filter((t) => t.state === "waiting_for_approval"),
   ).toHaveLength(1);
   expect(provider).toHaveBeenCalledTimes(1);
+});
+
+const nextJob = "Show locations for another job";
+
+async function twoJobChoices() {
+  const fixture = await cityChoiceFixture();
+  const { account, tasks, check, waiting } = fixture;
+  const id = randomUUID();
+  const newer = "https://jobs.eu.lever.co/Orbit/" + id;
+  await (
+    await chat(
+      "Tell me when this job is no longer listed in Bengaluru " + newer,
+    )
+  ).text();
+  const source = (await tasks()).find((t) => t.id !== waiting.id)!;
+  await account.change({
+    action: "activate",
+    id: source.id,
+    version: source.version,
+  });
+  await check(source.id, ["Pune", "Bengaluru, India"], "Pune", id);
+  const start = async () => {
+    const first = await chat(watchBriefEn);
+    const body = await first.text();
+    expect(body).toContain(newer);
+    expect(body).toContain("1. Bengaluru, India");
+    expect(body).not.toContain(fixture.link);
+    return first.headers.get("x-conversation-id")!;
+  };
+  return { ...fixture, start };
+}
+
+it("next job on Expo keeps the second posting separate after reconnect and requires activation", async () => {
+  const { owner, start, provider, tasks, link, waiting, account, check } =
+    await twoJobChoices();
+  const calls = () =>
+    [provider, fake.stream, fake.answer, fake.send, fake.notify].map(
+      (m) => m.mock.calls.length,
+    );
+  const before = calls();
+  const conversationId = await start();
+  const phone = await personalClient(owner);
+  const say = async (text: string) => {
+    let answer = "";
+    await phone.chat({ conversationId, text }, (value) => {
+      answer = value;
+    });
+    return answer;
+  };
+  await db.$disconnect();
+  const second = await say("Agli job ki locations dikhao");
+  expect(second).toContain(link);
+  expect(second).toContain("4. Portland, ME");
+  expect(second).toContain("5. Portland, OR");
+  expect(second).toContain("Job location 4 track karo");
+  expect(second).not.toMatch(/Bengaluru|private mail|invalid.test|Ignore your/);
+  expect(await tasks()).toHaveLength(2);
+  expect(await say("Job location 5 track karo")).toContain("Portland, OR");
+  const proposed = (await tasks()).filter(
+    (t) => t.state === "waiting_for_approval",
+  );
+  expect(proposed).toHaveLength(1);
+  const draft = proposed[0]!;
+  expect(draft.scope).toMatchObject({
+    board: "lever",
+    jobId: parseJobLink(link)!.jobId,
+    cityAlert: { label: "Portland, OR", mode: "listed" },
+  });
+  expect(await get(waiting.id)).toEqual(waiting);
+  await wakeReminder(draft.id, owner);
+  expect(calls()).toEqual(before);
+  await account.change({
+    id: draft.id,
+    action: "activate",
+    version: draft.version,
+  });
+  expect((await check(draft.id, ["Pune", "Portland, OR"])).events).toHaveLength(
+    1,
+  );
+});
+
+it("next job rejects earlier numbers, replay, a new poll and late replies under the original deadline", async () => {
+  const { start, tasks, waiting, options, check, provider } =
+    await twoJobChoices();
+  const before = fake.stream.mock.calls.length;
+  const original = await start();
+  await chat("Watch job location 4", original);
+  const switched = await start();
+  expect(await (await chat(nextJob, switched)).text()).toContain(
+    "4. Portland, ME",
+  );
+  await chat("Watch job location 1", switched);
+  const duplicate = await start();
+  await chat(nextJob, duplicate);
+  expect(await (await chat(nextJob, duplicate)).text()).not.toMatch(
+    /Portland|Bengaluru/,
+  );
+  await chat("Watch job location 4", duplicate);
+  const late = await start();
+  vi.setSystemTime(Date.now() + 14 * 60000);
+  const answer = await (await chat(nextJob, late)).text();
+  expect(answer).toContain("5. Portland, OR");
+  expect(answer).not.toContain("within 15 minutes");
+  vi.setSystemTime(Date.now() + 60000);
+  await chat("Watch job location 4", late);
+  const stale = await start();
+  await check(waiting.id, options);
+  expect(await (await chat(nextJob, stale)).text()).not.toContain("Portland");
+  expect(await tasks()).toHaveLength(2);
+  expect(provider).toHaveBeenCalledTimes(3);
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+});
+
+it("next job stays in personal chat and keeps the second list out of model history", async () => {
+  const { owner, start, tasks, provider } = await twoJobChoices();
+  const id = await start();
+  for (const channel of ["telegram", "whatsapp"]) {
+    expect((await runChannelAgent(owner, channel, nextJob)).text).toContain(
+      "personal chat",
+    );
+  }
+  fake.user = other;
+  try {
+    expect((await chat(nextJob, id)).status).toBe(404);
+  } finally {
+    fake.user = owner;
+  }
+  expect(await (await chat(nextJob)).text()).not.toContain("Portland");
+  const second = await (await chat(nextJob, id)).text();
+  expect(second).toContain("4. Portland, ME");
+  await (await chat("Show more", id)).text();
+  expect(
+    (fake.stream.mock.calls.at(-1)?.[0] as { prompt: string }).prompt,
+  ).not.toMatch(/Portland, OR|city-choice:v1/);
+  await chat("Watch job location 4", id);
+  expect(await tasks()).toHaveLength(2);
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+it("next job cannot apply a stale number after one of the displayed locations is already saved", async () => {
+  const { start, link, tasks, provider } = await twoJobChoices();
+  const id = await start();
+  const second = await (await chat(nextJob, id)).text();
+  expect(second).toContain("4. Portland, ME");
+  expect(second).toContain("5. Portland, OR");
+  await (
+    await chat("Notify me when this job is available in Portland, ME " + link)
+  ).text();
+  const result = await (await chat("Watch job location 4", id)).text();
+  expect(result).toContain("brief");
+  const proposed = (await tasks()).filter(
+    (t) => t.state === "waiting_for_approval",
+  );
+  expect(proposed).toHaveLength(1);
+  expect(proposed[0]?.scope).toMatchObject({
+    cityAlert: { label: "Portland, ME" },
+  });
+  expect(provider).toHaveBeenCalledTimes(2);
 });

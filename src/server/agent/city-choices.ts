@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { watchBriefPrefix } from "@/lib/brief-request";
 import {
   cityAlertInput,
   jobLink,
@@ -12,14 +13,30 @@ import { cityChoiceTag as tag, previousReply } from "./follow-up";
 import { qualifiedCity } from "./job-providers";
 import { schedule, type Identity } from "./goals";
 
-const marker = z.object({
+const windowSize = 6;
+const listSize = 3;
+
+const watchRef = z.object({
   id: z.string(),
   version: z.number().int(),
+});
+
+const marker = watchRef.extend({
+  // A hint has no selectable numbers. A second list cannot page again.
+  page: z.enum(["hint", "second"]).optional(),
+  next: watchRef.optional(),
   hi: z.boolean(),
   until: z.number().int(),
 });
 
-export function cityChoiceRequest(text: string) {
+type CityChoice = { index: number | "next"; hinglish: boolean };
+
+export function cityChoiceRequest(text: string): CityChoice | undefined {
+  const more =
+    /^(?:show (?:me )?locations for another job|((?:agli|dusri|doosri) job ki locations dikhao))[.!?]?$/i.exec(
+      text.trim(),
+    );
+  if (more) return { index: "next", hinglish: !!more[1] };
   const match =
     /^(?:watch job location (\d+)|job location (\d+) track (?:karo|kro))[.!]?$/i.exec(
       text.trim(),
@@ -38,7 +55,7 @@ const watchScope = z.object({
   cityAlert: cityAlertInput,
   cityChoices: z.object({
     version: z.number().int(),
-    suffixes: z.array(z.string().max(80)).min(1).max(3),
+    suffixes: z.array(z.string().max(80)).min(1).max(listSize),
   }),
 });
 
@@ -69,22 +86,25 @@ function posting(row: Watch) {
   return { id: row.id, version: row.version, scope, link, job, candidates };
 }
 
-// Only a fresh brief may fall back. A reply always reloads the exact
-// displayed watch, even if another posting now ranks above it.
-async function current(userId: string, hi: boolean, id?: string) {
+// Only a fresh brief can rank postings. A follow-up may reload at most
+// the two pinned watches, even if newer postings have become available.
+async function available(userId: string, ids?: string[]) {
   const now = new Date();
   const rows = await db.$queryRaw<Watch[]>`
     SELECT id, version, scope FROM assistant_tasks
     WHERE user_id=${userId} AND workspace IS NULL AND kind='opening'
-      AND (${id ?? null}::text IS NULL OR id=${id ?? null})
+      AND (${ids ?? null}::text[] IS NULL OR id=ANY(${ids ?? null}::text[]))
       AND NOT paused AND state='waiting_for_event'
       AND "expiresAt" > ${now} AND "wakeAt" > ${now}
       AND scope->>'baseline'='city:waiting'
       AND scope->'cityChoices'->>'version'=version::text
-    ORDER BY "updatedAt" DESC, id LIMIT 6`;
-  const postings = rows.map(posting).filter((p) => p !== undefined);
-  if (!postings.length) return;
-  // Exclude pending, paused and active watches in one read for up to 18 keys.
+    ORDER BY "updatedAt" DESC, id LIMIT ${2 * windowSize}`;
+  const postings = rows.flatMap((row, rank) => {
+    const item = posting(row);
+    return item ? [{ ...item, rank }] : [];
+  });
+  if (!postings.length) return [];
+  // Exclude pending, paused and active watches in one read for up to 36 keys.
   const keys = postings.flatMap((p) => p.candidates.map((c) => c.key));
   const existing = await db.$queryRaw<{ key: string }[]>`
     SELECT DISTINCT scope->>'watchKey' AS key FROM assistant_tasks
@@ -92,15 +112,36 @@ async function current(userId: string, hi: boolean, id?: string) {
       AND state NOT IN ('completed','failed','canceled') AND "expiresAt" > ${now}
       AND scope->>'watchKey'=ANY(${keys}::text[])`;
   const saved = new Set(existing.map((item) => item.key));
-  const row = postings.find((p) => p.candidates.some((c) => !saved.has(c.key)));
-  if (!row) return;
-  const { scope, job, link } = row;
-  const alerts = row.candidates
-    .filter((c) => !saved.has(c.key))
-    .map((c) => c.alert);
+  return postings.flatMap(({ candidates, ...row }) => {
+    const alerts = candidates
+      .filter((c) => !saved.has(c.key))
+      .map((c) => c.alert);
+    return alerts.length ? [{ ...row, alerts }] : [];
+  });
+}
+
+type Item = Awaited<ReturnType<typeof available>>[number];
+
+function reference({ id, version }: Item) {
+  return { id, version };
+}
+
+function moreHint(hi: boolean) {
+  return hi
+    ? "Ek aur job ke liye locations mili hain. “Agli job ki locations dikhao” likho."
+    : "Another job has location options. Reply “Show locations for another job”.";
+}
+
+function list(
+  { scope, job, link, alerts }: Item,
+  hi: boolean,
+  second: boolean,
+) {
+  // Never reuse a number from the first list on a different posting.
+  const start = second ? listSize + 1 : 1;
   const listed = scope.cityAlert.mode === "listed";
   const source = "[" + job.company + " · Lever](" + link + ")";
-  const text = [
+  return [
     source +
       (hi
         ? " · “" + scope.cityAlert.label + "” ka exact match nahi mila."
@@ -112,52 +153,111 @@ async function current(userId: string, hi: boolean, id?: string) {
       : listed
         ? "Which location should I watch for a listing?"
         : "Which location should I watch for removal?",
-    alerts.map((alert, i) => i + 1 + ". " + alert.label).join("\n"),
-    hi
-      ? "15 minute mein location ka number likho, jaise “Job location 1 track karo”. Naya alert activate karna hoga. Purana chalta rahega."
-      : "Reply within 15 minutes with the location number, for example “Watch job location 1”. The new alert needs activation. Your current watch stays active.",
+    alerts.map((alert, i) => start + i + ". " + alert.label).join("\n"),
+    second
+      ? hi
+        ? "Pehle brief ke 15 minute ke andar reply karo, jaise “Job location 4 track karo”. Naya alert activate karna hoga."
+        : "Reply before the original brief expires, for example “Watch job location 4”. The new alert needs activation."
+      : hi
+        ? "15 minute mein location ka number likho, jaise “Job location 1 track karo”. Naya alert activate karna hoga. Purana chalta rahega."
+        : "Reply within 15 minutes with the location number, for example “Watch job location 1”. The new alert needs activation. Your current watch stays active.",
   ].join("\n\n");
-  return { id: row.id, version: row.version, job, alerts, text };
+}
+
+function firstList(item: Item, hi: boolean, hasNext: boolean) {
+  const text = list(item, hi, false);
+  return hasNext ? text + "\n\n" + moreHint(hi) : text;
 }
 
 export async function cityChoicesForBrief(userId: string, hi: boolean) {
-  const item = await current(userId, hi).catch(() => null);
-  if (!item) return;
-  const { id, version, text } = item;
+  const items = await available(userId).catch(() => []);
+  const first = items.find((item) => item.rank < windowSize);
+  const next = items.find((item) => item.link !== first?.link);
+  const until = Date.now() + 15 * 60_000;
+  if (!first) {
+    if (!next) return;
+    return {
+      text: moreHint(hi),
+      cursor:
+        tag + JSON.stringify({ ...reference(next), page: "hint", hi, until }),
+    };
+  }
   return {
-    text,
+    text: firstList(first, hi, !!next),
     cursor:
       tag +
-      JSON.stringify({ id, version, hi, until: Date.now() + 15 * 60_000 }),
+      JSON.stringify({
+        ...reference(first),
+        next: next && reference(next),
+        hi,
+        until,
+      }),
   };
 }
 
 export async function chooseCity(
   identity: Identity,
   incomingId: string,
-  choice: { index: number; hinglish: boolean },
+  choice: CityChoice,
 ) {
   const { userId, conversationId } = identity;
   const { index, hinglish: hi } = choice;
   const unavailable = hi
     ? "Nayi list ke liye job updates ke saath aaj ka brief dobara maango."
     : "Ask for today’s brief with job updates again and pick a location from that list.";
-  if (identity.workspace || !conversationId || index < 0 || index > 2)
-    return unavailable;
+  if (identity.workspace || !conversationId) return unavailable;
   try {
     const prior = await previousReply(db, userId, conversationId, incomingId);
     if (!prior?.cursor?.startsWith(tag) || prior.expired) return unavailable;
     const ref = marker.parse(JSON.parse(prior.cursor.slice(tag.length)));
     if (ref.until <= Date.now()) return unavailable;
-    const item = await current(userId, ref.hi, ref.id);
-    const cityAlert = item?.alerts[index];
+    const second = ref.page === "second";
+    const hint = ref.page === "hint";
+    const target = hint ? ref : ref.next;
+    if (index === "next" && (second || !target)) return unavailable;
+    const offset = second ? listSize : 0;
     if (
-      !item ||
-      !cityAlert ||
-      item.version !== ref.version ||
-      !prior.content.endsWith("\n\n" + item.text)
+      index !== "next" &&
+      (hint || index < offset || index >= offset + listSize)
     )
       return unavailable;
+    const ids = [ref.id];
+    if (index === "next" && ref.next) ids.push(ref.next.id);
+    const items = await available(userId, ids);
+    const item = items.find(
+      (p) => p.id === ref.id && p.version === ref.version,
+    );
+    if (!item || Date.now() >= ref.until) return unavailable;
+    const shown = hint
+      ? moreHint(ref.hi)
+      : second
+        ? list(item, ref.hi, true)
+        : firstList(item, ref.hi, !!ref.next);
+    if (!prior.content.endsWith("\n\n" + shown)) return unavailable;
+
+    if (index === "next") {
+      const next = items.find(
+        (p) => p.id === target?.id && p.version === target.version,
+      );
+      if (!next || (!hint && item.link === next.link)) return unavailable;
+      return {
+        text:
+          watchBriefPrefix +
+          (hi ? "Job ki locations" : "Job locations") +
+          "\n\n" +
+          list(next, hi, true),
+        cursor:
+          tag +
+          JSON.stringify({
+            ...reference(next),
+            page: "second",
+            hi,
+            until: ref.until,
+          }),
+      };
+    }
+    const cityAlert = item.alerts[index - offset];
+    if (!cityAlert) return unavailable;
     const task = await schedule(
       identity,
       {

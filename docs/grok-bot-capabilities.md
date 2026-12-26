@@ -435,7 +435,7 @@ If a watch for Portland has never matched, ask “Show me today's brief with job
 
 #### When the newest watch has no useful choices
 
-A personal job brief now checks up to six recent eligible watches. If the latest posting has only saved locations or invalid evidence, the brief can offer the next posting with an unsaved option. It still shows just one source link and one numbered list. Only a new brief can switch postings. A reply uses the list the user saw, even if another job has since moved to the top. If the numbers on that list have changed, the user must request a fresh brief.
+The initial location list draws from up to six recent eligible watches. If the latest posting has only saved locations or invalid evidence, the brief can offer the next posting with an unsaved option. It still shows just one source link and one numbered list. A numbered reply uses the list the user saw, even if another job has since moved to the top. If the numbers on that list have changed, the user must request a fresh brief.
 
 **Sources checked via Firecrawl on 25 December 2026.** [Grok Bot's morning briefing](https://docs.grok.com/grok-bot/use-cases) calls out items needing attention. [Lever](https://github.com/lever/postings-api) includes the primary location in the full list. [PostgreSQL](https://www.postgresql.org/docs/current/queries-limit.html) recommends a unique order for limited queries. Hedwigs orders checks by update time, breaking ties by task ID. Six watches and up to three labels each are local limits. The [brief reader](../src/server/agent/city-choices.ts) checks up to 18 keys in one additional database query regardless of how many candidates it skips.
 
@@ -444,7 +444,19 @@ A personal job brief now checks up to six recent eligible watches. If the latest
 * Two postings on Lever global and EU shared a city. After the EU option was saved, Expo displayed the global posting. A stale reply to the EU list created nothing. After the EU option became available again and the database reconnected, “Job location 1 track karo” proposed just the displayed global alert for review. The original stayed unchanged. Briefing and selection added zero provider reads, model calls, sends or notifications.
 * Six damaged records kept a seventh watch outside the window. Pausing one brought the valid watch into view. Invalid, duplicate and instruction-like labels stayed hidden. Saving the first option in a separate chat renumbered the next brief. The old number could not silently choose the second location.
 
-**Next evaluation.** The six-watch limit can still leave older choices unseen. Test an explicit request for another posting that stays within a single user's recent results and cannot reuse a number from an earlier list.
+#### Another job in the same brief
+
+When a personal job brief offers another posting, reply “Agli job ki locations dikhao” or “Show locations for another job”. The next list uses numbers 4 to 6. Reply with a number from that list, such as “Job location 5 track karo”, to propose a separate alert. Both steps share the original 15-minute window. Activation in Automations is still required.
+
+**Sources checked via Firecrawl on 26 December 2026.** [Grok Bot](https://docs.grok.com/grok-bot/use-cases) describes morning briefs that surface items needing attention. [Lever](https://github.com/lever/postings-api) includes the primary location in its full list. [PostgreSQL](https://www.postgresql.org/docs/current/queries-limit.html) recommends a unique ordering for bounded results. The [local implementation](../src/server/agent/city-choices.ts) ranks up to twelve eligible personal watches and pins at most one alternative with a different posting URL. It uses only saved evidence. When the newest six have no usable choices, a hint can still unlock an older result. A hint alone cannot select a location.
+
+**Evidence.** Four [application scenarios](../tests/assistant.integration.ts) failed before implementation. After adding a further test for stale numbering, all 38 focused integration tests passed using fresh local PostgreSQL databases and mocked providers. The job, brief and provider suites passed 216 unit tests.
+
+* After reconnect, Expo switched from the EU posting to the global one. Selecting number 5 proposed only Portland, OR. No inference, provider fetch, notification or send occurred during the brief, follow-up, selection or pre-activation wake. A match after activation produced one event.
+* An intervening turn, old number, replay, expiry, a new poll or a location saved elsewhere could not create a new watch. A seventh watch was reachable and a thirteenth stayed outside the limit.
+* Telegram and WhatsApp requested a personal chat. Another owner received HTTP 404. The later model prompt omitted the alternative locations and private cursor.
+
+**Next evaluation.** A chat currently shows at most two postings. Test an explicit request by Lever link for an older saved watch, including the same posting ID on different regional boards. A pasted URL alone should never activate a watch. Live provider timing and physical phones remain unmeasured.
 
 ## Morning briefs and local deadlines
 
