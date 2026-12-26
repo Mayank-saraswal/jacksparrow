@@ -2196,20 +2196,49 @@ it("Developer · GitHub finds the personal installation on page two and explains
   expect(prompt).not.toMatch(/GitHub|Orbit|#42|PrivateOrg|Dobara check karo/i);
 });
 
-async function promptedPull() {
+it("Developer · GitHub checks the signed-in owner before reading a linked PR", async () => {
+  const { provider, repo, headers, noFallback } = await pullFixture();
+  provider.mockResolvedValueOnce(Response.json(repo.owner, { headers }));
+  const response = await chat(
+    "Is PR ka status batao https://github.com/Other/Tools/pull/42",
+  );
+  const reply = await response.text();
+  expect(reply).toContain("GitHub PR verify nahi hua");
+  expect(reply).not.toMatch(/Orbit|Other|Tools|github\.com|#42|Open|Merged/i);
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.github.com/user",
+  ]);
+  noFallback();
+});
+
+async function promptedPull(question = pullQuestion) {
   const fixture = await pullFixture();
   const { queue, headers, open } = fixture;
   queue(Response.json(open, { headers }));
-  const response = await chat(pullQuestion);
-  expect(await response.text()).toMatch(/Open[\s\S]*Check again/);
+  const response = await chat(question);
+  const reply = await response.text();
+  expect(reply).toMatch(/Orbit\/Tools#42.*Open/);
+  expect(reply).toContain(
+    question.startsWith("Is PR") ? "Dobara check karo" : "Check again",
+  );
+  expect(reply).not.toMatch(/github\.com|private/i);
   return {
     ...fixture,
     conversationId: response.headers.get("x-conversation-id")!,
   };
 }
 
-it("Developer · GitHub rechecks a PR from web on Expo once and keeps the exchange private", async () => {
-  const fixture = await promptedPull();
+it.each([
+  pullQuestion,
+  "Show my GitHub PR https://github.com/Orbit/Tools/pull/42",
+  "Is PR ka status batao https://github.com/Orbit/Tools/pull/42",
+])(
+  "Developer · GitHub privately rechecks a PR once on Expo after %s",
+  recheckPullOnExpo,
+);
+
+async function recheckPullOnExpo(question: string) {
+  const fixture = await promptedPull(question);
   const { owner, list, noFallback, provider, conversationId } = fixture;
   fixture.queue(Response.json(fixture.merged, { headers: fixture.headers }));
   const cursor = await db.chatMessage.findFirstOrThrow({
@@ -2233,7 +2262,9 @@ it("Developer · GitHub rechecks a PR from web on Expo once and keeps the exchan
   expect(mobile).toContain("Orbit/Tools#42");
   expect(mobile).toContain("Merged");
   expect(mobile).toContain("Status badal gaya");
-  expect(mobile).not.toMatch(/Open|Dobara check karo|private|[0-9a-f]{64}/i);
+  expect(mobile).not.toMatch(
+    /Open|Dobara check karo|private|github\.com|[0-9a-f]{64}/i,
+  );
   expect(
     await db.chatMessage.count({
       where: { conversationId, summaryAfterId: { not: null } },
@@ -2251,7 +2282,16 @@ it("Developer · GitHub rechecks a PR from web on Expo once and keeps the exchan
     [{ pull }],
     [{ pull, expected: { scope: digest, identity: digest } }],
   ]);
-  expect(provider).toHaveBeenCalledTimes(8);
+  const lookup = [
+    "https://api.github.com/user",
+    "https://api.github.com/user/installations?per_page=30",
+    "https://api.github.com/user/installations/23/repositories?per_page=10",
+    "https://api.github.com/repos/Orbit/Tools/pulls/42",
+  ];
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    ...lookup,
+    ...lookup,
+  ]);
   expect(fake.readers.vercel).not.toHaveBeenCalled();
   expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
   expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
@@ -2262,7 +2302,7 @@ it("Developer · GitHub rechecks a PR from web on Expo once and keeps the exchan
   expect(prompt).not.toMatch(
     /GitHub|Orbit|#42|Merged|Dobara check karo|Check again/i,
   );
-});
+}
 
 it.each([
   "expired",
@@ -2368,10 +2408,12 @@ it("Developer · GitHub PR rechecks cannot select a different provider or chat",
   fake.user = other;
   expect((await chat(again, conversationId)).status).toBe(404);
   fake.user = owner;
+  const linked = "Check PR https://github.com/Orbit/Tools/pull/42";
   for (const channel of ["telegram", "whatsapp"])
-    expect((await runChannelAgent(owner, channel, again)).text).toContain(
-      "personal chat",
-    );
+    for (const text of [again, linked])
+      expect((await runChannelAgent(owner, channel, text)).text).toContain(
+        "personal chat",
+      );
   const wrong = await (
     await chat("Check that Vercel deployment again", conversationId)
   ).text();
@@ -3470,6 +3512,9 @@ it("Developer refuses unsupported Vercel filters, negation and mixed requests wi
     "Show my GitHub repos and Vercel deployments",
     "GitHub repos mat dikhao",
     "Show my GitHub PR Orbit/Tools#42 and merge it",
+    "https://github.com/Orbit/Tools/pull/42",
+    "Show my GitHub PR https://github.com.example/Orbit/Tools/pull/42",
+    "Show my GitHub PR https://github.com/Orbit/Tools/pull/42 and merge it",
     "Mere GitHub PR Orbit/Tools#42 ka status mat batao",
   ]) {
     const reply = await (await chat(question)).text();

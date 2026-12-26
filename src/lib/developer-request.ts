@@ -192,14 +192,19 @@ function exactPull(input: string): DeveloperRequest | undefined {
   const en =
     /^(?:please )?(?:(?:show(?: me)?|check)(?: (?:the )?status of)?|what(?: is|['’]s) the status of) (?:my )?github (?:pr|pull request) (.+)$/i.exec(
       request,
-    );
+    ) ?? /^check pr (https:\/\/\S+)$/i.exec(request);
   const hi =
     /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+?) (?:ka status (?:batao|dikhao|kya hai)|dikhao)$/i.exec(
       request,
-    );
+    ) ?? /^is pr ka status batao (https:\/\/\S+)$/i.exec(request);
   const target = (en ?? hi)?.[1];
   if (!target) return;
-  const compact = /^(\S+) ?#([1-9]\d*)$/.exec(target);
+  // Match the original spelling before any URL normalization. Only the
+  // repository and PR number go to the existing permission-checked reader.
+  const compact =
+    /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/([1-9]\d*)\/?$/.exec(
+      target,
+    ) ?? /^(\S+) ?#([1-9]\d*)$/.exec(target);
   const separate =
     /^#([1-9]\d*) (?:in|for|on) (?:(?:repo|repository) )?(\S+)$/i.exec(target);
   const repository = compact?.[1] ?? separate?.[2];
@@ -368,6 +373,8 @@ export function developerTurn(text: string) {
   const mentionsPull =
     /\b(?:prs?|pull[\s-]+requests?)\b/i.test(words) &&
     (words.includes("#") ||
+      (pullAction &&
+        /\bpr(?:\s+ka\s+status\s+batao)?\s+https?:\/\//i.test(text)) ||
       (/\bgithub\b/i.test(words) && (/[/\d]/.test(text) || pullAction)));
   if (
     mentionsPull ||

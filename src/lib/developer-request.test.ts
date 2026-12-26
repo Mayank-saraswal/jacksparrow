@@ -28,6 +28,8 @@ it.each([
   expect(developerTurn(text)).toStrictEqual({ plugin, hinglish });
 });
 
+const pullLink = "https://github.com/Orbit/Tools/pull/42";
+
 it.each([
   ["Show my GitHub PR Orbit/Tools#42", false],
   ["Check the status of my GitHub PR Orbit/Tools #42.", false],
@@ -36,6 +38,11 @@ it.each([
   ["Mere GitHub PR Orbit/Tools#42 ka status batao", true],
   ["Mera GitHub pull request Orbit/Tools #42 dikhao", true],
   ["Mere GitHub PR #42 in Orbit/Tools ka status kya hai?", true],
+  [`Show my GitHub PR ${pullLink}`, false],
+  [`What is the status of my GitHub pull request ${pullLink}?`, false],
+  [`Mere GitHub PR ${pullLink}/ ka status batao`, true],
+  [`Check PR ${pullLink}/.`, false],
+  [`Is PR ka status batao ${pullLink}`, true],
 ] as const)("selects just the named pull request in %s", (text, hinglish) => {
   expect(developerTurn(text)).toStrictEqual({
     plugin: "github",
@@ -95,7 +102,26 @@ it.each([
   "Merge my GitHub pull request #42 in Orbit/Tools",
   "Don't show my GitHub PR Orbit/Tools#42",
   "Mere GitHub PR Orbit/Tools#42 ka status mat batao",
-  "Summarize https://github.com/Orbit/Tools/pull/42",
+  pullLink,
+  `Summarize ${pullLink}`,
+  `Check PR ${pullLink} and merge it`,
+  `Check PR ${pullLink} ${pullLink}1`,
+  `Is PR ka status mat batao ${pullLink}`,
+  "Check PR Orbit/Tools#42",
+  "Check PR https://github.com.example.org/Orbit/Tools/pull/42",
+  "Is PR ka status batao https://example.org/Orbit/Tools/pull/42",
+  "Show my GitHub PR http://github.com/Orbit/Tools/pull/42",
+  "Show my GitHub PR https://github.com@example.org/Orbit/Tools/pull/42",
+  "Show my GitHub PR https://github.com:443/Orbit/Tools/pull/42",
+  "Show my GitHub PR https://github.com/Other/../Orbit/Tools/pull/42",
+  "Show my GitHub PR https://github.com/Orbit/To%6Fls/pull/42",
+  "Show my GitHub PR https://github.com/Orbit/Tools/pulls/42",
+  "Show my GitHub PR https://github.com/Orbit/Tools/pull/0",
+  "Show my GitHub PR https://github.com/Orbit/Tools/pull/042",
+  "Show my GitHub PR https://github.com/Orbit/Tools/pull/9007199254740993",
+  `Show my GitHub PR ${pullLink}/files`,
+  `Show my GitHub PR ${pullLink}?repo=Other`,
+  `Show my GitHub PR ${pullLink}#discussion`,
   "Explain GitHub PR #42 in Orbit/Tools",
   "Status of Orbit/Tools#42",
 ])("keeps unsupported pull requests out of model history in %s", (text) => {
@@ -777,6 +803,8 @@ it.each([
   "What is Railway?",
   "What is a GitHub repository?",
   "What is a GitHub pull request?",
+  "Show my PR campaign at https://example.org",
+  `Remind me to check PR ${pullLink}`,
   "How do I merge a GitHub PR?",
   "Remind me to check my GitHub PR Orbit/Tools#42",
   "Kal yaad dilana ki mera GitHub PR Orbit/Tools#42 check karna hai",
