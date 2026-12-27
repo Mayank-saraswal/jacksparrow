@@ -1788,6 +1788,18 @@ const exactZone = {
   visible: ["“orchid.test” · active"],
   args: { zoneName: "orchid.test" },
 } as const;
+const openIncidents = {
+  plugin: "pagerduty",
+  en: "Show my open PagerDuty incidents",
+  hi: "Mere PagerDuty ke open incidents dikhao",
+  label: "Cloud · PagerDuty incidents · open",
+  payload: {
+    items: ["#1763 · triggered", "#1762 · acknowledged"],
+    more: false,
+  },
+  visible: ["#1763 · triggered", "#1762 · acknowledged"],
+  args: { incidentStatus: "open" },
+} as const;
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1821,6 +1833,7 @@ const cloudReads = (
 
 it.each([
   ...cloudReads,
+  openIncidents,
   exactZone,
   projectSummary,
   mumbaiSummary,
@@ -2269,6 +2282,13 @@ it.each([
     ],
   },
   {
+    plugin: "pagerduty",
+    requests: [
+      openIncidents.en + " and acknowledge them",
+      "Show my PagerDuty open incident titles",
+    ],
+  },
+  {
     plugin: "granola",
     requests: [
       "Show my Granola transcripts",
@@ -2288,6 +2308,77 @@ it.each([
     noFallback();
   },
 );
+
+it("Cloud · PagerDuty finds open incidents behind a full page of resolved incidents in one read", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const items = cloudReader("pagerduty").endpoints.items;
+  const key = encodeCloudKey("pagerduty", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const rows = [
+    ...Array<string>(6).fill("resolved"),
+    "triggered",
+    "acknowledged",
+  ].map((status, i) => ({
+    incident_number: 1769 - i,
+    status,
+    title: "private",
+  }));
+  const provider = vi.fn<typeof fetch>(async (url) => {
+    const target = url instanceof Request ? url.url : url;
+    const statuses = new URL(target).searchParams.getAll("statuses[]");
+    const matches = rows.filter(
+      (row) => !statuses.length || statuses.includes(row.status),
+    );
+    return Response.json({
+      incidents: matches.slice(0, 6),
+      more: matches.length > 6,
+    });
+  });
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const answer = await (await chat(openIncidents.hi)).text();
+  expect(answer).toContain(openIncidents.label);
+  for (const row of openIncidents.visible) expect(answer).toContain("• " + row);
+  expect(answer).not.toMatch(/resolved|private|synthetic-key|Adhuri list/);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(provider.mock.calls[0]?.[1]?.method).toBe("GET");
+  noFallback();
+});
+
+it("Cloud · PagerDuty withholds mismatched rows and never widens empty results", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const { en, hi, args } = openIncidents;
+  const invalid = [
+    "#1762 · resolved",
+    "#1762 · triggered · private",
+    "#1763 · acknowledged",
+    "#9007199254740992 · triggered",
+  ];
+  for (const wrong of invalid) {
+    list.mockResolvedValueOnce({
+      items: ["#1763 · triggered", wrong],
+      more: false,
+    });
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/#176|private/);
+  }
+  list.mockResolvedValue({ items: [], more: false });
+  expect(await (await chat(en)).text()).toContain(
+    "No matching incidents in PagerDuty’s default time window.",
+  );
+  expect(await (await chat(hi)).text()).toContain(
+    "PagerDuty ke default time window mein koi matching incident nahi mila.",
+  );
+  expect(list.mock.calls).toEqual(
+    Array.from({ length: invalid.length + 2 }, () => [args]),
+  );
+  noFallback();
+});
 
 it("Cloud · Supabase project status summary rejects inconsistent counts and wrong scopes without widening an empty region", async () => {
   const { list, noFallback } = await readerFixture("supabase");
@@ -6801,15 +6892,19 @@ it("Microsoft rejects unsupported filters and mixed actions without routing to G
 });
 
 it.each([
-  ...[...cloudReads, exactZone, namedProject, regionalProjects].map(
-    ({ plugin, label, en, hi }) => ({
-      plugin,
-      label,
-      text: en,
-      hi,
-      payload: { items: ["private"], more: false },
-    }),
-  ),
+  ...[
+    ...cloudReads,
+    exactZone,
+    namedProject,
+    regionalProjects,
+    openIncidents,
+  ].map(({ plugin, label, en, hi }) => ({
+    plugin,
+    label,
+    text: en,
+    hi,
+    payload: { items: ["private"], more: false },
+  })),
   { ...projectSummary, text: projectSummary.en },
   {
     ...unhealthyProjects,

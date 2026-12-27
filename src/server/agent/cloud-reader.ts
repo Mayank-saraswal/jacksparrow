@@ -8,6 +8,8 @@ import {
   cloudPrefix,
   cloudTurn,
   cloudSubjects,
+  incidentStatuses,
+  pagerDutyStatuses,
   supabaseRegions,
   supabaseStatuses,
   validSupabaseProjectName,
@@ -227,6 +229,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
+  const incidentStatus =
+    plugin === "pagerduty" ? request.incidentStatus : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
   const projectStatus =
     plugin === "supabase" ? request.projectStatus : undefined;
@@ -247,6 +251,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
+    (incidentStatus ? " · " + incidentStatus : "") +
     (projectStatus ? " · " + projectStatus : "") +
     (region ? " · " + region : "") +
     (requestedPage ? " · Page " + requestedPage : "");
@@ -287,6 +292,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
   if (zoneStatus) input.status = zoneStatus;
+  if (incidentStatus) input.incidentStatus = incidentStatus;
   if (region !== undefined) input.region = region;
   if (projectStatus) input.projectStatus = projectStatus;
   if (statuses) input.statuses = true;
@@ -352,6 +358,23 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   )
     return restart;
   if (data.more && !data.items.length) return unavailable;
+  if (plugin === "pagerduty") {
+    const states = incidentStatus
+      ? incidentStatuses(incidentStatus)
+      : pagerDutyStatuses;
+    const seen = new Set<string>();
+    for (const item of data.items) {
+      const [, number, status] = /^#([1-9]\d*) · ([a-z]+)$/.exec(item) ?? [];
+      if (
+        !number ||
+        !Number.isSafeInteger(Number(number)) ||
+        seen.has(number) ||
+        !states.some((state) => state === status)
+      )
+        return unavailable;
+      seen.add(number);
+    }
+  }
   if (projectName !== undefined) {
     if (data.more || data.items.length > 1) return unavailable;
     if (!data.items.length)
@@ -496,6 +519,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   ) {
     lines.push(
       hi ? "Koi matching project nahi mila." : "No matching projects found.",
+    );
+  } else if (!data.items.length && incidentStatus) {
+    lines.push(
+      hi
+        ? "PagerDuty ke default time window mein koi matching incident nahi mila."
+        : "No matching incidents in PagerDuty’s default time window.",
     );
   } else if (!data.items.length && region && !requestedPage) {
     lines.push(

@@ -67,6 +67,8 @@ For one Cloudflare zone, ask `Check my Cloudflare zone orchid.test` or `Cloudfla
 
 To request more Cloudflare zones, ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao”. Pages contain up to five names in ascending order. Each page uses the currently connected personal account. For one status, try “Show my pending Cloudflare zones” or “Cloudflare ke pending zones ka page 2 dikhao”. The [status filter](grok-bot-capabilities.md#cloudflare-zone-status-filters) accepts `initializing`, `pending`, `active` or `moved` with the same Zone Read permission.
 
+For [open PagerDuty incidents](grok-bot-capabilities.md#pagerduty-incident-status), ask `Show my open PagerDuty incidents` or `Mere PagerDuty ke open incidents dikhao`. The same read-only key can also filter by one state, such as `Show my triggered PagerDuty incidents`. Only numbers and states from the default time window are shown.
+
 Each supported request uses one fixed HTTPS GET, a six-second fetch timeout and a 128 KiB response cap. Lists show at most five safe entries and flag additional results. No retries, redirects or provider-supplied links. The personal account must still match after the read. Keys stay server-side after setup. Tests use only synthetic keys, mocked providers and a fresh loopback database.
 
 ### Self-hosted Corsair developer readers

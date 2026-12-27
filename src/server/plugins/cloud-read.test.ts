@@ -160,6 +160,85 @@ it.each(fixtures)(
   },
 );
 
+const openIncidents = Array.from({ length: 6 }, (_, i) => ({
+  ...incident,
+  incident_number: 7 - i,
+  status: i % 2 ? "acknowledged" : "triggered",
+}));
+
+it.each(["open", "triggered", "acknowledged", "resolved"] as const)(
+  "requests %s PagerDuty incidents in one filtered GET and only shows numbers and states",
+  async (incidentStatus) => {
+    const open = incidentStatus === "open";
+    const incidents = open
+      ? openIncidents
+      : [{ ...incident, status: incidentStatus }];
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ incidents, more: false }));
+    vi.stubGlobal("fetch", request);
+    expect(await read("pagerduty", { incidentStatus })).toEqual({
+      items: incidents
+        .slice(0, 5)
+        .map((i) => `#${i.incident_number} · ${i.status}`),
+      more: open,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    const [url, init] = request.mock.calls[0]!;
+    expect(init?.method).toBe("GET");
+    expect(url).toBe(
+      "https://api.pagerduty.com/incidents?limit=6&sort_by=created_at:desc&statuses%5B%5D=" +
+        (open ? "triggered&statuses%5B%5D=acknowledged" : incidentStatus),
+    );
+  },
+);
+
+it.each([
+  { incidents: [], more: true },
+  { incidents: [incident, incident], more: false },
+  {
+    incidents: [
+      ...openIncidents.slice(0, 5),
+      { ...openIncidents[5], status: "resolved" },
+    ],
+    more: false,
+  },
+])(
+  "rejects inconsistent PagerDuty results including the hidden sixth row (case %#)",
+  async (body) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(body));
+    vi.stubGlobal("fetch", request);
+    await expect(read("pagerduty", { incidentStatus: "open" })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("rejects malformed or misplaced PagerDuty filters before fetching", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const incidentStatus of [
+    undefined,
+    null,
+    "pending",
+    ["triggered"],
+    "open&limit=90",
+  ])
+    await expect(
+      read("pagerduty", { incidentStatus } as CloudInput),
+    ).rejects.toThrow();
+  await expect(
+    read("pagerduty", { incidentStatus: "open", status: "active" }),
+  ).rejects.toThrow();
+  for (const [id] of fixtures)
+    if (id !== "pagerduty")
+      await expect(read(id, { incidentStatus: "open" })).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("keeps Granola note order and never follows a cursor or exposes private fields", async () => {
   const notes = [
     "Daily",

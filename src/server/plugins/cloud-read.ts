@@ -3,7 +3,9 @@ import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
 import {
   cloudflareStatuses,
+  incidentStatuses,
   maxCloudPage,
+  pagerDutyStatuses,
   supabaseProjectStates,
   supabaseRegions,
   validCloudflareZoneName,
@@ -56,6 +58,11 @@ const neonRequest = z.strictObject({
   neonAnchor: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
+    .exactOptional(),
+});
+const incidentRequest = z.strictObject({
+  incidentStatus: z
+    .enum([...pagerDutyStatuses, "open"] as const)
     .exactOptional(),
 });
 const noErrors = z.object({
@@ -155,7 +162,7 @@ const incidents = z.object({
     .array(
       z.object({
         incident_number: z.int().positive(),
-        status: z.enum(["triggered", "acknowledged", "resolved"]),
+        status: z.enum(pagerDutyStatuses),
       }),
     )
     .max(6),
@@ -259,7 +266,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
     id !== "higgsfield" &&
     id !== "cloudflare" &&
     id !== "supabase" &&
-    id !== "neon"
+    id !== "neon" &&
+    id !== "pagerduty"
   )
     empty.parse(input);
   const get = async (url: string) => {
@@ -465,13 +473,25 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       );
     }
     case "pagerduty": {
+      const { incidentStatus } = incidentRequest.parse(input);
+      const selected = incidentStatus && incidentStatuses(incidentStatus);
+      // Repeat statuses[] so the provider filters before limiting the page.
+      const query = new URLSearchParams();
+      for (const status of selected ?? []) query.append("statuses[]", status);
       const { data } = await get(
-        "https://api.pagerduty.com/incidents?limit=6&sort_by=created_at:desc",
+        "https://api.pagerduty.com/incidents?limit=6&sort_by=created_at:desc" +
+          (selected ? "&" + query.toString() : ""),
       );
-      const result = incidents.parse(data);
+      const { incidents: rows, more } = incidents.parse(data);
+      if (
+        (more && !rows.length) ||
+        new Set(rows.map((row) => row.incident_number)).size !== rows.length ||
+        (selected && rows.some((row) => !selected.includes(row.status)))
+      )
+        throw Error("Inconsistent incident page");
       return page(
-        result.incidents.map((i) => `#${i.incident_number} · ${i.status}`),
-        result.more,
+        rows.map((i) => `#${i.incident_number} · ${i.status}`),
+        more,
       );
     }
     case "stripe": {

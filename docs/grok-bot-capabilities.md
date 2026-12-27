@@ -38,7 +38,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
-| “Show my PagerDuty incidents” | Recent [incident](https://developer.pagerduty.com/api-reference/9d0b1e6526029-list-incidents) numbers and states in the provider’s default time window. No titles or acknowledgement actions. |
+| “Show my open PagerDuty incidents” | Recent incident numbers and states, optionally [filtered by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
 | “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. No transcripts or note bodies. |
 
@@ -49,6 +49,23 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
 **Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and expiry warnings when a provider supplies a verifiable date. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### PagerDuty incident status
+
+Ask **“Show my open PagerDuty incidents”** or **“Mere PagerDuty ke open incidents dikhao”** in personal web or Expo chat. `open` and `unresolved` include both triggered and acknowledged incidents. Use `triggered`, `acknowledged` or `resolved` for one state. Without a filter, the list still covers all three states.
+
+Firecrawl confirmed that [PagerDuty List Incidents](https://docs.pagerduty.com/developer/api/reference/rest/incidents/list-incidents) accepts repeated `statuses[]` parameters. The existing [Corsair reader](../src/server/plugins/cloud-read.ts) applies the filter before the six-row limit, validates all six and shows up to five numbers and states. An empty reply covers only the connection’s default time window. [Grok Bot documents incident triggers](https://docs.grok.com/grok-bot/routine-triggers). Hedwigs checks on request. Watching for changes and paging past five matches remain open.
+
+**27 December 2026 verification.** Three [chat regressions](../tests/assistant.integration.ts) failed before the handler forwarded and verified the filter. After the fix, 559 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests and 86 selected chat and key tests passed on synthetic data. The mock returned two open incidents behind six newer resolved ones. Both appeared in one read. Mixed actions made no request. Duplicate numbers and out-of-scope states invalidated the whole page.
+
+In a separate paired probe, success meant showing **both** open incidents in one reply. Each pair used the same ten records, with zero to eight newer resolved incidents. Half the pairs placed both targets in the first five. After one warm-up per request type, 20 English and 20 Hinglish pairs alternated request order through the real chat POST, fresh conversations, local PostgreSQL and mocked HTTP.
+
+| Request | Both found | Median | p95 | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Recent incidents | 20/40 | 11.4 ms | 15.8 ms | 40 | 0 |
+| Open incidents | 40/40 | 11.8 ms | 16.8 ms | 40 | 0 |
+
+These timings include reading the response body. The fixture measures first-page visibility under controlled ordering. Live latency and cross-product performance remain unmeasured.
 
 ### Granola note titles
 

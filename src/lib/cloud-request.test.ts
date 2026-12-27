@@ -46,6 +46,39 @@ it.each([
 });
 
 it.each([
+  ["Show my open PagerDuty incidents", "open", false],
+  ["Show my PagerDuty open incidents", "open", false],
+  ["Mere PagerDuty ke open incidents dikhao", "open", true],
+  ["Pager Duty ke unresolved incidents dikhao", "open", true],
+  ["List TRIGGERED Pager Duty incidents?", "triggered", false],
+  ["PagerDuty ke acknowledged incidents batao", "acknowledged", true],
+  ["Show my PagerDuty resolved incidents", "resolved", false],
+] as const)(
+  "binds one PagerDuty filter for %s",
+  (text, incidentStatus, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "pagerduty",
+      incidentStatus,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  ["Show my pending PagerDuty incidents", "Show my open PagerDuty incidents"],
+  ["PagerDuty incidents resolve karo", "PagerDuty ke open incidents dikhao"],
+])("offers a read-only correction for %s", (text, example) => {
+  expect(cloudTurn(text)).toHaveProperty(
+    "clarification",
+    expect.stringContaining(example),
+  );
+  expect(cloudTurn(example)).toMatchObject({
+    plugin: "pagerduty",
+    incidentStatus: "open",
+  });
+});
+
+it.each([
   ["Show my Granola notes using grn_synthetic", false],
   ["How do I use my Granola key grn_synthetic?", false],
   ["Granola ke notes grn_synthetic se dikhao", true],
@@ -786,6 +819,12 @@ it.each([
   "Show my Sentry issues",
   "PagerDuty incidents resolve karo",
   "Show my PagerDuty incident titles",
+  "Show my pending PagerDuty incidents",
+  "Show my open PagerDuty resolved incidents",
+  "Show my PagerDuty triggered incidents page 2",
+  "Show my open PagerDuty incidents and acknowledge them",
+  "PagerDuty ke open incidents mat dikhao",
+  "PagerDuty ke triggered incidents dikhao aur resolve karo",
   "Show my Stripe products",
   "Refund my Stripe payment",
   "Show my active Stripe products and email them",

@@ -22,6 +22,17 @@ export const cloudflareStatuses = [
   "moved",
 ] as const;
 export type CloudflareStatus = (typeof cloudflareStatuses)[number];
+export const pagerDutyStatuses = [
+  "triggered",
+  "acknowledged",
+  "resolved",
+] as const;
+export type PagerDutyFilter = (typeof pagerDutyStatuses)[number] | "open";
+export function incidentStatuses(
+  filter: PagerDutyFilter,
+): readonly (typeof pagerDutyStatuses)[number][] {
+  return filter === "open" ? ["triggered", "acknowledged"] : [filter];
+}
 export const supabaseProjectStates = [
   "INACTIVE",
   "ACTIVE_HEALTHY",
@@ -46,6 +57,7 @@ export type CloudInput = {
   requestId?: string;
   page?: number;
   status?: CloudflareStatus;
+  incidentStatus?: PagerDutyFilter;
   zoneName?: string;
   projectName?: string;
   projectStatus?: SupabaseProjectState;
@@ -84,10 +96,11 @@ export type CloudTurn = { hinglish: boolean } & (
       region?: string;
     }
   | { plugin: "neon"; search?: string; next?: true }
+  | { plugin: "pagerduty"; incidentStatus?: PagerDutyFilter }
   | {
       plugin: Exclude<
         CloudPlugin,
-        "higgsfield" | "cloudflare" | "supabase" | "neon"
+        "higgsfield" | "cloudflare" | "supabase" | "neon" | "pagerduty"
       >;
     }
 );
@@ -391,10 +404,21 @@ function read(text: string): CloudTurn | undefined {
     return { plugin: "higgsfield", requestId, hinglish };
 
   const list = subject
-    .replace(/^pager duty /, "pagerduty ")
+    .replace(/\bpager duty /, "pagerduty ")
     .replace(/^(sentry )(?:orgs|organisations)$/, "$1organizations")
     .replace(/^(granola (?:ke )?)note titles$/, "$1notes")
     .replace(/^active stripe products$/, "stripe active products");
+  const incidents = hinglish
+    ? list.replace(/^pagerduty ke /, "pagerduty ")
+    : list;
+  const filter =
+    /^([a-z]+) pagerduty incidents$/.exec(incidents)?.[1] ??
+    /^pagerduty ([a-z]+) incidents$/.exec(incidents)?.[1];
+  const incidentStatus =
+    filter === "open" || filter === "unresolved"
+      ? "open"
+      : pagerDutyStatuses.find((value) => value === filter);
+  if (incidentStatus) return { plugin: "pagerduty", incidentStatus, hinglish };
   for (const plugin of cloudPlugins) {
     if (plugin === "higgsfield") continue;
     const expected = cloudSubjects[plugin].toLowerCase();
@@ -478,6 +502,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     )
   )
     return;
+  if (provider === "pagerduty" && /\bincidents?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf incident number aur status dekh sakte ho. Triggered aur acknowledged dono ke liye “PagerDuty ke open incidents dikhao” likho."
+        : "No apps accessed. I can show incident numbers and states only. For both triggered and acknowledged incidents, ask “Show my open PagerDuty incidents”.",
+    };
   if (provider === "neon" && /\b(?:next|agl[ei])\b/i.test(words))
     return {
       hinglish,
