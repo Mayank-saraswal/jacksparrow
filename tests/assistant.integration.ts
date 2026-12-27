@@ -1717,6 +1717,7 @@ async function readerFixture(plugin: keyof typeof fake.readers) {
 }
 
 const cloudRequestId = randomUUID();
+const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1749,6 +1750,24 @@ const cloudReads = (
 
 it.each([
   ...cloudReads,
+  {
+    plugin: "supabase",
+    en: "Show my Supabase project statuses",
+    hi: "Supabase projects ka status dikhao",
+    label: "Cloud · Supabase project statuses",
+    payload: { items: [supabaseStatus], more: false },
+    visible: [supabaseStatus],
+    args: { statuses: true },
+  },
+  {
+    plugin: "supabase",
+    en: "Show my Supabase project statuses page 2",
+    hi: "Supabase projects ka status page 2 dikhao",
+    label: "Cloud · Supabase project statuses · Page 2",
+    payload: { items: [supabaseStatus], more: true },
+    visible: [supabaseStatus],
+    args: { page: 2, statuses: true },
+  },
   {
     plugin: "cloudflare",
     en: "Show my Cloudflare zones page 2",
@@ -1876,6 +1895,10 @@ it.each([
         expect(web).toContain("Show my Cloudflare zones page 2");
         expect(mobile).toContain("Cloudflare ke zones ka page 2 dikhao");
       }
+      if (plugin === "supabase" && "statuses" in args) {
+        expect(web).toContain("Show my Supabase project statuses page 3");
+        expect(mobile).toContain("Supabase projects ka status page 3 dikhao");
+      }
     }
     expect(list.mock.calls).toEqual([[args], [args]]);
     for (const otherList of Object.values(fake.readers))
@@ -1887,11 +1910,25 @@ it.each([
     expect(prompt).not.toMatch(/Orchid|Microsoft · /);
     expect(prompt).not.toMatch(/Developer · |orbit\/tools|sample-web/);
     expect(prompt).not.toMatch(/Cloud · |orchid\.test|#1763|in_progress/);
+    expect(prompt).not.toContain("ACTIVE_HEALTHY");
     expect(prompt).not.toContain(cloudRequestId);
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
   },
 );
+
+it("Cloud · Supabase rejects filtered status requests and mixed actions", async () => {
+  const { owner, noFallback } = await readerFixture("supabase");
+  for (const input of [
+    "Show my Supabase project statuses in us-east-1",
+    "Show my Supabase project statuses page 2 and email them",
+  ])
+    expect(await (await chat(input)).text()).toContain("No apps accessed.");
+  for (const list of Object.values(fake.readers))
+    expect(list).not.toHaveBeenCalled();
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+});
 
 it("Cloud · Cloudflare suggests just the next numbered page and qualifies empty results", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");

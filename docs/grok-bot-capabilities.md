@@ -33,7 +33,7 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase project](https://supabase.com/docs/reference/api/v1-list-all-projects) names and regions. No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page, with names and regions. Ask explicitly to include status. No table access. |
 | “Show my Neon projects” | [Projects](https://api-docs.neon.tech/reference/listprojects) in the configured organization and their regions. A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Zone](https://developers.cloudflare.com/api/zones/methods/list/) names and available status, five per [numbered page](#cloudflare-zone-pages). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | [Status](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status) for that exact existing request. No media, generation or cancellation. |
@@ -48,6 +48,21 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
 **Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and permission expiry guidance. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### Supabase project statuses
+
+On 27 December 2026 the existing Supabase connector gained numbered pages and an explicit status request in personal web and Expo chat. “Show my Supabase projects page 2” returns names and regions for entries 6–10. “Mere Supabase projects ka status dikhao” includes each provider status. The next-page suggestion preserves both the language and the requested fields. A fresh question checks the account binding again.
+
+Firecrawl verified that [List all projects](https://supabase.com/docs/reference/api/v1-list-all-projects) returns status with the existing `projects_read` permission. Hedwigs never calls the [single-project endpoint](https://supabase.com/docs/reference/api/v1-get-project), which requires `project_admin_read` on a fine-grained token. It validates the bounded list, slices five entries in provider order and omits database hosts, identifiers and credentials. A missing or unrecognized status blocks the status result. A plain list ignores that field. The reported state comes from Supabase and does not test database connectivity.
+
+**Local verification.** 156 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed across the cloud readers. A fresh loopback database passed 23 focused checks including [web and Expo turns](../tests/assistant.integration.ts), [encrypted Corsair bindings](../tests/cloud-keys.integration.ts) and a timing probe. The probe timed the chat POST through response text using `readerFixture`, the actual Supabase reader, mocked account binding and the same 11 synthetic projects behind a mocked GET. After one warm-up per mode, each mode used 10 English and 10 Hinglish turns with fresh conversations and alternating order. Success required the correct five names, status visibility, page-three prompt, excluded private fields and a single GET.
+
+| Page 2 | Correct | Median | p95 | Max | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Names and regions | 20/20 | 22.7 ms | 37.0 ms | 58.5 ms | 20 | 0 |
+| With project status | 20/20 | 22.6 ms | 29.2 ms | 113.1 ms | 20 | 0 |
+
+These samples cover local routing and response handling. Live latency and device performance are unmeasured. Every page reads the full list again, so order can change and responses over 128 KiB are withheld. Filtering by region and background monitoring remain open.
 
 ### Cloudflare zone pages
 

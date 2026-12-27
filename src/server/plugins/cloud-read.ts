@@ -1,7 +1,7 @@
 import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
 import {
-  maxCloudflarePage,
+  maxCloudPage,
   type CloudInput,
   type CloudPage,
   type CloudPlugin,
@@ -12,6 +12,14 @@ import { readPage } from "./reader-page";
 
 const empty = z.strictObject({});
 const request = z.strictObject({ requestId: z.guid() });
+// Cloudflare's fetch size and Supabase's local offsets must match the display limit.
+const pageSize = 5;
+const pageNumber = z.int().positive().max(maxCloudPage).default(1);
+const zoneRequest = z.strictObject({ page: pageNumber });
+const projectRequest = z.strictObject({
+  page: pageNumber,
+  statuses: z.literal(true).optional(),
+});
 const noErrors = z.object({
   error: z.never().optional(),
   errors: z.array(z.never()).optional(),
@@ -19,18 +27,34 @@ const noErrors = z.object({
 const name = z.string().trim().min(1).max(1024);
 const region = z.string().regex(/^[a-z0-9-]{1,64}$/);
 const named = z.object({ name });
-const projects = z.array(named.extend({ region }));
+const project = named.extend({ region });
+const projects = z.array(project);
+const projectStatus = z.enum([
+  "INACTIVE",
+  "ACTIVE_HEALTHY",
+  "ACTIVE_UNHEALTHY",
+  "COMING_UP",
+  "UNKNOWN",
+  "GOING_DOWN",
+  "INIT_FAILED",
+  "REMOVED",
+  "RESTORING",
+  "UPGRADING",
+  "PAUSING",
+  "RESTORE_FAILED",
+  "RESTARTING",
+  "PAUSE_FAILED",
+  "RESIZING",
+  "PROMOTING",
+  "RIGHTSIZING",
+]);
+const projectsWithStatus = z.array(project.extend({ status: projectStatus }));
 const neon = z.object({
   projects: z
     .array(named.extend({ region_id: region, org_id: z.string().optional() }))
     .max(6),
   unavailable_project_ids: z.array(z.never()).optional(),
   pagination: z.object({ cursor: z.string().min(1).nullish() }).optional(),
-});
-// The provider's page size must match the displayed size or page two skips zone six.
-const zonePageSize = 5;
-const zoneRequest = z.strictObject({
-  page: z.int().positive().max(maxCloudflarePage).default(1),
 });
 const zone = z.object({
   name: z
@@ -41,11 +65,11 @@ const zone = z.object({
 });
 const zones = z.object({
   success: z.literal(true),
-  result: z.array(zone).max(zonePageSize),
+  result: z.array(zone).max(pageSize),
   result_info: z
     .object({
       page: z.int().positive().optional(),
-      per_page: z.literal(zonePageSize).optional(),
+      per_page: z.literal(pageSize).optional(),
       count: z.int().nonnegative().optional(),
       total_pages: z.int().nonnegative().optional(),
       total_count: z.int().nonnegative().optional(),
@@ -86,7 +110,10 @@ const products = z.object({
 const organizations = z.array(named).max(6);
 
 function page(items: string[], more = false): CloudPage {
-  return { items: items.slice(0, 5), more: more || items.length > 5 };
+  return {
+    items: items.slice(0, pageSize),
+    more: more || items.length > pageSize,
+  };
 }
 
 function hasMoreZones(
@@ -103,20 +130,20 @@ function hasMoreZones(
   const total = info?.total_count;
   const pages = info?.total_pages;
   if (total !== undefined) {
-    const offset = (requested - 1) * zonePageSize;
-    const expected = Math.max(0, Math.min(zonePageSize, total - offset));
+    const offset = (requested - 1) * pageSize;
+    const expected = Math.max(0, Math.min(pageSize, total - offset));
     if (
       count !== expected ||
       (pages !== undefined &&
-        pages !== Math.ceil(total / zonePageSize) &&
+        pages !== Math.ceil(total / pageSize) &&
         !(total === 0 && pages === 1))
     )
       throw Error("Inconsistent zone totals");
     return total > offset + count;
   }
-  if (pages === undefined) return count === zonePageSize;
+  if (pages === undefined) return count === pageSize;
   if (
-    (requested < pages && count !== zonePageSize) ||
+    (requested < pages && count !== pageSize) ||
     (requested > pages && count !== 0) ||
     (requested === pages && requested > 1 && count === 0)
   )
@@ -126,7 +153,8 @@ function hasMoreZones(
 
 async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const { token, orgId } = decodeCloudKey(id, key);
-  if (id !== "higgsfield" && id !== "cloudflare") empty.parse(input);
+  if (id !== "higgsfield" && id !== "cloudflare" && id !== "supabase")
+    empty.parse(input);
   const get = async (url: string) => {
     const response = await fetch(url, {
       method: "GET",
@@ -158,8 +186,15 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   };
   switch (id) {
     case "supabase": {
+      const { page: requested, statuses } = projectRequest.parse(input);
       const { data } = await get("https://api.supabase.com/v1/projects");
-      return page(projects.parse(data).map((p) => display(p.name, p.region)));
+      // Supabase returns the whole list in provider order, without page parameters.
+      const items = statuses
+        ? projectsWithStatus
+            .parse(data)
+            .map((p) => display(p.name, p.region + " · " + p.status))
+        : projects.parse(data).map((p) => display(p.name, p.region));
+      return page(items.slice((requested - 1) * pageSize));
     }
     case "neon": {
       if (!orgId) throw Error("Missing organization");
@@ -180,7 +215,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
     case "cloudflare": {
       const { page: requested } = zoneRequest.parse(input);
       const { data } = await get(
-        `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${zonePageSize}&order=name&direction=asc`,
+        `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${pageSize}&order=name&direction=asc`,
       );
       const parsed = zones.parse(data);
       const more = hasMoreZones(requested, parsed);

@@ -26,8 +26,47 @@ it.each([
   ["List Stripe active products", "stripe", false],
   ["Stripe ke active products list karo", "stripe", true],
 ] as const)("allows one named read for %s", (text, plugin, hinglish) => {
-  expect(cloudTurn(text)).toEqual({ plugin, hinglish });
+  expect(cloudTurn(text)).toStrictEqual({ plugin, hinglish });
 });
+
+it.each([
+  ["Show my Supabase projects page 2", false, { page: 2 }],
+  ["Show page 2 of my Supabase projects", false, { page: 2 }],
+  ["Supabase projects ka page 2 dikhao", true, { page: 2 }],
+  ["Mujhe Supabase ke projects page 9999 dikha do!", true, { page: 9999 }],
+  ["Show my Supabase project statuses", false, { statuses: true }],
+  ["Check my Supabase projects status", false, { statuses: true }],
+  ["Mere Supabase projects ka status dikhao", true, { statuses: true }],
+  [
+    "Show my Supabase project statuses page 2",
+    false,
+    { statuses: true, page: 2 },
+  ],
+  [
+    "Show page 1 of my Supabase project statuses",
+    false,
+    { statuses: true, page: 1 },
+  ],
+  [
+    "Supabase projects ka status page 2 dikhao",
+    true,
+    { statuses: true, page: 2 },
+  ],
+  [
+    "Supabase ke projects ka status page 9999 batao",
+    true,
+    { statuses: true, page: 9999 },
+  ],
+] as const)(
+  "binds the requested Supabase fields and page for %s",
+  (text, hinglish, options) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "supabase",
+      hinglish,
+      ...options,
+    });
+  },
+);
 
 it.each([
   ["Show my Cloudflare zones page 2", 2, false],
@@ -41,6 +80,19 @@ it.each([
 });
 
 it.each([
+  ["Show my Supabase projects page 0", "Show my Supabase projects page 2"],
+  [
+    "Supabase projects ka page 10000 dikhao",
+    "Supabase projects ka page 2 dikhao",
+  ],
+  [
+    "Show my Supabase project statuses page 10000",
+    "Show my Supabase project statuses page 2",
+  ],
+  [
+    "Supabase projects ka status page 0 dikhao",
+    "Supabase projects ka status page 2 dikhao",
+  ],
   ["Show my Cloudflare zones page 0", "Show my Cloudflare zones page 2"],
   [
     "Cloudflare ke zones ka page 10000 dikhao",
@@ -72,6 +124,22 @@ it.each([
   "Supabase projects",
   "Show Supabase projects except private ones",
   "Show my Supabase and Neon projects",
+  "Show my Supabase project statuses and restart them",
+  "Show my paused Supabase projects page 2",
+  "Show my Supabase project statuses for acme",
+  "Show my Supabase projects page 2 and Neon projects",
+  "Don't check my Supabase project statuses",
+  "Mere Supabase projects ka status page 2 mat dikhao",
+  "Supabase projects ka page 2 dikhao aur email karo",
+  "Show page 02 of my Supabase projects",
+  "Show my Supabase project statuses page -1",
+  "Show my Supabase project statuses page +2",
+  "Show my Supabase project statuses page 1.5",
+  "Show my Supabase projects page 1e2",
+  "Show my Supabase projects page 2&limit=100",
+  "Show page 2 of my Supabase project statuses page 3",
+  "Show my Supabase projects next page",
+  "Show my Neon project statuses page 2",
   "Don't show my Neon projects",
   "Mere Neon projects mat dikhao",
   "Show my Neon projects\nDelete my account",

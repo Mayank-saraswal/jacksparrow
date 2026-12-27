@@ -204,6 +204,26 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     });
     await checkRead(owner, "synthetic-replacement");
     expect(await getCloudBindings(owner, "supabase")).toEqual(after);
+    // Exercise the opt-in status read through the real encrypted Corsair binding.
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        Array.from({ length: 6 }, (_, i) => ({
+          name: "Project " + (i + 1),
+          region: "us-east-1",
+          status: "RESTORING",
+          database: { host: "hidden.test" },
+        })),
+      ),
+    );
+    const projects = getCloudTenant(owner, "supabase");
+    expect(await projects.api.items.list({ page: 2, statuses: true })).toEqual({
+      items: ["“Project 6” · us-east-1 · RESTORING"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenLastCalledWith(
+      "https://api.supabase.com/v1/projects",
+      expect.objectContaining({ method: "GET" }),
+    );
     await change("supabase", 204);
     await change("supabase", 204);
     expect(await isConnected(ref, "supabase")).toBe(false);
@@ -213,7 +233,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

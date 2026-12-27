@@ -13,14 +13,15 @@ export function isCloudPlugin(value: string): value is CloudPlugin {
   return cloudPlugins.some((plugin) => plugin === value);
 }
 
-export const maxCloudflarePage = 9999;
-export type CloudInput = { requestId?: string; page?: number };
+export const maxCloudPage = 9999;
+export type CloudInput = { requestId?: string; page?: number; statuses?: true };
 export type CloudPage = { items: string[]; more: boolean };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
   | { plugin: "cloudflare"; page?: number }
-  | { plugin: Exclude<CloudPlugin, "higgsfield" | "cloudflare"> }
+  | { plugin: "supabase"; page?: number; statuses?: true }
+  | { plugin: Exclude<CloudPlugin, "higgsfield" | "cloudflare" | "supabase"> }
 );
 
 export const cloudSubjects = {
@@ -32,6 +33,28 @@ export const cloudSubjects = {
   pagerduty: "PagerDuty incidents",
   stripe: "Stripe active products",
 } satisfies Record<CloudPlugin, string>;
+
+export const supabaseStatuses = "Supabase project statuses";
+
+export function cloudPageExample(
+  plugin: "supabase" | "cloudflare",
+  page: number,
+  hinglish: boolean,
+  statuses = false,
+) {
+  const statusList = plugin === "supabase" && statuses;
+  if (!hinglish) {
+    const subject = statusList ? supabaseStatuses : cloudSubjects[plugin];
+    return `Show my ${subject} page ${page}`;
+  }
+  const topic =
+    plugin === "cloudflare"
+      ? "Cloudflare ke zones ka"
+      : statusList
+        ? "Supabase projects ka status"
+        : "Supabase projects ka";
+  return `${topic} page ${page} dikhao`;
+}
 
 // Only a complete question about one resource can authorize a read. Never
 // drop filters, split a multi-action turn or extract a request ID from a URL.
@@ -53,12 +76,32 @@ function read(text: string): CloudTurn | undefined {
   const subject = en ?? hi;
   if (!subject) return;
   const hinglish = !en;
-  const zonePage = hinglish
-    ? /^cloudflare (?:ke )?zones (?:ka )?page ([1-9]\d*)$/.exec(subject)?.[1]
-    : (/^cloudflare zones page ([1-9]\d*)$/.exec(subject)?.[1] ??
-      /^page ([1-9]\d*) of (?:my )?cloudflare zones$/.exec(subject)?.[1]);
-  if (zonePage && Number(zonePage) <= maxCloudflarePage)
-    return { plugin: "cloudflare", page: Number(zonePage), hinglish };
+  // Only these two readers accept pages. Keep the original subject intact
+  // for every other reader so an unsupported page cannot become a full list.
+  const paged = hinglish
+    ? subject.replace(/^(cloudflare|supabase) ke /, "$1 ")
+    : subject.replace(/^page ([1-9]\d*) of (?:my )?(.+)$/, "$2 page $1");
+  const numbered = (
+    hinglish ? /^(.+?) (?:ka )?page ([1-9]\d*)$/ : /^(.+) page ([1-9]\d*)$/
+  ).exec(paged);
+  const resource = numbered?.[1] ?? paged;
+  const page = numbered ? Number(numbered[2]) : undefined;
+  if (page && page > maxCloudPage) return;
+  if (page && resource === "cloudflare zones")
+    return { plugin: "cloudflare", page, hinglish };
+  if (page && resource === "supabase projects")
+    return { plugin: "supabase", page, hinglish };
+  if (
+    resource === "supabase project statuses" ||
+    resource === "supabase projects status" ||
+    (hinglish && resource === "supabase projects ka status")
+  )
+    return {
+      plugin: "supabase",
+      statuses: true,
+      ...(page ? { page } : {}),
+      hinglish,
+    };
 
   const requestId =
     /^higgsfield (?:request )?(\S+) status$/.exec(subject)?.[1] ??
@@ -114,16 +157,20 @@ export function cloudTurn(text: string): CloudTurn | undefined {
   const hinglish =
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(words);
   if (
-    provider === "cloudflare" &&
     /\bpages?\b/i.test(words) &&
-    /\bzones?\b/i.test(words)
-  )
+    ((provider === "cloudflare" && /\bzones?\b/i.test(words)) ||
+      (provider === "supabase" && /\bprojects?\b/i.test(words)))
+  ) {
+    const statuses =
+      provider === "supabase" && /\bstatus(?:es)?\b/i.test(words);
+    const prompt = cloudPageExample(provider, 2, hinglish, statuses);
     return {
       hinglish,
       clarification: hinglish
-        ? `Koi app access nahi ki. 1 se ${maxCloudflarePage} tak ka ek page maango, jaise “Cloudflare ke zones ka page 2 dikhao”.`
-        : `No apps accessed. Ask for one page from 1 to ${maxCloudflarePage}, for example “Show my Cloudflare zones page 2”.`,
+        ? `Koi app access nahi ki. 1 se ${maxCloudPage} tak ka ek page maango, jaise “${prompt}”.`
+        : `No apps accessed. Ask for one page from 1 to ${maxCloudPage}, for example “${prompt}”.`,
     };
+  }
   const example =
     provider === "higgsfield"
       ? "Higgsfield request <UUID>" + (hinglish ? " ka status" : " status")

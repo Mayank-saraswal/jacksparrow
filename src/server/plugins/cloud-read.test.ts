@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  maxCloudflarePage,
+  maxCloudPage,
   type CloudInput,
   type CloudPlugin,
 } from "@/lib/cloud-request";
@@ -159,6 +159,85 @@ it("limits the first page to five and never follows provider links", async () =>
   expect(request).toHaveBeenCalledTimes(3);
 });
 
+it("pages Supabase projects in provider order and includes statuses only on request", async () => {
+  const projects = Array.from({ length: 11 }, (_, i) => ({
+    ...project,
+    name: `Project ${i + 1}`,
+    status: i === 5 ? "ACTIVE_UNHEALTHY" : "ACTIVE_HEALTHY",
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(projects));
+  vi.stubGlobal("fetch", request);
+  expect(await read("supabase")).toEqual({
+    items: projects.slice(0, 5).map((p) => `“${p.name}” · us-east-1`),
+    more: true,
+  });
+  expect(await read("supabase", { page: 2, statuses: true })).toEqual({
+    items: projects
+      .slice(5, 10)
+      .map((p) => `“${p.name}” · us-east-1 · ${p.status}`),
+    more: true,
+  });
+  expect(await read("supabase", { page: 3 })).toEqual({
+    items: ["“Project 11” · us-east-1"],
+    more: false,
+  });
+  expect(await read("supabase", { page: maxCloudPage })).toEqual({
+    items: [],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(4);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
+it("keeps unsafe labels hidden on a full final Supabase status page", async () => {
+  const projects = [
+    "UNKNOWN",
+    "INACTIVE",
+    "RESTORING",
+    "PAUSE_FAILED",
+    "RIGHTSIZING",
+  ].map((status) => ({
+    ...project,
+    name: "[link](https://hidden.test)",
+    status,
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(projects)),
+  );
+  expect(await read("supabase", { statuses: true })).toEqual({
+    items: projects.map((p) => `Name hidden · us-east-1 · ${p.status}`),
+    more: false,
+  });
+});
+
+it.each([undefined, null, "active_healthy", "NEW_STATE", token])(
+  "withholds the whole Supabase status page for an unverified status %j",
+  async (status) => {
+    const body = [
+      { ...project, status: "COMING_UP" },
+      { ...project, status },
+    ];
+    const request = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json(body));
+    vi.stubGlobal("fetch", request);
+    await expect(read("supabase", { statuses: true })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect((await read("supabase")).items).toEqual([
+      "“Orchid” · us-east-1",
+      "“Orchid” · us-east-1",
+    ]);
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
 it("returns the sixth zone first on page two with one fixed GET per page", async () => {
   const request = vi.fn<typeof fetch>().mockImplementation(async (target) => {
     const query = new URL(target instanceof Request ? target.url : target)
@@ -205,7 +284,7 @@ it.each([
   [2, 5, {}, true],
   [2, 2, {}, false],
   [2, 0, { total_count: 5, total_pages: 1 }, false],
-  [maxCloudflarePage, 0, { total_pages: 2 }, false],
+  [maxCloudPage, 0, { total_pages: 2 }, false],
 ] as const)(
   "checks Cloudflare page %i with %i zones and totals %j",
   async (page, count, totals, more) => {
@@ -254,24 +333,32 @@ it.each([
   },
 );
 
-it("accepts only bounded integer pages for Cloudflare and no page for other readers", async () => {
+it("restricts page numbers and Supabase status requests before fetching", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
-  for (const page of [
-    0,
-    -1,
-    1.5,
-    maxCloudflarePage + 1,
-    "2",
-    "2&per_page=50",
-    null,
-  ])
-    await expect(read("cloudflare", { page } as CloudInput)).rejects.toThrow();
-  await expect(read("cloudflare", { page: 2, requestId })).rejects.toThrow();
+  for (const id of ["supabase", "cloudflare"] as const) {
+    for (const page of [
+      0,
+      -1,
+      1.5,
+      maxCloudPage + 1,
+      "2",
+      "2&per_page=50",
+      null,
+    ])
+      await expect(read(id, { page } as CloudInput)).rejects.toThrow();
+    await expect(read(id, { page: 2, requestId })).rejects.toThrow();
+  }
+  for (const statuses of [false, 1, "true", null])
+    await expect(
+      read("supabase", { statuses } as CloudInput),
+    ).rejects.toThrow();
   for (const [id] of fixtures) {
-    if (id === "cloudflare") continue;
-    const input = id === "higgsfield" ? { requestId, page: 2 } : { page: 2 };
-    await expect(read(id, input)).rejects.toThrow();
+    if (id === "supabase") continue;
+    const input = id === "higgsfield" ? { requestId } : {};
+    await expect(read(id, { ...input, statuses: true })).rejects.toThrow();
+    if (id !== "cloudflare")
+      await expect(read(id, { ...input, page: 2 })).rejects.toThrow();
   }
   expect(request).not.toHaveBeenCalled();
 });
