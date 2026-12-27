@@ -1,4 +1,5 @@
 import "server-only";
+import { ciRecheckKind } from "@/lib/developer-request";
 import { excludeSummaryReminders } from "./quiet-hours";
 import { db } from "@/server/db";
 import type { Identity } from "./goals";
@@ -82,6 +83,7 @@ export async function attention(
   const now = new Date();
   const open = {
     ...excludeSummaryReminders,
+    kind: { not: ciRecheckKind },
     userId,
     workspace,
     paused: false,

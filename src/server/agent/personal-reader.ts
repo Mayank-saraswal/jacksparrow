@@ -3,6 +3,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
+  ciRecheckCommand,
   developerRecheck,
   developerPrefix,
   developerTurn,
@@ -19,6 +20,7 @@ import type { MicrosoftRequest } from "@/lib/microsoft-request";
 import { getTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
+import { cannotScheduleCi, scheduleCiRecheck } from "./ci-recheck";
 import {
   deploymentTag,
   previousReply,
@@ -116,8 +118,8 @@ function refreshHint(pull: PullSnapshot | undefined, hi: boolean) {
   // Offer the all-pass question only when every requested source was verified.
   if (pull?.ciDigests.length && !pull.ciDigests.includes("0"))
     return hi
-      ? "15 minute ke andar agle message mein “Kya ab sab pass ho gaye?” ya “Dobara check karo” likho."
-      : "Within 15 minutes, reply with “Did they all pass?” or “Check again”.";
+      ? "15 minute ke andar agle message mein “Kya ab sab pass ho gaye?” ya “Dobara check karo” likho. Isi chat mein ek update ke liye “Isi commit ka CI 5 minute baad check karo” likho."
+      : "Within 15 minutes, reply with “Did they all pass?” or “Check again”. For one update here, say “Recheck CI on this commit in 5 minutes”.";
   return hi
     ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
     : "To refresh this status, send “Check again” as your next message within 15 minutes.";
@@ -359,12 +361,53 @@ function pullRestart(hi: boolean, request?: PullNumber) {
     : "GitHub PR wasn’t checked. Include the repository and PR number, for example “Show my GitHub PR owner/repo#42”.";
 }
 
+// Anchor the worker to the consent turn, even after more messages arrive.
+// The original question and account must still verify against the spent cursor.
+export async function readScheduledCi(
+  identity: Identity & { conversationId: string },
+  incomingId: string,
+  cursor: string,
+) {
+  const consent = await db.chatMessage.findFirst({
+    where: {
+      id: incomingId,
+      role: "user",
+      conversationId: identity.conversationId,
+      conversation: {
+        userId: identity.userId,
+        workspace: null,
+        NOT: { title: { startsWith: "channel:" } },
+      },
+    },
+    select: { content: true },
+  });
+  const command = consent && ciRecheckCommand(consent.content);
+  if (!command || "cancel" in command || !cursor.startsWith(pullTag)) return;
+  const result = await recheckDeveloper(identity, incomingId, {
+    hinglish: command.hinglish,
+    timed: { cursor },
+  });
+  if (typeof result === "string") return result;
+}
+
 export async function recheckDeveloper(
   identity: Identity & { conversationId: string },
   incoming: string | Question,
-  followUp: DeveloperFollowUp,
+  intent:
+    | DeveloperFollowUp
+    | { hinglish: boolean; timed: { minutes: number } | { cursor: string } },
 ) {
-  const { hinglish } = followUp;
+  const { hinglish } = intent;
+  const timed = "timed" in intent ? intent.timed : undefined;
+  const followUp: DeveloperFollowUp =
+    "timed" in intent
+      ? {
+          hinglish,
+          explicit: "github",
+          sameCommit: true,
+          ciQuestion: "allPassed",
+        }
+      : intent;
   const byNumber = "pullNumber" in followUp;
   const choosing = "repositoryPosition" in followUp;
   const fromList = "moreRepositories" in followUp || choosing;
@@ -372,6 +415,9 @@ export async function recheckDeveloper(
   const { userId, conversationId } = identity;
   const incomingId = typeof incoming === "string" ? incoming : incoming.id;
   const last = await previousReply(db, userId, conversationId, incomingId);
+  const waking = timed && "cursor" in timed;
+  if (waking && (last?.role !== "assistant" || last.cursor !== null)) return;
+  const cursor = waking ? timed.cursor : last?.cursor;
   const prior = last?.requestContent ?? "";
   const priorTurn = developerTurn(prior);
   const request = followUpRequest(priorTurn, last?.content ?? "", followUp);
@@ -395,26 +441,30 @@ export async function recheckDeveloper(
       : provider === "github"
         ? pullTag
         : deploymentTag;
-  const missing = fromList
-    ? repositoryRestart(hinglish)
-    : provider === "github"
-      ? pullRestart(hinglish, retry)
-      : hinglish
-        ? "Vercel check nahi kiya. Apni deployment ki ID daal kar poochho “Mera Vercel deployment dpl_Example ka status batao”."
-        : "I didn’t check Vercel. Use your deployment ID in “Show my Vercel deployment dpl_Example”.";
+  const missing =
+    timed && !waking
+      ? cannotScheduleCi(hinglish)
+      : fromList
+        ? repositoryRestart(hinglish)
+        : provider === "github"
+          ? pullRestart(hinglish, retry)
+          : hinglish
+            ? "Vercel check nahi kiya. Apni deployment ki ID daal kar poochho “Mera Vercel deployment dpl_Example ka status batao”."
+            : "I didn’t check Vercel. Use your deployment ID in “Show my Vercel deployment dpl_Example”.";
   if (
     !last ||
-    last.expired ||
-    !last.cursor?.startsWith(tag) ||
+    (!waking && last.expired) ||
+    !cursor?.startsWith(tag) ||
     !last.requestId ||
     request?.plugin !== provider ||
     (provider === "github" && !fromList && !("pull" in request))
   )
     return missing;
-  const [stamp, , ...comparison] = last.cursor.slice(tag.length).split(":");
+  const [stamp, , ...comparison] = cursor.slice(tag.length).split(":");
   const at = Number(stamp);
   const age = Date.now() - at;
-  if (!Number.isSafeInteger(at) || age < 0 || age >= 15 * 60_000)
+  // The interactive window applies at consent. The task has its own expiry.
+  if (!Number.isSafeInteger(at) || age < 0 || (!waking && age >= 15 * 60_000))
     return missing;
   let latest: Snapshot | undefined;
   let pull: PullSnapshot | undefined;
@@ -488,7 +538,7 @@ export async function recheckDeveloper(
   const question = { id: last.requestId, content: prior };
   if (
     !account ||
-    last.cursor !==
+    cursor !==
       developerCursor(at, question, last.content, account, {
         latest,
         pull,
@@ -497,13 +547,29 @@ export async function recheckDeveloper(
       })
   )
     return missing;
+  if (timed) {
+    if (!pull || !("pull" in request) || !request.checks) return missing;
+    if ("minutes" in timed)
+      return scheduleCiRecheck(
+        identity,
+        incomingId,
+        { id: last.id, cursor },
+        timed.minutes,
+        hinglish,
+      );
+    return readPersonalList(
+      identity,
+      { ...request, hinglish },
+      { account, pull, ciQuestion, sameCommit },
+    );
+  }
   // Two overlapping requests may see the same reply. Only one can claim it.
   const claimed = await db.chatMessage.updateMany({
     where: {
       id: last.id,
       conversationId,
       role: "assistant",
-      summaryAfterId: last.cursor,
+      summaryAfterId: cursor,
     },
     data: { summaryAfterId: null },
   });

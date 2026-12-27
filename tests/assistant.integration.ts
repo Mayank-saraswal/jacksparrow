@@ -2838,60 +2838,46 @@ const allPassedHi = "Kya ab sab pass ho gaye?";
 const sameCommit = "Did they all pass on that commit?";
 const sameCommitHi = "Ussi commit par sab pass hue?";
 
-it.each([
-  ["same head", sameCommitHi, 6],
-  ["numbered PR", sameCommit, 6],
-  ["changed head", sameCommit, 4],
-  ["revoked statuses", sameCommitHi, 2],
-  ["partial initial checks", sameCommit, 0],
-] as const)(
-  "Developer · GitHub same-commit CI on Expo with %s",
-  async (mode, text, reads) => {
-    const {
-      owner,
-      queue,
-      headers,
-      open,
-      merged,
-      installation,
-      detail,
-      provider,
-      noFallback,
-    } = await repoForPR();
-    installation.permissions.checks = "read";
-    installation.permissions.statuses = "read";
-    let thread: string | undefined;
-    if (mode === "numbered PR") {
-      queue(Response.json(detail, { headers }));
-      const web = await chat(exactRepo);
-      thread = web.headers.get("x-conversation-id")!;
-      expect(await web.text()).toContain("GitHub PR #42");
-    }
-    const sha = "a".repeat(40);
-    const pr = { ...open, base: { repo: detail }, head: { repo: detail, sha } };
-    const partial = mode === "partial initial checks";
-    queue(Response.json(pr, { headers }));
-    provider
-      .mockResolvedValueOnce(
-        partial
-          ? Response.json({ total_count: 2, check_runs: [] }, { headers })
-          : checkRuns(sha, [null], headers),
-      )
-      .mockResolvedValueOnce(commitStatuses(detail, sha, "success", headers));
-    const first = await chat(
-      thread
-        ? "Show CI checks and commit statuses for GitHub PR #42"
-        : bothQuestion,
-      thread,
-    );
-    const conversationId = first.headers.get("x-conversation-id")!;
-    expect(await first.text()).toContain(
-      partial ? "CI results are incomplete" : "1 pending",
-    );
-    const original = provider.mock.calls.slice(-6).map(([url]) => url);
-    provider.mockClear();
-    await db.$disconnect();
+async function initialCI(mode: string) {
+  const fixture = await repoForPR();
+  const { queue, headers, open, installation, detail, provider, merged } =
+    fixture;
+  installation.permissions.checks = "read";
+  installation.permissions.statuses = "read";
+  let thread: string | undefined;
+  if (mode === "numbered PR") {
+    queue(Response.json(detail, { headers }));
+    const web = await chat(exactRepo);
+    thread = web.headers.get("x-conversation-id")!;
+    expect(await web.text()).toContain("GitHub PR #42");
+  }
+  const sha = "a".repeat(40);
+  const pr = { ...open, base: { repo: detail }, head: { repo: detail, sha } };
+  const partial = mode === "partial initial checks";
+  queue(Response.json(pr, { headers }));
+  provider
+    .mockResolvedValueOnce(
+      partial
+        ? Response.json({ total_count: 2, check_runs: [] }, { headers })
+        : checkRuns(sha, [null], headers),
+    )
+    .mockResolvedValueOnce(commitStatuses(detail, sha, "success", headers));
+  const first = await chat(
+    thread
+      ? "Show CI checks and commit statuses for GitHub PR #42"
+      : bothQuestion,
+    thread,
+  );
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(
+    partial ? "CI results are incomplete" : "1 pending",
+  );
+  const original = provider.mock.calls.slice(-6).map(([url]) => url);
+  provider.mockClear();
+  await db.$disconnect();
 
+  function queueRefresh(beforeReturn?: () => Promise<void>) {
+    headers.Date = new Date().toUTCString();
     if (mode === "revoked statuses") delete installation.permissions.statuses;
     const moved = mode === "changed head";
     const next = moved
@@ -2904,7 +2890,32 @@ it.each([
     queue(Response.json(next, { headers }));
     provider
       .mockResolvedValueOnce(checkRuns(sha, ["success"], headers))
-      .mockResolvedValueOnce(commitStatuses(detail, sha, "success", headers));
+      .mockImplementationOnce(async () => {
+        await beforeReturn?.();
+        return commitStatuses(detail, sha, "success", headers);
+      });
+  }
+  return { ...fixture, conversationId, original, queueRefresh };
+}
+
+it.each([
+  ["same head", sameCommitHi, 6],
+  ["numbered PR", sameCommit, 6],
+  ["changed head", sameCommit, 4],
+  ["revoked statuses", sameCommitHi, 2],
+  ["partial initial checks", sameCommit, 0],
+] as const)(
+  "Developer · GitHub same-commit CI on Expo with %s",
+  async (mode, text, reads) => {
+    const {
+      owner,
+      conversationId,
+      provider,
+      original,
+      queueRefresh,
+      noFallback,
+    } = await initialCI(mode);
+    queueRefresh();
     const phone = await personalClient(owner);
     let mobile = "";
     await phone.chat({ text, conversationId }, (reply) => {
@@ -2913,10 +2924,12 @@ it.each([
     expect(provider.mock.calls.map(([url]) => url)).toEqual(
       original.slice(0, reads),
     );
-    if (moved) expect(mobile).toContain("The PR moved to a different commit");
+    if (mode === "changed head")
+      expect(mobile).toContain("The PR moved to a different commit");
     else if (mode === "revoked statuses")
       expect(mobile).toContain("CI ki read permission badal gayi");
-    else if (partial) expect(mobile).toContain("owner/repo#42");
+    else if (mode === "partial initial checks")
+      expect(mobile).toContain("owner/repo#42");
     else {
       expect(mobile).toMatch(
         /All requested CI results passed|saare requested CI results pass hain/,
@@ -2938,6 +2951,281 @@ it.each([
     expect(prompt).not.toMatch(/Orbit|CI checks|commit statuses|Developer · /i);
   },
 );
+
+const timedCI = "Recheck CI on this commit in 5 minutes";
+const timedCIHi = "Isi commit ka CI 5 minute baad check karo";
+const ciReplies = (conversationId: string) =>
+  db.chatMessage.findMany({
+    where: { conversationId, role: "assistant" },
+    orderBy: { createdAt: "asc" },
+  });
+
+it.each([
+  ["same head", 6, "1 passed · 0 failed · 0 pending"],
+  ["changed head", 4, "The PR moved to a different commit"],
+  ["revoked statuses", 2, "CI read access changed"],
+  ["changed account", 0, "GitHub PR wasn’t checked"],
+] as const)(
+  "Developer · GitHub timed CI on Expo with %s stays in the original chat",
+  async (mode, reads, expected) => {
+    const {
+      owner,
+      conversationId,
+      provider,
+      original,
+      queueRefresh,
+      noFallback,
+    } = await initialCI(mode);
+    const account = assistantRouter.createCaller(ctx(owner));
+    const link = await db.channelLink.create({
+      data: {
+        userId: owner,
+        channel: "telegram",
+        externalChatId: randomUUID(),
+      },
+    });
+    await account.preferences({ deliveryLinkId: link.id, timeZone });
+    const where = { userId: owner };
+    expect(await db.assistantTask.count({ where })).toBe(0);
+    // A valid late opt-in can wake after the interactive cursor has expired.
+    if (mode === "same head") vi.setSystemTime(Date.now() + 14 * 60_000);
+    const phone = await personalClient(owner);
+    let answer = "";
+    await phone.chat({ text: timedCI, conversationId }, (reply) => {
+      answer = reply;
+    });
+    expect(answer).toContain("only in this chat");
+    expect(answer).toContain("Cancel CI recheck");
+    const tasks = await db.assistantTask.findMany({ where });
+    expect(tasks).toMatchObject([
+      {
+        kind: "github_ci",
+        conversationId,
+        wakeAt: new Date(Date.now() + 5 * 60_000),
+        attempts: 0,
+      },
+    ]);
+    const { id, wakeAt, version } = tasks[0]!;
+    expect((await account.list()).tasks).toEqual([]);
+    await expect(
+      account.change({ id, version, action: "cancel" }),
+    ).rejects.toThrow();
+    const { contextFor } = await import("@/server/agent/context");
+    const checkPrivacy = async () => {
+      const context = await contextFor(
+        { userId: owner, conversationId, timeZone },
+        "Hello",
+      );
+      expect(JSON.parse(context.background)).toMatchObject({
+        commitments: [],
+        recent: [],
+      });
+    };
+    await checkPrivacy();
+    if (mode === "changed account")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "github" } },
+        data: { updatedAt: past() },
+      });
+    await db.$disconnect();
+    const wake = () => wakeReminder(id, owner);
+    vi.setSystemTime(+wakeAt! - 1);
+    await wake();
+    expect(provider).not.toHaveBeenCalled();
+    vi.setSystemTime(wakeAt!);
+    queueRefresh();
+    expect(await clockMail("assistant/wake")).toContainEqual({
+      id,
+      userId: owner,
+    });
+    await Promise.all([wake(), wake()]);
+    await wake();
+    expect(provider.mock.calls.map(([url]) => url)).toEqual(
+      original.slice(0, reads),
+    );
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
+    const saved = await get(id);
+    expect(saved).toMatchObject({
+      state: "completed",
+      attempts: 1,
+      wakeAt: null,
+      result: null,
+      events: [],
+    });
+    expect(saved.runs).toHaveLength(1);
+    expect(saved.scope).toEqual({});
+    const replies = await ciReplies(conversationId);
+    expect(replies).toHaveLength(3);
+    const reply = replies[2]!.content;
+    expect(reply).toMatch(/^Developer · /);
+    expect(reply).toContain(expected);
+    if (reads === 6) expect(reply).toContain("Commit statuses · 2 succeeded");
+    else expect(reply).not.toMatch(/\d+ (?:passed|succeeded|pending)/);
+    expect(reply).not.toMatch(/private|[0-9a-f]{40}|ready to merge/i);
+    expect(
+      (await clockMail("assistant/notify")).filter(
+        (row) => row.userId === owner,
+      ),
+    ).toEqual([]);
+    await checkPrivacy();
+    noFallback();
+  },
+);
+
+it.each(["expired", "linked title"])(
+  "Developer · GitHub timed CI cleans up without a read when %s",
+  async (mode) => {
+    const { owner, conversationId, provider, noFallback } =
+      await initialCI("same head");
+    await chat(timedCI, conversationId);
+    const task = await db.assistantTask.findFirstOrThrow({
+      where: { userId: owner, conversationId, kind: "github_ci" },
+    });
+    if (mode === "expired") {
+      vi.setSystemTime(task.expiresAt);
+      await sweep();
+    } else {
+      await db.chatConversation.update({
+        where: { id: conversationId },
+        data: { title: "channel:telegram" },
+      });
+      vi.setSystemTime(task.wakeAt!);
+    }
+    await wakeReminder(task.id, owner);
+    const saved = await get(task.id);
+    expect(saved.state).toBe(mode === "expired" ? "canceled" : "failed");
+    expect(saved.scope).toEqual({});
+    expect(saved.events).toEqual([]);
+    expect(await ciReplies(conversationId)).toHaveLength(2);
+    expect(provider).not.toHaveBeenCalled();
+    noFallback();
+  },
+);
+
+it("Developer · GitHub timed CI cancellation on Expo survives stale worker wakes", async () => {
+  const { owner, conversationId, provider, noFallback } =
+    await initialCI("same head");
+  expect(await (await chat(timedCIHi, conversationId)).text()).toContain(
+    "CI recheck cancel karo",
+  );
+  const cancel = "Cancel CI recheck";
+  expect(await (await chat(cancel)).text()).toContain("no active CI recheck");
+  const where = { userId: owner, conversationId, kind: "github_ci" };
+  const { id, wakeAt } = await db.assistantTask.findFirstOrThrow({ where });
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: "CI recheck cancel karo", conversationId },
+    (text) => {
+      reply = text;
+    },
+  );
+  expect(reply).toContain("cancel kar diya");
+  expect(await (await chat(cancel, conversationId)).text()).toContain(
+    "no active CI recheck",
+  );
+  await db.$disconnect();
+  vi.setSystemTime(wakeAt!);
+  await Promise.all([wakeReminder(id, owner), wakeReminder(id, owner)]);
+  expect(await get(id)).toMatchObject({
+    state: "canceled",
+    attempts: 0,
+    runs: [],
+    events: [],
+    result: null,
+  });
+  expect(provider).not.toHaveBeenCalled();
+  noFallback();
+});
+
+it.each(["canceled", "failed"])(
+  "Developer · GitHub timed CI discards a late read after the task is %s",
+  async (state) => {
+    const { owner, conversationId, queueRefresh, provider, noFallback } =
+      await initialCI("same head");
+    await chat(timedCI, conversationId);
+    const { id, wakeAt } = await db.assistantTask.findFirstOrThrow({
+      where: { userId: owner, conversationId, kind: "github_ci" },
+    });
+    vi.setSystemTime(wakeAt!);
+    const wake = () => wakeReminder(id, owner);
+    queueRefresh(async () => {
+      if (state === "canceled") await chat("Cancel CI recheck", conversationId);
+      else {
+        // A duplicate worker claims the expired lease before the last GET returns.
+        vi.setSystemTime((await get(id)).leaseUntil!);
+        await wake();
+      }
+    });
+    await wake();
+    await wake();
+    const saved = await get(id);
+    expect(saved).toMatchObject({
+      state,
+      attempts: state === "canceled" ? 1 : 2,
+      events: [],
+      result: null,
+      wakeAt: null,
+    });
+    expect(saved.scope).toEqual({});
+    const replies = await ciReplies(conversationId);
+    expect(replies).toHaveLength(state === "canceled" ? 3 : 2);
+    if (state === "canceled")
+      expect(replies.at(-1)?.content).toContain("I canceled the CI recheck");
+    expect(provider).toHaveBeenCalledTimes(6);
+    noFallback();
+  },
+);
+
+it.each(["partial initial checks", "expired", "different chat"])(
+  "Developer · GitHub timed CI rejects %s without scheduling or reading",
+  async (mode) => {
+    const { owner, conversationId, provider, noFallback } =
+      await initialCI(mode);
+    if (mode === "expired") vi.setSystemTime(Date.now() + 15 * 60_000);
+    const id = mode === "different chat" ? undefined : conversationId;
+    expect(await (await chat(timedCI, id)).text()).toContain(
+      id
+        ? "I couldn’t schedule that recheck"
+        : "Ask for GitHub PR checks first",
+    );
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+    expect(provider).not.toHaveBeenCalled();
+    noFallback();
+  },
+);
+
+it("Developer · GitHub timed CI requires a personal session and no attachment", async () => {
+  const { owner, conversationId, provider, noFallback } =
+    await initialCI("same head");
+  fake.user = other;
+  expect((await chat(timedCI, conversationId)).status).toBe(404);
+  fake.user = owner;
+  for (const channel of ["telegram", "whatsapp"])
+    for (const text of [timedCI, "CI recheck cancel karo"])
+      expect((await runChannelAgent(owner, channel, text)).text).toContain(
+        "personal chat",
+      );
+  fake.org = randomUUID();
+  expect(await (await chat(timedCI, conversationId)).text()).toContain(
+    "personal chat",
+  );
+  fake.org = null;
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat(
+    { text: timedCI, attachment: "Untrusted input", conversationId },
+    (text) => {
+      reply = text;
+    },
+  );
+  expect(reply).toContain("personal chat");
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+  expect(provider).not.toHaveBeenCalled();
+  noFallback();
+});
 
 it.each([
   ["Is it still failing?", "verified"],
@@ -12026,7 +12314,7 @@ const invokeMail = (worker: unknown, data: MailWake) =>
     step: instantSteps,
   });
 function clockMail(
-  name: "assistant/notify",
+  name: "assistant/notify" | "assistant/wake",
 ): Promise<{ id: string; userId: string }[]>;
 function clockMail(name: string): Promise<MailWake[]>;
 async function clockMail(name: string): Promise<unknown[]> {

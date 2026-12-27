@@ -21,6 +21,9 @@ import { checkRelease } from "@/server/agent/releases";
 import { readDocument } from "@/server/agent/workspace-readers";
 import { getTenant } from "@/server/corsair";
 import { accountKey } from "@/server/agent/binding";
+import { ciRecheckKind } from "@/lib/developer-request";
+import { closeCiRecheck, runCiRecheck } from "@/server/agent/ci-recheck";
+import { readScheduledCi } from "@/server/agent/personal-reader";
 import { report } from "@/server/agent/runtime";
 import { day, settle, wakeReport } from "@/server/agent/goals";
 import { readBrief } from "@/server/agent/briefing";
@@ -211,6 +214,7 @@ export async function runDue(id: string, userId: string) {
     return row;
   });
   if (!task) return "skipped";
+  if (task.kind === ciRecheckKind) return runCiRecheck(task, readScheduledCi);
   if (task.attempts > task.budget)
     return settle(task, "failed", "Check limit reached.", "budget");
   let result: string | null = task.goal;
@@ -455,6 +459,14 @@ export async function sweep() {
   const cutoff = new Date(now.getTime() - approvalTimeoutMs);
   await db.$transaction([
     db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' WHERE kind='work' AND scope ? 'notes' AND "expiresAt" <= ${now}`,
+    db.assistantTask.updateMany({
+      where: {
+        kind: ciRecheckKind,
+        state: { in: ["waiting_for_event", "running"] },
+        expiresAt: { lte: now },
+      },
+      data: { ...closeCiRecheck, state: "canceled" },
+    }),
     db.assistantRun.updateMany({
       where: {
         endedAt: null,

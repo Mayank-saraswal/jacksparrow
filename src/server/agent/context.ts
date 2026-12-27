@@ -6,6 +6,8 @@ import { releaseStatusRequest } from "@/lib/release-request";
 import { jobRetryRequest } from "@/lib/job-retry-request";
 import { linkedJobRetry, linkedJobRetryChoice } from "@/lib/linked-job-retry";
 import {
+  ciRecheckCommand,
+  ciRecheckKind,
   developerPrefix,
   developerRecheck,
   developerTurn,
@@ -41,6 +43,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
           ((!answer || answer.content.startsWith(watchBriefPrefix)) &&
             linkedJobRetryChoice(content)) ||
           microsoftTurn(content) ||
+          ciRecheckCommand(content) ||
           ((!answer || answer.content.startsWith(developerPrefix)) &&
             developerRecheck(content)) ||
           developerTurn(content) ||
@@ -81,6 +84,7 @@ export async function contextFor(identity: Identity, query: string) {
     db.assistantTask.findMany({
       where: {
         ...excludeSummaryReminders,
+        kind: { not: ciRecheckKind },
         userId,
         workspace,
         state: {

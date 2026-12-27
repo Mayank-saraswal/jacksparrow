@@ -270,6 +270,7 @@ A	src/server/agent/calendar-conflict.ts
 A	src/server/agent/calendar-range.ts
 A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/change-reminder.ts
+A	src/server/agent/ci-recheck.ts
 A	src/server/agent/city-choices.ts
 A	src/server/agent/context.ts
 A	src/server/agent/days-off.ts

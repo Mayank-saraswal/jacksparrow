@@ -31,10 +31,12 @@ import {
   pendingJobRetries,
 } from "./job-retries";
 import {
+  ciRecheckCommand,
   developerPrefix,
   developerRecheck,
   developerTurn,
 } from "@/lib/developer-request";
+import { cancelCiRecheck } from "./ci-recheck";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import {
   readPersonalList,
@@ -460,6 +462,29 @@ export async function turn(args: {
         : undefined;
     await saveAnswer(identity, answer, cursor);
     return { conversationId, drafts, response: new Response(answer) };
+  }
+  const ci = ciRecheckCommand(text);
+  if (ci) {
+    const { hinglish } = ci;
+    if (!personal || attachment)
+      return reply(
+        hinglish
+          ? "Bina attachment ke Hedwigs mein personal chat kholo."
+          : "Use a personal chat in Hedwigs without an attachment.",
+        developerPrefix,
+      );
+    if ("cancel" in ci)
+      return reply(await cancelCiRecheck(identity, hinglish), developerPrefix);
+    const result = existing
+      ? await recheckDeveloper(identity, incoming.id, { hinglish, timed: ci })
+      : undefined;
+    return reply(
+      result ??
+        (hinglish
+          ? "Pehle isi personal chat mein GitHub PR ke checks maango, phir ek baar dobara check karne ko bolo."
+          : "Ask for GitHub PR checks first in this private chat, then request one recheck."),
+      developerPrefix,
+    );
   }
   const selection =
     calendarHoldRequest(text) ??

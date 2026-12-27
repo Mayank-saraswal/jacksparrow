@@ -8,6 +8,7 @@ import {
   requestReceiptCheck,
 } from "@/server/agent/receipt-check";
 import { nextReminder } from "@/lib/routine";
+import { ciRecheckKind } from "@/lib/developer-request";
 import { goalInput, zone } from "@/lib/goal";
 import { clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
@@ -24,11 +25,14 @@ import {
 } from "@/server/agent/working-hours";
 
 const text = z.string().trim().min(1).max(500);
+// A private CI check can only be viewed or canceled in its original chat.
+const activityKind = { not: ciRecheckKind };
 export const assistantRouter = createTRPCRouter({
   list: user.query(async ({ ctx }) => {
     const userId = ctx.userId;
     const tenant = {
       userId,
+      kind: activityKind,
       OR: [{ workspace: null }, { workspace: ctx.orgId }],
     };
     const [tasks, prefs, events] = await Promise.all([
@@ -88,7 +92,10 @@ export const assistantRouter = createTRPCRouter({
   }),
   seen: user.input(z.array(z.string()).max(10)).mutation(({ ctx, input }) =>
     ctx.db.assistantEvent.updateMany({
-      where: { id: { in: input }, task: { userId: ctx.userId } },
+      where: {
+        id: { in: input },
+        task: { userId: ctx.userId, kind: activityKind },
+      },
       data: { seen: true },
     }),
   ),
@@ -130,6 +137,7 @@ export const assistantRouter = createTRPCRouter({
       const where = {
         id,
         userId,
+        kind: activityKind,
         OR: [{ workspace: null }, { workspace: ctx.orgId }],
         version,
         expiresAt: { gt: new Date() },

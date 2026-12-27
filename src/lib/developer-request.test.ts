@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  ciRecheckCommand,
   developerRecheck,
   developerRequest,
   developerTurn,
@@ -763,6 +764,38 @@ it.each([
     expect(developerTurn(text)).toBeUndefined();
   },
 );
+
+it.each([
+  ["Recheck CI on this commit in 5 minutes", { hinglish: false, minutes: 5 }],
+  ["Isi commit ka CI 5 minute baad check karo", { hinglish: true, minutes: 5 }],
+  ["Cancel CI recheck", { hinglish: false, cancel: true }],
+  ["CI recheck cancel karo", { hinglish: true, cancel: true }],
+] as const)(
+  "keeps timed CI commands separate from immediate reads in %s",
+  (text, command) => {
+    expect(ciRecheckCommand(text)).toStrictEqual(command);
+    expect(developerRecheck(text)).toBeUndefined();
+    expect(developerRequest(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "Did they all pass on that commit?",
+  "Recheck CI on the latest commit in 5 minutes",
+  "Recheck CI on this commit in 10 minutes",
+  "Recheck CI on this commit every 5 minutes",
+  "Recheck CI on this commit in 5 minutes and merge",
+  "Recheck CI on this commit in 5 minutes for Orbit/Tools#42",
+  "Don't recheck CI on this commit in 5 minutes",
+  "Recheck CI on this\ncommit in 5 minutes",
+  "Isi commit ka CI 5 minute baad check mat karo",
+  "Isi commit ka CI 5 minute baad check karo aur deploy karo",
+  "Cancel CI recheck and rerun",
+  "CI recheck cancel mat karo",
+  "Cancel CI recheck\u2028",
+])("does not schedule or cancel a check for %s", (text) => {
+  expect(ciRecheckCommand(text)).toBeUndefined();
+});
 
 it.each([
   ["Did they all pass on that commit?", false, "allPassed"],

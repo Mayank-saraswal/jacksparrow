@@ -1,6 +1,7 @@
 import { parseReleaseRequest, releaseStatusRequest } from "./release-request";
 
 export const developerPrefix = "Developer · ";
+export const ciRecheckKind = "github_ci";
 export const vercelDeploymentIdPattern = /^dpl_[A-Za-z0-9]{1,100}$/;
 export const deploymentTargets = ["production", "preview"] as const;
 export const deploymentStates = [
@@ -176,6 +177,23 @@ export type DeveloperRecheck = {
   ciQuestion?: "stillFailing" | "allPassed";
   sameCommit?: true;
 };
+
+// An immediate question never authorizes a future read.
+export function ciRecheckCommand(
+  text: string,
+):
+  | { hinglish: boolean; minutes: number }
+  | { hinglish: boolean; cancel: true }
+  | undefined {
+  if (/^recheck CI on this commit in 5 minutes$/i.test(text))
+    return { hinglish: false, minutes: 5 };
+  if (/^isi commit ka CI 5 minute baad check karo$/i.test(text))
+    return { hinglish: true, minutes: 5 };
+  if (/^cancel CI recheck$/i.test(text))
+    return { hinglish: false, cancel: true };
+  if (/^CI recheck cancel karo$/i.test(text))
+    return { hinglish: true, cancel: true };
+}
 
 // Only the preceding verified turn can supply a PR or deployment selector.
 export function developerRecheck(text: string): DeveloperRecheck | undefined {
