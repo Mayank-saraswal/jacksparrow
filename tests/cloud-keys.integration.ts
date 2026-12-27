@@ -186,6 +186,24 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     });
 
     // The filtered page must stay on the same encrypted Cloudflare binding.
+    const pending = { page: 2, status: "pending" } as const;
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        { message: "private provider detail", account: "private-account" },
+        { status: 429, headers: { "Retry-After": "75" } },
+      ),
+    );
+    expect(await zones.api.items.list(pending)).toStrictEqual({
+      failure: "rate_limited",
+      retryMinutes: 2,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith(
+      zonePage + "&status=pending",
+      expect.objectContaining({ method: "GET", headers: options?.headers }),
+    );
+
+    // A later explicit read can succeed without reconnecting.
     fetch.mockResolvedValueOnce(
       Response.json({
         success: true,
@@ -193,7 +211,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         result_info: { page: 2, count: 1, per_page: 5, total_count: 6 },
       }),
     );
-    expect(await zones.api.items.list({ page: 2, status: "pending" })).toEqual({
+    expect(await zones.api.items.list(pending)).toStrictEqual({
       items: ["“pending.test” · pending"],
       more: false,
     });
@@ -272,7 +290,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(fetch).toHaveBeenCalledTimes(7);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

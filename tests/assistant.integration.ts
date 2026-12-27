@@ -1946,9 +1946,96 @@ it.each([
   },
 );
 
+it.each([
+  [{ failure: "unauthorized" }, "authentication", "authentication"],
+  [{ failure: "forbidden" }, "read access", "read access"],
+  [
+    { failure: "rate_limited", retryMinutes: 2 },
+    "at least 2 minutes",
+    "Kam se kam 2 minute",
+  ],
+  [
+    { failure: "unavailable" },
+    "temporarily unavailable",
+    "abhi available nahi hai",
+  ],
+] as const)(
+  "Cloud · recovery for %j keeps the selected page on web and Expo without retrying",
+  async (failure, english, hinglish) => {
+    const { owner, list, noFallback } = await readerFixture("cloudflare");
+    list.mockResolvedValue(failure);
+    const first = await chat("Show my pending Cloudflare zones page 2");
+    const conversationId = first.headers.get("x-conversation-id")!;
+    const web = await first.text();
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat(
+      { text: "Cloudflare ke pending zones ka page 2 dikhao", conversationId },
+      (text) => {
+        mobile = text;
+      },
+    );
+    for (const reply of [web, mobile]) {
+      expect(reply).toContain("Cloudflare zones · pending · Page 2");
+      expect(reply).not.toMatch(
+        /No zones found|Partial list|Adhuri list|page 3/i,
+      );
+    }
+    expect(web.toLowerCase()).toContain(english);
+    expect(mobile).toContain(hinglish);
+    const args = { page: 2, status: "pending" };
+    expect(list.mock.calls).toEqual([[args], [args]]);
+    noFallback();
+  },
+);
+
+it("Cloud · recovery ignores malformed hints and responses from a rotated account", async () => {
+  const { owner, list, noFallback } = await readerFixture("neon");
+  const limited = { failure: "rate_limited", retryMinutes: 2 };
+  list
+    .mockResolvedValueOnce({ ...limited, retryMinutes: 1441 })
+    .mockResolvedValueOnce({ ...limited, message: "private provider detail" })
+    .mockResolvedValueOnce({ failure: "unauthorized", retryMinutes: 2 })
+    .mockImplementationOnce(async () => {
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "neon" } },
+        data: { updatedAt: past() },
+      });
+      return limited;
+    });
+  for (let i = 0; i < 4; i++) {
+    const reply = await (await chat(neonSearch)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/private|minute|authentication|rate limit/i);
+  }
+  expect(list).toHaveBeenCalledTimes(4);
+  noFallback();
+});
+
 const higgsfieldCheck = "Check Higgsfield status " + cloudRequestId;
 const higgsfieldAgain = "Recheck Higgsfield status";
 const higgsfieldAgainHi = "Higgsfield status dobara check karo";
+
+it("Cloud · recovery after a rate-limited Higgsfield recheck requires the UUID again", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  list
+    .mockResolvedValueOnce({ items: ["queued"], more: false })
+    .mockResolvedValueOnce({ failure: "rate_limited", retryMinutes: 1 });
+  const first = await chat(higgsfieldCheck);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(higgsfieldAgain);
+  const reply = await (await chat(higgsfieldAgain, id)).text();
+  expect(reply).toContain("at least 1 minute before");
+  expect(reply).toContain("request UUID");
+  expect(reply).not.toContain(cloudRequestId);
+  expect(await (await chat(higgsfieldAgainHi, id)).text()).toContain("UUID");
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+  await chat("Tell me something", id);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toContain("Too many requests");
+  expect(prompt).not.toContain(cloudRequestId);
+});
 
 it.each([
   ["queued", "completed", false],

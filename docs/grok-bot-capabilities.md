@@ -47,7 +47,29 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
-**Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and permission expiry guidance. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+**Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and expiry warnings when a provider supplies a verifiable date. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### Cloud reader recovery
+
+On 27 December 2026 the seven personal cloud readers gained English and Hinglish guidance for failed requests. Web and Expo chat preserve the requested page and filter. Users can check the saved key after HTTP 401, check read access after 403, wait after 429 or try later after 503. A failed one-time Higgsfield recheck reminds the user to include the original UUID next time. None of these paths retry automatically, change permissions or store a new credential.
+
+[Grok Bot’s connected apps guide](https://docs.grok.com/grok-bot/computer-and-apps) describes helping users reconnect when access ends. An HTTP status alone cannot establish expiry. Firecrawl verified the distinction between [authentication and refusal](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2), [rate limits](https://www.rfc-editor.org/rfc/rfc6585.html#section-4) and [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3), with [Stripe](https://docs.stripe.com/api/errors) and [Cloudflare](https://developers.cloudflare.com/fundamentals/api/reference/limits/) examples.
+
+Only an HTTP 429 or 503 can supply a delay. The reader rounds a positive delay of at most 24 hours up to whole minutes. Invalid, expired or longer hints give no countdown. Error bodies are discarded. The chat accepts only known failure codes and bounded waits after checking the connection again. Unexpected responses and changes of account keep the generic verification warning.
+
+**Verification.** Before the fix, 20 provider and four chat regression cases failed. Afterward 317 parser, [reader](../src/server/plugins/cloud-read.test.ts) and [retry timing](../src/server/rate-limit.test.ts) tests passed. A fresh loopback database passed 44 focused checks including [web and Expo](../tests/assistant.integration.ts), [an encrypted Corsair binding](../tests/cloud-keys.integration.ts) and the timing probe. A later explicit request succeeded on that same binding after a simulated 429.
+
+The probe timed the chat POST through response text in fresh conversations using mocked account lookup, the real readers and mocked HTTP responses. For each reader it rotated five response types over five English and five Hinglish rounds after one warm-up per response type. Success required the correct heading, arguments, item or recovery message, no private error fields and exactly one GET. The 429 case sent a 75-second wait, and the 503 case sent an invalid hint.
+
+| HTTP response | Correct | Median | p95 | Max | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 200 | 70/70 | 14.04 ms | 27.11 ms | 35.44 ms | 70 | 0 |
+| 401 | 70/70 | 13.86 ms | 24.52 ms | 156.94 ms | 70 | 0 |
+| 403 | 70/70 | 13.81 ms | 21.78 ms | 22.88 ms | 70 | 0 |
+| 429 | 70/70 | 14.35 ms | 25.98 ms | 31.27 ms | 70 | 0 |
+| 503 | 70/70 | 15.45 ms | 21.67 ms | 56.54 ms | 70 | 0 |
+
+The 401 outlier remains unexplained. Live network latency, device timing, provider-specific quota rules and comparable cross-assistant performance remain unmeasured.
 
 ### Higgsfield status recheck
 

@@ -9,6 +9,7 @@ import {
   cloudSubjects,
   supabaseStatuses,
   maxCloudPage,
+  type CloudFailure,
   type CloudInput,
   type CloudTurn,
 } from "@/lib/cloud-request";
@@ -34,6 +35,48 @@ const page = z.strictObject({
     .max(5),
   more: z.boolean(),
 });
+
+// Only accept the reader's closed set of recovery hints after the account
+// check. Never display provider messages or arbitrary Retry-After strings.
+const failure: z.ZodType<CloudFailure> = z.union([
+  z.strictObject({ failure: z.enum(["unauthorized", "forbidden"]) }),
+  z.strictObject({
+    failure: z.enum(["rate_limited", "unavailable"]),
+    retryMinutes: z.int().min(1).max(1440).optional(),
+  }),
+]);
+
+function recoveryHint(problem: CloudFailure, hi: boolean) {
+  switch (problem.failure) {
+    case "unauthorized":
+      return hi
+        ? "Service ne authentication reject kar diya. Web par Connectors mein saved key check karo. Key chat mein mat bhejo."
+        : "The service rejected authentication. Check the saved key under Connectors on the web. Keep keys out of chat.";
+    case "forbidden":
+      return hi
+        ? "Service ne request allow nahi ki. Connected account ka read access check karo."
+        : "The service denied this request. Check the connected account’s read access for this resource.";
+    case "rate_limited":
+    case "unavailable": {
+      const busy = problem.failure === "rate_limited";
+      const minutes = problem.retryMinutes;
+      if (hi) {
+        const reason = busy
+          ? "Rate limit aa gayi hai."
+          : "Service abhi available nahi hai.";
+        return minutes
+          ? `${reason} Kam se kam ${minutes} minute baad phir se poochho.`
+          : `${reason} Baad mein phir se poochho.`;
+      }
+      const reason = busy
+        ? "Too many requests."
+        : "The service is temporarily unavailable.";
+      return minutes
+        ? `${reason} Wait at least ${minutes} minute${minutes === 1 ? "" : "s"} before asking again.`
+        : `${reason} Try again later.`;
+    }
+  }
+}
 
 type Chat = { userId: string; conversationId: string; incomingId: string };
 const pendingTag = "higgsfield-pending:v1:";
@@ -158,7 +201,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     { toolCallId: plugin, messages: [] },
   );
   const data = page.safeParse(result).data;
-  if (!data || (data.more && !data.items.length)) return unavailable;
+  if (!data) {
+    const problem = failure.safeParse(result).data;
+    if (!problem) return unavailable;
+    const hint = heading + " · " + recoveryHint(problem, hi);
+    // The one-time recheck was consumed before contacting Higgsfield.
+    if ("recheck" in request)
+      return (
+        hint +
+        (hi
+          ? " Agli baar request ki UUID bhi likho."
+          : " Include the request UUID next time.")
+      );
+    return hint;
+  }
+  if (data.more && !data.items.length) return unavailable;
   if (plugin === "higgsfield") {
     if (data.more || data.items.length !== 1) return unavailable;
     const state = data.items[0];

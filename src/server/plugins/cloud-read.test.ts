@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   maxCloudPage,
+  type CloudFailure,
   type CloudInput,
+  type CloudPage,
   type CloudPlugin,
 } from "@/lib/cloud-request";
 import { encodeCloudKey } from "./cloud-key";
@@ -22,6 +24,11 @@ function read(
 ) {
   const key = encodeCloudKey(id, credentials(id));
   return cloudReader(id).endpoints.items.list({ key }, input);
+}
+
+function requirePage(result: CloudPage | CloudFailure) {
+  if ("failure" in result) throw Error("Expected a verified page");
+  return result;
 }
 
 afterEach(() => {
@@ -154,11 +161,11 @@ it("limits the first page to five and never follows provider links", async () =>
       }),
     );
   vi.stubGlobal("fetch", request);
-  const first = await read("supabase");
+  const first = requirePage(await read("supabase"));
   expect(first.items).toHaveLength(5);
   expect(first.more).toBe(true);
   expect(await read("sentry")).toEqual({ items: ["Name hidden"], more: true });
-  expect((await read("cloudflare")).more).toBe(true);
+  expect(requirePage(await read("cloudflare")).more).toBe(true);
   expect(request).toHaveBeenCalledTimes(3);
 });
 
@@ -233,7 +240,7 @@ it.each([undefined, null, "active_healthy", "NEW_STATE", token])(
     await expect(read("supabase", { statuses: true })).rejects.toThrow(
       /^Could not verify cloud reader results$/,
     );
-    expect((await read("supabase")).items).toEqual([
+    expect(requirePage(await read("supabase")).items).toEqual([
       "“Orchid” · us-east-1",
       "“Orchid” · us-east-1",
     ]);
@@ -461,10 +468,10 @@ it("returns the sixth zone first on page two with one fixed GET per page", async
     });
   });
   vi.stubGlobal("fetch", request);
-  const first = await read("cloudflare");
+  const first = requirePage(await read("cloudflare"));
   expect(first.more).toBe(true);
   expect(request).toHaveBeenCalledTimes(1);
-  const second = await read("cloudflare", { page: 2 });
+  const second = requirePage(await read("cloudflare", { page: 2 }));
   expect(second).toEqual({ items: ["“zone6.test” · active"], more: false });
   expect([...first.items, ...second.items]).toEqual(
     zones.map(({ name }) => `“${name}” · active`),
@@ -500,7 +507,7 @@ it.each([
       "fetch",
       vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(body)),
     );
-    const result = await read("cloudflare", { page });
+    const result = requirePage(await read("cloudflare", { page }));
     expect(result.items).toHaveLength(count);
     expect(result.more).toBe(more);
   },
@@ -607,8 +614,93 @@ it.each(invalid)("withholds inconsistent %s pages", async (id, body) => {
   );
 });
 
-it.each([401, 403, 429, 503])(
-  "never retries or exposes a provider error (%s)",
+it.each(fixtures)(
+  "discards %s error bodies and returns only safe HTTP guidance without retries",
+  async (id) => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal("fetch", fetch);
+    for (const [status, expected] of [
+      [401, { failure: "unauthorized" }],
+      [403, { failure: "forbidden" }],
+      [429, { failure: "rate_limited", retryMinutes: 2 }],
+      [503, { failure: "unavailable", retryMinutes: 2 }],
+    ] as const) {
+      const cancel = vi.fn();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(token));
+        },
+        cancel,
+      });
+      fetch.mockResolvedValueOnce(
+        new Response(body, {
+          status,
+          headers: { "Retry-After": "61", "WWW-Authenticate": token },
+        }),
+      );
+      expect(await read(id)).toStrictEqual(expected);
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+    expect(fetch).toHaveBeenCalledTimes(4);
+  },
+);
+
+it.each([
+  [undefined, undefined],
+  ["0", undefined],
+  ["1", 1],
+  ["60", 1],
+  ["86400", 1440],
+  ["86401", undefined],
+  ["-1", undefined],
+  ["1.5", undefined],
+  ["15, 30", undefined],
+  ["Sat, 13 Jun 2026 10:01:01 GMT", 2],
+  ["Sat, 13 Jun 2026 09:59:59 GMT", undefined],
+  ["Sun, 13 Jun 2026 10:01:01 GMT", undefined],
+  [token, undefined],
+] as const)(
+  "bounds the Retry-After hint %j without exposing raw headers",
+  async (value, minutes) => {
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.UTC(2026, 5, 13, 10));
+    try {
+      const headers = value ? { "Retry-After": value } : undefined;
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 429, headers }));
+      vi.stubGlobal("fetch", fetch);
+      expect(await read("cloudflare")).toStrictEqual({
+        failure: "rate_limited",
+        ...(minutes && { retryMinutes: minutes }),
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
+
+it("never accepts HTTP guidance from a successful provider body", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json(
+        { ...job, failure: "rate_limited", retryMinutes: 2 },
+        { headers: { "Retry-After": "120" } },
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  expect(await read("higgsfield")).toStrictEqual({
+    items: ["completed"],
+    more: false,
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([400, 404, 500, 502])(
+  "never retries or exposes an unclassified provider error (%s)",
   async (status) => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

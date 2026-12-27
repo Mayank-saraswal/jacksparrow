@@ -44,6 +44,8 @@ The [seven personal readers](grok-bot-capabilities.md#personal-cloud-readers) us
 * For Neon enter an organization ID and a dedicated viewer’s [personal API key](https://neon.com/docs/manage/api-keys). The organization ID limits the query. The key may still cover other organizations. Organization keys grant admin rights.
 * For Higgsfield use a dedicated [key ID and secret](https://docs.higgsfield.ai/docs/authentication) separated by a colon. This credential may authorize spending at the provider. Only the existing request status endpoint is available here. Skip setup if that credential scope is unacceptable.
 
+If a personal cloud read fails, [chat guidance](grok-bot-capabilities.md#cloud-reader-recovery) distinguishes rejected authentication, denied access, rate limits and temporary unavailability. For a rate limit or outage, wait for the suggested time if shown, then ask again. Keep provider keys out of chat.
+
 For Higgsfield, ask `Check Higgsfield status <UUID>` for an existing request. If it is queued or in progress, send “Higgsfield status dobara check karo” or “Recheck Higgsfield status” as your next message in the same personal chat within 15 minutes. This [one-time status check](grok-bot-capabilities.md#higgsfield-status-recheck) never generates media.
 
 For Neon, try `Mere Neon projects mein "demo" dhoondo` or `Find my Neon projects matching "demo"` in personal web or Expo chat. Use a non-sensitive part of a name or ID. The reader sends it to Neon as a query parameter and limits the [search](grok-bot-capabilities.md#neon-project-search) to the organization in the saved connection.

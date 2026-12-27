@@ -4,11 +4,13 @@ import {
   cloudflareStatuses,
   maxCloudPage,
   validNeonSearch,
+  type CloudFailure,
   type CloudInput,
   type CloudPage,
   type CloudPlugin,
 } from "@/lib/cloud-request";
 import { label } from "../agent/reader-label";
+import { parseRetryAfter } from "../rate-limit";
 import { decodeCloudKey } from "./cloud-key";
 import { readPage } from "./reader-page";
 
@@ -166,6 +168,30 @@ function hasMoreZones(
   return requested < pages;
 }
 
+// Only the actual HTTP response can supply recovery guidance. Keep the body,
+// raw headers and any thrown SDK error out of the Corsair result.
+class CloudHttpError extends Error {
+  constructor(readonly result: CloudFailure) {
+    super();
+  }
+}
+
+function rejectResponse({ status, headers, body }: Response): never {
+  void body?.cancel().catch(() => undefined);
+  if (status === 401) throw new CloudHttpError({ failure: "unauthorized" });
+  if (status === 403) throw new CloudHttpError({ failure: "forbidden" });
+  if (status !== 429 && status !== 503) throw Error("Unexpected HTTP status");
+
+  const wait = parseRetryAfter(headers.get("retry-after")) ?? 0;
+  throw new CloudHttpError({
+    failure: status === 429 ? "rate_limited" : "unavailable",
+    ...(wait > 0 &&
+      wait <= 86_400_000 && {
+        retryMinutes: Math.ceil(wait / 60_000),
+      }),
+  });
+}
+
 async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const { token, orgId } = decodeCloudKey(id, key);
   if (
@@ -194,6 +220,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       redirect: "error",
       signal: AbortSignal.timeout(6000),
     });
+    if (response.status !== 200) rejectResponse(response);
     const data = await readPage(response);
     // A failed Higgsfield job can include its own error. Never return that text.
     if (id !== "higgsfield" && !Array.isArray(data)) noErrors.parse(data);
@@ -343,10 +370,11 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
         async list(
           { key }: { key: string },
           input: CloudInput,
-        ): Promise<CloudPage> {
+        ): Promise<CloudPage | CloudFailure> {
           try {
             return await readCloud(id, key, input);
-          } catch {
+          } catch (error) {
+            if (error instanceof CloudHttpError) return error.result;
             throw Error("Could not verify cloud reader results");
           }
         },

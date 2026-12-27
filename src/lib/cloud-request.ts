@@ -29,6 +29,9 @@ export type CloudInput = {
   search?: string;
 };
 export type CloudPage = { items: string[]; more: boolean };
+export type CloudFailure =
+  | { failure: "unauthorized" | "forbidden" }
+  | { failure: "rate_limited" | "unavailable"; retryMinutes?: number };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
