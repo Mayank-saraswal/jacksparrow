@@ -452,7 +452,7 @@ try {
     });
     await page.goto("http://fixture.test/integrations?cloud");
     await cards.getByText("Key saved").waitFor();
-    assert.equal(await cards.getByRole("button", { name: /^Connect / }).count(), 6);
+    assert.equal(await cards.getByRole("button", { name: /^Connect / }).count(), 7);
     assert.equal(await cards.getByRole("link").count(), 0);
     if (width < 600) await page.setViewportSize({ width: 320, height });
     await cards.getByRole("button", { name: "Connect Neon" }).press("Enter");
@@ -475,11 +475,27 @@ try {
     assert.equal(await manage.getByLabel("Replacement API key").inputValue(), "");
     await manage.getByRole("button", { name: "Disconnect" }).click();
     await manage.waitFor({ state: "hidden" });
+    await cards.getByText(/titles of notes Granola has summarized/).waitFor();
+    const granolaButton = cards.getByRole("button", { name: "Connect Granola" });
+    await granolaButton.press("Enter");
+    const granola = page.getByRole("dialog", { name: "Connect Granola" });
+    await granola.getByText(/Personal notes only/).waitFor();
+    assert(await granola.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth));
+    const granolaKey = granola.getByLabel("API key or token");
+    assert.equal(await granolaKey.getAttribute("type"), "password");
+    await granolaKey.fill("grn_synthetic");
+    await granolaKey.press("Enter");
+    await granola.waitFor({ state: "hidden" });
+    await granolaButton.press("Enter");
+    assert.equal(await granolaKey.inputValue(), "");
+    await granolaKey.press("Escape");
+    await granola.waitFor({ state: "hidden" });
     const base = "http://fixture.test/api/integrations/";
     assert.deepEqual(changes, [
       [base + "neon/key", "POST", { orgId: "org-demo", token: "invalid" }],
       [base + "neon/key", "POST", { orgId: "org-demo", token: "synthetic" }],
       [base + "supabase/key", "DELETE", null],
+      [base + "granola/key", "POST", { token: "grn_synthetic" }],
     ]);
     if (width < 600) await page.setViewportSize({ width, height });
     console.log(name, "Cloud connector key forms passed");

@@ -10,7 +10,7 @@ import {
 const id = "89d6c110-7c69-46ce-b5f7-30b797262ab0";
 
 it("accepts only the exact registered connector keys", () => {
-  expect(cloudPlugins).toHaveLength(7);
+  expect(cloudPlugins).toHaveLength(8);
   expect(cloudPlugins.every(isCloudPlugin)).toBe(true);
   for (const key of ["Stripe", " stripe", "neon/", "__proto__", "github"])
     expect(isCloudPlugin(key)).toBe(false);
@@ -31,9 +31,33 @@ it.each([
   ["Show my active Stripe products", "stripe", false],
   ["List Stripe active products", "stripe", false],
   ["Stripe ke active products list karo", "stripe", true],
+  ["Show my Granola notes", "granola", false],
+  ["List my Granola notes", "granola", false],
+  ["Show my Granola note titles", "granola", false],
+  ["Mere Granola notes dikhao", "granola", true],
+  ["Granola ke notes dikhao", "granola", true],
+  ["Granola ke note titles batao", "granola", true],
 ] as const)("allows one named read for %s", (text, plugin, hinglish) => {
   expect(cloudTurn(text)).toStrictEqual({ plugin, hinglish });
 });
+
+it.each([
+  ["Show my Granola notes using grn_synthetic", false],
+  ["How do I use my Granola key grn_synthetic?", false],
+  ["Granola ke notes grn_synthetic se dikhao", true],
+] as const)(
+  "keeps a pasted Granola key out of the reply for %s",
+  (text, hinglish) => {
+    const turn = cloudTurn(text);
+    expect(turn).toHaveProperty("hinglish", hinglish);
+    expect(turn).not.toHaveProperty("plugin");
+    expect(turn).toHaveProperty(
+      "clarification",
+      expect.stringContaining("Connectors"),
+    );
+    expect(JSON.stringify(turn)).not.toContain("grn_synthetic");
+  },
+);
 
 it.each([
   ['Find my Neon projects matching "Orchid API"', "Orchid API", false],
@@ -67,6 +91,8 @@ it.each([
   "db*",
   "db&org_id=other",
   "npg_example",
+  "grn_example",
+  "Test grn_example",
   "neonapi_example",
   "sk_test_example",
   "Bearer example",
@@ -354,6 +380,17 @@ it.each([
   "Show my Stripe products",
   "Refund my Stripe payment",
   "Show my active Stripe products and email them",
+  "Granola notes",
+  "Show my Granola notes page 2",
+  "List my Granola notes for yesterday",
+  "Show my Granola transcripts",
+  "Summarize my Granola meeting",
+  "Show my Granola note details",
+  "Show my Granola notes and Neon projects",
+  "Delete my Granola notes",
+  "Show my Granola notes and email them",
+  "Mere Granola notes mat dikhao",
+  "Granola ke notes dikhao aur share karo",
   "Higgsfield status",
   "Recheck Higgsfield",
   "Do not recheck Higgsfield status",
@@ -390,6 +427,11 @@ it.each([
   "Show my release watch status for https://github.com/supabase/supabase",
   "Show my GitHub PR https://github.com/cloudflare/example/pull/5",
   "Show my Railway projects",
+  "Add granola to my shopping list",
+  "Mujhe granola ki recipe batao",
+  "How do I connect Granola notes?",
+  "Remind me to check my Granola notes tomorrow",
+  "Show my GitHub PR https://github.com/granola/notes/pull/5",
 ])("preserves unrelated workflows for %s", (text) => {
   expect(cloudTurn(text)).toBeUndefined();
 });

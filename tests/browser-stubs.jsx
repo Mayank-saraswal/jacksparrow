@@ -96,7 +96,7 @@ if (review)
 const data = {
   "integrations.status": location.search === "?cloud" ? [
     { plugin: "supabase", state: "key_saved" },
-    ...["neon", "cloudflare", "higgsfield", "sentry", "pagerduty", "stripe"].map(
+    ...["neon", "cloudflare", "higgsfield", "sentry", "pagerduty", "stripe", "granola"].map(
       (plugin) => ({ plugin, state: "not_connected" }),
     ),
   ] : location.search === "?developers" ? [

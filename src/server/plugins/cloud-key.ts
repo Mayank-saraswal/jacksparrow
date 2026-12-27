@@ -20,6 +20,7 @@ function validate(id: CloudPlugin, input: unknown) {
   if (
     (id === "neon") !== (orgId !== undefined) ||
     (id === "higgsfield" && !/^[^:]+:[^:]+$/.test(token)) ||
+    (id === "granola" && !/^grn_[\w.-]+$/.test(token)) ||
     (id === "stripe" && !/^rk_(?:test|live)_[\w-]+$/.test(token))
   )
     throw Error("Invalid connector key");

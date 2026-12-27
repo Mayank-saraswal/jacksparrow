@@ -71,6 +71,7 @@ const fake = vi.hoisted(() => {
       sentry: vi.fn(),
       pagerduty: vi.fn(),
       stripe: vi.fn(),
+      granola: vi.fn(),
     },
     readersConnected: true,
     send: vi.fn(),
@@ -1728,6 +1729,7 @@ const cloudReads = (
     ["sentry", "Sentry organizations", "“Orchid”"],
     ["pagerduty", "PagerDuty incidents", "#1763 · triggered"],
     ["stripe", "Stripe active products", "“Orchid”"],
+    ["granola", "Granola notes", "“Orchid”"],
     ["higgsfield", "Higgsfield request status", "in_progress"],
   ] as const
 ).map(([plugin, subject, item]) => {
@@ -2162,16 +2164,48 @@ it("Cloud · Higgsfield duplicate rechecks share one attempt even when the provi
   noFallback();
 });
 
-it("Cloud · Supabase rejects filtered status requests and mixed actions", async () => {
-  const { owner, noFallback } = await readerFixture("supabase");
-  for (const input of [
-    "Show my Supabase project statuses in us-east-1",
-    "Show my Supabase project statuses page 2 and email them",
-  ])
-    expect(await (await chat(input)).text()).toContain("No apps accessed.");
-  for (const list of Object.values(fake.readers))
-    expect(list).not.toHaveBeenCalled();
-  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+it.each([
+  {
+    plugin: "supabase",
+    requests: [
+      "Show my Supabase project statuses in us-east-1",
+      "Show my Supabase project statuses page 2 and email them",
+    ],
+  },
+  {
+    plugin: "granola",
+    requests: [
+      "Show my Granola transcripts",
+      "Delete my Granola notes",
+      "Show my Granola notes and email them",
+    ],
+  },
+] as const)(
+  "Cloud · $plugin rejects unsupported reads and mixed actions",
+  async ({ plugin, requests }) => {
+    const { owner, noFallback } = await readerFixture(plugin);
+    for (const input of requests)
+      expect(await (await chat(input)).text()).toContain("No apps accessed.");
+    for (const list of Object.values(fake.readers))
+      expect(list).not.toHaveBeenCalled();
+    expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+    noFallback();
+  },
+);
+
+it("Cloud · Granola qualifies empty results and keeps pasted keys out of the reader", async () => {
+  const { list, noFallback } = await readerFixture("granola");
+  list.mockResolvedValue({ items: [], more: false });
+  const web = await chat("Show my Granola notes");
+  expect(await web.text()).toContain("no notes with generated summaries");
+  const phone = await chat("Granola ke notes dikhao");
+  expect(await phone.text()).toContain("summary Granola ne banayi ho");
+  const clarification = await (
+    await chat("Granola notes grn_syntheticKey")
+  ).text();
+  expect(clarification).toContain("rotate");
+  expect(clarification).not.toContain("grn_syntheticKey");
+  expect(list.mock.calls).toEqual([[{}], [{}]]);
   noFallback();
 });
 

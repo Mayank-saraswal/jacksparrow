@@ -244,6 +244,20 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     };
   }
   const lines = [heading, ...data.items.map((item) => "• " + item)];
+  if (plugin === "granola") {
+    if (!data.items.length)
+      return (
+        heading +
+        (hi
+          ? " · Is key se koi aisa note nahi mila jiski summary Granola ne banayi ho."
+          : " · This key returned no notes with generated summaries.")
+      );
+    lines.push(
+      hi
+        ? "Sirf un notes ke titles dikh rahe hain jinki summary Granola ne banayi hai."
+        : "Only titles of notes with generated summaries are shown.",
+    );
+  }
   if (data.more) {
     const next = (requestedPage ?? 1) + 1;
     let hint = "";

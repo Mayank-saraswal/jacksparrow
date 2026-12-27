@@ -101,6 +101,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     await change("neon", 400, first);
     await change("neon", 400, { ...first, orgId: "org-X&limit=10" });
     await change("stripe", 400, { token: "sk_test_synthetic" });
+    await change("granola", 400, first);
     await change("supabase", 204);
     expect((await pool.query("SELECT id FROM corsair_accounts")).rowCount).toBe(
       0,
@@ -128,6 +129,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       neon: { ...first, orgId: "org-private" },
       higgsfield: { token: "synthetic-key:synthetic-secret" },
       stripe: { token: "rk_test_synthetic" },
+      granola: { token: "grn_syntheticGranolaKey123" },
       cloudflare: first,
       sentry: first,
       pagerduty: first,
@@ -291,6 +293,38 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     ).toBeNull();
     await checkRead(other, "synthetic-other");
     expect(fetch).toHaveBeenCalledTimes(7);
+
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        notes: [
+          {
+            id: "not_1d3tmYTlCICgjy",
+            object: "note",
+            title: "Orchid",
+            owner: { name: null, email: "synthetic@example.test" },
+            created_at: "2026-12-21T12:00:00Z",
+            updated_at: "2026-12-21T12:15:00Z",
+            deleted_at: null,
+          },
+        ],
+        hasMore: false,
+        cursor: null,
+      }),
+    );
+    const granola = getCloudTenant(owner, "granola");
+    expect(await granola.api.items.list({})).toStrictEqual({
+      items: ["“Orchid”"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]).toMatchObject([
+      "https://public-api.granola.ai/v1/notes?page_size=5",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer " + credentials.granola.token },
+      },
+    ]);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

@@ -7,6 +7,7 @@ export const cloudPlugins = [
   "sentry",
   "pagerduty",
   "stripe",
+  "granola",
 ] as const;
 export type CloudPlugin = (typeof cloudPlugins)[number];
 export function isCloudPlugin(value: string): value is CloudPlugin {
@@ -55,6 +56,7 @@ export const cloudSubjects = {
   sentry: "Sentry organizations",
   pagerduty: "PagerDuty incidents",
   stripe: "Stripe active products",
+  granola: "Granola notes",
 } satisfies Record<CloudPlugin, string>;
 
 export const supabaseStatuses = "Supabase project statuses";
@@ -68,7 +70,7 @@ export function validNeonSearch(value: string): boolean {
     !/(?:bearer|password|passwd|secret|token|credential|(?:api|access|private)[ _-]?key)/i.test(
       value,
     ) &&
-    !/(?:^|[ _-])(?:neonapi|npg|sbp|sk|rk|gh[pousr]|github_pat|xox[baprs])[-_]/i.test(
+    !/(?:^|[ _-])(?:neonapi|npg|sbp|grn|sk|rk|gh[pousr]|github_pat|xox[baprs])[-_]/i.test(
       value,
     )
   );
@@ -194,6 +196,7 @@ function read(text: string): CloudTurn | undefined {
   const list = subject
     .replace(/^pager duty /, "pagerduty ")
     .replace(/^(sentry )(?:orgs|organisations)$/, "$1organizations")
+    .replace(/^(granola (?:ke )?)note titles$/, "$1notes")
     .replace(/^active stripe products$/, "stripe active products");
   for (const plugin of cloudPlugins) {
     if (plugin === "higgsfield") continue;
@@ -217,21 +220,47 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       ?.toLowerCase()
       .replace(" ", "")
       .replace("higsfiled", "higgsfield");
+  // A grocery list or recipe can mention granola without referring to the app.
+  const granola = /\bgranola\b/i.test(words);
+  if (!provider && !granola) return;
+  const hinglish =
+    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
+      words,
+    );
+  if (granola && /\bgrn_/i.test(text))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Granola ki key sirf web par Connectors mein daalo. Agar asli key bheji hai toh use badal do."
+        : "No apps accessed. Enter your Granola key only in Connectors on the web. If you pasted a real key, rotate it.",
+    };
+  if (
+    /^(?:please )?(?:remind me|set (?:a )?reminder|(?:mujhe )?yaad dila\w*|how (?:do|can) i|how to|explain)\b/i.test(
+      words,
+    )
+  )
+    return;
+  if (
+    granola &&
+    /\b(?:notes?|meetings?|transcripts?|recordings?|summar(?:y|ies)|folders?|details?|keys?|tokens?|secrets?)\b/i.test(
+      words,
+    )
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf Granola notes ke titles dekh sakte ho. “Mere Granola notes dikhao” likho."
+        : "No apps accessed. I can list Granola note titles only. Try “Show my Granola notes”.",
+    };
+
   if (
     !provider ||
     !isCloudPlugin(provider) ||
-    /^(?:please )?(?:remind me|set (?:a )?reminder|(?:mujhe )?yaad dila\w*|how (?:do|can) i|how to|explain)\b/i.test(
-      words,
-    ) ||
     !/\b(?:projects?|zones?|requests?|status|orgs?|organi[sz]ations?|incidents?|products?|keys?|tokens?|secrets?|show|display|list|read|check|recheck|search|find|open|send|share|create|update|delete|deploy|generate|cancel|refund|resolve|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
       words,
     )
   )
     return;
-  const hinglish =
-    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
-      words,
-    );
   if (
     provider === "neon" &&
     /\b(?:matching|find|search|dhoondo|mein)\b|["“”]/i.test(words)

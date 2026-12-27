@@ -125,6 +125,21 @@ const products = z.object({
   has_more: z.boolean(),
 });
 const organizations = z.array(named).max(6);
+const granolaNotes = z.object({
+  notes: z
+    .array(
+      z.object({
+        id: z.string().regex(/^not_[a-z0-9]{14}$/i),
+        object: z.literal("note"),
+        title: name.nullable(),
+        // A workspace-wide key can include deleted notes. Withhold the page.
+        deleted_at: z.null(),
+      }),
+    )
+    .max(pageSize),
+  hasMore: z.boolean(),
+  cursor: z.string().trim().min(1).nullable(),
+});
 
 function page(items: string[], more = false): CloudPage {
   return {
@@ -326,6 +341,25 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page(
         result.data.map((p) => display(p.name)),
         result.has_more,
+      );
+    }
+    case "granola": {
+      const { data } = await get(
+        `https://public-api.granola.ai/v1/notes?page_size=${pageSize}`,
+      );
+      const { notes, hasMore, cursor } = granolaNotes.parse(data);
+      if (
+        (hasMore && (!cursor || !notes.length)) ||
+        new Set(notes.map((note) => note.id)).size !== notes.length
+      )
+        throw Error("Inconsistent note page");
+      return page(
+        notes.map(({ title }) => {
+          if (title && /grn_|not_[a-z0-9]{14}/i.test(title))
+            throw Error("Invalid note title");
+          return display(title ?? "Untitled note");
+        }),
+        hasMore,
       );
     }
   }

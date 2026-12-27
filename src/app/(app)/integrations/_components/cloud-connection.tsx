@@ -7,6 +7,7 @@ import {
   Database,
   FilmSlate,
   Lightning,
+  Notebook,
   Package,
   Pulse,
 } from "@phosphor-icons/react";
@@ -87,6 +88,16 @@ export const cloudMeta = {
     example: "Show my active Stripe products",
     access:
       "Use a restricted key starting with rk_test_ or rk_live_ with Products Read only.",
+  },
+  granola: {
+    name: "Granola",
+    Icon: Notebook,
+    color: "text-lime-700",
+    description:
+      "See up to five recent titles of notes Granola has summarized.",
+    example: "Show my Granola notes",
+    access:
+      "Use a personal API key with Personal notes only. This includes notes shared with you. Leave deletion off. Hedwigs can’t verify the key’s scope.",
   },
 } as const;
 

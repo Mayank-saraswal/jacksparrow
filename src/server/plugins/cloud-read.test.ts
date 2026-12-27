@@ -14,6 +14,7 @@ const token = "synthetic-key";
 function credentials(id: CloudPlugin) {
   if (id === "neon") return { token, orgId: "org-test" };
   if (id === "stripe") return { token: "rk_test_synthetic" };
+  if (id === "granola") return { token: "grn_synthetic_key" };
   if (id === "higgsfield") return { token: "synthetic-key:synthetic-secret" };
   return { token };
 }
@@ -66,6 +67,19 @@ const zones = Array.from({ length: 6 }, (_, i) => ({
   name: `zone${i + 1}.test`,
 }));
 const incident = { incident_number: 7, status: "triggered", title: "hidden" };
+const note = {
+  id: "not_123456789ABC00",
+  object: "note",
+  title: "Orchid",
+  deleted_at: null,
+  owner: { name: "Private", email: "private@example.test" },
+  created_at: "2026-01-27T15:30:00Z",
+  updated_at: "2026-01-27T16:45:00Z",
+  transcript: "hidden",
+  summary: "hidden",
+  url: "https://hidden.test",
+};
+const notesPage = { notes: [note], hasMore: false, cursor: null };
 const fixtures: [CloudPlugin, string, unknown, string][] = [
   [
     "supabase",
@@ -112,6 +126,12 @@ const fixtures: [CloudPlugin, string, unknown, string][] = [
     { object: "list", data: [product], has_more: false },
     "“Orchid”",
   ],
+  [
+    "granola",
+    "https://public-api.granola.ai/v1/notes?page_size=5",
+    notesPage,
+    "“Orchid”",
+  ],
 ];
 
 it.each(fixtures)(
@@ -139,6 +159,76 @@ it.each(fixtures)(
     });
     expect(options?.signal).toBeInstanceOf(AbortSignal);
     expect(cloudReader(id).endpointMeta["items.list"].riskLevel).toBe("read");
+  },
+);
+
+it("keeps Granola note order and never follows a cursor or exposes private fields", async () => {
+  const notes = [
+    "Daily",
+    null,
+    "[click](https://hidden.test)",
+    "Daily",
+    "Planning",
+  ].map((title, index) => ({
+    ...note,
+    id: `not_123456789ABC0${index}`,
+    title,
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ notes, hasMore: true, cursor: "hidden" }),
+    )
+    .mockResolvedValueOnce(Response.json({ ...notesPage, notes: [] }));
+  vi.stubGlobal("fetch", request);
+  expect(await read("granola")).toEqual({
+    items: [
+      "“Daily”",
+      "“Untitled note”",
+      "Name hidden",
+      "“Daily”",
+      "“Planning”",
+    ],
+    more: true,
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(await read("granola")).toEqual({ items: [], more: false });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  { cursor: undefined },
+  { hasMore: undefined },
+  { hasMore: true },
+  { hasMore: true, cursor: "more", notes: [] },
+  { notes: [note, note] },
+  {
+    notes: Array.from({ length: 6 }, (_, i) => ({
+      ...note,
+      id: `not_123456789ABC0${i}`,
+    })),
+  },
+  ...[
+    { object: "folder" },
+    { deleted_at: undefined },
+    { deleted_at: "2026-01-28T15:30:00Z" },
+    { title: credentials("granola").token },
+    { title: note.id },
+    { title: undefined },
+  ].map((fields) => ({
+    notes: [note, { ...note, id: "not_123456789ABC01", ...fields }],
+  })),
+])(
+  "withholds inconsistent or private Granola pages (case %#)",
+  async (fields) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...notesPage, ...fields }));
+    vi.stubGlobal("fetch", request);
+    await expect(read("granola")).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
   },
 );
 

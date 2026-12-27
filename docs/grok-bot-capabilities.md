@@ -29,7 +29,7 @@ The tests use controlled examples, a real database and synthetic providers. Meas
 
 ## Personal cloud readers
 
-On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, bringing the catalog from 28 to **35**. A saved key indicates local setup. The first personal chat request checks provider access. See [key setup](local_development.md#personal-cloud-keys) and the [implementation](../src/server/plugins/cloud-read.ts).
+As of 27 December 2026 Hedwigs registers **36 plugins**, including eight personal cloud readers through self-hosted Corsair. Granola is the eighth reader. A saved key indicates local setup. The first personal chat request checks provider access. See [key setup](local_development.md#personal-cloud-keys) and the [implementation](../src/server/plugins/cloud-read.ts).
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
@@ -40,14 +40,36 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my PagerDuty incidents” | Recent [incident](https://developer.pagerduty.com/api-reference/9d0b1e6526029-list-incidents) numbers and states in the provider’s default time window. No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
+| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. No transcripts or note bodies. |
 
-**Research and limits.** Firecrawl checked the provider references and [Grok Bot apps](https://docs.grok.com/grok-bot/computer-and-apps) and [routine triggers](https://docs.grok.com/grok-bot/routine-triggers). Stripe, Sentry and PagerDuty are relevant examples. The other four came from the user request. [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal access boundary. The [design review](https://x.com/Sujay__Raj/status/2136447337807429837) informed keyboard, failure and pending states in the existing connector grid. No new dependencies.
+**Research and limits.** Firecrawl checked the provider references and [Grok Bot apps](https://docs.grok.com/grok-bot/computer-and-apps) and [routine triggers](https://docs.grok.com/grok-bot/routine-triggers). Stripe, Sentry, PagerDuty and Granola are relevant examples. The other four came from the user request. [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal access boundary. The [design review](https://x.com/Sujay__Raj/status/2136447337807429837) informed keyboard, failure and pending states in the existing connector grid. No new dependencies.
 
-**What we measured.** 71 focused [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed. All 16 focused [app](../tests/assistant.integration.ts) and [key](../tests/cloud-keys.integration.ts) cases passed on a fresh loopback database. Seven English web requests and seven Hinglish Expo requests returned the expected fields, with one mock read each and no model calls. Cases cover competing first saves, account changes during a read, late replies, denied contexts and model history exclusion. Chromium passed the desktop and narrow phone key forms, including invalid input, keyboard submit and disconnect.
+**Initial seven readers.** 71 focused [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed. All 16 focused [app](../tests/assistant.integration.ts) and [key](../tests/cloud-keys.integration.ts) cases passed on a fresh loopback database. Seven English web requests and seven Hinglish Expo requests returned the expected fields, with one mock read each and no model calls. Cases cover competing first saves, account changes during a read, late replies, denied contexts and model history exclusion. Chromium passed the desktop and narrow phone key forms, including invalid input, keyboard submit and disconnect.
 
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
 **Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and expiry warnings when a provider supplies a verifiable date. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### Granola note titles
+
+[Grok Bot’s use cases](https://docs.grok.com/grok-bot/use-cases) describe finding action items in Granola notes and drafting a Slack post. Hedwigs now covers the first step, finding recent meetings in a personal chat. Ask **“Show my Granola notes”** or **“Granola ke notes dikhao”** on web or Expo. No workspace, Telegram, WhatsApp or background access.
+
+Firecrawl checked [key scopes](https://docs.granola.ai/help-center/sharing/integrations/granola-api) and [List Notes](https://docs.granola.ai/api-reference/list-notes). The reader makes one GET to `/v1/notes?page_size=5`. Results are newest first by creation time, limited to summarized notes visible to the key. Personal notes include direct shares and shared private folders. The key format cannot prove its permissions. Use [personal setup](local_development.md#personal-cloud-keys) with deletion disabled.
+
+The adapter drops owner data, note IDs and cursors. Null titles show “Untitled note”. The shared label filter hides unsafe or unsupported punctuation. A deleted note, duplicate ID, oversized page or malformed continuation fails the read. A partial list never triggers another request. A pasted key on an explicit Granola request prompts rotation without echoing it or calling the reader. The original user message remains in chat history. Never paste keys into chat.
+
+**Verification on 27 December.** 326 [parser](../src/lib/cloud-request.test.ts) and [adapter](../src/server/plugins/cloud-read.test.ts) tests passed across the readers. A fresh loopback database passed 47 focused [chat](../tests/assistant.integration.ts) and [encrypted key](../tests/cloud-keys.integration.ts) cases plus the timing probe. These include English web and Hinglish Expo, mixed actions, empty results, account revocation, denial outside personal chat and exclusion from later model context.
+
+| Personal chat POST through final text | Correct five labels | Median | p95 | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Granola | 40/40 | 16.87 ms | 23.18 ms | 40 | 0 |
+| Sentry | 40/40 | 17.33 ms | 28.61 ms | 40 | 0 |
+
+The local probe used `readerFixture` with both accounts, routing each list through its real adapter with a synthetic key and mocked fetch. After one warm-up each, 40 paired rounds alternated English and Hinglish with balanced provider order and fresh conversations. Each checked the heading, five ordered labels, absence of private fixture fields and a single GET. This measures local chat routing and parsing. Live latency, key decryption time, device rendering and comparative Grok Bot performance remain unmeasured.
+
+**Connection form.** After reviewing [component consistency](https://x.com/LimestoneHQ/status/2129625428126322803) and [visual hierarchy](https://x.com/Sujay__Raj/status/2136447337807429837) on X, we reused the existing card, keyboard flow and masked input. Chromium verified desktop and 320 px layouts, submission and clearing on reopen. The named Notebook import uses the installed MIT-licensed [Phosphor React 2.1.10](https://github.com/phosphor-icons/react/releases/tag/v2.1.10) with [tree shaking](https://github.com/phosphor-icons/react#usage). A minified Vite build of just `cloudMeta` and its icons with React external grew from 7,112 to 7,734 gzip bytes over `fd1db5f`. No new dependency.
+
+**Next test.** Check an explicit request for another page with a short-lived cursor tied to the same personal account. Summaries, action extraction and Slack drafts remain out of scope for this reader.
 
 ### Cloud reader recovery
 
@@ -141,7 +163,7 @@ These small local samples leave live provider and device latency unmeasured. Eac
 
 ### Cloudflare zone pages
 
-On 27 December 2026 we extended the existing Cloudflare reader. The catalog still contains **35** plugins. Ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao” in personal web or Expo chat. The reply names the page and suggests the next request if more zones may be available. Each message requires its own permission check. A bare “next” never authorizes a Cloudflare read.
+On 27 December 2026 we extended the existing Cloudflare reader. The catalog then contained **35** plugins. Ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao” in personal web or Expo chat. The reply names the page and suggests the next request if more zones may be available. Each message requires its own permission check. A bare “next” never authorizes a Cloudflare read.
 
 Firecrawl verified [List Zones](https://developers.cloudflare.com/api/zones/methods/list/) accepts Zone Read, ascending name order and a minimum page size of five. Matching the fetch size to the five displayed rows keeps zone six visible on page two. Hedwigs bounds explicit pages to 1–9999. It withholds a mismatched page, missing page number after the first page or contradictory totals. A full page without totals gets a tentative continuation hint. Zone changes between requests can shift results because each page is a fresh view.
 
