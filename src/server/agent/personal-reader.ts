@@ -364,12 +364,17 @@ export async function recheckDeveloper(
   const prior = last?.requestContent ?? "";
   const priorTurn = developerTurn(prior);
   const request = followUpRequest(priorTurn, last?.content ?? "", followUp);
-  const stillFailing = "explicit" in followUp ? followUp.stillFailing : undefined;
+  const stillFailing =
+    "explicit" in followUp ? followUp.stillFailing : undefined;
   let retry = byNumber ? followUp : undefined;
   if (stillFailing) {
     // This phrase alone can't select a provider or add CI to a plain PR read.
     if (!request || !("pull" in request) || !request.checks) return;
-    retry = { hinglish, checks: request.checks, pullNumber: request.pull.number };
+    retry = {
+      hinglish,
+      checks: request.checks,
+      pullNumber: request.pull.number,
+    };
   }
   const provider = explicit ?? previousProvider(last, priorTurn);
   if (!provider) return;

@@ -1945,7 +1945,9 @@ it.each(["name", "position"])(
     );
     await db.$disconnect();
     const phone = await personalClient(owner);
-    const text = thread ? "Show GitHub PR #73" : "GitHub PR #42 ka status batao";
+    const text = thread
+      ? "Show GitHub PR #73"
+      : "GitHub PR #42 ka status batao";
     let reply = "";
     await phone.chat({ text, conversationId }, (value) => {
       reply = value;
@@ -2944,7 +2946,9 @@ it.each([
     queueRead(false);
     const phone = await personalClient(owner);
     let mobile = "";
-    const text = stillFailing ? "Ab bhi fail ho raha hai?" : "Dobara check karo";
+    const text = stillFailing
+      ? "Ab bhi fail ho raha hai?"
+      : "Dobara check karo";
     await phone.chat({ text, conversationId }, (reply) => {
       mobile = reply;
     });
@@ -3317,7 +3321,9 @@ it("Developer · GitHub finds a PR on page two and stops when that page is revok
   expect(web).toMatch(/Orbit\/Tools#81.*Open[\s\S]*Check again/);
   expect(web).not.toMatch(/private/i);
 
-  pages(Response.json({ message: "private failure" }, { status: 403, headers }));
+  pages(
+    Response.json({ message: "private failure" }, { status: 403, headers }),
+  );
   const phone = await personalClient(owner);
   let mobile = "";
   await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
@@ -3512,7 +3518,9 @@ it("Developer · GitHub reports a PR rate limit on web and Expo without retrying
   const { owner, provider, queue, headers, open, noFallback } =
     await pullFixture();
   const error = { message: "private provider details" };
-  provider.mockResolvedValueOnce(Response.json(error, { status: 429, headers }));
+  provider.mockResolvedValueOnce(
+    Response.json(error, { status: 429, headers }),
+  );
   const response = await chat(pullQuestion);
   const conversationId = response.headers.get("x-conversation-id")!;
   const web = await response.text();
@@ -3530,7 +3538,11 @@ it("Developer · GitHub reports a PR rate limit on web and Expo without retrying
   queue(
     Response.json(error, {
       status: 403,
-      headers: { ...headers, "X-RateLimit-Remaining": "0", "Retry-After": "90" },
+      headers: {
+        ...headers,
+        "X-RateLimit-Remaining": "0",
+        "Retry-After": "90",
+      },
     }),
   );
   const phone = await personalClient(owner);
@@ -3770,7 +3782,8 @@ it("Developer · GitHub claims the PR once even for two copies of a turn", async
   const replies = await Promise.all([refresh(), refresh()]);
   expect(
     replies.filter(
-      (reply) => typeof reply === "string" && /Open.*Status unchanged/.test(reply),
+      (reply) =>
+        typeof reply === "string" && /Open.*Status unchanged/.test(reply),
     ),
   ).toHaveLength(1);
   expect(provider).toHaveBeenCalledTimes(8);
@@ -3978,7 +3991,8 @@ it("Developer · Vercel keeps a named project scoped across web lists and Expo c
   const { owner, list, noFallback } = await readerFixture("vercel");
   const project = "orchid-web";
   const en = "Show my failed Vercel deployments for project orchid-web";
-  const hi = "Mere project orchid-web ka latest Vercel deployment cancel kyu hua?";
+  const hi =
+    "Mere project orchid-web ka latest Vercel deployment cancel kyu hua?";
   const row = { name: project, state: "ERROR", created: Date.now() };
   const latest = (name: string) => ({
     deployments: [{ ...row, name, state: "CANCELED" }],
@@ -4320,7 +4334,8 @@ it.each(["PR", "Vercel"])(
     const response = await chat("Still failing?", conversationId);
     expect(await response.text()).toBe("hello");
     expect(provider).toHaveBeenCalledTimes(reads);
-    const otherReader = mode === "PR" ? fake.readers.vercel : fake.readers.github;
+    const otherReader =
+      mode === "PR" ? fake.readers.vercel : fake.readers.github;
     expect(otherReader).not.toHaveBeenCalled();
 
     async function promptedVercel() {
@@ -4738,11 +4753,10 @@ it("Developer · Vercel claims the preceding reply once for duplicate processing
     },
   });
   const refresh = () =>
-    recheckDeveloper(
-      { userId: owner, conversationId, timeZone },
-      incoming.id,
-      { explicit: "vercel", hinglish: false },
-    );
+    recheckDeveloper({ userId: owner, conversationId, timeZone }, incoming.id, {
+      explicit: "vercel",
+      hinglish: false,
+    });
   const results = await Promise.all([refresh(), refresh()]);
   expect(results).toContainEqual(expect.stringContaining("READY"));
   expect(results).toContainEqual(expect.stringContaining("deployment ID"));
@@ -7471,16 +7485,14 @@ it("split working hours skip lunch on linked chats and stop after an exact morni
       [query(afternoon)],
     ]);
   }
-  fake.freeBusy
-    .mockClear()
-    .mockResolvedValueOnce({
-      ...morning,
-      calendars: {
-        primary: {
-          busy: [{ start: morning.timeMin, end: "2026-07-08T06:00:00Z" }],
-        },
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...morning,
+    calendars: {
+      primary: {
+        busy: [{ start: morning.timeMin, end: "2026-07-08T06:00:00Z" }],
       },
-    });
+    },
+  });
   expect(await (await chat(tomorrowSlot)).text()).toContain(
     "11:30 AM–12:00 PM",
   );
@@ -9524,13 +9536,11 @@ it("directional replacement on Expo checks only the reopened time before the fir
   });
   await say(firstCheck);
   expect(answer).toContain("now busy");
-  fake.freeBusy
-    .mockClear()
-    .mockResolvedValueOnce({
-      ...freeDay,
-      timeMin: stamp(9),
-      timeMax: stamp(9, 30),
-    });
+  fake.freeBusy.mockClear().mockResolvedValueOnce({
+    ...freeDay,
+    timeMin: stamp(9),
+    timeMax: stamp(9, 30),
+  });
   await say(earlierSlot);
   expect(answer).toContain("9:00 AM–9:30 AM");
   expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
@@ -12148,7 +12158,10 @@ it("coalesces scheduled mail notices privately across sends and protects new ale
 it("keeps one unread scheduled mail notice when distinct sends fail concurrently", async () => {
   await api.preferences({ scheduledMailAlerts: true });
   const { data, id, read } = await queuedMail();
-  const second = await scheduledApi.schedule({ draft: mail, useUndoDelay: true });
+  const second = await scheduledApi.schedule({
+    draft: mail,
+    useUndoDelay: true,
+  });
   vi.setSystemTime(new Date(second.sendAt));
   fake.send.mockRejectedValue(Error("unconfirmed"));
   read.mockImplementation(async () => Response.json({}));
