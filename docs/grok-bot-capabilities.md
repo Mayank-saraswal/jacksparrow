@@ -34,7 +34,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for statuses or [check one name](#supabase-project-status-by-name). No table access. |
-| “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
+| “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
@@ -112,9 +112,28 @@ Each mode started with an identical queued lookup in a fresh conversation. The p
 
 An earlier 20-pair sample passed 40/40 with p95 of 34.48 ms for repeating the UUID and 61.66 ms for rechecking. The shorter command saves typing and adds database checks. Both local runs measured higher p95 for the recheck. Live latency, device timing and a matched comparison with other assistants remain unmeasured.
 
+### Next five Neon projects
+
+On 27 December 2026 the self-hosted Corsair reader gained one follow-up in personal web and Expo chat. Ask `Show my Neon projects` or `Mere Neon projects mein "Orchid" dhoondo`. When offered, use `Agle 5 Neon projects dikhao` or `Show the next 5 Neon projects` as the next message in the same chat within 15 minutes. The search and saved organization carry over. A separate list starts fresh.
+
+Firecrawl checked [Neon list projects](https://api-docs.neon.tech/reference/listprojects) and [organization selection](https://neon.com/docs/manage/orgs-api), with [Grok Bot connections](https://docs.grok.com/grok-bot/computer-and-apps), [Dots permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) as scope references. Neon accepts a limit from 1 to 400. Hedwigs fetches six rows to show five. Using the provider's next batch directly could skip row six. The explicit follow-up fetches up to eleven with one GET, checks the IDs, complete names, regions and order of the first six against a saved digest, then shows rows six through ten. Row eleven prompts a narrower search. Missing identity or organization evidence prevents continuation. Duplicate IDs, unavailable projects, a changed prefix or mismatched filters withhold the next page.
+
+The [chat handler](../src/server/agent/cloud-reader.ts) binds the digest to the user, conversation, question ID, filter, answer and connected account revision. It consumes the follow-up atomically before the read, including on failure. The stored marker contains no raw IDs, project names, search term or provider cursor. The normal search still sends the term to Neon in the URL. The reader keeps provider results out of model history.
+
+**Verification.** Nine new chat cases failed before handler integration. 472 focused [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) cases then passed. A fresh local database passed 72 selected [chat](../tests/assistant.integration.ts) and [encrypted binding](../tests/cloud-keys.integration.ts) cases plus the probe. Coverage includes web to Expo, bilingual searches, expiry, intervening turns, changed accounts, edited searches and concurrent attempts during a failed read.
+
+| Find a project in positions 6–10 after the same search | Correct | Follow-up GETs | Rows shown | Median | p95 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Search again using its full name | 40/40 | 40 | 40 | 15.38 ms | 27.11 ms | 29.62 ms |
+| Ask for the next five | 40/40 | 40 | 200 | 18.80 ms | 24.35 ms | 54.77 ms |
+
+The local probe used the real chat POST and reader, mocked account binding and the same eleven synthetic projects. After one warm-up per mode it balanced order and language across 40 pairs in fresh conversations. Each started with one GET for “Orchid”. Timings cover only the second POST through response text. Checks required the target name and region, correct order, one follow-up GET in the saved organization, no private fields and zero model calls. The continuation lets users browse without knowing the next name. It had higher median latency here.
+
+**Remaining gaps.** Only one extra page is supported. Larger result sets still require a narrower search. There is no snapshot guarantee beyond the verified prefix. Test longer pagination, live list ordering and physical device latency separately. No comparative model score was measured.
+
 ### Neon project search
 
-On 27 December 2026 the existing personal Neon reader gained search. If more than five projects match a plain list, web and Expo chat now suggest how to narrow it. Ask `Find my Neon projects matching "Orchid API"` or `Mere Neon projects mein "Orchid API" dhoondo`. A fresh question without a filter lists projects as before. A search with no matches gets its own reply.
+On 27 December 2026 the existing personal Neon reader gained search. For partial results without a verified continuation, web and Expo chat suggest how to narrow the search. Ask `Find my Neon projects matching "Orchid API"` or `Mere Neon projects mein "Orchid API" dhoondo`. A fresh question without a filter lists projects as before. A search with no matches gets its own reply.
 
 Firecrawl confirmed [partial name or ID search](https://api-docs.neon.tech/reference/listprojects) and [organization scope](https://neon.com/docs/manage/orgs-api). The self-hosted Corsair reader sends one GET with the quoted text as `search` and the saved organization as `org_id`. Only use project labels or IDs here. The filter travels in a query string. Both parsers limit it to 2–48 ASCII letters, digits, internal single spaces, underscores and hyphens, and reject common credential markers. A complete search treats other app names inside the quotes as text. In a regression test, “OneDrive API” previously triggered a Microsoft clarification.
 

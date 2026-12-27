@@ -31,8 +31,13 @@ export type CloudInput = {
   statuses?: true;
   region?: string;
   search?: string;
+  neonAnchor?: string;
 };
-export type CloudPage = { items: string[]; more: boolean };
+export type CloudPage = {
+  items: string[];
+  more: boolean;
+  neonAnchor?: string;
+};
 export type CloudFailure =
   | { failure: "ambiguous_project" }
   | { failure: "unauthorized" | "forbidden" }
@@ -54,7 +59,7 @@ export type CloudTurn = { hinglish: boolean } & (
       statuses?: true;
       region?: string;
     }
-  | { plugin: "neon"; search?: string }
+  | { plugin: "neon"; search?: string; next?: true }
   | {
       plugin: Exclude<
         CloudPlugin,
@@ -220,6 +225,22 @@ function read(text: string): CloudTurn | undefined {
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
   const words = input.toLowerCase();
+  // The previous verified reply supplies the search and anchor. A follow-up
+  // cannot change the filter, choose a page or provide its own cursor.
+  if (!/[\r\n\u2028\u2029]/.test(text)) {
+    if (
+      /^(?:(?:can|could) you )?(?:please )?(?:(?:show(?: me)?|list) (?:(?:the|my) )?)?next (?:(?:5|five) )?neon projects$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", next: true, hinglish: false };
+    if (
+      /^(?:mujhe )?(?:mere )?(?:(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?neon projects|neon ke (?:agl[ei]|next) (?:(?:5|five|paa?nch) )?projects) (?:dikhao|dikha do|batao)$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", next: true, hinglish: true };
+  }
   // Only an explicit status follow-up can ask the server to recover a prior ID.
   if (
     /^(?:(?:can|could) you )?(?:please )?(?:recheck (?:my )?higgsfield status|check (?:my )?higgsfield status again)$/.test(
@@ -251,7 +272,7 @@ function read(text: string): CloudTurn | undefined {
   if (zoneName && validCloudflareZoneName(zoneName))
     return { plugin: "cloudflare", zoneName, hinglish };
   if (input.length > 180) return;
-  // Only these two readers accept pages. Keep the original subject intact
+  // Only these two readers accept numbered pages. Keep the original subject intact
   // for every other reader so an unsupported page cannot become a full list.
   const paged = hinglish
     ? subject.replace(/^(cloudflare|supabase) ke /, "$1 ")
@@ -381,6 +402,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     )
   )
     return;
+  if (provider === "neon" && /\b(?:next|agl[ei])\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Neon ki list ke baad “Agle 5 Neon projects dikhao” likho."
+        : "No apps accessed. After a Neon list, ask “Show the next 5 Neon projects”.",
+    };
   if (
     provider === "neon" &&
     /\b(?:matching|find|search|dhoondo|mein)\b|["“”]/i.test(words)

@@ -63,6 +63,45 @@ it.each([
 );
 
 it.each([
+  ["Show the next 5 Neon projects", false],
+  ["Show my next Neon projects", false],
+  ["Next five Neon projects", false],
+  ["Please show me the next  5 NEON projects?", false],
+  ["Agle 5 Neon projects dikhao", true],
+  ["Neon ke agle projects dikhao", true],
+  ["Mujhe agle paanch Neon projects dikha do!", true],
+  ["Neon ke next 5 projects batao", true],
+] as const)("requests only a Neon continuation for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "neon",
+    next: true,
+    hinglish,
+  });
+});
+
+it.each([
+  "Show the next 6 Neon projects",
+  "Neon ke agle 05 projects dikhao",
+  "Don't show my next Neon projects",
+  "Agle 5 Neon projects mat dikhao",
+  "Show the next 5 Neon projects page 2",
+  'Show the next Neon projects matching "Orchid"',
+  'Neon ke agle projects mein "Orchid" dhoondo',
+  "Show the next Neon projects and email them",
+  "Agle 5 Neon projects dikhao aur delete karo",
+  "Next 5 Neon projects\n",
+  "Next 5 Neon projects cursor=private",
+])("clarifies instead of changing the Neon scope for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("5 Neon projects"),
+  );
+  expect(JSON.stringify(turn)).not.toMatch(/Orchid|private/);
+});
+
+it.each([
   ['Find my Neon projects matching "Orchid API"', "Orchid API", false],
   ["Show my Neon projects matching “Orchid API”", "Orchid API", false],
   ['Mere Neon projects mein "Orchid API" dhoondo', "Orchid API", true],
@@ -660,6 +699,8 @@ it.each([
   "Show my release watch status for https://github.com/supabase/supabase",
   "Show my GitHub PR https://github.com/cloudflare/example/pull/5",
   "Show my Railway projects",
+  "Show the next 5 projects",
+  "Remind me to check the next 5 Neon projects",
   "Add granola to my shopping list",
   "Mujhe granola ki recipe batao",
   "How do I connect Granola notes?",

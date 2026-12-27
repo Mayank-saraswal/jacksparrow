@@ -41,6 +41,13 @@ const page = z.strictObject({
   more: z.boolean(),
 });
 
+const anchoredPage = page
+  .extend({
+    neonAnchor: z.string().regex(/^[a-f0-9]{64}$/),
+    more: z.literal(true),
+  })
+  .refine(({ items }) => items.length === 5);
+
 // Only accept the reader's closed set of recovery hints after the account
 // check. Never display provider messages or arbitrary Retry-After strings.
 const failure: z.ZodType<CloudFailure> = z.union([
@@ -94,50 +101,73 @@ function recoveryHint(problem: CloudFailure, hi: boolean, region?: string) {
 
 type Chat = { userId: string; conversationId: string; incomingId: string };
 const pendingTag = "higgsfield-pending:v1:";
+const neonTag = "neon-next:v1:";
 
 // Bind the pending reply to the original question and current connection.
-// The UUID stays in the user's message, never in the cursor or the reply.
+// The cursor contains only digests. Recover the UUID or search from the
+// original message, never from the text of a continuation command.
 function pendingCursor(
   chat: Chat,
   messageId: string,
-  requestId: string,
+  scope: string,
   answer: string,
   account: string,
+  anchor?: string,
 ) {
   const fields = [
     chat.userId,
     chat.conversationId,
     messageId,
-    requestId,
+    scope,
     answer,
     account,
   ];
+  if (anchor) fields.push(anchor);
+  const tag = anchor ? neonTag + anchor + ":" : pendingTag;
   return (
-    pendingTag +
-    createHash("sha256").update(JSON.stringify(fields)).digest("hex")
+    tag + createHash("sha256").update(JSON.stringify(fields)).digest("hex")
   );
 }
 
-async function claimPendingRequest(chat: Chat, account: string) {
+async function claimPendingRequest(
+  chat: Chat,
+  account: string,
+  plugin: "higgsfield" | "neon",
+): Promise<CloudInput | undefined> {
   const { userId, conversationId, incomingId } = chat;
   const last = await previousReply(db, userId, conversationId, incomingId);
   if (
     last?.role !== "assistant" ||
     last.expired ||
     !last.requestId ||
-    !last.cursor?.startsWith(pendingTag)
+    !last.cursor?.startsWith(plugin === "neon" ? neonTag : pendingTag)
   )
     return;
   const original = cloudTurn(last.requestContent ?? "");
-  if (!original || !("requestId" in original)) return;
-  const { requestId } = original;
+  if (!original || !("plugin" in original) || original.plugin !== plugin)
+    return;
+  const input: CloudInput = {};
+  if (original.plugin === "neon" && !original.next) {
+    const anchor = last.cursor.slice(neonTag.length, neonTag.length + 64);
+    if (!/^[a-f0-9]{64}$/.test(anchor)) return;
+    input.neonAnchor = anchor;
+    if (original.search) input.search = original.search;
+  } else if ("requestId" in original) input.requestId = original.requestId;
+  else return;
   if (
     last.cursor !==
-    pendingCursor(chat, last.requestId, requestId, last.content, account)
+    pendingCursor(
+      chat,
+      last.requestId,
+      input.requestId ?? input.search ?? "",
+      last.content,
+      account,
+      input.neonAnchor,
+    )
   )
     return;
 
-  // Spend the single recheck before calling the provider, even if it fails.
+  // Spend the single follow-up before contacting the provider, even on failure.
   const claimed = await db.chatMessage.updateMany({
     where: {
       id: last.id,
@@ -147,7 +177,7 @@ async function claimPendingRequest(chat: Chat, account: string) {
     },
     data: { summaryAfterId: null },
   });
-  if (claimed.count === 1) return requestId;
+  if (claimed.count === 1) return input;
 }
 
 export async function readCloud(chat: Chat, request: CloudTurn) {
@@ -161,7 +191,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const region = plugin === "supabase" ? request.region : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
-  const search = plugin === "neon" ? request.search : undefined;
+  const nextNeon = plugin === "neon" && request.next;
+  const restart = hi
+    ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
+    : "I couldn’t verify the next page. Ask for the Neon list or search again.";
+  let search = plugin === "neon" ? request.search : undefined;
   let subject: string = cloudSubjects[plugin];
   if (search !== undefined) subject = "Neon project matches";
   if (statuses) subject = supabaseStatuses;
@@ -185,13 +219,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   // and after the fetch, including disconnects while the response is in flight.
   const input: CloudInput = {};
   let account: string | undefined;
-  if (plugin === "higgsfield") {
+  if (plugin === "higgsfield" || plugin === "neon") {
     account = await accountKey(userId, plugin).catch(() => undefined);
-    if (!account) return unavailable;
+    if (!account) return nextNeon ? restart : unavailable;
+  }
+  if (nextNeon && account) {
+    const prior = await claimPendingRequest(chat, account, "neon");
+    if (!prior?.neonAnchor) return restart;
+    input.neonAnchor = prior.neonAnchor;
+    search = prior.search;
+  }
+  if (plugin === "higgsfield" && account) {
     const requestId =
       "requestId" in request
         ? request.requestId
-        : await claimPendingRequest(chat, account);
+        : (await claimPendingRequest(chat, account, plugin))?.requestId;
     if (!requestId)
       return hi
         ? "Higgsfield check nahi kiya. Request ki UUID ke saath status dobara poochho."
@@ -220,15 +262,26 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     {},
     { toolCallId: plugin, messages: [] },
   );
-  const data = page.safeParse(result).data;
+  const first =
+    plugin === "neon" && !nextNeon
+      ? anchoredPage.safeParse(result).data
+      : undefined;
+  const data = first ?? page.safeParse(result).data;
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (
       !problem ||
       (problem.failure === "ambiguous_project" && projectName === undefined)
     )
-      return unavailable;
+      return nextNeon ? restart : unavailable;
     const hint = heading + " · " + recoveryHint(problem, hi, region);
+    if (nextNeon)
+      return (
+        hint +
+        (hi
+          ? " Phir Neon ki list ya search dobara poochho."
+          : " Then start the Neon list or search again.")
+      );
     // The one-time recheck was consumed before contacting Higgsfield.
     if ("recheck" in request)
       return (
@@ -239,6 +292,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     return hint;
   }
+  if (
+    nextNeon &&
+    (!data.items.length || (data.more && data.items.length !== 5))
+  )
+    return restart;
   if (data.more && !data.items.length) return unavailable;
   if (projectName !== undefined) {
     if (data.more || data.items.length > 1) return unavailable;
@@ -315,7 +373,29 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ),
     };
   }
-  const lines = [heading, ...data.items.map((item) => "• " + item)];
+  const title = nextNeon
+    ? (search ? "Neon project matches" : cloudSubjects.neon) + " · Page 2"
+    : heading;
+  const lines = [title, ...data.items.map((item) => "• " + item)];
+  if (first && account) {
+    lines.push(
+      hi
+        ? "Agle 5 dekhne ke liye 15 minute ke andar agle message mein “Agle 5 Neon projects dikhao” likho."
+        : "For the next five, ask “Show the next 5 Neon projects” as your next message within 15 minutes.",
+    );
+    const text = lines.join("\n\n");
+    return {
+      text,
+      cursor: pendingCursor(
+        chat,
+        chat.incomingId,
+        search ?? "",
+        cloudPrefix + text,
+        account,
+        first.neonAnchor,
+      ),
+    };
+  }
   if (plugin === "granola") {
     if (!data.items.length)
       return (

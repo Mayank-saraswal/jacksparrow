@@ -51,6 +51,8 @@ For Higgsfield, ask `Check Higgsfield status <UUID>` for an existing request. If
 
 For Neon, try `Mere Neon projects mein "demo" dhoondo` or `Find my Neon projects matching "demo"` in personal web or Expo chat. Use a non-sensitive part of a name or ID. The reader sends it to Neon as a query parameter and limits the [search](grok-bot-capabilities.md#neon-project-search) to the organization in the saved connection.
 
+When a personal Neon list or search offers [the next five](grok-bot-capabilities.md#next-five-neon-projects), ask `Show the next 5 Neon projects` or `Agle 5 Neon projects dikhao` as the next message in the same chat within 15 minutes. This works once and keeps the search term. If the list changed or the attempt failed, start the list or search again. After ten results, narrow the search.
+
 For Supabase, “Show my Supabase projects page 2” lists names and regions. Ask “Supabase projects ka status page 2 dikhao” to include the provider's current status with the same Projects Read permission. Each page uses a new list read. No project admin permission is required.
 
 To filter Supabase projects, ask `Show my Supabase projects in ap-south-1` or `Mere Mumbai wale Supabase projects ka status page 2 dikhao`. Use one [specific region code](https://supabase.com/docs/guides/platform/regions#specific-regions), Mumbai, Singapore or Frankfurt. Filtering happens on the server before pagination. Keep the token scoped to the intended projects because the provider sends the full visible list on each request.

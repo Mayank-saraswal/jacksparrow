@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
 import {
@@ -43,6 +44,10 @@ const projectRequest = z.union([
 ]);
 const neonRequest = z.strictObject({
   search: z.string().refine(validNeonSearch).exactOptional(),
+  neonAnchor: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .exactOptional(),
 });
 const noErrors = z.object({
   error: z.never().optional(),
@@ -87,13 +92,21 @@ const exactProjects = z.array(
 const neon = z.object({
   projects: z
     .array(
-      named.extend({
+      z.object({
+        // Keep the full name for comparison before formatting the label.
+        name: z
+          .string()
+          .max(1024)
+          .refine((n) => n.trim().length > 0),
         region_id: region,
         org_id: z.string().optional(),
-        id: z.unknown().optional(),
+        id: z
+          .string()
+          .regex(/^[a-z0-9][a-z0-9_-]{0,127}$/i)
+          .optional(),
       }),
     )
-    .max(6),
+    .max(2 * pageSize + 1),
   unavailable_project_ids: z.array(z.never()).optional(),
   pagination: z.object({ cursor: z.string().min(1).nullish() }).optional(),
 });
@@ -311,27 +324,53 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
     }
     case "neon": {
       if (!orgId) throw Error("Missing organization");
-      const { search } = neonRequest.parse(input);
-      if (search?.includes(token)) throw Error("Invalid search");
+      const { search, neonAnchor } = neonRequest.parse(input);
+      const term = search?.toLowerCase();
+      if (term?.includes(token.toLowerCase())) throw Error("Invalid search");
+      const offset = neonAnchor ? pageSize : 0;
+      const limit = offset + pageSize + 1;
       const { data } = await get(
-        "https://console.neon.tech/api/v2/projects?limit=6&org_id=" +
+        `https://console.neon.tech/api/v2/projects?limit=${limit}&org_id=` +
           encodeURIComponent(orgId) +
           (search ? "&search=" + encodeURIComponent(search) : ""),
       );
-      const result = neon.parse(data);
-      const term = search?.toLowerCase();
-      for (const p of result.projects) {
+      const { projects } = neon.parse(data);
+      if (projects.length > limit) throw Error("Unexpected project count");
+      const ids = new Set<string>();
+      for (const p of projects) {
         if ((term || p.org_id !== undefined) && p.org_id !== orgId)
           throw Error("Different organization");
+        if (p.id) {
+          if (ids.has(p.id)) throw Error("Duplicate project");
+          ids.add(p.id);
+        }
         if (
           term &&
           !p.name.toLowerCase().includes(term) &&
-          !(typeof p.id === "string" && p.id.toLowerCase().includes(term))
+          !p.id?.toLowerCase().includes(term)
         )
           throw Error("Different project");
       }
-      // Neon can include a cursor on the last page. Look for a sixth item.
-      return page(result.projects.map((p) => display(p.name, p.region_id)));
+      // Following the provider cursor would skip the sixth (undisplayed)
+      // project. Re-read one bounded prefix and check it before advancing.
+      let anchor: string | undefined;
+      if (
+        projects.length > pageSize &&
+        projects.every((p) => p.id && p.org_id === orgId)
+      ) {
+        const prefix = projects
+          .slice(0, pageSize + 1)
+          .map((p) => [p.id, p.name, p.region_id]);
+        anchor = createHash("sha256")
+          .update(JSON.stringify([orgId, search ?? null, prefix]))
+          .digest("hex");
+      }
+      if (neonAnchor && anchor !== neonAnchor)
+        throw Error("Project list changed");
+      const items = projects.map((p) => display(p.name, p.region_id));
+      const result = page(items.slice(offset));
+      if (anchor && !neonAnchor) result.neonAnchor = anchor;
+      return result;
     }
     case "cloudflare": {
       const {

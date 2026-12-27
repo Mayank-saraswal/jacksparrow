@@ -2498,6 +2498,125 @@ it("Cloud · Neon distinguishes an empty search from an empty project list", asy
   noFallback();
 });
 
+const neonNext = "Show the next 5 Neon projects";
+const neonNextHi = "Agle 5 Neon projects dikhao";
+const neonAnchor = "a".repeat(64);
+const neonFirst = {
+  items: Array.from(
+    { length: 5 },
+    (_, i) => `“Orchid ${i + 1}” · aws-us-east-1`,
+  ),
+  more: true,
+  neonAnchor,
+};
+
+it.each([
+  ["Show my Neon projects", {}, "Neon projects", neonNextHi],
+  [
+    'Mere Neon projects mein "Orchid" dhoondo',
+    { search: "Orchid" },
+    "Neon project matches",
+    neonNext,
+  ],
+] as const)(
+  "Cloud · Neon next continues %s once from web to Expo",
+  async (question, args, subject, next) => {
+    const { owner, list, noFallback } = await readerFixture("neon");
+    const sixth = "“Orchid 6” · aws-us-east-1";
+    list
+      .mockResolvedValueOnce(neonFirst)
+      .mockResolvedValueOnce({ items: [sixth], more: false });
+    const first = await chat(question);
+    const conversationId = first.headers.get("x-conversation-id")!;
+    const web = await first.text();
+    expect(web).toContain(next === neonNext ? neonNextHi : neonNext);
+    expect(web).not.toContain(neonAnchor);
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text: next, conversationId }, (text) => {
+      mobile = text;
+    });
+    expect(mobile).toContain("Cloud · " + subject + " · Page 2");
+    expect(mobile).toContain(sixth);
+    expect(mobile).not.toContain(neonAnchor);
+    expect(mobile).not.toContain(next);
+    expect(await (await chat(next, conversationId)).text()).toMatch(
+      /again|dobara/,
+    );
+    expect(list.mock.calls).toEqual([[args], [{ ...args, neonAnchor }]]);
+    for (const other of Object.values(fake.readers))
+      if (other !== list) expect(other).not.toHaveBeenCalled();
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).not.toMatch(/Orchid|Neon projects|Cloud · /);
+    expect(prompt).not.toContain(neonAnchor);
+  },
+);
+
+it.each([
+  "missing anchor",
+  "malformed anchor",
+  "expired",
+  "interrupted",
+  "rotated",
+  "edited search",
+  "other chat",
+])("Cloud · Neon next refuses to read after %s", async (mode) => {
+  const { owner, list, noFallback } = await readerFixture("neon");
+  const page = { items: neonFirst.items, more: true };
+  list.mockResolvedValueOnce(
+    mode === "missing anchor"
+      ? page
+      : {
+          ...page,
+          neonAnchor: mode === "malformed anchor" ? "private" : neonAnchor,
+        },
+  );
+  const first = await chat(neonSearch);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).not.toContain("private");
+  if (mode === "expired")
+    await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+  if (mode === "interrupted") await chat("Neon projects mat dikhao", id);
+  if (mode === "rotated")
+    await db.corsairAccount.updateMany({
+      where: { tenantId: owner, integration: { name: "neon" } },
+      data: { updatedAt: past() },
+    });
+  if (mode === "edited search")
+    await db.chatMessage.updateMany({
+      where: { conversationId: id, role: "user" },
+      data: { content: 'Find my Neon projects matching "Different"' },
+    });
+  const reply = await chat(neonNext, mode === "other chat" ? undefined : id);
+  expect(await reply.text()).toContain("again");
+  expect(list.mock.calls).toEqual([[{ search: "Orchid API" }]]);
+  noFallback();
+});
+
+it("Cloud · Neon next consumes a shared attempt even on provider failure", async () => {
+  const { readCloud } = await import("@/server/agent/cloud-reader");
+  const { owner, list, noFallback } = await readerFixture("neon");
+  list.mockResolvedValueOnce(neonFirst).mockRejectedValue(Error("private"));
+  const first = await chat("Show my Neon projects");
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(neonNext);
+  const incoming = await db.chatMessage.create({
+    data: { role: "user", conversationId, content: neonNext },
+  });
+  const run = () =>
+    readCloud(
+      { userId: owner, conversationId, incomingId: incoming.id },
+      { plugin: "neon", next: true, hinglish: false },
+    );
+  const replies = await Promise.all([run(), run()]);
+  expect(JSON.stringify(replies)).not.toContain("private");
+  expect(await run()).toContain("again");
+  expect(list.mock.calls).toEqual([[{}], [{ neonAnchor }]]);
+  noFallback();
+});
+
 it("Cloud · mixed requests, rotated keys and superseded replies never publish a result", async () => {
   const { owner, list, noFallback } = await readerFixture("neon");
   const text = "Show my Neon projects";
@@ -2515,6 +2634,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   expect(await (await chat(text, id)).text()).toContain("personal chat");
   expect(await (await chat(text)).text()).toContain("personal chat");
   expect(await (await chat(neonSearch)).text()).toContain("personal chat");
+  expect(await (await chat(neonNext, id)).text()).toContain("personal chat");
   fake.org = null;
   expect(list).not.toHaveBeenCalled();
   const data = { items: ["“Orchid” · aws-us-east-1"], more: false };
