@@ -48,6 +48,7 @@ type ListRequest =
       state?: never;
       explainLatest: true;
     };
+type PullChecks = true | "statuses";
 export type DeveloperRequest =
   | ListRequest
   | ({
@@ -61,7 +62,7 @@ export type DeveloperRequest =
       state?: never;
       explainLatest?: never;
     } & (
-      | { pull: { repository: string; number: number }; checks?: true }
+      | { pull: { repository: string; number: number }; checks?: PullChecks }
       | { repository: string }
     ))
   | {
@@ -197,19 +198,23 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
 
 function pullTarget(
   input: string,
-): { target: string; hinglish: boolean; checks?: true } | undefined {
+): { target: string; hinglish: boolean; checks?: PullChecks } | undefined {
   const request = input.replace(/[.!?]$/, "");
   const enChecks =
-    /^(?:please )?show(?: me)? (?:the )?ci checks for (?:my )?github (?:pr|pull request) (.+)$/i.exec(
+    /^(?:please )?show(?: me)? (?:the )?(?:ci checks|(?<statuses>commit status(?:es)?)) for (?:my )?github (?:pr|pull request) (?<target>.+)$/i.exec(
       request,
     );
   const hiChecks =
-    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (.+) ke ci checks (?:dikhao|batao)$/i.exec(
+    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (?<target>.+) (?:ke ci checks|(?<statuses>ka commit status|ke commit statuses)) (?:dikhao|batao)$/i.exec(
       request,
     );
-  const checksTarget = (enChecks ?? hiChecks)?.[1];
-  if (checksTarget)
-    return { target: checksTarget, hinglish: !!hiChecks, checks: true };
+  const selection = (enChecks ?? hiChecks)?.groups;
+  if (selection?.target)
+    return {
+      target: selection.target,
+      hinglish: !!hiChecks,
+      checks: selection.statuses ? "statuses" : true,
+    };
 
   const en =
     /^does (?:my )?github (?:pr|pull request) (.+) have (?:a merge conflict|(?:any )?merge conflicts)$/i.exec(
@@ -237,7 +242,7 @@ function pullTarget(
 export type PullNumber = {
   pullNumber: number;
   hinglish: boolean;
-  checks?: true;
+  checks?: PullChecks;
 };
 
 function exactPull(input: string): DeveloperRequest | undefined {

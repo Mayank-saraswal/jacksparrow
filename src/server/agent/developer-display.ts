@@ -91,6 +91,33 @@ function pullChecks(
     : `Latest PR commit checks · ${passed} passed · ${failed} failed · ${pending} pending · ${other} other`;
 }
 
+function pullStatuses(
+  { statuses, headDigest, binding }: z.infer<typeof pullSummary>,
+  hi: boolean,
+) {
+  if (statuses === "permission")
+    return hi
+      ? "GitHub App ko Commit statuses ki read permission chahiye."
+      : "The GitHub App needs Commit statuses read permission.";
+  if (!statuses || statuses === "unavailable")
+    return hi
+      ? "Is PR ke latest commit ke statuses verify nahi hue."
+      : "I couldn’t verify statuses for the latest PR commit.";
+  if (!binding || !headDigest) throw Error("Unverified PR head");
+  if (statuses === "incomplete")
+    return hi
+      ? "Saare commit statuses nahi mile. Poori list GitHub par dekho."
+      : "The commit statuses are incomplete. See GitHub for the full list.";
+  if (statuses === "none")
+    return hi
+      ? "PR ke latest commit par koi status nahi mila."
+      : "No commit statuses found for the latest PR commit.";
+  const { success, failure, error, pending } = statuses;
+  return hi
+    ? `Commit statuses · ${success} pass · ${failure} fail · ${error} error · ${pending} pending`
+    : `Commit statuses · ${success} succeeded · ${failure} failed · ${error} error${error === 1 ? "" : "s"} · ${pending} pending`;
+}
+
 function pullConflicts(
   mergeable: z.infer<typeof pullSummary>["mergeable"],
   hi: boolean,
@@ -211,9 +238,14 @@ export function developerDisplay(
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
-      if (pr.checks && !request.checks) throw Error("Unexpected CI results");
+      if (
+        (pr.checks && request.checks !== true) ||
+        (pr.statuses && request.checks !== "statuses")
+      )
+        throw Error("Unexpected CI results");
       const lines = [header];
-      if (request.checks) lines.push(pullChecks(pr, hi));
+      if (request.checks === "statuses") lines.push(pullStatuses(pr, hi));
+      else if (request.checks) lines.push(pullChecks(pr, hi));
       lines.push(pullChanges(pr, hi));
       if (pr.state === "open" || pr.state === "draft")
         lines.push(pullConflicts(pr.mergeable, hi));

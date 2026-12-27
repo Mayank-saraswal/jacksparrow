@@ -144,6 +144,38 @@ it("distinguishes missing, empty and incomplete PR checks from passing runs", ()
   ).toThrow();
 });
 
+it("keeps commit statuses bound to the requested read and verified head", () => {
+  const pull = { repository: "Orbit/Tools", number: 42 };
+  const request = {
+    plugin: "github",
+    pull,
+    hinglish: false,
+    checks: "statuses",
+  } as const;
+  const row = {
+    ...pull,
+    state: "open",
+    updatedAt: "2025-03-12T12:00:00Z",
+    binding: { scope: "a".repeat(64), identity: "b".repeat(64) },
+    headDigest: "c".repeat(64),
+  };
+  const show = (statuses: unknown) =>
+    developerDisplay(request, { ...row, statuses });
+  expect(show("none")).toContain("No commit statuses");
+  expect(show("incomplete")).toContain("incomplete");
+  expect(show("unavailable")).toContain("couldn’t verify");
+  const statuses = { success: 1, failure: 0, error: 0, pending: 0 };
+  expect(() => show({ ...statuses, success: 11 })).toThrow();
+  expect(() => show({ ...statuses, success: 0 })).toThrow();
+  expect(() =>
+    developerDisplay(request, { ...row, headDigest: undefined, statuses }),
+  ).toThrow();
+  expect(() => developerDisplay(request, { ...row, checks: "none" })).toThrow();
+  expect(() =>
+    developerDisplay({ ...request, checks: true }, { ...row, statuses }),
+  ).toThrow();
+});
+
 it("distinguishes zero PR changes from unavailable counts in both languages", () => {
   const pull = { repository: "Orbit/Tools", number: 42 };
   const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };

@@ -1657,6 +1657,128 @@ it("withholds partial, duplicate, mismatched and inconsistent GitHub PR checks",
   expect(request).toHaveBeenCalledTimes(36);
 });
 
+function githubStatusesFixture() {
+  const fixture = githubPullFixture();
+  const { authorize, detail, grant, list, pull, repo, reply } = fixture;
+  const head = { sha: "a".repeat(40), repo };
+  const row = { id: 1, context: "Build", state: "success" };
+  function prepare(fields = {}, permissions: object = { statuses: "read" }) {
+    authorize({ permissions: { ...grant.permissions, ...permissions } });
+    reply({ ...detail, id: 29, head, ...fields });
+  }
+  const statuses = () => list({ pull, checks: "statuses" });
+  function combined(fields = {}, headers = {}) {
+    prepare();
+    reply(
+      {
+        repository: repo,
+        sha: head.sha,
+        state: "success",
+        total_count: 1,
+        statuses: [row],
+        ...fields,
+      },
+      headers,
+    );
+    return statuses();
+  }
+  return { ...fixture, head, row, prepare, statuses, combined };
+}
+
+it("reads GitHub commit statuses separately from PR checks and discloses only counts", async () => {
+  const { prepare, read, combined, row, request, head } =
+    githubStatusesFixture();
+  prepare();
+  const ordinary = pullSummary.parse(await read());
+  expect(ordinary).not.toHaveProperty("statuses");
+  expect(request).toHaveBeenCalledTimes(3);
+  const result = await combined({
+    state: "failure",
+    total_count: 4,
+    statuses: [
+      {
+        ...row,
+        description: "Private logs",
+        target_url: "https://private.invalid",
+      },
+      { id: 2, context: "Lint", state: "failure" },
+      { id: 3, context: "Test", state: "error" },
+      { id: 4, context: "Docs", state: "pending" },
+    ],
+  });
+  expect(result).toStrictEqual({
+    ...ordinary,
+    statuses: { success: 1, failure: 1, error: 1, pending: 1 },
+  });
+  expect(request).toHaveBeenCalledTimes(7);
+  const last = new Request(...request.mock.calls[6]!);
+  expect(last.url).toBe(
+    `https://api.github.com/repos/Orbit/Tools/commits/${head.sha}/status?per_page=10`,
+  );
+  expect(last.method).toBe("GET");
+  expect(last.redirect).toBe("error");
+});
+
+it("stops before GitHub commit statuses without their own read grant or a verified head", async () => {
+  const { prepare, statuses, head, request } = githubStatusesFixture();
+  for (const permissions of [{ checks: "read" }, { statuses: "write" }]) {
+    prepare({}, permissions);
+    expect(await statuses()).toMatchObject({ statuses: "permission" });
+  }
+  for (const fields of [
+    { id: undefined },
+    { head: { ...head, repo: { ...head.repo, id: 18 } } },
+  ]) {
+    prepare(fields);
+    expect(await statuses()).toMatchObject({ statuses: "unavailable" });
+  }
+  expect(request).toHaveBeenCalledTimes(12);
+});
+
+it("distinguishes empty, incomplete and unverifiable GitHub commit statuses", async () => {
+  const { combined, row, repo } = githubStatusesFixture();
+  const empty = { total_count: 0, statuses: [] };
+  expect(await combined({ ...empty, state: "pending" })).toMatchObject({
+    statuses: "none",
+  });
+  for (const state of ["pending", "error"]) {
+    const result = await combined({
+      state: state === "error" ? "failure" : "pending",
+      statuses: [{ ...row, state }],
+    });
+    expect(result).toMatchObject({ statuses: { success: 0, [state]: 1 } });
+  }
+  const link = { Link: '<https://other.invalid/>; rel="next"' };
+  expect(await combined({}, link)).toMatchObject({ statuses: "incomplete" });
+  for (const statuses of [
+    [row, { ...row, context: "Lint" }],
+    [row, { ...row, id: 2, context: "build" }],
+    Array.from({ length: 11 }, (_, i) => ({
+      ...row,
+      id: i + 1,
+      context: "job" + i,
+    })),
+  ]) {
+    const result = await combined({ total_count: statuses.length, statuses });
+    expect(result).toMatchObject({ statuses: "incomplete" });
+  }
+  expect(await combined({ total_count: 2 })).toMatchObject({
+    statuses: "incomplete",
+  });
+  for (const fields of [
+    empty,
+    { sha: "b".repeat(40) },
+    { repository: { ...repo, id: 18 } },
+    { repository: { ...repo, full_name: "Orbit/Other" } },
+    { repository: { ...repo, owner: { ...repo.owner, id: 6 } } },
+    { state: "pending" },
+    { statuses: [{ ...row, state: "error" }] },
+    { statuses: [{ ...row, state: "unknown" }] },
+    { statuses: [{ ...row, context: " " }] },
+  ])
+    expect(await combined(fields)).toMatchObject({ statuses: "unavailable" });
+});
+
 it("stops at a GitHub PR quota response and measures the longer wait from GitHub's clock", async () => {
   const { read, request, reply, user } = githubPullFixture();
   reply(user);

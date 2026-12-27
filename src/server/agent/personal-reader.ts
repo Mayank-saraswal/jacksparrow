@@ -118,7 +118,7 @@ function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
 }
 
 // A number-only lookup inherits the repository's Metadata grant and visibility
-// checks. Bind the original PR before fetching any check runs on refresh.
+// checks. Bind the original PR before fetching check runs or statuses on refresh.
 function pullChecks({ pull, pullAccess }: Comparison) {
   if (pull?.repositoryIdentity)
     return {
@@ -152,7 +152,7 @@ function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
     return;
   const changed = hi ? "badal gaya" : "changed";
   const same = hi ? "wahi hai" : "unchanged";
-  const status = "Status " + (statusChanged ? changed : same);
+  const status = "PR Status " + (statusChanged ? changed : same);
   if (headChanged === undefined) return status;
   return status + " · Latest commit " + (headChanged ? changed : same);
 }
@@ -282,6 +282,22 @@ function followUpRequest(
   if ("plugin" in prior) return prior;
 }
 
+function ciSource(checks: PullNumber["checks"]) {
+  return checks === "statuses" ? "commit statuses" : "CI checks";
+}
+
+function pullRestart(hi: boolean, request?: PullNumber) {
+  if (request?.checks) {
+    const ci = ciSource(request.checks);
+    return hi
+      ? `GitHub PR check nahi kiya. Repo ke saath phir poochho, jaise “GitHub PR owner/repo#${request.pullNumber} ke ${ci} dikhao”.`
+      : `GitHub PR wasn’t checked. Include the repository, for example “Show ${ci} for GitHub PR owner/repo#${request.pullNumber}”.`;
+  }
+  return hi
+    ? "GitHub PR check nahi kiya. Repo aur PR number ke saath phir poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
+    : "GitHub PR wasn’t checked. Include the repository and PR number, for example “Show my GitHub PR owner/repo#42”.";
+}
+
 export async function recheckDeveloper(
   identity: Identity & { conversationId: string },
   incoming: string | Question,
@@ -310,9 +326,7 @@ export async function recheckDeveloper(
   const missing = fromList
     ? repositoryRestart(hinglish)
     : provider === "github"
-      ? hinglish
-        ? "GitHub PR check nahi kiya. Repo aur PR number ke saath phir poochho, jaise “Mere GitHub PR owner/repo#42 ka status batao”."
-        : "GitHub PR wasn’t checked. Include the repository and PR number, for example “Show my GitHub PR owner/repo#42”."
+      ? pullRestart(hinglish, byNumber ? followUp : undefined)
       : hinglish
         ? "Vercel check nahi kiya. Apni deployment ki ID daal kar poochho “Mera Vercel deployment dpl_Example ka status batao”."
         : "I didn’t check Vercel. Use your deployment ID in “Show my Vercel deployment dpl_Example”.";
@@ -599,14 +613,15 @@ export async function readPersonalList(
     if ("rateLimited" in bound) {
       const minutes = bound.retryMinutes;
       const pull = "pull" in request;
+      const ci = pull && request.checks && ciSource(request.checks);
       if (hinglish) {
         const when = minutes
           ? `Kam se kam ${minutes} minute baad`
           : "Baad mein";
         if (singleRepo)
           return `GitHub ki rate limit ki wajah se repo verify nahi hua. ${when} owner aur repo ke naam ke saath phir se poochho.`;
-        if (pull && request.checks)
-          return `GitHub ki rate limit ki wajah se CI checks verify nahi hue. ${when} PR link ke saath CI checks phir se maango.`;
+        if (ci)
+          return `GitHub ki rate limit ki wajah se ${ci} verify nahi hue. ${when} PR link ke saath ${ci} phir se maango.`;
         return pull
           ? `GitHub ki rate limit ki wajah se PR ka status verify nahi hua. ${when} PR link ke saath status phir se poochho.`
           : `GitHub ki rate limit ki wajah se repos nahi dikh paaye. ${when} repos ki list phir se maango.`;
@@ -616,8 +631,8 @@ export async function readPersonalList(
         : "later";
       if (singleRepo)
         return `GitHub’s rate limit prevented me from checking that repository. Ask again ${when} with the owner and repository name.`;
-      if (pull && request.checks)
-        return `GitHub’s rate limit prevented me from verifying CI checks. Ask for CI checks again ${when} with the PR link.`;
+      if (ci)
+        return `GitHub’s rate limit prevented me from verifying ${ci}. Ask for ${ci} again ${when} with the PR link.`;
       return pull
         ? `GitHub’s rate limit prevented me from checking the PR. Ask for the status again ${when} with the PR link.`
         : `GitHub’s rate limit prevented me from listing your repositories. Ask for the list again ${when}.`;

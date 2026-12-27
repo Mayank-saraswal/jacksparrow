@@ -23,7 +23,7 @@ const repositorySelector = z.strictObject({
 });
 const pullLookup = z.strictObject({
   pull: selector,
-  checks: z.literal(true).exactOptional(),
+  checks: z.literal([true, "statuses"]).exactOptional(),
 });
 const lookup = z.union([
   repositorySelector.extend({
@@ -172,8 +172,13 @@ export const repositorySummary = repositorySelector.extend({
 });
 const changeCount = z.int().nonnegative();
 const checkLimit = 10;
+const noCounts = z.enum(["permission", "unavailable", "incomplete", "none"]);
+function boundedCounts(counts: Record<string, number>) {
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  return total > 0 && total <= checkLimit;
+}
 const checkSummary = z.union([
-  z.enum(["permission", "unavailable", "incomplete", "none"]),
+  noCounts,
   z
     .strictObject({
       passed: changeCount,
@@ -181,10 +186,18 @@ const checkSummary = z.union([
       pending: changeCount,
       other: changeCount,
     })
-    .refine(({ passed, failed, pending, other }) => {
-      const total = passed + failed + pending + other;
-      return total > 0 && total <= checkLimit;
-    }),
+    .refine(boundedCounts),
+]);
+const statusSummary = z.union([
+  noCounts,
+  z
+    .strictObject({
+      success: changeCount,
+      failure: changeCount,
+      error: changeCount,
+      pending: changeCount,
+    })
+    .refine(boundedCounts),
 ]);
 // GitHub reports null while computing merge conflicts.
 const mergeable = z.boolean().nullable();
@@ -195,6 +208,7 @@ export const pullSummary = selector.extend({
   binding: pullBinding.exactOptional(),
   headDigest: digest.exactOptional(),
   checks: checkSummary.exactOptional(),
+  statuses: statusSummary.exactOptional(),
   changedFiles: changeCount.exactOptional(),
   additions: changeCount.exactOptional(),
   deletions: changeCount.exactOptional(),
@@ -238,6 +252,7 @@ const installation = z.object({
   permissions: z.object({
     pull_requests: z.string().optional(),
     checks: z.string().optional().catch(undefined),
+    statuses: z.string().optional().catch(undefined),
     metadata: z.string().optional(),
   }),
   repository_selection: z.enum(["all", "selected"]),
@@ -363,6 +378,64 @@ async function readChecks(
     else counts.other++;
   }
   return counts;
+}
+
+const statusPage = collection.extend({
+  message: z.never().optional(),
+  sha: headSha,
+  repository,
+  state: z.enum(["success", "failure", "pending"]),
+  statuses: z.array(z.unknown()),
+});
+const commitStatus = z.object({
+  id,
+  context: z.string().trim().min(1).toLowerCase(),
+  state: z.enum(["success", "failure", "error", "pending"]),
+});
+
+async function readStatuses(
+  get: Get,
+  slug: string,
+  sha: string,
+  repo: z.infer<typeof repository>,
+): Promise<z.infer<typeof statusSummary>> {
+  // The combined endpoint returns the latest result per context, not its history.
+  const { data, link } = await get(
+    `/repos/${slug}/commits/${sha}/status?per_page=${checkLimit}`,
+  );
+  const result = statusPage.safeParse(data).data;
+  if (
+    result?.sha !== sha ||
+    result.repository.id !== repo.id ||
+    result.repository.owner.id !== repo.owner.id ||
+    result.repository.owner.login.toLowerCase() !==
+      repo.owner.login.toLowerCase() ||
+    result.repository.full_name.toLowerCase() !== slug.toLowerCase()
+  )
+    return "unavailable";
+  const { total_count: total, statuses, state } = result;
+  if (link !== null || total > checkLimit || total !== statuses.length)
+    return "incomplete";
+  if (!total) return state === "pending" ? "none" : "unavailable";
+
+  const counts = { success: 0, failure: 0, error: 0, pending: 0 };
+  const ids = new Set<number>();
+  const contexts = new Set<string>();
+  for (const row of statuses) {
+    const status = commitStatus.safeParse(row).data;
+    if (!status) return "unavailable";
+    if (ids.has(status.id) || contexts.has(status.context)) return "incomplete";
+    ids.add(status.id);
+    contexts.add(status.context);
+    counts[status.state]++;
+  }
+  const combined =
+    counts.failure || counts.error
+      ? "failure"
+      : counts.pending
+        ? "pending"
+        : "success";
+  return state === combined ? counts : "unavailable";
 }
 
 // Accept only the immediate next page of the same GitHub collection.
@@ -685,9 +758,17 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   if (!input.checks) return summary;
   // Only an explicit request may read the verified base repository's own head.
   const head = row.head;
-  if (grant.permissions.checks !== "read") summary.checks = "permission";
+  const source = input.checks === "statuses" ? "statuses" : "checks";
+  if (grant.permissions[source] !== "read") summary[source] = "permission";
   else if (!binding || head?.repo?.id !== repo.id || !matches(head.repo))
-    summary.checks = "unavailable";
+    summary[source] = "unavailable";
+  else if (source === "statuses")
+    summary.statuses = await readStatuses(
+      get,
+      request.repository,
+      head.sha,
+      repo,
+    );
   else summary.checks = await readChecks(get, request.repository, head.sha);
   return summary;
 }
