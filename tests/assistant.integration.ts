@@ -3152,6 +3152,78 @@ it.each(["Expo reminder status", "manual CI status", "reminder cancellation"])(
   },
 );
 
+function calendarSideEffects() {
+  return [
+    fake.stream,
+    fake.answer,
+    fake.calendar,
+    fake.insertEvent,
+    fake.notify,
+    fake.send,
+  ].map((fn) => fn.mock.calls.length);
+}
+
+it("calendar CI update preserves the second web slot for one explicit Expo recheck", async () => {
+  const { owner, conversationId, provider, original, queueRefresh } =
+    await initialCI("same head");
+  const where = { userId: owner, conversationId };
+  await chat(timedCI, conversationId);
+  const check = await db.assistantTask.findFirstOrThrow({
+    where: { ...where, kind: "github_ci" },
+  });
+  await db.corsairAccount.create({
+    data: {
+      id: randomUUID(),
+      tenantId: owner,
+      integration: { create: { id: randomUUID(), name: "googlecalendar" } },
+    },
+  });
+  onTestFinished(() => {
+    fake.freeBusy.mockReset();
+  });
+  const before = calendarSideEffects();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(9, 0, 0, 0);
+  const at = (minutes: number) =>
+    new Date(+tomorrow + minutes * 60_000).toISOString();
+  const range = { timeMin: at(0), timeMax: at(180) };
+  const second = { timeMin: at(30), timeMax: at(60) };
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...range });
+  const web = await chat(pairTomorrow, conversationId, zone);
+  expect(await web.text()).toContain("9:30 AM–10:00 AM");
+
+  vi.setSystemTime(check.wakeAt!);
+  queueRefresh();
+  await wakeReminder(check.id, owner);
+  expect((await ciReplies(conversationId)).at(-1)?.content).toContain(
+    "1 passed · 0 failed · 0 pending",
+  );
+  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  await db.$disconnect();
+  const phone = await personalClient(owner);
+  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...second });
+  let answer = "";
+  const text = "Dusra slot abhi bhi free hai?";
+  await phone.chat({ text, conversationId }, (reply) => {
+    answer = reply;
+  });
+  expect(answer).toContain("9:30 AM–10:00 AM abhi bhi free hai");
+  expect(answer).not.toMatch(/Orbit|Developer · /);
+  await chat(optionQuestion, conversationId, zone);
+  const items = [{ id: "primary" }];
+  expect(fake.freeBusy.mock.calls).toEqual([
+    [{ ...range, timeZone: zone, items }],
+    [{ ...second, timeZone: "UTC", items }],
+  ]);
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(original);
+  for (const [, options] of provider.mock.calls)
+    expect(options?.method).toBe("GET");
+  expect(await db.pendingAction.count({ where })).toBe(0);
+  expect(calendarSideEffects()).toEqual(before);
+});
+
 it.each([timedCI, "Check GitHub PR again"])(
   "Developer · GitHub timed CI delivery never redirects “%s” to an earlier PR",
   async (text) => {
@@ -10811,6 +10883,96 @@ async function showSingle() {
 
 const thisSlot = "Is this slot still free?";
 const yeSlot = "Ye slot abhi bhi free hai?";
+
+async function calendarCiUpdate(conversationId: string, marked = true) {
+  const { ciDeliveryMarker } = await import("@/server/agent/follow-up");
+  await db.chatMessage.create({
+    data: {
+      conversationId,
+      role: "assistant",
+      content: "Developer · GitHub CI update",
+      summaryAfterId: marked ? ciDeliveryMarker : null,
+    },
+  });
+}
+
+async function expectInterruptedCalendarReply(
+  conversationId: string,
+  text: string,
+  expected: string,
+) {
+  const before = calendarSideEffects();
+  const reads = fake.freeBusy.mock.calls.length;
+  expect(await (await chat(text, conversationId)).text()).toContain(expected);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(reads);
+  expect(calendarSideEffects()).toEqual(before);
+  expect(
+    await db.pendingAction.count({ where: { userId, conversationId } }),
+  ).toBe(0);
+}
+
+it("calendar CI update cannot revive an interrupted or expired recheck", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const refusal = "Ask for fresh calendar options";
+  const unmarked = await showPair();
+  await calendarCiUpdate(unmarked, false);
+  await calendarCiUpdate(unmarked);
+  await expectInterruptedCalendarReply(unmarked, optionQuestion, refusal);
+
+  const manual = await showPair();
+  await calendarCiUpdate(manual);
+  await chat(ciStatus, manual);
+  await expectInterruptedCalendarReply(manual, optionQuestion, refusal);
+
+  const expired = await showPair();
+  vi.setSystemTime(Date.now() + 14 * 60_000);
+  await calendarCiUpdate(expired);
+  vi.setSystemTime(Date.now() + 60_000);
+  await expectInterruptedCalendarReply(expired, optionQuestion, refusal);
+});
+
+it("calendar CI update interrupts a hold, a bare choice and short time replies", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const checked = await showPair();
+  await recheckSecond(checked);
+  await calendarCiUpdate(checked);
+  await expectInterruptedCalendarReply(checked, holdRequest, "Nothing booked");
+
+  for (const question of [holdRequest, thisSlot]) {
+    const id = await showPair();
+    expect(await (await chat(question, id)).text()).toMatch(/first.*second/i);
+    await calendarCiUpdate(id);
+    await expectInterruptedCalendarReply(id, "Second", "Nothing booked");
+  }
+
+  const cutoff = await requestAfterConflict();
+  expect(
+    await (await chat("Find another slot after 10", cutoff)).text(),
+  ).toContain("AM or PM");
+  await calendarCiUpdate(cutoff);
+  await expectInterruptedCalendarReply(cutoff, "AM", "earlier window");
+
+  const range = await rangeQuestion();
+  await calendarCiUpdate(range);
+  await expectInterruptedCalendarReply(
+    range,
+    shortRange,
+    "include the day and duration",
+  );
+});
+
+it("calendar CI update guard leaves a reminder's own PM choice alone", async () => {
+  hoursFixture();
+  const question = await chat(
+    "Mujhe kal 5:20 baje yaad dilana ki Mira ko call karna",
+  );
+  expect(await question.text()).toContain("AM or 5:20 PM");
+  const id = question.headers.get("x-conversation-id")!;
+  await calendarCiUpdate(id);
+  expect(await (await chat("PM", id)).text()).toContain("5:20 PM");
+});
 
 it("this slot checks just the displayed time after reconnect, then waits for a separate hold", async () => {
   hoursFixture();

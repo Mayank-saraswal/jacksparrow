@@ -24,7 +24,7 @@ import { briefSources } from "./brief-sources";
 import { checkPrimaryInterval } from "./calendar-conflict";
 import { gateTools } from "./policy";
 import { savedAvailability } from "./working-hours";
-import { previousReply, rangeTag } from "./follow-up";
+import { ciDeliveryMarker, previousReply, rangeTag } from "./follow-up";
 import type { Identity } from "./goals";
 
 type Thread = Identity & { conversationId: string };
@@ -134,9 +134,19 @@ async function readCalendarTurn(
   identity: Thread,
   scope: Scope,
   incomingId: string,
+  purpose: "search" | "recheck" | "selection" = "selection",
 ) {
   const { userId, conversationId, timeZone } = identity;
-  const last = await previousReply(db, userId, conversationId, incomingId);
+  const lookup = (mode: "direct" | "status") =>
+    previousReply(db, userId, conversationId, incomingId, mode);
+  const recheck = scope === "personal" && purpose === "recheck";
+  const last = await lookup(recheck ? "status" : "direct");
+  if (scope === "personal" && last?.cursor === ciDeliveryMarker) {
+    // Classify an interrupted “Second” or “AM” without restoring the offer.
+    // Unrelated replies can still belong to a reminder.
+    const prior = await lookup("status");
+    return prior?.cursor?.startsWith(rangeTag) ? undefined : null;
+  }
   // Only an unrelated turn can pass a short clock reply to another handler.
   // An expired or invalid calendar cursor must fail closed instead.
   if (!last?.cursor?.startsWith(rangeTag)) return null;
@@ -167,7 +177,7 @@ async function previousCalendarTurn(
   incomingId: string,
   purpose: "search" | "recheck" = "search",
 ) {
-  const turn = await readCalendarTurn(identity, scope, incomingId);
+  const turn = await readCalendarTurn(identity, scope, incomingId, purpose);
   if (!turn) return turn;
   // A free recheck can only continue as a hold. A replacement cannot
   // reopen the original search, even via a bare time range.
