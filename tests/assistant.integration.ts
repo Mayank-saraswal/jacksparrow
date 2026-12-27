@@ -3163,7 +3163,9 @@ function calendarSideEffects() {
   ].map((fn) => fn.mock.calls.length);
 }
 
-async function calendarAfterCi(scenario: "recheck" | "replacement") {
+async function calendarAfterCi(
+  scenario: "recheck" | "replacement" | "during replacement",
+) {
   const { owner, conversationId, provider, original, queueRefresh } =
     await initialCI("same head");
   const where = { userId: owner, conversationId };
@@ -3193,7 +3195,8 @@ async function calendarAfterCi(scenario: "recheck" | "replacement") {
   fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...range });
   const web = await chat(pairTomorrow, conversationId, zone);
   expect(await web.text()).toContain("9:30 AM–10:00 AM");
-  const replacement = scenario === "replacement";
+  const replacement = scenario !== "recheck";
+  const duringRead = scenario === "during replacement";
   if (replacement) {
     const busy = [{ start: second.timeMin, end: second.timeMax }];
     fake.freeBusy.mockResolvedValueOnce({
@@ -3207,17 +3210,14 @@ async function calendarAfterCi(scenario: "recheck" | "replacement") {
 
   vi.setSystemTime(check.wakeAt!);
   queueRefresh();
-  await wakeReminder(check.id, owner);
-  expect((await ciReplies(conversationId)).at(-1)?.content).toContain(
-    "1 passed · 0 failed · 0 pending",
-  );
+  if (!duringRead) await wakeReminder(check.id, owner);
   expect(fake.freeBusy).toHaveBeenCalledTimes(replacement ? 2 : 1);
   await db.$disconnect();
   const phone = await personalClient(owner);
   const remaining = { timeMin: second.timeMax, timeMax: range.timeMax };
-  fake.freeBusy.mockResolvedValueOnce({
-    ...freeDay,
-    ...(replacement ? remaining : second),
+  fake.freeBusy.mockImplementationOnce(async () => {
+    if (duringRead) await wakeReminder(check.id, owner);
+    return { ...freeDay, ...(replacement ? remaining : second) };
   });
   let answer = "";
   const text = replacement
@@ -3227,13 +3227,26 @@ async function calendarAfterCi(scenario: "recheck" | "replacement") {
     answer = reply;
   });
   expect(answer).not.toMatch(/Orbit|Developer · /);
-  await chat(replacement ? replaceSlot : optionQuestion, conversationId, zone);
+  const replies = await ciReplies(conversationId);
+  expect(replies.at(-2)?.content).toContain("1 passed · 0 failed · 0 pending");
+  expect(replies.at(-1)?.content).toBe(answer);
   const items = [{ id: "primary" }];
   const reads = [
     [{ ...range, timeZone: zone, items }],
     [{ ...second, timeZone: "UTC", items }],
   ];
   if (replacement) reads.push([{ ...remaining, timeZone: zone, items }]);
+  if (duringRead) {
+    const slot = { timeMin: at(60), timeMax: at(90) };
+    fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...slot });
+    const question = "Ye naya slot abhi bhi free hai?";
+    const recheck = await chat(question, conversationId, zone);
+    expect(await recheck.text()).toContain(
+      "10:00 AM–10:30 AM abhi bhi free hai",
+    );
+    reads.push([{ ...slot, timeZone: "UTC", items }]);
+  }
+  await chat(replacement ? replaceSlot : optionQuestion, conversationId, zone);
   expect(fake.freeBusy.mock.calls).toEqual(reads);
   expect(provider.mock.calls.map(([url]) => url)).toEqual(original);
   for (const [, options] of provider.mock.calls)
@@ -3250,6 +3263,12 @@ it("calendar CI update preserves the second web slot for one explicit Expo reche
 
 it("calendar CI update preserves the unused web window for one explicit Expo replacement", async () => {
   const answer = await calendarAfterCi("replacement");
+  expect(answer).toContain("30 min ka naya free slot · 10:00 AM–10:30 AM");
+  expect(answer).toContain("Kuch book nahi kiya");
+});
+
+it("calendar CI update during an Expo replacement preserves the new slot for a web recheck", async () => {
+  const answer = await calendarAfterCi("during replacement");
   expect(answer).toContain("30 min ka naya free slot · 10:00 AM–10:30 AM");
   expect(answer).toContain("Kuch book nahi kiya");
 });
@@ -9934,6 +9953,92 @@ async function requestAfterConflict() {
   fake.freeBusy.mockClear();
   return id;
 }
+
+it.each(["available", "unavailable"])(
+  "calendar replacement arriving late (%s) leaves a newer offer recheckable",
+  async (result) => {
+    hoursFixture();
+    await chat(clearHours);
+    const id = await requestAfterConflict();
+    const before = calendarSideEffects();
+    let newer = "";
+    fake.freeBusy
+      .mockImplementationOnce(async () => {
+        // Complete a newer search in this thread before the first read returns.
+        newer = await (await chat(pairTomorrow, id)).text();
+        if (result === "available") return residual;
+        return {
+          ...residual,
+          calendars: {
+            primary: { errors: [{ reason: "notFound" }], busy: [] },
+          },
+        };
+      })
+      .mockResolvedValueOnce(morning)
+      .mockResolvedValueOnce(optionTwo);
+    const late = await chat(replaceSlot, id);
+    expect(newer).toContain("9:30 AM–10:00 AM");
+    expect(late.status).toBe(200);
+    expect(late.headers.get("x-conversation-id")).toBe(id);
+    const notice = await late.text();
+    expect(notice).toContain("A newer message arrived");
+    expect(notice).not.toContain("10:00 AM–10:30 AM");
+    const latest = await db.chatMessage.findFirstOrThrow({
+      where: { conversationId: id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    expect(latest.content).toBe(newer);
+    expect(await (await chat(optionQuestion, id)).text()).toContain(
+      "9:30 AM–10:00 AM is still free",
+    );
+    expect(fake.freeBusy).toHaveBeenCalledTimes(3);
+    expect(fake.freeBusy).toHaveBeenLastCalledWith({
+      timeMin: optionTwo.timeMin,
+      timeMax: optionTwo.timeMax,
+      timeZone: "UTC",
+      items: [{ id: "primary" }],
+    });
+    expect(calendarSideEffects()).toEqual(before);
+    expect(
+      await db.pendingAction.count({ where: { userId, conversationId: id } }),
+    ).toBe(0);
+  },
+);
+
+it.each(["pending request", "timestamp tie", "unmarked notice"])(
+  "calendar late search leaves the transcript untouched after a %s",
+  async (mode) => {
+    hoursFixture();
+    await chat(clearHours);
+    const id = await showPair();
+    const text =
+      "Kal calendar pe 9 AM se 12 PM ke beech 30 min ke do free slots batao";
+    const count = () => db.chatMessage.count({ where: { conversationId: id } });
+    const before = await count();
+    fake.freeBusy.mockImplementationOnce(async () => {
+      if (mode === "unmarked notice") await calendarCiUpdate(id, false);
+      else if (mode === "timestamp tie") {
+        // Copy the exact database instant, including sub-millisecond precision.
+        await db.$executeRaw`
+          INSERT INTO chat_messages (id, conversation_id, role, content, created_at)
+          SELECT ${randomUUID()}, conversation_id, 'user', 'Another request', created_at
+          FROM chat_messages WHERE conversation_id=${id} AND content=${text}`;
+      } else {
+        await db.chatMessage.create({
+          data: {
+            conversationId: id,
+            role: "user",
+            content: "Another request",
+          },
+        });
+      }
+      return morning;
+    });
+    const response = await chat(text, id);
+    expect(await response.text()).toContain("naya message aaya");
+    expect(await count()).toBe(before + 2);
+  },
+);
 
 it("calendar replacement survives reconnect, excludes both options and cannot be replayed", async () => {
   hoursFixture();

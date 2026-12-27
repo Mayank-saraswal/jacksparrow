@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ciRecheckKind, developerPrefix } from "@/lib/developer-request";
 import { db } from "@/server/db";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
-import { ciDeliveryMarker, pullTag } from "./follow-up";
+import { ciDeliveryMarker, lockPersonalChat, pullTag } from "./follow-up";
 import type { Identity } from "./goals";
 import type { readScheduledCi } from "./personal-reader";
 import { localTime } from "./retry-list";
@@ -20,25 +20,15 @@ export const closeCiRecheck = {
   version: { increment: 1 },
 };
 
-// Serialize scheduling, cancellation and delivery in the originating chat.
-// AssistantTask.conversationId has no foreign key and the chat can disappear.
-async function lockChat(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  conversationId: string,
-) {
-  const [chat] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM chat_conversations WHERE id=${conversationId}
-      AND user_id=${userId} AND workspace IS NULL AND title NOT LIKE 'channel:%'
-    FOR UPDATE`;
-  return chat;
-}
-
 async function activeCheck(
   tx: Prisma.TransactionClient,
   { userId, conversationId, workspace }: Chat,
 ) {
-  if (workspace != null || !(await lockChat(tx, userId, conversationId))) return;
+  if (
+    workspace != null ||
+    !(await lockPersonalChat(tx, userId, conversationId))
+  )
+    return;
   // Lock the version too, so cancellation can follow a concurrent worker claim.
   const [task] = await tx.$queryRaw<{ id: string; version: number }[]>`
     SELECT id, version FROM assistant_tasks
@@ -229,7 +219,7 @@ export async function runCiRecheck(
   // Generic settlement would copy the message to Activity and linked channels.
   return db.$transaction(async (tx) => {
     const state =
-      chat && message && (await lockChat(tx, userId, chat.id))
+      chat && message && (await lockPersonalChat(tx, userId, chat.id))
         ? "completed"
         : "failed";
     const { count } = await tx.assistantTask.updateMany({

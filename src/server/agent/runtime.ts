@@ -449,9 +449,11 @@ export async function turn(args: {
   const incoming = await db.chatMessage.create({
     data: { conversationId, role: "user", content: text },
   });
+  type Reply = string | { text: string; cursor: string };
   async function reply(
-    result: string | { text: string; cursor: string },
+    result: Reply,
     prefix = "",
+    guard?: { requestId: string; staleReply: string },
   ) {
     const answer = prefix + (typeof result === "string" ? result : result.text);
     const cursor =
@@ -460,8 +462,22 @@ export async function turn(args: {
       (personal || (calendarChat && result.cursor.startsWith(rangeTag)))
         ? result.cursor
         : undefined;
-    await saveAnswer(identity, answer, cursor);
-    return { conversationId, drafts, response: new Response(answer) };
+    const saved = await saveAnswer(identity, answer, cursor, guard?.requestId);
+    return {
+      conversationId,
+      drafts,
+      response: new Response(!saved && guard ? guard.staleReply : answer),
+    };
+  }
+  function calendarReply(result: Reply, hinglish: boolean) {
+    // A superseded read gets a transient response only. Never hide a draft.
+    if (!personal || attachment || drafts.length) return reply(result);
+    return reply(result, "", {
+      requestId: incoming.id,
+      staleReply: hinglish
+        ? "Is beech naya message aaya. Latest reply dekho. Kuch book nahi kiya."
+        : "A newer message arrived. Check the latest reply. Nothing booked.",
+    });
   }
   const ci = ciRecheckCommand(text);
   if (ci) {
@@ -506,11 +522,12 @@ export async function turn(args: {
         : undefined;
     // Short replies in unrelated threads still belong to the other handlers.
     if (result !== null)
-      return reply(
+      return calendarReply(
         result ??
           (selection.hinglish
             ? "Pichhla slot verify nahi hua. Kuch book nahi kiya. Naye slots poochho."
             : "I couldn’t verify that slot. Nothing booked. Ask for fresh slots."),
+        selection.hinglish,
       );
   }
   const replacement =
@@ -530,11 +547,12 @@ export async function turn(args: {
         : undefined;
     // A standalone "AM" or "PM" might belong to a reminder instead.
     if (answer !== null)
-      return reply(
+      return calendarReply(
         answer ??
           ("hinglish" in replacement && replacement.hinglish
             ? "Pichhli range verify nahi hui. Din, time range aur duration ke saath naye slots poochho."
             : "I can’t verify the earlier window. Ask for fresh slots with the day, time range and duration."),
+        "hinglish" in replacement && replacement.hinglish,
       );
   }
   const option = calendarOptionRequest(text);
@@ -548,11 +566,12 @@ export async function turn(args: {
             option,
           )
         : undefined;
-    return reply(
+    return calendarReply(
       answer ??
         (option.hinglish
           ? "Pichhla slot confirm nahi hua. Din aur duration ke saath naye calendar slots poochho."
           : "I can’t confirm that earlier slot. Ask for fresh calendar options with the day and duration."),
+      option.hinglish,
     );
   }
   const range = calendarRangeReply(text);
@@ -568,11 +587,12 @@ export async function turn(args: {
             hinglish,
           )
         : undefined;
-    return reply(
+    return calendarReply(
       result ??
         (hinglish
           ? "Is time range mein kya karna hai? Din aur duration ke saath dobara batao."
           : "What would you like me to do with that time range? Please include the day and duration."),
+      hinglish,
     );
   }
   const repeat = summaryReminderRequest(text);
@@ -781,7 +801,7 @@ export async function turn(args: {
     const sections = await briefSources(identity, now, todayBrief);
     if (!Array.isArray(sections)) {
       if ("starts" in sections)
-        return reply(
+        return calendarReply(
           calendarChat
             ? calendarOptions(
                 sections,
@@ -791,10 +811,11 @@ export async function turn(args: {
                 timeZone,
               )
             : sections.text,
+          sections.hinglish,
         );
       if (todayBrief.calendar !== "availability" || !calendarChat)
         return reply(sections.askRange);
-      return reply(
+      return calendarReply(
         await askCalendarRange(
           identity,
           calendarChat,
@@ -803,8 +824,11 @@ export async function turn(args: {
           todayBrief,
           sections.askRange,
         ),
+        todayBrief.hinglish,
       );
     }
+    if (todayBrief.calendar === "availability")
+      return calendarReply(sections.join("\n\n"), todayBrief.hinglish);
     if (!brief) return reply(sections.join("\n\n"));
     const category = estimate ? "reminders" : "alerts";
     const summary = brief.body

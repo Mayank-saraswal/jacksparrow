@@ -17,6 +17,20 @@ export const retryTags = {
   release: "release-retries:v1:",
 } as const;
 
+// Serialize private worker deliveries and conditional replies in one chat.
+// The chat may have disappeared or changed scope during a provider read.
+export async function lockPersonalChat(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  conversationId: string,
+) {
+  const [chat] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM chat_conversations WHERE id=${conversationId}
+      AND user_id=${userId} AND workspace IS NULL AND title NOT LIKE 'channel:%'
+    FOR UPDATE`;
+  return chat;
+}
+
 // The existing assistant-only cursor distinguishes a reminder confirmation
 // from a summary page. Never infer identity from the reply text.
 export function confirmedReminder(

@@ -291,7 +291,17 @@ Suppose the second slot in a 9 AM–noon search is now busy. Even if a scheduled
 
 **Evidence.** Three new cases failed before the change. Then 80 focused [integration tests](../tests/assistant.integration.ts) passed with fresh loopback PostgreSQL and mocked providers. After a real worker wake and Expo reconnect, the replacement search read only 10 AM–noon, offered 10:00–10:30 AM and made no repeat read, model call, draft or booking. A request for 11:30 AM–2 PM stopped at noon. Unmarked interruptions and expiry blocked the search.
 
-**Remaining gap.** Test a CI result arriving while Calendar is still looking for a replacement, followed by an explicit recheck of the returned slot. A late response must never displace a newer user turn. Live providers and physical devices remain unverified.
+### When a newer message arrives during a calendar search
+
+In personal web and Expo chats, a slow availability search can finish after a newer request. The [chat handler](../src/server/agent/runtime.ts) returns a temporary notice to the older request in English or Hinglish. It leaves the newer conversation and its follow-up options intact, even when the older read fails. A scheduled GitHub CI update can still arrive during the search. You can then ask **“Ye naya slot abhi bhi free hai?”** about the replacement.
+
+The [save check](../src/server/agent/context.ts) runs after the provider returns. It briefly locks the personal conversation, then checks that the original request is still the sole latest interactive message before saving the reply and summary together. Only assistant messages carrying the worker’s delivery marker are ignored. A pending user message, an unmarked notice or a timestamp tie stops the save. Existing drafts and linked channel behavior are unchanged.
+
+**Research.** On 27 December 2026 Firecrawl retrieved [Grok Bot run history](https://docs.grok.com/grok-bot/skills-routines-and-automations), [Dots background reads](https://openai.com/index/introducing-dots/), [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) and [Google FreeBusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query). The database check uses PostgreSQL [row locks](https://www.postgresql.org/docs/current/explicit-locking.html), a fresh [Read Committed snapshot](https://www.postgresql.org/docs/current/transaction-iso.html) and [WITH TIES](https://www.postgresql.org/docs/current/sql-select.html) to avoid picking a winner from equal timestamps.
+
+**Evidence.** Both late-result cases failed before the fix. Then 86 focused [integration tests](../tests/assistant.integration.ts) passed with fresh loopback PostgreSQL and mocked providers. After a newer search, only its 9:30–10:00 AM slot was rechecked. In a separate case a real CI worker wake during an Expo read preserved the 10:00–10:30 AM replacement for one exact web recheck. Neither case created a draft or called the model.
+
+**Remaining gap.** Test a slow Vercel deployment lookup that finishes after a newer project lookup. Verify that “Check again” can only refer to the newer project. Live providers and physical devices remain unverified.
 
 ### Vercel deployment state
 

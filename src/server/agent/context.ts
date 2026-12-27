@@ -18,7 +18,7 @@ import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import { searchMemories } from "@/server/memory/mem0";
 import { personalRecall, isContextMessage, omitMemory } from "./recall";
-import { ciDeliveryMarker } from "./follow-up";
+import { ciDeliveryMarker, lockPersonalChat } from "./follow-up";
 import type { Identity } from "./goals";
 import { mailReviewPrefix } from "./attention";
 import { recapPrefix } from "./reminder-recap";
@@ -164,9 +164,10 @@ export async function saveAnswer(
   identity: Identity,
   text: string,
   summaryAfterId?: string,
+  ifCurrentRequest?: string,
 ) {
   const { conversationId, userId } = identity;
-  if (!conversationId || !text) return;
+  if (!conversationId || !text) return false;
   const recent = await db.chatMessage.findMany({
     where: { conversationId, conversation: { userId }, ...excludeCiDeliveries },
     orderBy: { createdAt: "desc" },
@@ -181,7 +182,7 @@ export async function saveAnswer(
         )
         .join("\n")
     : undefined;
-  await db.chatConversation.update({
+  const update = {
     where: { id: conversationId, userId },
     data: {
       updatedAt: new Date(),
@@ -190,5 +191,31 @@ export async function saveAnswer(
         create: { role: "assistant", content: text, summaryAfterId },
       },
     },
-  });
+  };
+  if (!ifCurrentRequest) {
+    await db.chatConversation.update(update);
+    return true;
+  }
+
+  // Lock only for the final write. A separate read after the lock sees
+  // intervening messages, including a user turn that has no answer yet.
+  return db.$transaction(
+    async (tx) => {
+      if (!(await lockPersonalChat(tx, userId, conversationId))) return false;
+      const latest = await tx.$queryRaw<{ id: string; role: string }[]>`
+      SELECT id, role FROM chat_messages
+      WHERE conversation_id=${conversationId}
+        AND (role <> 'assistant' OR summary_after_id IS DISTINCT FROM ${ciDeliveryMarker})
+      ORDER BY created_at DESC FETCH FIRST 1 ROW WITH TIES`;
+      if (
+        latest.length !== 1 ||
+        latest[0]?.role !== "user" ||
+        latest[0].id !== ifCurrentRequest
+      )
+        return false;
+      await tx.chatConversation.update(update);
+      return true;
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
 }
