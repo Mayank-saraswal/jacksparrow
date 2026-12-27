@@ -151,6 +151,8 @@ A	scripts/bootstrap-neon.mjs
 M	scripts/corsair-setup.ts
 A	scripts/developer-setup.ts
 A	scripts/gateway-budget.mjs
+A	scripts/preflight.mjs
+A	scripts/prod-ca-2021.crt
 A	scripts/test-database.mjs
 A	scripts/verified-copy.mjs
 M	src/app/(app)/_components/app-sidebar.tsx
