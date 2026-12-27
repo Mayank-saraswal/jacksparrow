@@ -382,7 +382,7 @@ export async function readScheduledCi(
     select: { content: true },
   });
   const command = consent && ciRecheckCommand(consent.content);
-  if (!command || "cancel" in command || !cursor.startsWith(pullTag)) return;
+  if (!command || !("minutes" in command) || !cursor.startsWith(pullTag)) return;
   const result = await recheckDeveloper(identity, incomingId, {
     hinglish: command.hinglish,
     timed: { cursor },

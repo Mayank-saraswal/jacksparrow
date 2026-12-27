@@ -2954,6 +2954,8 @@ it.each([
 
 const timedCI = "Recheck CI on this commit in 5 minutes";
 const timedCIHi = "Isi commit ka CI 5 minute baad check karo";
+const ciStatus = "CI recheck status";
+const ciStatusHi = "CI recheck ka status batao";
 const ciReplies = (conversationId: string) =>
   db.chatMessage.findMany({
     where: { conversationId, role: "assistant" },
@@ -2995,6 +2997,7 @@ it.each([
       answer = reply;
     });
     expect(answer).toContain("only in this chat");
+    expect(answer).toContain(ciStatus);
     expect(answer).toContain("Cancel CI recheck");
     const tasks = await db.assistantTask.findMany({ where });
     expect(tasks).toMatchObject([
@@ -3033,6 +3036,9 @@ it.each([
     await wake();
     expect(provider).not.toHaveBeenCalled();
     vi.setSystemTime(wakeAt!);
+    expect(await (await chat(ciStatus, conversationId)).text()).toContain(
+      "waiting to start",
+    );
     queueRefresh();
     expect(await clockMail("assistant/wake")).toContainEqual({
       id,
@@ -3056,13 +3062,18 @@ it.each([
     expect(saved.runs).toHaveLength(1);
     expect(saved.scope).toEqual({});
     const replies = await ciReplies(conversationId);
-    expect(replies).toHaveLength(3);
-    const reply = replies[2]!.content;
+    expect(replies).toHaveLength(4);
+    const reply = replies.at(-1)!.content;
     expect(reply).toMatch(/^Developer · /);
     expect(reply).toContain(expected);
     if (reads === 6) expect(reply).toContain("Commit statuses · 2 succeeded");
     else expect(reply).not.toMatch(/\d+ (?:passed|succeeded|pending)/);
     expect(reply).not.toMatch(/private|[0-9a-f]{40}|ready to merge/i);
+    const status = await (await chat(ciStatus, conversationId)).text();
+    expect(status).toContain("posted a reply in this chat");
+    expect(status).not.toMatch(/Orbit|[0-9a-f]{40}|passed|failed|pending/i);
+    expect(await get(id)).toEqual(saved);
+    expect(provider).toHaveBeenCalledTimes(reads);
     expect(
       (await clockMail("assistant/notify")).filter(
         (row) => row.userId === owner,
@@ -3073,7 +3084,82 @@ it.each([
   },
 );
 
-it.each(["expired", "linked title"])(
+it("Developer · GitHub timed CI status follows a missed wake across web, Expo and cleanup", async () => {
+  const { owner, conversationId, provider, noFallback } =
+    await initialCI("same head");
+  await chat(timedCI, conversationId);
+  const where = { userId: owner, conversationId, kind: "github_ci" };
+  const { id } = await db.assistantTask.findFirstOrThrow({ where });
+  const scheduled = await get(id);
+  const status = async () => (await chat(ciStatus, conversationId)).text();
+  const phone = await personalClient(owner);
+  const mobileStatus = async () => {
+    let answer = "";
+    await phone.chat({ text: ciStatusHi, conversationId }, (text) => {
+      answer = text;
+    });
+    return answer;
+  };
+  expect(await (await chat(ciStatus)).text()).toContain(
+    "No CI recheck in this chat",
+  );
+  expect(await status()).toContain(
+    "scheduled for Mar 12, 2027, 5:35 PM GMT+5:30",
+  );
+  expect(await mobileStatus()).toMatch(/CI recheck.*ke liye scheduled hai/);
+  vi.setSystemTime(+scheduled.expiresAt - 1);
+  expect(await status()).toContain("waiting to start");
+  await db.$disconnect();
+  // The clock has never swept this row. It still says waiting_for_event.
+  vi.setSystemTime(scheduled.expiresAt);
+  expect(await status()).toContain("expired before it started");
+  expect(await get(id)).toEqual(scheduled);
+  const replies = await ciReplies(conversationId);
+  await sweep();
+  const closed = await get(id);
+  expect(closed).toMatchObject({
+    state: "canceled",
+    result: "Expired",
+    attempts: 0,
+    runs: [],
+    events: [],
+    wakeAt: null,
+  });
+  expect(closed.scope).toEqual({});
+  await Promise.all([wakeReminder(id, owner), wakeReminder(id, owner)]);
+  expect(await ciReplies(conversationId)).toEqual(replies);
+  expect(await mobileStatus()).toContain("shuru hone se pehle expire ho gaya");
+  expect(await get(id)).toEqual(closed);
+  expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(1);
+  expect(provider).not.toHaveBeenCalled();
+  noFallback();
+});
+
+it("Developer · GitHub timed CI status keeps the newer check after late cleanup", async () => {
+  const { owner, conversationId, provider, noFallback } =
+    await initialCI("same head");
+  await chat(timedCI, conversationId);
+  const where = { userId: owner, conversationId, kind: "github_ci" };
+  const latest = await db.assistantTask.findFirstOrThrow({ where });
+  const older = await db.assistantTask.create({
+    data: {
+      ...where,
+      goal: "CI recheck",
+      state: "waiting_for_event",
+      createdAt: new Date(+latest.createdAt - 30 * 60_000),
+      expiresAt: new Date(+latest.createdAt - 10 * 60_000),
+    },
+  });
+  await sweep();
+  expect((await get(older.id)).result).toBe("Expired");
+  expect(await (await chat(ciStatus, conversationId)).text()).toContain(
+    "scheduled for",
+  );
+  expect(provider).not.toHaveBeenCalled();
+  noFallback();
+});
+
+it.each(["status instead of consent", "linked title"])(
   "Developer · GitHub timed CI cleans up without a read when %s",
   async (mode) => {
     const { owner, conversationId, provider, noFallback } =
@@ -3082,19 +3168,22 @@ it.each(["expired", "linked title"])(
     const task = await db.assistantTask.findFirstOrThrow({
       where: { userId: owner, conversationId, kind: "github_ci" },
     });
-    if (mode === "expired") {
-      vi.setSystemTime(task.expiresAt);
-      await sweep();
+    if (mode === "status instead of consent") {
+      const changed = await db.chatMessage.updateMany({
+        where: { conversationId, role: "user", content: timedCI },
+        data: { content: ciStatus },
+      });
+      expect(changed.count).toBe(1);
     } else {
       await db.chatConversation.update({
         where: { id: conversationId },
         data: { title: "channel:telegram" },
       });
-      vi.setSystemTime(task.wakeAt!);
     }
+    vi.setSystemTime(task.wakeAt!);
     await wakeReminder(task.id, owner);
     const saved = await get(task.id);
-    expect(saved.state).toBe(mode === "expired" ? "canceled" : "failed");
+    expect(saved.state).toBe("failed");
     expect(saved.scope).toEqual({});
     expect(saved.events).toEqual([]);
     expect(await ciReplies(conversationId)).toHaveLength(2);
@@ -3112,7 +3201,9 @@ it("Developer · GitHub timed CI cancellation on Expo survives stale worker wake
   const cancel = "Cancel CI recheck";
   expect(await (await chat(cancel)).text()).toContain("no active CI recheck");
   const where = { userId: owner, conversationId, kind: "github_ci" };
-  const { id, wakeAt } = await db.assistantTask.findFirstOrThrow({ where });
+  const { id, wakeAt, expiresAt } = await db.assistantTask.findFirstOrThrow({
+    where,
+  });
   await db.$disconnect();
   const phone = await personalClient(owner);
   let reply = "";
@@ -3129,6 +3220,11 @@ it("Developer · GitHub timed CI cancellation on Expo survives stale worker wake
   await db.$disconnect();
   vi.setSystemTime(wakeAt!);
   await Promise.all([wakeReminder(id, owner), wakeReminder(id, owner)]);
+  vi.setSystemTime(expiresAt);
+  await sweep();
+  expect(await (await chat(ciStatus, conversationId)).text()).toContain(
+    "was canceled",
+  );
   expect(await get(id)).toMatchObject({
     state: "canceled",
     attempts: 0,
@@ -3151,16 +3247,24 @@ it.each(["canceled", "failed"])(
     });
     vi.setSystemTime(wakeAt!);
     const wake = () => wakeReminder(id, owner);
+    const status = async () => (await chat(ciStatus, conversationId)).text();
+    let running = "";
+    let leaseExpired = "";
     queueRefresh(async () => {
+      running = await status();
       if (state === "canceled") await chat("Cancel CI recheck", conversationId);
       else {
         // A duplicate worker claims the expired lease before the last GET returns.
         vi.setSystemTime((await get(id)).leaseUntil!);
+        leaseExpired = await status();
         await wake();
       }
     });
     await wake();
     await wake();
+    expect(running).toContain("is running");
+    if (state === "failed")
+      expect(leaseExpired).toContain("ended without a reply");
     const saved = await get(id);
     expect(saved).toMatchObject({
       state,
@@ -3171,9 +3275,12 @@ it.each(["canceled", "failed"])(
     });
     expect(saved.scope).toEqual({});
     const replies = await ciReplies(conversationId);
-    expect(replies).toHaveLength(state === "canceled" ? 3 : 2);
+    expect(replies).toHaveLength(4);
     if (state === "canceled")
       expect(replies.at(-1)?.content).toContain("I canceled the CI recheck");
+    expect(await status()).toContain(
+      state === "canceled" ? "was canceled" : "ended without a reply",
+    );
     expect(provider).toHaveBeenCalledTimes(6);
     noFallback();
   },
@@ -3202,26 +3309,35 @@ it("Developer · GitHub timed CI requires a personal session and no attachment",
     await initialCI("same head");
   fake.user = other;
   expect((await chat(timedCI, conversationId)).status).toBe(404);
+  expect((await chat(ciStatus, conversationId)).status).toBe(404);
   fake.user = owner;
   for (const channel of ["telegram", "whatsapp"])
-    for (const text of [timedCI, "CI recheck cancel karo"])
+    for (const text of [
+      timedCI,
+      "CI recheck cancel karo",
+      ciStatus,
+      ciStatusHi,
+    ])
       expect((await runChannelAgent(owner, channel, text)).text).toContain(
         "personal chat",
       );
   fake.org = randomUUID();
-  expect(await (await chat(timedCI, conversationId)).text()).toContain(
-    "personal chat",
-  );
+  for (const text of [timedCI, ciStatus])
+    expect(await (await chat(text, conversationId)).text()).toContain(
+      "personal chat",
+    );
   fake.org = null;
   const phone = await personalClient(owner);
-  let reply = "";
-  await phone.chat(
-    { text: timedCI, attachment: "Untrusted input", conversationId },
-    (text) => {
-      reply = text;
-    },
-  );
-  expect(reply).toContain("personal chat");
+  for (const text of [timedCI, ciStatusHi]) {
+    let reply = "";
+    await phone.chat(
+      { text, attachment: "Untrusted input", conversationId },
+      (value) => {
+        reply = value;
+      },
+    );
+    expect(reply).toContain("personal chat");
+  }
   expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
   expect(provider).not.toHaveBeenCalled();
   noFallback();

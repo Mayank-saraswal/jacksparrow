@@ -36,7 +36,7 @@ import {
   developerRecheck,
   developerTurn,
 } from "@/lib/developer-request";
-import { cancelCiRecheck } from "./ci-recheck";
+import { cancelCiRecheck, ciRecheckStatus } from "./ci-recheck";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import {
   readPersonalList,
@@ -473,6 +473,8 @@ export async function turn(args: {
           : "Use a personal chat in Hedwigs without an attachment.",
         developerPrefix,
       );
+    if ("status" in ci)
+      return reply(await ciRecheckStatus(identity, hinglish), developerPrefix);
     if ("cancel" in ci)
       return reply(await cancelCiRecheck(identity, hinglish), developerPrefix);
     const result = existing

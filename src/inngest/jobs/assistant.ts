@@ -465,7 +465,7 @@ export async function sweep() {
         state: { in: ["waiting_for_event", "running"] },
         expiresAt: { lte: now },
       },
-      data: { ...closeCiRecheck, state: "canceled" },
+      data: { ...closeCiRecheck, state: "canceled", result: "Expired" },
     }),
     db.assistantRun.updateMany({
       where: {

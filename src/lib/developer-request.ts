@@ -184,6 +184,7 @@ export function ciRecheckCommand(
 ):
   | { hinglish: boolean; minutes: number }
   | { hinglish: boolean; cancel: true }
+  | { hinglish: boolean; status: true }
   | undefined {
   if (/^recheck CI on this commit in 5 minutes$/i.test(text))
     return { hinglish: false, minutes: 5 };
@@ -193,6 +194,13 @@ export function ciRecheckCommand(
     return { hinglish: false, cancel: true };
   if (/^CI recheck cancel karo$/i.test(text))
     return { hinglish: true, cancel: true };
+  if (
+    /^CI recheck status\??$/i.test(text) ||
+    /^what(?:['’]s| is) the status of my CI recheck\??$/i.test(text)
+  )
+    return { hinglish: false, status: true };
+  if (/^CI recheck ka status (?:batao|kya hai)\??$/i.test(text))
+    return { hinglish: true, status: true };
 }
 
 // Only the preceding verified turn can supply a PR or deployment selector.

@@ -6,6 +6,7 @@ import type { AssistantTask, Prisma } from "../../../generated/prisma";
 import { pullTag } from "./follow-up";
 import type { Identity } from "./goals";
 import type { readScheduledCi } from "./personal-reader";
+import { localTime } from "./retry-list";
 
 type Chat = Identity & { conversationId: string };
 const scope = z.strictObject({
@@ -95,9 +96,71 @@ export async function scheduleCiRecheck(
       },
     });
     return hi
-      ? "5 minute baad usi commit ka CI ek baar check karunga. Jawab sirf isi chat mein aayega. Rokne ke liye “CI recheck cancel karo” likho."
-      : "I’ll check CI once in 5 minutes on the same commit and reply only in this chat. To stop it, say “Cancel CI recheck”.";
+      ? "5 minute baad usi commit ka CI ek baar check karunga. Jawab sirf isi chat mein aayega. “CI recheck ka status batao” se progress dekho ya “CI recheck cancel karo” se roko."
+      : "I’ll check CI once in 5 minutes on the same commit and reply only in this chat. For progress, ask “CI recheck status”. To stop it, say “Cancel CI recheck”.";
   });
+}
+
+type RecheckStatus = Pick<
+  AssistantTask,
+  "state" | "wakeAt" | "expiresAt" | "leaseUntil" | "attempts"
+> & { expiredBySweep: boolean };
+
+export async function ciRecheckStatus(
+  { userId, conversationId, workspace, timeZone }: Chat,
+  hi: boolean,
+) {
+  // Cleanup can update an older task after a new recheck was scheduled.
+  // Read only lifecycle fields, never the original request or provider output.
+  const [task] =
+    workspace != null
+      ? []
+      : await db.$queryRaw<RecheckStatus[]>`
+    SELECT t.state::text, t."wakeAt", t."expiresAt", t."leaseUntil", t.attempts,
+      t.result IS NOT DISTINCT FROM 'Expired' AS "expiredBySweep"
+    FROM assistant_tasks t
+    JOIN chat_conversations c ON c.id=t.conversation_id AND c.user_id=t.user_id
+    WHERE t.user_id=${userId} AND t.conversation_id=${conversationId}
+      AND t.kind=${ciRecheckKind} AND t.workspace IS NULL
+      AND c.workspace IS NULL AND c.title NOT LIKE 'channel:%'
+    ORDER BY t."createdAt" DESC, t.id DESC LIMIT 1`;
+  if (!task)
+    return hi
+      ? "Is chat mein koi CI recheck nahi mila."
+      : "No CI recheck in this chat.";
+  if (task.state === "completed")
+    return hi
+      ? "Pichhle CI recheck ka jawab isi chat mein aa gaya hai."
+      : "The last CI recheck posted a reply in this chat.";
+  if (task.state === "canceled" && !task.expiredBySweep)
+    return hi ? "CI recheck cancel ho gaya." : "The CI recheck was canceled.";
+
+  const now = new Date();
+  if (task.expiredBySweep || task.expiresAt <= now) {
+    if (task.attempts === 0)
+      return hi
+        ? "CI recheck shuru hone se pehle expire ho gaya. PR ke checks phir se maango."
+        : "The CI recheck expired before it started. Ask for fresh PR checks.";
+  } else if (task.state === "waiting_for_event" && task.wakeAt) {
+    if (task.wakeAt <= now)
+      return hi
+        ? "CI recheck ka waqt ho gaya hai. Abhi shuru nahi hua."
+        : "The CI recheck is due and waiting to start.";
+    const when = localTime(task.wakeAt, timeZone);
+    return hi
+      ? `CI recheck ${when} ke liye scheduled hai.`
+      : `The CI recheck is scheduled for ${when}.`;
+  } else if (
+    task.state === "running" &&
+    task.attempts === 1 &&
+    task.leaseUntil &&
+    task.leaseUntil > now
+  )
+    return hi ? "CI recheck chal raha hai." : "The CI recheck is running.";
+
+  return hi
+    ? "CI recheck ka jawab nahi aaya. PR ke checks phir se maango."
+    : "The CI recheck ended without a reply. Ask for fresh PR checks.";
 }
 
 export async function cancelCiRecheck(identity: Chat, hi: boolean) {

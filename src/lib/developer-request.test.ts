@@ -770,12 +770,20 @@ it.each([
   ["Isi commit ka CI 5 minute baad check karo", { hinglish: true, minutes: 5 }],
   ["Cancel CI recheck", { hinglish: false, cancel: true }],
   ["CI recheck cancel karo", { hinglish: true, cancel: true }],
+  ["CI recheck status", { hinglish: false, status: true }],
+  ["ci RECHECK status?", { hinglish: false, status: true }],
+  ["What’s the status of my CI recheck?", { hinglish: false, status: true }],
+  ["What's the status of my CI recheck?", { hinglish: false, status: true }],
+  ["What is the status of my CI recheck", { hinglish: false, status: true }],
+  ["CI recheck ka status batao", { hinglish: true, status: true }],
+  ["CI recheck ka status kya hai?", { hinglish: true, status: true }],
 ] as const)(
   "keeps timed CI commands separate from immediate reads in %s",
   (text, command) => {
     expect(ciRecheckCommand(text)).toStrictEqual(command);
     expect(developerRecheck(text)).toBeUndefined();
     expect(developerRequest(text)).toBeUndefined();
+    expect(developerTurn(text)).toBeUndefined();
   },
 );
 
@@ -793,7 +801,15 @@ it.each([
   "Cancel CI recheck and rerun",
   "CI recheck cancel mat karo",
   "Cancel CI recheck\u2028",
-])("does not schedule or cancel a check for %s", (text) => {
+  "CI status",
+  "CI recheck status for Orbit/Tools#42",
+  "CI recheck status and rerun",
+  "CI recheck ka status batao aur cancel karo",
+  "CI recheck status??",
+  "CI recheck status!",
+  "CI recheck\nstatus",
+  "CI recheck ka status kya hai?\u2029",
+])("rejects unsafe or unrelated timed CI commands in %s", (text) => {
   expect(ciRecheckCommand(text)).toBeUndefined();
 });
 
