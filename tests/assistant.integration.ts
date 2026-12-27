@@ -2663,11 +2663,10 @@ function commitStatuses(
   sha: string,
   state: "success" | "failure",
   headers: HeadersInit,
+  states = state === "failure"
+    ? ["success", "failure", "error", "pending"]
+    : ["success", "success"],
 ) {
-  const states =
-    state === "failure"
-      ? ["success", "failure", "error", "pending"]
-      : ["success", "success"];
   const statuses = states.map((result, i) => ({
     id: i + 1,
     state: result,
@@ -2682,13 +2681,21 @@ function commitStatuses(
 }
 
 it.each([
-  ["checks", "new head"],
-  ["checks", "revoked permission"],
-  ["statuses", "new head"],
-  ["statuses", "revoked permission"],
+  ["checks", "new head", "2 pass · 0 fail · 0 pending · 0 baaki"],
+  ["checks", "revoked permission", "Checks ki read permission"],
+  ["checks", "changed counts", "2 pass · 1 fail · 0 pending · 0 baaki"],
+  ["checks", "unchanged counts", "1 pass · 1 fail · 1 pending · 0 baaki"],
+  [
+    "statuses",
+    "new head",
+    "Commit statuses · 2 pass · 0 fail · 0 error · 0 pending",
+  ],
+  ["statuses", "revoked permission", "Commit statuses ki read permission"],
+  ["statuses", "changed counts", "1 pass · 2 fail · 0 error · 1 pending"],
+  ["statuses", "unchanged counts", "1 pass · 1 fail · 1 error · 1 pending"],
 ] as const)(
   "Developer · GitHub %s recheck on Expo after %s",
-  async (source, mode) => {
+  async (source, mode, expected) => {
     const {
       owner,
       queue,
@@ -2702,7 +2709,8 @@ it.each([
     } = await pullFixture({ pull_requests: "read", [source]: "read" });
     const statuses = source === "statuses";
     const initial = "a".repeat(40);
-    const next = "b".repeat(40);
+    const sameHead = mode === "changed counts" || mode === "unchanged counts";
+    const next = sameHead ? initial : "b".repeat(40);
     const endpoint = statuses
       ? "status?per_page=10"
       : "check-runs?filter=latest&per_page=10";
@@ -2726,6 +2734,7 @@ it.each([
         : "1 passed · 1 failed · 1 pending · 0 other",
     );
     expect(provider.mock.calls[4]?.[0]).toBe(path(initial));
+    expect(answer).not.toMatch(/CI check counts|Commit status counts/i);
 
     await db.$disconnect();
     const revoked = mode === "revoked permission";
@@ -2735,11 +2744,32 @@ it.each([
     }
     queue(
       Response.json(
-        { ...pr(next), updated_at: merged.updated_at },
+        {
+          ...pr(next),
+          updated_at: sameHead ? open.updated_at : merged.updated_at,
+        },
         { headers },
       ),
     );
-    if (!revoked)
+    if (sameHead) {
+      // Swap the first two outcomes even when category counts stay equal.
+      // A different breakdown can also leave the combined state unchanged.
+      const changed = mode === "changed counts";
+      provider.mockResolvedValueOnce(
+        statuses
+          ? commitStatuses(repo, next, "failure", headers, [
+              "failure",
+              "success",
+              changed ? "failure" : "error",
+              "pending",
+            ])
+          : checkRuns(
+              next,
+              ["failure", "success", changed ? "success" : null],
+              headers,
+            ),
+      );
+    } else if (!revoked)
       provider.mockResolvedValueOnce(
         statuses
           ? commitStatuses(repo, next, "success", headers)
@@ -2750,20 +2780,21 @@ it.each([
     await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
       mobile = reply;
     });
-    expect(mobile).toContain("PR Status wahi hai · Latest commit badal gaya");
-    const permission = statuses ? "Commit statuses" : "Checks";
-    if (revoked) {
-      expect(mobile).toContain(permission + " ki read permission");
-      expect(mobile).not.toMatch(/\d+ pass/);
-    } else {
+    expect(mobile).toContain(expected);
+    if (sameHead) {
+      expect(mobile).toContain("PR Status wahi hai · Latest commit wahi hai");
+      const label = statuses ? "Commit status counts" : "CI check counts";
+      const changed = mode === "changed counts";
       expect(mobile).toContain(
-        statuses
-          ? "Commit statuses · 2 pass · 0 fail · 0 error · 0 pending"
-          : "2 pass · 0 fail · 0 pending · 0 baaki",
+        label + (changed ? " badal gaye" : " wahi hain"),
       );
-      expect(provider.mock.calls[9]?.[0]).toBe(path(next));
+    } else {
+      expect(mobile).toContain("PR Status wahi hai · Latest commit badal gaya");
+      expect(mobile).not.toMatch(/CI check counts|Commit status counts/i);
+      expect(mobile).not.toMatch(/1 fail|1 pending|1 error/i);
     }
-    expect(mobile).not.toMatch(/1 fail|1 pending|1 error/i);
+    if (revoked) expect(mobile).not.toMatch(/\d+ pass/);
+    else expect(provider.mock.calls[9]?.[0]).toBe(path(next));
     for (const reply of [answer, mobile])
       expect(reply).not.toMatch(/private|[0-9a-f]{40}|ready to merge/i);
     expect(provider).toHaveBeenCalledTimes(revoked ? 9 : 10);
@@ -2773,7 +2804,7 @@ it.each([
     await chat("Tell me something", conversationId);
     const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
     expect(prompt).not.toMatch(
-      /Orbit|CI checks|commit statuses|1 failed|2 pass|private check|private context|[ab]{40}/i,
+      /Orbit|CI checks|commit statuses|CI check counts|commit status counts|1 failed|2 pass|private check|private context|[ab]{40}/i,
     );
   },
 );
@@ -2818,6 +2849,51 @@ it.each([
     expect(answer).toContain(statuses ? "commit statuses" : "CI checks");
     expect(answer).not.toMatch(/Orbit|Open|passed|pending/i);
     expect(provider).toHaveBeenCalledTimes(5);
+    noFallback();
+  },
+);
+
+it.each([
+  ["empty", "passed", "changed"],
+  ["empty", "empty", "unchanged"],
+  ["incomplete", "passed", null],
+  ["passed", "incomplete", null],
+  ["passed", "revoked", null],
+] as const)(
+  "Developer · GitHub CI compares complete numbered PR reads from %s to %s",
+  async (before, after, comparison) => {
+    const { queue, headers, open, installation, provider, detail, noFallback } =
+      await repoForPR();
+    installation.permissions.checks = "read";
+    queue(Response.json(detail, { headers }));
+    const web = await chat(exactRepo);
+    const id = web.headers.get("x-conversation-id")!;
+    await web.text();
+    const sha = "c".repeat(40);
+    const pr = { ...open, base: { repo: detail }, head: { repo: detail, sha } };
+    function queueRead(kind: typeof before | typeof after) {
+      if (kind === "revoked") delete installation.permissions.checks;
+      queue(Response.json(pr, { headers }));
+      if (kind !== "revoked")
+        provider.mockResolvedValueOnce(
+          kind === "incomplete"
+            ? Response.json({ total_count: 2, check_runs: [] }, { headers })
+            : checkRuns(sha, kind === "empty" ? [] : ["success"], headers),
+        );
+    }
+    queueRead(before);
+    const first = await (
+      await chat("Show CI checks for GitHub PR #42", id)
+    ).text();
+    expect(first).toContain("Check again");
+    queueRead(after);
+    const retry = await (await chat("Check again", id)).text();
+    expect(retry).toContain("Latest commit unchanged");
+    if (comparison) expect(retry).toContain("CI check counts " + comparison);
+    else expect(retry).not.toMatch(/CI check counts|Commit status counts/i);
+    if (after === "revoked" || after === "incomplete")
+      expect(retry).not.toContain("1 passed");
+    expect(provider).toHaveBeenCalledTimes(after === "revoked" ? 13 : 14);
     noFallback();
   },
 );

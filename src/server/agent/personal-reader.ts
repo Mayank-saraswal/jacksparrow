@@ -76,6 +76,7 @@ const pullSnapshot = z.strictObject({
   status: snapshotDigest,
   repositoryIdentity: snapshotDigest.optional(),
   headDigest: snapshotDigest.optional(),
+  ciDigest: snapshotDigest.optional(),
 });
 type PullSnapshot = z.infer<typeof pullSnapshot>;
 const repositoryPage = z.strictObject({
@@ -117,6 +118,20 @@ function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
     .digest("hex");
 }
 
+function ciDigest({
+  headDigest,
+  checks,
+  statuses,
+}: z.infer<typeof pullSummary>) {
+  const result = checks ?? statuses;
+  // A verified empty page is comparable. Missing or partial reads are not.
+  if (!headDigest || (result !== "none" && typeof result !== "object")) return;
+  // Bind the source and the validated category counts, independent of language.
+  return createHash("sha256")
+    .update(JSON.stringify([headDigest, checks, statuses]))
+    .digest("hex");
+}
+
 // A number-only lookup inherits the repository's Metadata grant and visibility
 // checks. Bind the original PR before fetching check runs or statuses on refresh.
 function pullChecks({ pull, pullAccess }: Comparison) {
@@ -132,7 +147,12 @@ function pullChecks({ pull, pullAccess }: Comparison) {
   if (pull) return { expected: pull.binding };
 }
 
-function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
+function comparePull(
+  before: PullSnapshot,
+  after: PullSnapshot,
+  hi: boolean,
+  checks: PullNumber["checks"],
+) {
   if (
     before.binding.scope !== after.binding.scope ||
     before.binding.identity !== after.binding.identity ||
@@ -144,7 +164,8 @@ function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
     before.headDigest && after.headDigest
       ? before.headDigest !== after.headDigest
       : undefined;
-  // A tie cannot establish change, and a merge is final.
+  // A tied PR timestamp cannot establish a state or head change. CI can
+  // finish independently on the same commit.
   if (
     (after.updated === before.updated && (statusChanged || headChanged)) ||
     (statusChanged && before.status === pullStatus(before.binding, "merged"))
@@ -154,7 +175,21 @@ function comparePull(before: PullSnapshot, after: PullSnapshot, hi: boolean) {
   const same = hi ? "wahi hai" : "unchanged";
   const status = "PR Status " + (statusChanged ? changed : same);
   if (headChanged === undefined) return status;
-  return status + " · Latest commit " + (headChanged ? changed : same);
+  const comparison =
+    status + " · Latest commit " + (headChanged ? changed : same);
+  if (headChanged || !checks || !before.ciDigest || !after.ciDigest)
+    return comparison;
+  const label =
+    checks === "statuses" ? "Commit status counts" : "CI check counts";
+  const countsChanged = before.ciDigest !== after.ciDigest;
+  const delta = hi
+    ? countsChanged
+      ? "badal gaye"
+      : "wahi hain"
+    : countsChanged
+      ? "changed"
+      : "unchanged";
+  return comparison + "\n" + label + " " + delta;
 }
 
 function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
@@ -193,6 +228,7 @@ function cursorFields({
         ? [pull.repositoryIdentity ?? "0"]
         : []),
       ...(pull.headDigest ? [pull.headDigest] : []),
+      ...(pull.ciDigest ? [pull.ciDigest] : []),
     ];
   if (latest)
     return [deploymentTag, latest.created, latest.project, latest.deployment];
@@ -366,7 +402,7 @@ export async function recheckDeveloper(
     }).data;
     if (!repositories || (!choosing && !repositories.next)) return missing;
   } else if ("pull" in request) {
-    const [updated, scope, identity, status, repository, headDigest] =
+    const [updated, scope, identity, status, repository, headDigest, ciDigest] =
       comparison;
     const repositoryIdentity = repository === "0" ? undefined : repository;
     // Never downgrade a number-only lookup to an ordinary PR recheck.
@@ -381,6 +417,7 @@ export async function recheckDeveloper(
       status,
       repositoryIdentity,
       headDigest,
+      ciDigest,
     }).data;
     if (!pull) return missing;
   } else if (!request.deploymentId) {
@@ -548,8 +585,8 @@ export async function readPersonalList(
           };
         }
         if ("pull" in request) {
-          const { binding, state, updatedAt, headDigest } =
-            pullSummary.parse(raw);
+          const summary = pullSummary.parse(raw);
+          const { binding, state, updatedAt, headDigest } = summary;
           const access = "account" in source ? source.pullAccess : undefined;
           if (binding && access && binding.scope !== access.scope)
             throw Error("GitHub installation changed");
@@ -562,6 +599,7 @@ export async function readPersonalList(
                 status: pullStatus(binding, state),
                 repositoryIdentity: access?.identity,
                 headDigest,
+                ciDigest: ciDigest(summary),
               },
             };
         }
@@ -669,7 +707,10 @@ export async function readPersonalList(
   } = verified.data;
   if ("account" in source && !repositories && !pullAccess) {
     if (source.pull) {
-      const change = pull && comparePull(source.pull, pull, hinglish);
+      const change =
+        pull &&
+        "pull" in request &&
+        comparePull(source.pull, pull, hinglish, request.checks);
       if (!change) return unavailable;
       // The next line shows fresh PR totals, independent of the comparison.
       const [header, ...details] = answer.split("\n");
