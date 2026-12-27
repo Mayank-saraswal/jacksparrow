@@ -3,6 +3,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import {
   cloudSubjects,
+  maxCloudflarePage,
   type CloudInput,
   type CloudTurn,
 } from "@/lib/cloud-request";
@@ -32,7 +33,9 @@ export async function readCloud(
 ): Promise<string> {
   if ("clarification" in request) return request.clarification;
   const { plugin, hinglish: hi } = request;
-  const heading = cloudSubjects[plugin];
+  const zonePage = plugin === "cloudflare" ? request.page : undefined;
+  const heading =
+    cloudSubjects[plugin] + (zonePage ? " · Page " + zonePage : "");
   const unavailable = hi
     ? heading +
       " verify nahi hue. Web par Connectors mein connection aur read permission check karo."
@@ -45,7 +48,11 @@ export async function readCloud(
   // No model-selected tools or arguments. gateTools checks the binding before
   // and after the fetch, including disconnects while the response is in flight.
   const input: CloudInput =
-    plugin === "higgsfield" ? { requestId: request.requestId } : {};
+    plugin === "higgsfield"
+      ? { requestId: request.requestId }
+      : zonePage !== undefined
+        ? { page: zonePage }
+        : {};
   const reader = tool({
     inputSchema: z.strictObject({}),
     execute: async () => getCloudTenant(userId, plugin).api.items.list(input),
@@ -62,13 +69,25 @@ export async function readCloud(
     return heading + " · " + data.items[0];
   }
   const lines = [heading, ...data.items.map((item) => "• " + item)];
-  if (data.more)
+  if (data.more) {
+    const next = (zonePage ?? 1) + 1;
+    const hint =
+      plugin !== "cloudflare" || next > maxCloudflarePage
+        ? ""
+        : hi
+          ? ` “Cloudflare ke zones ka page ${next} dikhao” likho.`
+          : ` Ask “Show my Cloudflare zones page ${next}”.`;
     lines.push(
-      hi
+      (hi
         ? "Adhuri list · aur entries ho sakti hain."
-        : "Partial list · more entries may be available.",
+        : "Partial list · more entries may be available.") + hint,
     );
-  else if (!data.items.length)
+  } else if (!data.items.length && zonePage) {
+    lines.push(
+      hi ? "Is page par koi zone nahi mila." : "No zones found on this page.",
+    );
+  } else if (!data.items.length) {
     lines.push(hi ? "Koi entry nahi mili." : "No entries found.");
+  }
   return lines.join("\n\n");
 }

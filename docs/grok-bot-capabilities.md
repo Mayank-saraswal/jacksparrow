@@ -35,7 +35,7 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase project](https://supabase.com/docs/reference/api/v1-list-all-projects) names and regions. No table access. |
 | “Show my Neon projects” | [Projects](https://api-docs.neon.tech/reference/listprojects) in the configured organization and their regions. A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | [Zone](https://developers.cloudflare.com/api/zones/methods/list/) names and status where available. No DNS records or changes. |
+| “Cloudflare ke zones batao” | [Zone](https://developers.cloudflare.com/api/zones/methods/list/) names and available status, five per [numbered page](#cloudflare-zone-pages). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | [Status](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status) for that exact existing request. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my PagerDuty incidents” | Recent [incident](https://developer.pagerduty.com/api-reference/9d0b1e6526029-list-incidents) numbers and states in the provider’s default time window. No titles or acknowledgement actions. |
@@ -47,7 +47,22 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
-**Next gaps.** Test a narrowly scoped read for another documented app, explicit pagination, region selection and permission expiry guidance. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+**Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and permission expiry guidance. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### Cloudflare zone pages
+
+On 27 December 2026 we extended the existing Cloudflare reader. The catalog still contains **35** plugins. Ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao” in personal web or Expo chat. The reply names the page and suggests the next request if more zones may be available. Each message requires its own permission check. A bare “next” never authorizes a Cloudflare read.
+
+Firecrawl verified [List Zones](https://developers.cloudflare.com/api/zones/methods/list/) accepts Zone Read, ascending name order and a minimum page size of five. Matching the fetch size to the five displayed rows keeps zone six visible on page two. Hedwigs bounds explicit pages to 1–9999. It withholds a mismatched page, missing page number after the first page or contradictory totals. A full page without totals gets a tentative continuation hint. Zone changes between requests can shift results because each page is a fresh view.
+
+**Local evidence.** 118 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) cases passed across the seven cloud apps. A focused run on a fresh loopback database passed 20 checks including [web and Expo](../tests/assistant.integration.ts), [encrypted Corsair bindings](../tests/cloud-keys.integration.ts) and a timing probe. The probe timed the chat POST through response text with one warm-up per page, 20 fresh conversations per page, equal English and Hinglish turns, alternating page order and one synthetic label per reply. It checked the requested page, label, next-page hint and call arguments.
+
+| Local sample | Correct | Median | p95 | Maximum | Mock reads | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default page | 20/20 | 17.3 ms | 23.2 ms | 30.1 ms | 20 | 0 |
+| Explicit page 2 | 20/20 | 15.9 ms | 20.7 ms | 23.5 ms | 20 | 0 |
+
+An earlier 40/40 run concurrent with typechecking had a 271.5 ms page-two outlier. These small samples measure local chat routing with mocked bindings and list calls. Live Cloudflare latency, device performance, stable snapshots and comparisons with other assistants remain unmeasured.
 
 ## Developer connections
 

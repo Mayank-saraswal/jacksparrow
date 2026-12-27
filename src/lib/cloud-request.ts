@@ -13,12 +13,14 @@ export function isCloudPlugin(value: string): value is CloudPlugin {
   return cloudPlugins.some((plugin) => plugin === value);
 }
 
-export type CloudInput = { requestId?: string };
+export const maxCloudflarePage = 9999;
+export type CloudInput = { requestId?: string; page?: number };
 export type CloudPage = { items: string[]; more: boolean };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
-  | { plugin: Exclude<CloudPlugin, "higgsfield"> }
+  | { plugin: "cloudflare"; page?: number }
+  | { plugin: Exclude<CloudPlugin, "higgsfield" | "cloudflare"> }
 );
 
 export const cloudSubjects = {
@@ -51,6 +53,13 @@ function read(text: string): CloudTurn | undefined {
   const subject = en ?? hi;
   if (!subject) return;
   const hinglish = !en;
+  const zonePage = hinglish
+    ? /^cloudflare (?:ke )?zones (?:ka )?page ([1-9]\d*)$/.exec(subject)?.[1]
+    : (/^cloudflare zones page ([1-9]\d*)$/.exec(subject)?.[1] ??
+      /^page ([1-9]\d*) of (?:my )?cloudflare zones$/.exec(subject)?.[1]);
+  if (zonePage && Number(zonePage) <= maxCloudflarePage)
+    return { plugin: "cloudflare", page: Number(zonePage), hinglish };
+
   const requestId =
     /^higgsfield (?:request )?(\S+) status$/.exec(subject)?.[1] ??
     /^higgsfield status (?:for (?:request )?)?(\S+)$/.exec(subject)?.[1] ??
@@ -104,6 +113,17 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     return;
   const hinglish =
     /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(words);
+  if (
+    provider === "cloudflare" &&
+    /\bpages?\b/i.test(words) &&
+    /\bzones?\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? `Koi app access nahi ki. 1 se ${maxCloudflarePage} tak ka ek page maango, jaise “Cloudflare ke zones ka page 2 dikhao”.`
+        : `No apps accessed. Ask for one page from 1 to ${maxCloudflarePage}, for example “Show my Cloudflare zones page 2”.`,
+    };
   const example =
     provider === "higgsfield"
       ? "Higgsfield request <UUID>" + (hinglish ? " ka status" : " status")

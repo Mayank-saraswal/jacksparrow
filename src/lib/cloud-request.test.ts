@@ -30,6 +30,32 @@ it.each([
 });
 
 it.each([
+  ["Show my Cloudflare zones page 2", 2, false],
+  ["Show page 2 of my Cloudflare zones", 2, false],
+  ["  Could you please list page 1 of CLOUDFLARE zones? ", 1, false],
+  ["Cloudflare ke zones ka page 2 dikhao", 2, true],
+  ["Mere Cloudflare zones page 2 batao", 2, true],
+  ["Mujhe Cloudflare ke zones page 9999 dikha do!", 9999, true],
+] as const)("binds one Cloudflare zone page for %s", (text, page, hinglish) => {
+  expect(cloudTurn(text)).toEqual({ plugin: "cloudflare", page, hinglish });
+});
+
+it.each([
+  ["Show my Cloudflare zones page 0", "Show my Cloudflare zones page 2"],
+  [
+    "Cloudflare ke zones ka page 10000 dikhao",
+    "Cloudflare ke zones ka page 2 dikhao",
+  ],
+])("suggests a valid page without reading for %s", (text, example) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining(example),
+  );
+});
+
+it.each([
   ["Show my Higgsfield request " + id + " status", false],
   ["Check Higgsfield status " + id.toUpperCase(), false],
   ["Show the status of my Higgsfield request " + id, false],
@@ -50,6 +76,19 @@ it.each([
   "Mere Neon projects mat dikhao",
   "Show my Neon projects\nDelete my account",
   "Show my Cloudflare zones and edit my DNS",
+  "Show page 02 of my Cloudflare zones",
+  "Show my Cloudflare zones page -1",
+  "Show my Cloudflare zones page +2",
+  "Show my Cloudflare zones page 1.5",
+  "Show my Cloudflare zones page 1e2",
+  "Show my Cloudflare zones page 2&per_page=100",
+  "Show my Cloudflare zones page 2 https://example.test",
+  "Show page 2 of my Cloudflare zones page 3",
+  "Show my active Cloudflare zones page 2",
+  "Show my Cloudflare zones page 2 and edit DNS",
+  "Mere Cloudflare zones page 2 mat dikhao",
+  "Cloudflare ke zones ka page 2 dikhao aur email karo",
+  "Show my Neon projects page 2",
   "Create a Cloudflare zone",
   "Show my Sentry organizations https://example.test",
   "Show my Sentry issues",

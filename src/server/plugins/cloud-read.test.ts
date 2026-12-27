@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { CloudInput, CloudPlugin } from "@/lib/cloud-request";
+import {
+  maxCloudflarePage,
+  type CloudInput,
+  type CloudPlugin,
+} from "@/lib/cloud-request";
 import { encodeCloudKey } from "./cloud-key";
 import { cloudReader } from "./cloud-read";
 
@@ -45,6 +49,10 @@ const zone = {
   status: "active",
   account: { name: "hidden" },
 };
+const zones = Array.from({ length: 6 }, (_, i) => ({
+  ...zone,
+  name: `zone${i + 1}.test`,
+}));
 const incident = { incident_number: 7, status: "triggered", title: "hidden" };
 const fixtures: [CloudPlugin, string, unknown, string][] = [
   [
@@ -66,7 +74,7 @@ const fixtures: [CloudPlugin, string, unknown, string][] = [
   ],
   [
     "cloudflare",
-    "https://api.cloudflare.com/client/v4/zones?page=1&per_page=6&order=name&direction=asc",
+    "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc",
     { success: true, errors: [], result: [zone] },
     "“orchid.test” · active",
   ],
@@ -138,7 +146,7 @@ it("limits the first page to five and never follows provider links", async () =>
     .mockResolvedValueOnce(
       Response.json({
         success: true,
-        result: [zone],
+        result: zones.slice(0, 5),
         result_info: { total_pages: 2 },
       }),
     );
@@ -149,6 +157,123 @@ it("limits the first page to five and never follows provider links", async () =>
   expect(await read("sentry")).toEqual({ items: ["Name hidden"], more: true });
   expect((await read("cloudflare")).more).toBe(true);
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("returns the sixth zone first on page two with one fixed GET per page", async () => {
+  const request = vi.fn<typeof fetch>().mockImplementation(async (target) => {
+    const query = new URL(target instanceof Request ? target.url : target)
+      .searchParams;
+    const page = Number(query.get("page"));
+    const per_page = Number(query.get("per_page"));
+    const result = zones.slice((page - 1) * per_page, page * per_page);
+    return Response.json({
+      success: true,
+      result,
+      result_info: {
+        page,
+        per_page,
+        count: result.length,
+        total_count: zones.length,
+        total_pages: 2,
+      },
+    });
+  });
+  vi.stubGlobal("fetch", request);
+  const first = await read("cloudflare");
+  expect(first.more).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);
+  const second = await read("cloudflare", { page: 2 });
+  expect(second).toEqual({ items: ["“zone6.test” · active"], more: false });
+  expect([...first.items, ...second.items]).toEqual(
+    zones.map(({ name }) => `“${name}” · active`),
+  );
+  expect(request.mock.calls.map(([url, init]) => [url, init?.method])).toEqual(
+    [1, 2].map((page) => [
+      `https://api.cloudflare.com/client/v4/zones?page=${page}&per_page=5&order=name&direction=asc`,
+      "GET",
+    ]),
+  );
+});
+
+it.each([
+  [1, 0, { total_count: 0, total_pages: 0 }, false],
+  [1, 0, { total_count: 0, total_pages: 1 }, false],
+  [2, 5, { total_count: 10 }, false],
+  [2, 5, { total_count: 11 }, true],
+  [2, 5, { total_pages: 2 }, false],
+  [2, 5, { total_pages: 3 }, true],
+  [2, 5, {}, true],
+  [2, 2, {}, false],
+  [2, 0, { total_count: 5, total_pages: 1 }, false],
+  [maxCloudflarePage, 0, { total_pages: 2 }, false],
+] as const)(
+  "checks Cloudflare page %i with %i zones and totals %j",
+  async (page, count, totals, more) => {
+    const body = {
+      success: true,
+      result: zones.slice(0, count),
+      result_info: { page, ...totals },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(body)),
+    );
+    const result = await read("cloudflare", { page });
+    expect(result.items).toHaveLength(count);
+    expect(result.more).toBe(more);
+  },
+);
+
+it.each([
+  [1, 1, { page: 2 }],
+  [2, 1, undefined],
+  [2, 1, { total_pages: 2 }],
+  [2, 1, { page: 1 }],
+  [2, 1, { page: 2, per_page: 6 }],
+  [2, 1, { page: 2, count: 2 }],
+  [2, 1, { page: 2, total_count: 7 }],
+  [2, 1, { page: 2, total_count: 5 }],
+  [2, 1, { page: 2, total_pages: 3 }],
+  [2, 1, { page: 2, total_pages: 1 }],
+  [2, 5, { page: 2, total_count: 11, total_pages: 2 }],
+  [2, 0, { page: 2, total_pages: 2 }],
+  [2, 0, { page: 2, total_count: 6 }],
+  [2, 6, { page: 2 }],
+] as const)(
+  "withholds Cloudflare page %i with %i zones and inconsistent metadata %j",
+  async (page, count, result_info) => {
+    const body = { success: true, result: zones.slice(0, count), result_info };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(body));
+    vi.stubGlobal("fetch", request);
+    await expect(read("cloudflare", { page })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("accepts only bounded integer pages for Cloudflare and no page for other readers", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const page of [
+    0,
+    -1,
+    1.5,
+    maxCloudflarePage + 1,
+    "2",
+    "2&per_page=50",
+    null,
+  ])
+    await expect(read("cloudflare", { page } as CloudInput)).rejects.toThrow();
+  await expect(read("cloudflare", { page: 2, requestId })).rejects.toThrow();
+  for (const [id] of fixtures) {
+    if (id === "cloudflare") continue;
+    const input = id === "higgsfield" ? { requestId, page: 2 } : { page: 2 };
+    await expect(read(id, input)).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
 });
 
 const invalid: [CloudPlugin, unknown][] = [

@@ -1,6 +1,11 @@
 import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
-import type { CloudInput, CloudPage, CloudPlugin } from "@/lib/cloud-request";
+import {
+  maxCloudflarePage,
+  type CloudInput,
+  type CloudPage,
+  type CloudPlugin,
+} from "@/lib/cloud-request";
 import { label } from "../agent/reader-label";
 import { decodeCloudKey } from "./cloud-key";
 import { readPage } from "./reader-page";
@@ -22,6 +27,11 @@ const neon = z.object({
   unavailable_project_ids: z.array(z.never()).optional(),
   pagination: z.object({ cursor: z.string().min(1).nullish() }).optional(),
 });
+// The provider's page size must match the displayed size or page two skips zone six.
+const zonePageSize = 5;
+const zoneRequest = z.strictObject({
+  page: z.int().positive().max(maxCloudflarePage).default(1),
+});
 const zone = z.object({
   name: z
     .string()
@@ -31,10 +41,12 @@ const zone = z.object({
 });
 const zones = z.object({
   success: z.literal(true),
-  result: z.array(zone).max(6),
+  result: z.array(zone).max(zonePageSize),
   result_info: z
     .object({
-      page: z.literal(1).optional(),
+      page: z.int().positive().optional(),
+      per_page: z.literal(zonePageSize).optional(),
+      count: z.int().nonnegative().optional(),
       total_pages: z.int().nonnegative().optional(),
       total_count: z.int().nonnegative().optional(),
     })
@@ -77,9 +89,44 @@ function page(items: string[], more = false): CloudPage {
   return { items: items.slice(0, 5), more: more || items.length > 5 };
 }
 
+function hasMoreZones(
+  requested: number,
+  { result, result_info: info }: z.infer<typeof zones>,
+) {
+  const count = result.length;
+  if (
+    (info?.page ?? 1) !== requested ||
+    (info?.count !== undefined && info.count !== count)
+  )
+    throw Error("Unexpected zone page");
+
+  const total = info?.total_count;
+  const pages = info?.total_pages;
+  if (total !== undefined) {
+    const offset = (requested - 1) * zonePageSize;
+    const expected = Math.max(0, Math.min(zonePageSize, total - offset));
+    if (
+      count !== expected ||
+      (pages !== undefined &&
+        pages !== Math.ceil(total / zonePageSize) &&
+        !(total === 0 && pages === 1))
+    )
+      throw Error("Inconsistent zone totals");
+    return total > offset + count;
+  }
+  if (pages === undefined) return count === zonePageSize;
+  if (
+    (requested < pages && count !== zonePageSize) ||
+    (requested > pages && count !== 0) ||
+    (requested === pages && requested > 1 && count === 0)
+  )
+    throw Error("Inconsistent zone page count");
+  return requested < pages;
+}
+
 async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const { token, orgId } = decodeCloudKey(id, key);
-  if (id !== "higgsfield") empty.parse(input);
+  if (id !== "higgsfield" && id !== "cloudflare") empty.parse(input);
   const get = async (url: string) => {
     const response = await fetch(url, {
       method: "GET",
@@ -131,15 +178,16 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page(result.projects.map((p) => display(p.name, p.region_id)));
     }
     case "cloudflare": {
+      const { page: requested } = zoneRequest.parse(input);
       const { data } = await get(
-        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=6&order=name&direction=asc",
+        `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${zonePageSize}&order=name&direction=asc`,
       );
-      const { result, result_info: info } = zones.parse(data);
-      return page(
-        result.map((z) => display(z.name, z.status)),
-        (info?.total_pages ?? 0) > 1 ||
-          (info?.total_count ?? 0) > result.length,
-      );
+      const parsed = zones.parse(data);
+      const more = hasMoreZones(requested, parsed);
+      return {
+        items: parsed.result.map((z) => display(z.name, z.status)),
+        more,
+      };
     }
     case "higgsfield": {
       const requestId = request.parse(input).requestId.toLowerCase();

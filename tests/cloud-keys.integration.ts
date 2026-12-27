@@ -152,6 +152,39 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     expect(after[0]?.revision).not.toBe(before[0]?.revision);
     expect(fetch).not.toHaveBeenCalled();
 
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [
+          {
+            name: "sixth.test",
+            status: "active",
+            account: { name: "private" },
+          },
+        ],
+        result_info: {
+          page: 2,
+          per_page: 5,
+          count: 1,
+          total_count: 6,
+          total_pages: 2,
+        },
+      }),
+    );
+    const zones = getCloudTenant(owner, "cloudflare");
+    expect(await zones.api.items.list({ page: 2 })).toEqual({
+      items: ["“sixth.test” · active"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [target, options] = fetch.mock.calls[0]!;
+    expect(target).toBe(
+      "https://api.cloudflare.com/client/v4/zones?page=2&per_page=5&order=name&direction=asc",
+    );
+    expect(options?.headers).toMatchObject({
+      Authorization: "Bearer " + first.token,
+    });
+
     async function checkRead(userId: string, token: string) {
       fetch.mockImplementationOnce(async (url, init) => {
         const request = new Request(url, init);
@@ -180,7 +213,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");
