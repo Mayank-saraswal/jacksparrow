@@ -119,6 +119,37 @@ function pullStatuses(
     : `Commit statuses · ${success} succeeded · ${failure} failed · ${error} error${error === 1 ? "" : "s"} · ${pending} pending`;
 }
 
+// Aggregate counts can't identify the same job across two reads.
+function pullFailureAnswer(
+  pr: z.infer<typeof pullSummary>,
+  sources: ReturnType<typeof pullCiSources>,
+  hi: boolean,
+) {
+  let allPassed = true;
+  for (const source of sources) {
+    const counts = pr[source];
+    if (typeof counts !== "object") {
+      allPassed = false;
+      continue;
+    }
+    const failures =
+      "failed" in counts ? counts.failed : counts.failure + counts.error;
+    if (failures > 0)
+      return hi
+        ? "PR ke latest commit par CI failure hai."
+        : "The latest PR commit has a CI failure.";
+    if (counts.pending || ("other" in counts && counts.other))
+      allPassed = false;
+  }
+  if (allPassed)
+    return hi
+      ? "PR ke latest commit par saare requested CI results pass hain."
+      : "All requested CI results passed on the latest PR commit.";
+  return hi
+    ? "PR ke latest commit par CI fail ho raha hai ya nahi, abhi confirm nahi hua."
+    : "I can’t confirm whether CI is failing on the latest PR commit.";
+}
+
 function pullConflicts(
   mergeable: z.infer<typeof pullSummary>["mergeable"],
   hi: boolean,
@@ -204,6 +235,7 @@ export function developerDisplay(
   request: DeveloperRequest,
   raw: unknown,
   timeZone?: string | null,
+  stillFailing?: true,
 ): string {
   const { plugin, hinglish: hi } = request;
   const zone = timeZone ?? "UTC";
@@ -246,6 +278,8 @@ export function developerDisplay(
       )
         throw Error("Unexpected CI results");
       const lines = [header];
+      if (stillFailing && sources.length)
+        lines.push(pullFailureAnswer(pr, sources, hi));
       for (const source of sources)
         lines.push(
           source === "checks" ? pullChecks(pr, hi) : pullStatuses(pr, hi),

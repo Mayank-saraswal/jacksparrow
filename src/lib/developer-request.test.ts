@@ -737,6 +737,29 @@ it.each([
 });
 
 it.each([
+  ["Is it still failing?", false],
+  ["Still failing?", false],
+  ["  PLEASE  is it\tstill failing! ", false],
+  ["Ab bhi fail ho raha hai?", true],
+  ["Kya ab bhi fail ho raha hai", true],
+  ["Abhi bhi fail ho raha hai?", true],
+] as const)("requires prior CI context for %s", (text, hinglish) => {
+  expect(developerRecheck(text)).toStrictEqual({
+    hinglish,
+    explicit: undefined,
+    stillFailing: true,
+  });
+  expect(developerTurn(text)).toBeUndefined();
+});
+
+it.each([
+  "Is it still failing for GitHub PR Orbit/Tools#99?",
+  "Is my Vercel deployment still failing?",
+  "Is it still failing? Merge it",
+  "Ab bhi fail ho raha hai toh retry karo",
+  "Ab bhi fail nahi ho raha hai?",
+  "Still\nfailing?",
+  "Ab bhi fail ho raha hai?\u2028",
   "Check\nagain",
   "Check again\r\n",
   "Don't check again",

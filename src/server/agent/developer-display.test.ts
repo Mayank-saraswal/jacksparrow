@@ -201,6 +201,72 @@ it("explains a partial combined GitHub read without mixing the two sources", () 
     expect(() => developerDisplay({ ...request, checks }, row)).toThrow();
 });
 
+it.each([false, true])(
+  "answers a failure follow-up only for the requested latest-commit CI results in Hinglish=%s",
+  (hinglish) => {
+    const pull = { repository: "Orbit/Tools", number: 42 };
+    const row = {
+      ...pull,
+      state: "open",
+      updatedAt: "2025-03-12T12:00:00Z",
+      binding: { scope: "a".repeat(64), identity: "b".repeat(64) },
+      headDigest: "c".repeat(64),
+    };
+    const checks = { passed: 1, failed: 0, pending: 0, other: 0 };
+    const statuses = { success: 1, failure: 0, error: 0, pending: 0 };
+    const request = { plugin: "github", pull, hinglish } as const;
+    const verdict = (source: true | "statuses" | "both", fields: object) =>
+      developerDisplay(
+        { ...request, checks: source },
+        { ...row, ...fields },
+        null,
+        true,
+      ).split("\n")[1];
+    const failure = hinglish
+      ? "PR ke latest commit par CI failure hai."
+      : "The latest PR commit has a CI failure.";
+    const passed = hinglish
+      ? "PR ke latest commit par saare requested CI results pass hain."
+      : "All requested CI results passed on the latest PR commit.";
+    const unknown = hinglish
+      ? "PR ke latest commit par CI fail ho raha hai ya nahi, abhi confirm nahi hua."
+      : "I can’t confirm whether CI is failing on the latest PR commit.";
+    expect(verdict(true, { checks })).toBe(passed);
+    expect(verdict("statuses", { statuses })).toBe(passed);
+    expect(verdict("both", { checks, statuses })).toBe(passed);
+    expect(verdict("statuses", { statuses: { ...statuses, error: 1 } })).toBe(
+      failure,
+    );
+    expect(
+      verdict("both", {
+        checks: "incomplete",
+        statuses: { ...statuses, failure: 1 },
+      }),
+    ).toBe(failure);
+    expect(
+      verdict("both", {
+        checks: { ...checks, failed: 1, pending: 1 },
+        statuses: "permission",
+      }),
+    ).toBe(failure);
+    for (const result of ["none", "incomplete", "unavailable", "permission"]) {
+      expect(verdict("both", { checks: result, statuses })).toBe(unknown);
+      expect(verdict("both", { checks, statuses: result })).toBe(unknown);
+    }
+    expect(verdict("both", { checks })).toBe(unknown);
+    expect(verdict(true, { checks: { ...checks, other: 1 } })).toBe(unknown);
+    expect(verdict(true, { checks: { ...checks, pending: 1 } })).toBe(unknown);
+    expect(verdict("statuses", { statuses: { ...statuses, pending: 1 } })).toBe(
+      unknown,
+    );
+    expect(() => verdict(true, { checks, statuses })).toThrow();
+    expect(() => verdict(true, { checks, headDigest: undefined })).toThrow();
+    expect(
+      developerDisplay({ ...request, checks: true }, { ...row, checks }),
+    ).not.toContain(passed);
+  },
+);
+
 it("distinguishes zero PR changes from unavailable counts in both languages", () => {
   const pull = { repository: "Orbit/Tools", number: 42 };
   const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };

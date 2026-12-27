@@ -173,6 +173,7 @@ export function isVercelCommitSha(value: string): boolean {
 export type DeveloperRecheck = {
   hinglish: boolean;
   explicit: "github" | "vercel" | undefined;
+  stillFailing?: true;
 };
 
 // Only the preceding verified turn can supply a PR or deployment selector.
@@ -183,6 +184,10 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
     .replace(/[ \t]+/g, " ")
     .replace(/^please /i, "")
     .replace(/[.!?]$/, "");
+  // This question is ordinary chat unless the last reply verified PR CI.
+  const hinglish = /^(?:kya )?ab(?:hi)? bhi fail ho raha hai$/i.test(input);
+  if (hinglish || /^(?:is it )?still failing$/i.test(input))
+    return { hinglish, explicit: undefined, stillFailing: true };
   const en =
     /^check (?:(?:(?:that|this|the|the same|my) )?(vercel deployment|github (?:pr|pull request)) )?again$/i.exec(
       input,

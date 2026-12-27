@@ -364,6 +364,13 @@ export async function recheckDeveloper(
   const prior = last?.requestContent ?? "";
   const priorTurn = developerTurn(prior);
   const request = followUpRequest(priorTurn, last?.content ?? "", followUp);
+  const stillFailing = "explicit" in followUp ? followUp.stillFailing : undefined;
+  let retry = byNumber ? followUp : undefined;
+  if (stillFailing) {
+    // This phrase alone can't select a provider or add CI to a plain PR read.
+    if (!request || !("pull" in request) || !request.checks) return;
+    retry = { hinglish, checks: request.checks, pullNumber: request.pull.number };
+  }
   const provider = explicit ?? previousProvider(last, priorTurn);
   if (!provider) return;
   const tag = byNumber
@@ -376,7 +383,7 @@ export async function recheckDeveloper(
   const missing = fromList
     ? repositoryRestart(hinglish)
     : provider === "github"
-      ? pullRestart(hinglish, byNumber ? followUp : undefined)
+      ? pullRestart(hinglish, retry)
       : hinglish
         ? "Vercel check nahi kiya. Apni deployment ki ID daal kar poochho “Mera Vercel deployment dpl_Example ka status batao”."
         : "I didn’t check Vercel. Use your deployment ID in “Show my Vercel deployment dpl_Example”.";
@@ -441,6 +448,15 @@ export async function recheckDeveloper(
       ciDigests,
     }).data;
     if (!pull) return missing;
+    // Require at least one complete source from the verified reply. A second
+    // source may have been unavailable, so keep its original slot and scope.
+    if (
+      stillFailing &&
+      (!pull.headDigest ||
+        pull.ciDigests.length !== pullCiSources(request.checks).length ||
+        !pull.ciDigests.some((digest) => digest !== "0"))
+    )
+      return missing;
   } else if (!request.deploymentId) {
     // “That deployment” must never silently switch to a different build.
     if (explicit || !request.explainLatest || !request.project) return missing;
@@ -508,6 +524,7 @@ export async function recheckDeveloper(
       pull,
       pullAccess,
       repositories,
+      stillFailing,
       question: nextQuestion,
     },
   );
@@ -524,6 +541,7 @@ export async function readPersonalList(
         account: string;
         expected?: string;
         question?: Question;
+        stillFailing?: true;
       } & Comparison),
 ) {
   const { plugin, hinglish, ...filters } = request;
@@ -584,7 +602,12 @@ export async function readPersonalList(
                 )
               : await tenant.railway.api.items.list({});
         if (limitSchema?.safeParse(raw).success) return raw;
-        const text = developerDisplay(request, raw, timeZone);
+        const text = developerDisplay(
+          request,
+          raw,
+          timeZone,
+          "account" in source ? source.stillFailing : undefined,
+        );
         if (singleRepo)
           return { text, pullAccess: repositorySummary.parse(raw).pullAccess };
         if (request.plugin === "github" && !("pull" in request)) {
