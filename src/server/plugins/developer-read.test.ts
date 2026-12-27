@@ -1819,6 +1819,75 @@ it.each([
   },
 );
 
+it("rejects a GitHub head pin without a bound PR and requested CI source", async () => {
+  const { list, pull, request } = githubPullFixture();
+  const expectedHead = "a".repeat(64);
+  const expected = { scope: "b".repeat(64), identity: "c".repeat(64) };
+  for (const input of [
+    { pull, checks: true, expectedHead },
+    { pull, expected, expectedHead },
+    { pull, checks: true, fromRepository: expected, expectedHead },
+    { pull, checks: true, expected, expectedHead: "invalid" },
+  ] as const)
+    await expect(list(input)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("stops both pinned GitHub CI reads on a changed or unverified head", async () => {
+  const { prepare, list, pull, read, request, head, repo } =
+    githubStatusesFixture();
+  const grants = { checks: "read", statuses: "read" };
+  prepare({}, grants);
+  const prior = pullSummary.parse(await read());
+  const urls = request.mock.calls.map(([url]) => url);
+  for (const [current, ciStopped] of [
+    [{ ...head, sha: "b".repeat(40) }, "changed"],
+    [undefined, "unverified"],
+    [{ ...head, repo: { ...repo, id: 18 } }, "unverified"],
+  ] as const) {
+    request.mockClear();
+    prepare({ head: current }, grants);
+    const result = await list({
+      pull,
+      checks: "both",
+      expected: prior.binding!,
+      expectedHead: prior.headDigest!,
+    });
+    expect(result).toStrictEqual({ ciStopped });
+    expect(request.mock.calls.map(([url]) => url)).toEqual(urls);
+  }
+});
+
+it("stops pinned GitHub CI before repository selection if either grant is lost", async () => {
+  const { authorize, reply, repo, detail, head, request, read, list, pull } =
+    githubStatusesFixture();
+  const selected = { repository_selection: "selected" };
+  const permissions = {
+    pull_requests: "read",
+    checks: "read",
+    statuses: "read",
+  };
+  authorize({ ...selected, permissions });
+  reply({ total_count: 1, repositories: [repo] });
+  reply({ ...detail, id: 29, head });
+  const prior = pullSummary.parse(await read());
+  for (const source of ["checks", "statuses"]) {
+    request.mockClear();
+    authorize({
+      ...selected,
+      permissions: { ...permissions, [source]: undefined },
+    });
+    const result = await list({
+      pull,
+      checks: "both",
+      expected: prior.binding!,
+      expectedHead: prior.headDigest!,
+    });
+    expect(result).toStrictEqual({ ciStopped: "permission" });
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+});
+
 it("keeps the verified GitHub source when the other page cannot be summarized", async () => {
   const { prepare, list, pull, reply, replyStatuses } = githubStatusesFixture();
   const grants = { checks: "read", statuses: "read" };

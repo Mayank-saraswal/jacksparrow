@@ -2691,6 +2691,7 @@ it.each([
   ["checks", "revoked permission", "Checks ki read permission"],
   ["checks", "changed counts", "2 pass · 1 fail · 0 pending · 0 baaki"],
   ["checks", "unchanged counts", "1 pass · 1 fail · 1 pending · 0 baaki"],
+  ["checks", "same commit failure", "PR ke latest commit par CI failure hai."],
   [
     "statuses",
     "new head",
@@ -2699,6 +2700,11 @@ it.each([
   ["statuses", "revoked permission", "Commit statuses ki read permission"],
   ["statuses", "changed counts", "1 pass · 2 fail · 0 error · 1 pending"],
   ["statuses", "unchanged counts", "1 pass · 1 fail · 1 error · 1 pending"],
+  [
+    "statuses",
+    "same commit failure",
+    "PR ke latest commit par CI failure hai.",
+  ],
   [
     "statuses",
     "new head after failure",
@@ -2720,7 +2726,9 @@ it.each([
     } = await pullFixture({ pull_requests: "read", [source]: "read" });
     const statuses = source === "statuses";
     const initial = "a".repeat(40);
-    const sameHead = mode === "changed counts" || mode === "unchanged counts";
+    const pinned = mode === "same commit failure";
+    const sameHead =
+      pinned || mode === "changed counts" || mode === "unchanged counts";
     const next = sameHead ? initial : "b".repeat(40);
     const endpoint = statuses
       ? "status?per_page=10"
@@ -2788,8 +2796,9 @@ it.each([
       );
     const phone = await personalClient(owner);
     let mobile = "";
-    const text =
-      mode === "new head after failure"
+    const text = pinned
+      ? "Usi commit pe abhi bhi fail ho raha hai?"
+      : mode === "new head after failure"
         ? "Abhi bhi fail ho raha hai?"
         : "Dobara check karo";
     await phone.chat({ text, conversationId }, (reply) => {
@@ -2826,6 +2835,109 @@ it.each([
 
 const allPassed = "Did they all pass?";
 const allPassedHi = "Kya ab sab pass ho gaye?";
+const sameCommit = "Did they all pass on that commit?";
+const sameCommitHi = "Ussi commit par sab pass hue?";
+
+it.each([
+  ["same head", sameCommitHi, 6],
+  ["numbered PR", sameCommit, 6],
+  ["changed head", sameCommit, 4],
+  ["revoked statuses", sameCommitHi, 2],
+  ["partial initial checks", sameCommit, 0],
+] as const)(
+  "Developer · GitHub same-commit CI on Expo with %s",
+  async (mode, text, reads) => {
+    const {
+      owner,
+      queue,
+      headers,
+      open,
+      merged,
+      installation,
+      detail,
+      provider,
+      noFallback,
+    } = await repoForPR();
+    installation.permissions.checks = "read";
+    installation.permissions.statuses = "read";
+    let thread: string | undefined;
+    if (mode === "numbered PR") {
+      queue(Response.json(detail, { headers }));
+      const web = await chat(exactRepo);
+      thread = web.headers.get("x-conversation-id")!;
+      expect(await web.text()).toContain("GitHub PR #42");
+    }
+    const sha = "a".repeat(40);
+    const pr = { ...open, base: { repo: detail }, head: { repo: detail, sha } };
+    const partial = mode === "partial initial checks";
+    queue(Response.json(pr, { headers }));
+    provider
+      .mockResolvedValueOnce(
+        partial
+          ? Response.json({ total_count: 2, check_runs: [] }, { headers })
+          : checkRuns(sha, [null], headers),
+      )
+      .mockResolvedValueOnce(commitStatuses(detail, sha, "success", headers));
+    const first = await chat(
+      thread
+        ? "Show CI checks and commit statuses for GitHub PR #42"
+        : bothQuestion,
+      thread,
+    );
+    const conversationId = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(
+      partial ? "CI results are incomplete" : "1 pending",
+    );
+    const original = provider.mock.calls.slice(-6).map(([url]) => url);
+    provider.mockClear();
+    await db.$disconnect();
+
+    if (mode === "revoked statuses") delete installation.permissions.statuses;
+    const moved = mode === "changed head";
+    const next = moved
+      ? {
+          ...pr,
+          updated_at: merged.updated_at,
+          head: { repo: detail, sha: "b".repeat(40) },
+        }
+      : pr;
+    queue(Response.json(next, { headers }));
+    provider
+      .mockResolvedValueOnce(checkRuns(sha, ["success"], headers))
+      .mockResolvedValueOnce(commitStatuses(detail, sha, "success", headers));
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text, conversationId }, (reply) => {
+      mobile = reply;
+    });
+    expect(provider.mock.calls.map(([url]) => url)).toEqual(
+      original.slice(0, reads),
+    );
+    if (moved) expect(mobile).toContain("The PR moved to a different commit");
+    else if (mode === "revoked statuses")
+      expect(mobile).toContain("CI ki read permission badal gayi");
+    else if (partial) expect(mobile).toContain("owner/repo#42");
+    else {
+      expect(mobile).toMatch(
+        /All requested CI results passed|saare requested CI results pass hain/,
+      );
+      expect(mobile).toMatch(/1 pass(?:ed)? · 0 fail(?:ed)? · 0 pending/);
+      expect(mobile).toMatch(/Commit statuses · 2 (?:pass|succeeded)/);
+    }
+    if (reads < 6) expect(mobile).not.toMatch(/\d+ (?:pass|succeeded|pending)/);
+    expect(mobile).not.toMatch(/private|[0-9a-f]{40}|ready to merge/i);
+    noFallback();
+    if (mode === "numbered PR") {
+      await chat(text, conversationId);
+      expect(provider).toHaveBeenCalledTimes(reads);
+      return;
+    }
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).not.toContain(text);
+    expect(prompt).not.toMatch(/Orbit|CI checks|commit statuses|Developer · /i);
+  },
+);
 
 it.each([
   ["Is it still failing?", "verified"],
@@ -4388,6 +4500,8 @@ it.each([
   ["Still failing?", "Vercel"],
   [allPassed, "PR"],
   [allPassedHi, "Vercel"],
+  [sameCommit, "PR"],
+  [sameCommitHi, "Vercel"],
 ] as const)(
   "Developer · '%s' leaves a non-CI %s conversation alone",
   async (text, mode) => {

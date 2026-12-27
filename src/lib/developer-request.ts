@@ -174,6 +174,7 @@ export type DeveloperRecheck = {
   hinglish: boolean;
   explicit: "github" | "vercel" | undefined;
   ciQuestion?: "stillFailing" | "allPassed";
+  sameCommit?: true;
 };
 
 // Only the preceding verified turn can supply a PR or deployment selector.
@@ -185,22 +186,39 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
     .replace(/^please /i, "")
     .replace(/[.!?]$/, "");
   // These questions are ordinary chat unless the last reply verified PR CI.
-  const failingHi = /^(?:kya )?ab(?:hi)? bhi fail ho raha hai$/i.test(input);
-  if (failingHi || /^(?:is it )?still failing$/i.test(input))
+  const questionEn = input.replace(/ on (?:that|the same) commit$/i, "");
+  const hindi = input.replace(/^kya /i, "");
+  const questionHi = hindi.replace(/^uss?i commit (?:par|pe) /i, "");
+  const scope =
+    questionEn !== input || questionHi !== hindi
+      ? { sameCommit: true as const }
+      : {};
+  const failingHi = /^ab(?:hi)? bhi fail ho raha hai$/i.test(questionHi);
+  if (failingHi || /^(?:is it )?still failing$/i.test(questionEn))
     return {
       hinglish: failingHi,
       explicit: undefined,
       ciQuestion: "stillFailing",
+      ...scope,
     };
   const passedHi =
-    /^(?:kya )?ab(?:hi)? sab pass ho (?:gaye|gae)(?: hain)?$/i.test(input);
+    questionHi !== hindi
+      ? /^(?:ab(?:hi)? )?sab pass (?:hue|ho (?:gaye|gae))(?: hain)?$/i.test(
+          questionHi,
+        )
+      : /^ab(?:hi)? sab pass ho (?:gaye|gae)(?: hain)?$/i.test(questionHi);
   if (
     passedHi ||
     /^(?:did they all pass|have they all passed|are they all passing|did everything pass)(?: now)?$/i.test(
-      input,
+      questionEn,
     )
   )
-    return { hinglish: passedHi, explicit: undefined, ciQuestion: "allPassed" };
+    return {
+      hinglish: passedHi,
+      explicit: undefined,
+      ciQuestion: "allPassed",
+      ...scope,
+    };
   const en =
     /^check (?:(?:(?:that|this|the|the same|my) )?(vercel deployment|github (?:pr|pull request)) )?again$/i.exec(
       input,

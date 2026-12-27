@@ -765,6 +765,47 @@ it.each([
 );
 
 it.each([
+  ["Did they all pass on that commit?", false, "allPassed"],
+  ["Did they all pass on the same commit?", false, "allPassed"],
+  ["  PLEASE  have they\tall passed on that commit! ", false, "allPassed"],
+  ["Did everything pass on the same commit?", false, "allPassed"],
+  ["Ussi commit par sab pass hue?", true, "allPassed"],
+  ["Usi commit par sab pass ho gaye?", true, "allPassed"],
+  ["Kya usi commit pe ab sab pass ho gae hain?", true, "allPassed"],
+  ["Is it still failing on that commit?", false, "stillFailing"],
+  ["Still failing on the same commit?", false, "stillFailing"],
+  ["Kya ussi commit par ab bhi fail ho raha hai?", true, "stillFailing"],
+  ["Usi commit pe abhi bhi fail ho raha hai?", true, "stillFailing"],
+] as const)(
+  "restricts the prior CI question to the same commit in %s",
+  (text, hinglish, ciQuestion) => {
+    expect(developerRecheck(text)).toStrictEqual({
+      hinglish,
+      explicit: undefined,
+      ciQuestion,
+      sameCommit: true,
+    });
+    expect(developerRequest(text)).toBeUndefined();
+    expect(developerTurn(text)).toBeUndefined();
+  },
+);
+
+it.each([
+  "Did they all pass on that commit for GitHub PR Orbit/Tools#99?",
+  "Did they all pass on that commit abc1234?",
+  "Did they all pass on the latest commit?",
+  "Did they all pass on that commit? Merge it",
+  "Did they all not pass on that commit?",
+  "Did they all pass on that\ncommit?",
+  "Did they all pass on that commit?\u2028",
+  "Ussi commit par sab pass nahi hue?",
+  "Usi commit par sab pass ho gaye toh deploy karo",
+  "Ussi commit par sab pass hue?\r\n",
+  "Is it still failing on that commit? Rerun CI",
+  "Is it still failing on the same commit for my Vercel deployment?",
+  "Usi commit par ab bhi fail nahi ho raha hai?",
+  "Check again on that commit",
+  "Ussi commit par dobara check karo",
   "Is it still failing for GitHub PR Orbit/Tools#99?",
   "Is my Vercel deployment still failing?",
   "Is it still failing? Merge it",

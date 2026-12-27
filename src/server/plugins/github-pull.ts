@@ -25,18 +25,26 @@ const repositorySelector = z.strictObject({
 const pullLookup = z.strictObject({
   pull: selector,
   checks: z.literal([true, "statuses", "both"]).exactOptional(),
+  expectedHead: digest.exactOptional(),
 });
-const lookup = z.union([
-  repositorySelector.extend({
-    expected: digest.exactOptional(),
-    forPull: z.literal(true).exactOptional(),
-  }),
-  pullLookup.extend({ expected: pullBinding.exactOptional() }),
-  pullLookup.extend({
-    fromRepository: pullBinding,
-    expectedPull: digest.exactOptional(),
-  }),
-]);
+const lookup = z
+  .union([
+    repositorySelector.extend({
+      expected: digest.exactOptional(),
+      forPull: z.literal(true).exactOptional(),
+    }),
+    pullLookup.extend({ expected: pullBinding.exactOptional() }),
+    pullLookup.extend({
+      fromRepository: pullBinding,
+      expectedPull: digest.exactOptional(),
+    }),
+  ])
+  .refine((input) => {
+    if (!("expectedHead" in input)) return true;
+    const prior =
+      "fromRepository" in input ? input.expectedPull : input.expected;
+    return Boolean(input.checks && prior);
+  });
 export const githubInput = z.union([
   z.strictObject({
     visibility: visibility.exactOptional(),
@@ -225,11 +233,14 @@ export const githubRateLimit = z.strictObject({
   rateLimited: z.literal(true),
   retryMinutes: z.int().positive().max(maxRetryMinutes).exactOptional(),
 });
-export const limitedGitHubLookup = z.union([
+export const githubLookupIssue = z.union([
   githubRateLimit,
   z.strictObject({ installationLimit: z.literal(installationLimit) }),
   z.strictObject({
     selectedRepositoryLimit: z.literal(selectedRepositoryLimit),
+  }),
+  z.strictObject({
+    ciStopped: z.enum(["permission", "unverified", "changed"]),
   }),
 ]);
 
@@ -663,6 +674,15 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   if (!grant) return { installationLimit };
   if ("fromRepository" in input && grant.permissions.metadata !== "read")
     throw Error("GitHub metadata access changed");
+  // A same-commit check requires the whole original scope. Don't read even
+  // the still-authorized half of a pair after a grant is lost.
+  if (
+    "expectedHead" in input &&
+    pullCiSources(input.checks).some(
+      (source) => grant.permissions[source] !== "read",
+    )
+  )
+    return { ciStopped: "permission" as const };
 
   const selectedId =
     grant.repository_selection === "selected"
@@ -758,11 +778,18 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
   });
   // Both reads share the verified head and deadline. Run serially so a quota
   // response stops the lookup before another request can leave.
-  const head = row.head;
+  const head =
+    binding && row.head?.repo?.id === repo.id && matches(row.head.repo)
+      ? row.head
+      : undefined;
+  if (input.expectedHead) {
+    if (!head) return { ciStopped: "unverified" as const };
+    if (summary.headDigest !== input.expectedHead)
+      return { ciStopped: "changed" as const };
+  }
   for (const source of pullCiSources(input.checks)) {
     if (grant.permissions[source] !== "read") summary[source] = "permission";
-    else if (!binding || head?.repo?.id !== repo.id || !matches(head.repo))
-      summary[source] = "unavailable";
+    else if (!head) summary[source] = "unavailable";
     else if (source === "statuses")
       summary.statuses = await readStatuses(
         get,

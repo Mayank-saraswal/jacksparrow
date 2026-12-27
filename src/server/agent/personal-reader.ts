@@ -28,8 +28,8 @@ import {
 } from "./follow-up";
 import {
   githubInput,
+  githubLookupIssue,
   githubRateLimit,
-  limitedGitHubLookup,
   pullBinding,
   pullSummary,
   repositoryBinding,
@@ -375,7 +375,7 @@ export async function recheckDeveloper(
   const prior = last?.requestContent ?? "";
   const priorTurn = developerTurn(prior);
   const request = followUpRequest(priorTurn, last?.content ?? "", followUp);
-  const ciQuestion = "ciQuestion" in followUp ? followUp.ciQuestion : undefined;
+  const { ciQuestion, sameCommit } = "explicit" in followUp ? followUp : {};
   let retry = byNumber ? followUp : undefined;
   if (ciQuestion) {
     // Neither question can select a provider or add CI to a plain PR read.
@@ -463,13 +463,14 @@ export async function recheckDeveloper(
       ciDigests,
     }).data;
     if (!pull) return missing;
-    // Require at least one complete source from the verified reply. A second
-    // source may have been unavailable, so keep its original slot and scope.
+    // Same-commit questions need every original source to be verified.
+    // Ordinary latest-commit questions can recover from a partial read.
     if (
       ciQuestion &&
       (!pull.headDigest ||
         pull.ciDigests.length !== pullCiSources(request.checks).length ||
-        !pull.ciDigests.some((digest) => digest !== "0"))
+        !pull.ciDigests.some((digest) => digest !== "0") ||
+        (sameCommit && pull.ciDigests.includes("0")))
     )
       return missing;
   } else if (!request.deploymentId) {
@@ -540,6 +541,7 @@ export async function recheckDeveloper(
       pullAccess,
       repositories,
       ciQuestion,
+      sameCommit,
       question: nextQuestion,
     },
   );
@@ -556,8 +558,8 @@ export async function readPersonalList(
         account: string;
         expected?: string;
         question?: Question;
-        ciQuestion?: DeveloperRecheck["ciQuestion"];
-      } & Comparison),
+      } & Comparison &
+        Pick<DeveloperRecheck, "ciQuestion" | "sameCommit">),
 ) {
   const { plugin, hinglish, ...filters } = request;
   const [listName, label] = readers[plugin];
@@ -567,9 +569,10 @@ export async function readPersonalList(
     : "pull" in request
       ? "githubPullRequest"
       : listName;
-  const limitSchema =
+  const sameCommit = "account" in source && source.sameCommit;
+  const issueSchema =
     singleRepo || "pull" in request
-      ? limitedGitHubLookup
+      ? githubLookupIssue
       : plugin === "github"
         ? githubRateLimit
         : undefined;
@@ -613,10 +616,13 @@ export async function readPersonalList(
                     ...("pull" in request &&
                       "account" in source &&
                       pullChecks(source)),
+                    ...(sameCommit && {
+                      expectedHead: source.pull?.headDigest,
+                    }),
                   }),
                 )
               : await tenant.railway.api.items.list({});
-        if (limitSchema?.safeParse(raw).success) return raw;
+        if (issueSchema?.safeParse(raw).success) return raw;
         const text = developerDisplay(
           request,
           raw,
@@ -646,6 +652,11 @@ export async function readPersonalList(
         if ("pull" in request) {
           const summary = pullSummary.parse(raw);
           const { binding, state, updatedAt, headDigest } = summary;
+          if (
+            sameCommit &&
+            (!headDigest || headDigest !== source.pull?.headDigest)
+          )
+            throw Error("GitHub commit changed");
           const access = "account" in source ? source.pullAccess : undefined;
           if (binding && access && binding.scope !== access.scope)
             throw Error("GitHub installation changed");
@@ -704,9 +715,23 @@ export async function readPersonalList(
     {},
     { toolCallId: name, messages: [] },
   );
-  // Only report limits after the account check. No recheck is issued.
-  const bound = limitSchema?.safeParse(result).data;
+  // Only report stopped reads after the account check. No recheck is issued.
+  const bound = issueSchema?.safeParse(result).data;
   if (bound) {
+    if ("ciStopped" in bound) {
+      if (!sameCommit) return unavailable;
+      if (bound.ciStopped === "changed")
+        return hinglish
+          ? "PR ka commit badal gaya. Naye commit ke CI results nahi padhe. Latest results ke liye PR link ke saath phir poochho."
+          : "The PR moved to a different commit. I didn’t read its CI results. Ask again with the PR link to check the latest commit.";
+      if (bound.ciStopped === "permission")
+        return hinglish
+          ? "CI ki read permission badal gayi. Koi CI result nahi padha. GitHub App ka access check karo."
+          : "CI read access changed. I didn’t read any CI results. Check the GitHub App permissions.";
+      return hinglish
+        ? "Usi repo ka commit verify nahi hua. CI results nahi padhe."
+        : "I couldn’t verify the commit in that repository. I didn’t read any CI results.";
+    }
     if ("rateLimited" in bound) {
       const minutes = bound.retryMinutes;
       const pull = "pull" in request;
