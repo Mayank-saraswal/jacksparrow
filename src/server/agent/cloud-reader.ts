@@ -37,6 +37,7 @@ export async function readCloud(
   const { plugin, hinglish: hi } = request;
   const numbered = plugin === "cloudflare" || plugin === "supabase";
   const requestedPage = numbered ? request.page : undefined;
+  const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const search = plugin === "neon" ? request.search : undefined;
   const subject =
@@ -45,7 +46,10 @@ export async function readCloud(
       : statuses
         ? supabaseStatuses
         : cloudSubjects[plugin];
-  const heading = subject + (requestedPage ? " · Page " + requestedPage : "");
+  const heading =
+    subject +
+    (zoneStatus ? " · " + zoneStatus : "") +
+    (requestedPage ? " · Page " + requestedPage : "");
   const unavailable = hi
     ? heading +
       " verify nahi hue. Web par Connectors mein connection aur read permission check karo."
@@ -60,6 +64,7 @@ export async function readCloud(
   const input: CloudInput = {};
   if (plugin === "higgsfield") input.requestId = request.requestId;
   if (requestedPage !== undefined) input.page = requestedPage;
+  if (zoneStatus) input.status = zoneStatus;
   if (statuses) input.statuses = true;
   if (search !== undefined) input.search = search;
   const reader = tool({
@@ -90,7 +95,7 @@ export async function readCloud(
         ? ' Naam ya ID se dhoondo, jaise “Mere Neon projects mein "demo" dhoondo”.'
         : ' Search by name or ID, e.g. “Find my Neon projects matching "demo"”.';
     } else if (numbered && next <= maxCloudPage) {
-      const prompt = cloudPageExample(plugin, next, hi, statuses);
+      const prompt = cloudPageExample(plugin, next, hi, input);
       hint = hi ? ` “${prompt}” likho.` : ` Ask “${prompt}”.`;
     }
     lines.push(
@@ -101,6 +106,12 @@ export async function readCloud(
   } else if (!data.items.length && search !== undefined) {
     lines.push(
       hi ? "Koi matching project nahi mila." : "No matching projects found.",
+    );
+  } else if (!data.items.length && zoneStatus && !requestedPage) {
+    lines.push(
+      hi
+        ? `Koi ${zoneStatus} zone nahi mila.`
+        : `No ${zoneStatus} zones found.`,
     );
   } else if (!data.items.length && requestedPage) {
     const item = plugin === "supabase" ? "project" : "zone";

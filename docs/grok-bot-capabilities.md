@@ -35,7 +35,7 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page, with names and regions. Ask explicitly to include status. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | [Zone](https://developers.cloudflare.com/api/zones/methods/list/) names and available status, five per [numbered page](#cloudflare-zone-pages). No DNS records or changes. |
+| “Cloudflare ke zones batao” | Zone names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | [Status](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status) for that exact existing request. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my PagerDuty incidents” | Recent [incident](https://developer.pagerduty.com/api-reference/9d0b1e6526029-list-incidents) numbers and states in the provider’s default time window. No titles or acknowledgement actions. |
@@ -80,6 +80,23 @@ Firecrawl verified that [List all projects](https://supabase.com/docs/reference/
 | With project status | 20/20 | 22.6 ms | 29.2 ms | 113.1 ms | 20 | 0 |
 
 These samples cover local routing and response handling. Live latency and device performance are unmeasured. Every page reads the full list again, so order can change and responses over 128 KiB are withheld. Filtering by region and background monitoring remain open.
+
+### Cloudflare zone status filters
+
+On 27 December 2026 the existing self-hosted Corsair reader gained a status filter for personal web and Expo chat. Ask “Mere pending Cloudflare zones dikhao” to find zones awaiting activation. A page prompt such as “Show my pending Cloudflare zones page 2” keeps the filter. A new plain list starts unfiltered. Two statuses together prompt a choice without accessing the account.
+
+Firecrawl confirmed that [List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) accepts `initializing`, `pending`, `active` and `moved` with the existing Zone Read permission. Hedwigs sends a single GET with the filter and page, then checks every returned status. Missing or different statuses withhold the entire filtered page. An empty match list never triggers a broader read. The account binding is checked before and after the call. No DNS record access, updates, background work or extra permissions were added.
+
+**Evidence.** The new page-two chat regression first failed because the reply omitted the filter. After the fix, 242 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed. On a fresh local database, 28 focused checks passed including [web and Expo chat](../tests/assistant.integration.ts), [encrypted Corsair bindings](../tests/cloud-keys.integration.ts) and a timing probe.
+
+The probe timed the chat POST through response text using a mocked account binding, the actual reader and a mocked Cloudflare response over 24 numbered zones with alternating statuses. After one warm-up per mode it alternated order across 10 English and 10 Hinglish fresh conversations per mode. Success required one correctly scoped GET, five correct names and statuses, the page heading and matching third-page prompt, no private account fields and zero model calls.
+
+| Page 2 | Correct | Median | p95 | Max | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All zones (6–10) | 20/20 | 14.14 ms | 25.33 ms | 47.62 ms | 20 | 0 |
+| Pending (12, 14, 16, 18, 20) | 20/20 | 14.00 ms | 23.90 ms | 25.86 ms | 20 | 0 |
+
+These small local samples leave live provider and device latency unmeasured. Each page is a fresh read, so status changes can shift results. Exact zone lookup and comparable cross-assistant evaluation remain open.
 
 ### Cloudflare zone pages
 

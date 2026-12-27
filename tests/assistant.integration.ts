@@ -1789,6 +1789,15 @@ it.each([
     args: { page: 2 },
   },
   {
+    plugin: "cloudflare",
+    en: "Show my pending Cloudflare zones page 2",
+    hi: "Cloudflare ke pending zones ka page 2 dikhao",
+    label: "Cloud · Cloudflare zones · pending · Page 2",
+    payload: { items: ["“sixth.orchid.test” · pending"], more: true },
+    visible: ["“sixth.orchid.test” · pending"],
+    args: { page: 2, status: "pending" },
+  },
+  {
     plugin: "onedrive",
     en: "Show my OneDrive files",
     hi: "Meri OneDrive files dikhao",
@@ -1906,7 +1915,12 @@ it.each([
         expect(web).toContain('Find my Neon projects matching "demo"');
         expect(mobile).toContain('Mere Neon projects mein "demo" dhoondo');
       }
-      if (plugin === "cloudflare") {
+      if (plugin === "cloudflare" && "status" in args) {
+        expect(web).toContain("Show my pending Cloudflare zones page 3");
+        expect(mobile).toContain(
+          "Cloudflare ke pending zones ka page 3 dikhao",
+        );
+      } else if (plugin === "cloudflare") {
         expect(web).toContain("Show my Cloudflare zones page 2");
         expect(mobile).toContain("Cloudflare ke zones ka page 2 dikhao");
       }
@@ -1960,11 +1974,27 @@ it("Cloud · Cloudflare suggests just the next numbered page and qualifies empty
   noFallback();
 });
 
+it("Cloud · a Cloudflare status filter applies only to the requested list", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  list
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ items: ["“orchid.test” · active"], more: false });
+  const filtered = await chat("Show my pending Cloudflare zones");
+  const id = filtered.headers.get("x-conversation-id")!;
+  expect(await filtered.text()).toContain("No pending zones found.");
+  const plain = await chat("Show my Cloudflare zones", id);
+  expect(await plain.text()).toContain("“orchid.test” · active");
+  expect(list.mock.calls).toEqual([[{ status: "pending" }], [{}]]);
+  noFallback();
+});
+
 it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace reads", async () => {
   const { owner, noFallback } = await readerFixture("cloudflare");
   const text = "Show my Cloudflare zones page 2";
   for (const input of [
     "Show my Cloudflare zones page 0",
+    "Show my active and pending Cloudflare zones",
+    "Show my pending Cloudflare zones page 2 and email them",
     text + " and email them",
   ])
     expect(await (await chat(input)).text()).toContain("No apps accessed.");
@@ -1974,6 +2004,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
   });
   await db.membership.create({ data: { orgId: fake.org, userId: owner } });
   expect(await (await chat(text)).text()).toContain("personal chat");
+  const filtered = await chat("Mere pending Cloudflare zones dikhao");
+  expect(await filtered.text()).toContain("personal chat");
   for (const list of Object.values(fake.readers))
     expect(list).not.toHaveBeenCalled();
   expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);

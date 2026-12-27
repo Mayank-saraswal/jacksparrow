@@ -14,9 +14,17 @@ export function isCloudPlugin(value: string): value is CloudPlugin {
 }
 
 export const maxCloudPage = 9999;
+export const cloudflareStatuses = [
+  "initializing",
+  "pending",
+  "active",
+  "moved",
+] as const;
+export type CloudflareStatus = (typeof cloudflareStatuses)[number];
 export type CloudInput = {
   requestId?: string;
   page?: number;
+  status?: CloudflareStatus;
   statuses?: true;
   search?: string;
 };
@@ -24,7 +32,7 @@ export type CloudPage = { items: string[]; more: boolean };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
-  | { plugin: "cloudflare"; page?: number }
+  | { plugin: "cloudflare"; page?: number; status?: CloudflareStatus }
   | { plugin: "supabase"; page?: number; statuses?: true }
   | { plugin: "neon"; search?: string }
   | {
@@ -66,20 +74,21 @@ export function cloudPageExample(
   plugin: "supabase" | "cloudflare",
   page: number,
   hinglish: boolean,
-  statuses = false,
+  { status, statuses }: Pick<CloudInput, "status" | "statuses"> = {},
 ) {
-  const statusList = plugin === "supabase" && statuses;
-  if (!hinglish) {
-    const subject = statusList ? supabaseStatuses : cloudSubjects[plugin];
-    return `Show my ${subject} page ${page}`;
+  if (plugin === "cloudflare") {
+    const filter = status ? `${status} ` : "";
+    return hinglish
+      ? `Cloudflare ke ${filter}zones ka page ${page} dikhao`
+      : `Show my ${filter}Cloudflare zones page ${page}`;
   }
-  const topic =
-    plugin === "cloudflare"
-      ? "Cloudflare ke zones ka"
-      : statusList
-        ? "Supabase projects ka status"
-        : "Supabase projects ka";
-  return `${topic} page ${page} dikhao`;
+  const topic = statuses
+    ? "Supabase projects ka status"
+    : "Supabase projects ka";
+  const subject = statuses ? supabaseStatuses : cloudSubjects[plugin];
+  return hinglish
+    ? `${topic} page ${page} dikhao`
+    : `Show my ${subject} page ${page}`;
 }
 
 // Only a complete question about one resource can authorize a read. Never
@@ -127,8 +136,18 @@ function read(text: string): CloudTurn | undefined {
   const resource = numbered?.[1] ?? paged;
   const page = numbered ? Number(numbered[2]) : undefined;
   if (page && page > maxCloudPage) return;
-  if (page && resource === "cloudflare zones")
-    return { plugin: "cloudflare", page, hinglish };
+  const status = cloudflareStatuses.find(
+    (value) =>
+      resource === `${value} cloudflare zones` ||
+      resource === `cloudflare ${value} zones`,
+  );
+  if (status || resource === "cloudflare zones")
+    return {
+      plugin: "cloudflare",
+      ...(status ? { status } : {}),
+      ...(page ? { page } : {}),
+      hinglish,
+    };
   if (page && resource === "supabase projects")
     return { plugin: "supabase", page, hinglish };
   if (
@@ -208,14 +227,30 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         ? 'Koi app access nahi ki. Project ke naam ya ID ka hissa quotes mein likho, jaise “Mere Neon projects mein "Orchid API" dhoondo”.'
         : 'No apps accessed. Quote part of the project name or ID, like “Find my Neon projects matching "Orchid API"”.',
     };
+  const zoneRequest = provider === "cloudflare" && /\bzones?\b/i.test(words);
+  const tokens = zoneRequest ? words.toLowerCase().split(/[^a-z0-9_]+/) : [];
+  const filters = cloudflareStatuses.filter((value) => tokens.includes(value));
+  if (filters.length > 1) {
+    const options = filters.join(", ");
+    return {
+      hinglish,
+      clarification: hinglish
+        ? `Koi app access nahi ki. Inmein se ek Cloudflare zone status chuno (${options}) aur phir se poochho.`
+        : `No apps accessed. Choose one Cloudflare zone status (${options}) and ask again.`,
+    };
+  }
   if (
     /\bpages?\b/i.test(words) &&
-    ((provider === "cloudflare" && /\bzones?\b/i.test(words)) ||
-      (provider === "supabase" && /\bprojects?\b/i.test(words)))
+    (zoneRequest || (provider === "supabase" && /\bprojects?\b/i.test(words)))
   ) {
     const statuses =
       provider === "supabase" && /\bstatus(?:es)?\b/i.test(words);
-    const prompt = cloudPageExample(provider, 2, hinglish, statuses);
+    const prompt = cloudPageExample(
+      provider,
+      2,
+      hinglish,
+      statuses ? { statuses: true } : { status: filters[0] },
+    );
     return {
       hinglish,
       clarification: hinglish

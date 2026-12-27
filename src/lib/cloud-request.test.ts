@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  cloudPageExample,
   cloudPlugins,
   cloudTurn,
   isCloudPlugin,
@@ -173,6 +174,65 @@ it.each([
 });
 
 it.each([
+  ["Show my pending Cloudflare zones", false, { status: "pending" }],
+  ["Mere pending Cloudflare zones dikhao", true, { status: "pending" }],
+  ["List Cloudflare INITIALIZING zones", false, { status: "initializing" }],
+  ["Cloudflare ke moved zones batao", true, { status: "moved" }],
+  [
+    "Show my active Cloudflare zones page 2",
+    false,
+    { status: "active", page: 2 },
+  ],
+  [
+    "Show page 1 of my Cloudflare pending zones",
+    false,
+    { status: "pending", page: 1 },
+  ],
+  [
+    "Mujhe Cloudflare ke active zones ka page 9999 dikha do!",
+    true,
+    { status: "active", page: 9999 },
+  ],
+] as const)(
+  "binds one Cloudflare status and optional page for %s",
+  (text, hinglish, options) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      hinglish,
+      ...options,
+    });
+  },
+);
+
+it.each(["initializing", "pending", "active", "moved"] as const)(
+  "keeps the %s filter in both Cloudflare continuation prompts",
+  (status) => {
+    for (const hinglish of [true, false]) {
+      const prompt = cloudPageExample("cloudflare", 2, hinglish, { status });
+      expect(cloudTurn(prompt)).toStrictEqual({
+        plugin: "cloudflare",
+        status,
+        page: 2,
+        hinglish,
+      });
+    }
+  },
+);
+
+it.each([
+  ["Show my active and pending Cloudflare zones", "Choose one"],
+  ["Cloudflare ke pending/active zones ka page 2 dikhao", "ek Cloudflare"],
+])("asks for one zone status without broadening %s", (text, hint) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("clarification", expect.stringContaining(hint));
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("pending, active"),
+  );
+});
+
+it.each([
   ["Show my Supabase projects page 0", "Show my Supabase projects page 2"],
   [
     "Supabase projects ka page 10000 dikhao",
@@ -187,6 +247,14 @@ it.each([
     "Supabase projects ka status page 2 dikhao",
   ],
   ["Show my Cloudflare zones page 0", "Show my Cloudflare zones page 2"],
+  [
+    "Show my pending Cloudflare zones page 0",
+    "Show my pending Cloudflare zones page 2",
+  ],
+  [
+    "Cloudflare ke moved zones ka page 10000 dikhao",
+    "Cloudflare ke moved zones ka page 2 dikhao",
+  ],
   [
     "Cloudflare ke zones ka page 10000 dikhao",
     "Cloudflare ke zones ka page 2 dikhao",
@@ -245,7 +313,16 @@ it.each([
   "Show my Cloudflare zones page 2&per_page=100",
   "Show my Cloudflare zones page 2 https://example.test",
   "Show page 2 of my Cloudflare zones page 3",
-  "Show my active Cloudflare zones page 2",
+  "Show my paused Cloudflare zones page 2",
+  "Show my active Cloudflare pending zones",
+  "Show my pending Cloudflare pending zones",
+  "Show my Cloudflare zones except active",
+  "Show my pending Cloudflare zones page 02",
+  "Show page 2 of my moved Cloudflare zones page 3",
+  "Show my pending Cloudflare zones page 2&status=active",
+  "Show my active Cloudflare zones and update DNS",
+  "Cloudflare ke pending zones ka page 2 mat dikhao",
+  "Mere pending Cloudflare zones dikhao aur email karo",
   "Show my Cloudflare zones page 2 and edit DNS",
   "Mere Cloudflare zones page 2 mat dikhao",
   "Cloudflare ke zones ka page 2 dikhao aur email karo",

@@ -1,6 +1,7 @@
 import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
 import {
+  cloudflareStatuses,
   maxCloudPage,
   validNeonSearch,
   type CloudInput,
@@ -16,7 +17,11 @@ const request = z.strictObject({ requestId: z.guid() });
 // Cloudflare's fetch size and Supabase's local offsets must match the display limit.
 const pageSize = 5;
 const pageNumber = z.int().positive().max(maxCloudPage).default(1);
-const zoneRequest = z.strictObject({ page: pageNumber });
+const zoneStatus = z.enum(cloudflareStatuses);
+const zoneRequest = z.strictObject({
+  page: pageNumber,
+  status: zoneStatus.exactOptional(),
+});
 const projectRequest = z.strictObject({
   page: pageNumber,
   statuses: z.literal(true).optional(),
@@ -71,7 +76,7 @@ const zone = z.object({
     .string()
     .max(253)
     .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i),
-  status: z.enum(["active", "initializing", "pending", "moved"]).optional(),
+  status: zoneStatus.optional(),
 });
 const zones = z.object({
   success: z.literal(true),
@@ -236,11 +241,14 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page(result.projects.map((p) => display(p.name, p.region_id)));
     }
     case "cloudflare": {
-      const { page: requested } = zoneRequest.parse(input);
+      const { page: requested, status } = zoneRequest.parse(input);
       const { data } = await get(
-        `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${pageSize}&order=name&direction=asc`,
+        `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${pageSize}&order=name&direction=asc` +
+          (status ? "&status=" + status : ""),
       );
       const parsed = zones.parse(data);
+      if (status && parsed.result.some((row) => row.status !== status))
+        throw Error("Unexpected zone status");
       const more = hasMoreZones(requested, parsed);
       return {
         items: parsed.result.map((z) => display(z.name, z.status)),

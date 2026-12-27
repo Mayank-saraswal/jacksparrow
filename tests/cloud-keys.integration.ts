@@ -178,12 +178,29 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     });
     expect(fetch).toHaveBeenCalledTimes(1);
     const [target, options] = fetch.mock.calls[0]!;
-    expect(target).toBe(
-      "https://api.cloudflare.com/client/v4/zones?page=2&per_page=5&order=name&direction=asc",
-    );
+    const zonePage =
+      "https://api.cloudflare.com/client/v4/zones?page=2&per_page=5&order=name&direction=asc";
+    expect(target).toBe(zonePage);
     expect(options?.headers).toMatchObject({
       Authorization: "Bearer " + first.token,
     });
+
+    // The filtered page must stay on the same encrypted Cloudflare binding.
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [{ name: "pending.test", status: "pending" }],
+        result_info: { page: 2, count: 1, per_page: 5, total_count: 6 },
+      }),
+    );
+    expect(await zones.api.items.list({ page: 2, status: "pending" })).toEqual({
+      items: ["“pending.test” · pending"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenLastCalledWith(
+      zonePage + "&status=pending",
+      expect.objectContaining({ method: "GET", headers: options?.headers }),
+    );
 
     async function checkRead(userId: string, token: string) {
       fetch.mockImplementationOnce(async (url, init) => {
@@ -255,7 +272,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch).toHaveBeenCalledTimes(6);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

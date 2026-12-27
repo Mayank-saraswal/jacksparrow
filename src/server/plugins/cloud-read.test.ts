@@ -354,6 +354,93 @@ it("rejects malformed or unsupported searches before fetching", async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
+it.each(["initializing", "pending", "active", "moved"] as const)(
+  "requests only %s Cloudflare zones on page two",
+  async (status) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [{ ...zone, status }],
+        result_info: { page: 2, total_count: 6, total_pages: 2 },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("cloudflare", { page: 2, status })).toEqual({
+      items: [`“orchid.test” · ${status}`],
+      more: false,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      `https://api.cloudflare.com/client/v4/zones?page=2&per_page=5&order=name&direction=asc&status=${status}`,
+      expect.objectContaining({
+        method: "GET",
+        redirect: "error",
+        cache: "no-store",
+      }),
+    );
+  },
+);
+
+it("keeps an empty Cloudflare status result without retrying unfiltered", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      success: true,
+      result: [],
+      result_info: { page: 1, total_count: 0 },
+    }),
+  );
+  vi.stubGlobal("fetch", request);
+  expect(await read("cloudflare", { status: "pending" })).toEqual({
+    items: [],
+    more: false,
+  });
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&status=pending",
+  ]);
+});
+
+it.each([undefined, "active", "PENDING", "unknown"])(
+  "withholds a pending Cloudflare page if a row has status %j",
+  async (status) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [
+          { ...zone, status: "pending" },
+          { name: "other.test", status },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    await expect(read("cloudflare", { status: "pending" })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("rejects invalid and misplaced zone filters before fetching", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const status of [
+    undefined,
+    null,
+    "",
+    "disabled",
+    "pending&status=active",
+    ["active"],
+  ])
+    await expect(
+      read("cloudflare", { status } as CloudInput),
+    ).rejects.toThrow();
+  for (const [id] of fixtures) {
+    if (id === "cloudflare") continue;
+    const input = id === "higgsfield" ? { requestId } : {};
+    await expect(read(id, { ...input, status: "pending" })).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("returns the sixth zone first on page two with one fixed GET per page", async () => {
   const request = vi.fn<typeof fetch>().mockImplementation(async (target) => {
     const query = new URL(target instanceof Request ? target.url : target)
