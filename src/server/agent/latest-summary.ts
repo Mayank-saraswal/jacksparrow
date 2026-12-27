@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  ciDeliveryMarker,
   cityChoiceTag,
   deploymentTag,
   pullTag,
@@ -21,6 +22,7 @@ const pageIds = z.array(z.string().min(1)).min(1).max(limit);
 // The server-only TEXT cursor used to store just the last ID. Old pages
 // still allow pagination but cannot establish which item was second.
 export function summaryPage(cursor: string) {
+  if (cursor === ciDeliveryMarker) return;
   if (
     [
       reminderTag,

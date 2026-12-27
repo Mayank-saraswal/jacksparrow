@@ -48,7 +48,7 @@ export async function changeConfirmedReminder(
     userId,
     conversationId,
     incomingId,
-    request?.action === "cancel",
+    request?.action,
   );
   const ref = readBinding(previous?.cursor);
   if (!request && !ref) return; // A separate new reminder may be waiting for AM/PM.

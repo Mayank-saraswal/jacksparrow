@@ -195,6 +195,7 @@ export async function chosenJobRetry(
           userId,
           conversationId,
           incomingId,
+          "status",
         );
         if (contextOnly && !prior?.cursor?.startsWith(retryTags.jobChoice))
           return;

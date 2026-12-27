@@ -18,11 +18,22 @@ import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import { searchMemories } from "@/server/memory/mem0";
 import { personalRecall, isContextMessage, omitMemory } from "./recall";
+import { ciDeliveryMarker } from "./follow-up";
 import type { Identity } from "./goals";
 import { mailReviewPrefix } from "./attention";
 import { recapPrefix } from "./reminder-recap";
 import { quietPrefix, excludeSummaryReminders } from "./quiet-hours";
 import { hoursPrefix, workingHoursRequest } from "./working-hours";
+
+// Exclude delayed CI replies before paging so modelHistory can still pair
+// a short user reply with the answer that handled it.
+const excludeCiDeliveries = {
+  OR: [
+    { role: { not: "assistant" } },
+    { summaryAfterId: null },
+    { summaryAfterId: { not: ciDeliveryMarker } },
+  ],
+};
 
 // Keep the full answer in the transcript. The first paragraph is a volatile
 // mail snapshot. Keep any other task sections in both forms of model context.
@@ -77,7 +88,13 @@ export async function contextFor(identity: Identity, query: string) {
     conversationId
       ? db.chatConversation.findFirstOrThrow({
           where: { id: conversationId, userId, workspace },
-          include: { messages: { orderBy: { createdAt: "desc" }, take: 14 } },
+          include: {
+            messages: {
+              where: excludeCiDeliveries,
+              orderBy: { createdAt: "desc" },
+              take: 14,
+            },
+          },
         })
       : null,
     omitMemory.test(query) ? [] : personalRecall(userId, query),
@@ -151,7 +168,7 @@ export async function saveAnswer(
   const { conversationId, userId } = identity;
   if (!conversationId || !text) return;
   const recent = await db.chatMessage.findMany({
-    where: { conversationId, conversation: { userId } },
+    where: { conversationId, conversation: { userId }, ...excludeCiDeliveries },
     orderBy: { createdAt: "desc" },
     take: 12,
     skip: 13,

@@ -9,6 +9,8 @@ export const deploymentTag = "vercel-deployment:v1:";
 export const repositoryTag = "github-repositories:v1:";
 export const repositoryPullTag = "github-repository-pr:v1:";
 export const pullTag = "github-pull:v1:";
+// A private worker delivery has no user turn and grants no follow-up action.
+export const ciDeliveryMarker = "github-ci-delivery:v1";
 export const retryTags = {
   job: "job-retries:v1:",
   jobChoice: "job-retry-choice:v1:",
@@ -44,8 +46,11 @@ export async function previousReply(
   userId: string,
   conversationId: string,
   incomingId: string,
-  cancel = false,
+  mode: "direct" | "status" | "cancel" | "move" = "direct",
 ) {
+  const cancel = mode === "cancel";
+  // Only scoped, read-only status questions may look past a worker notice.
+  // Keep it as a boundary for actions and ambiguous requests like “Check again”.
   // Read the predecessor of this request. A later retry must not hide it.
   // Tied turns are ambiguous except for one simultaneous copy of the
   // same explicit cancellation. Both still need to win the same version.
@@ -70,6 +75,8 @@ export async function previousReply(
       WHERE c.id=${conversationId} AND c.user_id=${userId} AND c.workspace IS NULL
         AND incoming.id=${incomingId} AND incoming.role='user'
         AND m.created_at <= incoming.created_at
+        AND (${mode !== "status"} OR m.role <> 'assistant'
+          OR m.summary_after_id IS DISTINCT FROM ${ciDeliveryMarker})
       ORDER BY m.created_at DESC, m.id DESC LIMIT ${cancel ? 3 : 2}`;
   const [first] = rows;
   const duplicate =

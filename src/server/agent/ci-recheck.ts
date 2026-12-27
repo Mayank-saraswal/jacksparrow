@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ciRecheckKind, developerPrefix } from "@/lib/developer-request";
 import { db } from "@/server/db";
 import type { AssistantTask, Prisma } from "../../../generated/prisma";
-import { pullTag } from "./follow-up";
+import { ciDeliveryMarker, pullTag } from "./follow-up";
 import type { Identity } from "./goals";
 import type { readScheduledCi } from "./personal-reader";
 import { localTime } from "./retry-list";
@@ -247,7 +247,11 @@ export async function runCiRecheck(
         data: {
           updatedAt: new Date(),
           messages: {
-            create: { role: "assistant", content: developerPrefix + message },
+            create: {
+              role: "assistant",
+              content: developerPrefix + message,
+              summaryAfterId: ciDeliveryMarker,
+            },
           },
         },
       });

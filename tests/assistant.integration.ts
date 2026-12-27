@@ -3084,6 +3084,100 @@ it.each([
   },
 );
 
+it.each(["Expo reminder status", "manual CI status", "reminder cancellation"])(
+  "Developer · GitHub timed CI between a reminder confirmation and %s",
+  async (followUp) => {
+    const {
+      owner,
+      conversationId,
+      provider,
+      original,
+      queueRefresh,
+      noFallback,
+    } = await initialCI("same head");
+    await chat(timedCI, conversationId);
+    const where = { userId: owner, conversationId };
+    const check = await db.assistantTask.findFirstOrThrow({
+      where: { ...where, kind: "github_ci" },
+    });
+    await chat("Remind me in 30 minutes to call Kavi", conversationId);
+    const deadline = Date.now() + 15 * 60_000;
+    const reminder = await db.assistantTask.findFirstOrThrow({
+      where: { ...where, kind: "reminder" },
+      include: { events: true, runs: true },
+    });
+    vi.setSystemTime(check.wakeAt!);
+    queueRefresh();
+    await wakeReminder(check.id, owner);
+    expect((await ciReplies(conversationId)).at(-1)?.content).toContain(
+      "1 passed · 0 failed · 0 pending",
+    );
+    const { summaryContinuation } =
+      await import("@/server/agent/latest-summary");
+    expect(
+      await summaryContinuation(
+        { userId: owner, conversationId, timeZone },
+        "Show more",
+      ),
+    ).toBeUndefined();
+    await db.$disconnect();
+    if (followUp === "Expo reminder status") {
+      const phone = await personalClient(owner);
+      let answer = "";
+      await phone.chat({ text: statusHi, conversationId }, (reply) => {
+        answer = reply;
+      });
+      expect(answer).toContain("active hai");
+      expect(answer).toContain("Mar 12, 2027, 6:00 PM (Asia/Kolkata)");
+      expect(answer).not.toMatch(/Orbit|Kavi|reminder:v1|Developer · /);
+      vi.setSystemTime(deadline);
+      expect(await (await chat(statusEn, conversationId)).text()).toContain(
+        "15-minute window expired",
+      );
+    } else {
+      if (followUp === "manual CI status")
+        expect(await (await chat(ciStatus, conversationId)).text()).toContain(
+          "posted a reply in this chat",
+        );
+      const text = followUp === "manual CI status" ? statusEn : cancelEnglish;
+      expect(await (await chat(text, conversationId)).text()).toContain(
+        "couldn’t verify that reminder",
+      );
+    }
+    expect(await get(reminder.id)).toEqual(reminder);
+    expect(provider.mock.calls.map(([url]) => url)).toEqual(original);
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
+    noFallback();
+  },
+);
+
+it.each([timedCI, "Check GitHub PR again"])(
+  "Developer · GitHub timed CI delivery never redirects “%s” to an earlier PR",
+  async (text) => {
+    const { ciDeliveryMarker } = await import("@/server/agent/follow-up");
+    const { owner, conversationId, provider, noFallback } =
+      await initialCI("same head");
+    const previous = await ciReplies(conversationId);
+    await db.chatMessage.create({
+      data: {
+        conversationId,
+        role: "assistant",
+        content: "Developer · GitHub PR Other/Tools#99",
+        summaryAfterId: ciDeliveryMarker,
+      },
+    });
+    const answer = await (await chat(text, conversationId)).text();
+    expect(answer).toMatch(
+      /Ask for GitHub PR checks first|GitHub PR wasn’t checked/,
+    );
+    expect((await ciReplies(conversationId))[0]).toEqual(previous[0]);
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+    expect(provider).not.toHaveBeenCalled();
+    noFallback();
+  },
+);
+
 it("Developer · GitHub timed CI status follows a missed wake across web, Expo and cleanup", async () => {
   const { owner, conversationId, provider, noFallback } =
     await initialCI("same head");
@@ -20770,6 +20864,55 @@ async function jobAlertThread(link: string, hi = false) {
   expect(prompt).not.toMatch(/scheduled|Mar 12|due/i);
   return response.headers.get("x-conversation-id")!;
 }
+
+it("linked job retry clarification stays private across a timed CI delivery but stops at an identical ordinary reply", async () => {
+  const { ciDeliveryMarker } = await import("@/server/agent/follow-up");
+  const { owner, link, provider, add } = await jobRetryFixture();
+  await add(link, 180);
+  await add(link, 60, "removed");
+  const notice = { role: "assistant", content: "Developer · GitHub CI update" };
+  const conversationId = await jobAlertThread(link);
+  const { id } = await db.chatMessage.create({
+    data: { conversationId, ...notice, summaryAfterId: ciDeliveryMarker },
+  });
+  const before = fake.stream.mock.calls.length;
+  const choice = "Pune removal";
+  const answer = await (await chat(choice, conversationId)).text();
+  expect(answer).toContain("Removed from Pune · Next retry scheduled");
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+
+  // Also check the other ordering, with the delivery inside the choice turn.
+  await db.$executeRaw`UPDATE chat_messages SET created_at=(
+    SELECT created_at + interval '1 microsecond' FROM chat_messages
+    WHERE conversation_id=${conversationId} AND role='user' AND content=${choice}
+  ) WHERE id=${id}`;
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)?.[0] as { prompt: string };
+  expect(prompt).toContain("Tell me something");
+  expect(prompt).not.toMatch(/Pune|lever\.co|GitHub CI update/i);
+
+  // Keep “Tell me something” just outside the 13 newest messages so the
+  // summary must retain it alongside the redacted choice turn.
+  await db.chatMessage.createMany({
+    data: Array.from({ length: 13 }, () => ({
+      conversationId,
+      role: "user",
+      content: "Later message",
+    })),
+  });
+  const { saveAnswer } = await import("@/server/agent/context");
+  await saveAnswer({ userId: owner, conversationId, timeZone }, "Later reply");
+  const { summary } = await db.chatConversation.findUniqueOrThrow({
+    where: { id: conversationId },
+  });
+  expect(summary).toContain("Tell me something");
+  expect(summary).not.toMatch(/Pune|lever\.co|GitHub CI update/i);
+
+  const blocked = await jobAlertThread(link);
+  await db.chatMessage.create({ data: { conversationId: blocked, ...notice } });
+  expect(await (await chat(choice, blocked)).text()).toBe("hello");
+  expect(provider).toHaveBeenCalledTimes(2);
+});
 
 it("linked job retry clarification selects the exact regional watch across web, Expo reconnect and a due deadline", async () => {
   const { owner, link, provider, add } = await jobRetryFixture();
