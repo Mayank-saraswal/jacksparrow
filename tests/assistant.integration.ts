@@ -2824,9 +2824,18 @@ it.each([
   },
 );
 
-it.each(["verified", "incomplete"])(
-  "Developer · GitHub 'Is it still failing?' after %s checks on web",
-  async (mode) => {
+const allPassed = "Did they all pass?";
+const allPassedHi = "Kya ab sab pass ho gaye?";
+
+it.each([
+  ["Is it still failing?", "verified"],
+  ["Is it still failing?", "incomplete"],
+  [allPassed, "verified"],
+  [allPassed, "pending"],
+  [allPassed, "incomplete"],
+] as const)(
+  "Developer · GitHub '%s' after %s checks on web",
+  async (text, mode) => {
     const { owner, queue, headers, open, repo, provider, noFallback } =
       await pullFixture({
         pull_requests: "read",
@@ -2836,7 +2845,7 @@ it.each(["verified", "incomplete"])(
     const sha = "c".repeat(40);
     const pull = () =>
       Response.json({ ...open, head: { repo, sha } }, { headers });
-    const verified = mode === "verified";
+    const verified = mode !== "incomplete";
     queue(pull());
     provider.mockResolvedValueOnce(
       verified
@@ -2845,24 +2854,33 @@ it.each(["verified", "incomplete"])(
     );
     const web = await chat("Show CI checks for GitHub PR Orbit/Tools#42");
     const conversationId = web.headers.get("x-conversation-id")!;
-    expect(await web.text()).toContain(
+    const answer = await web.text();
+    expect(answer.includes(allPassed)).toBe(verified);
+    expect(answer).toContain(
       verified ? "1 failed" : "CI results are incomplete",
     );
     await db.$disconnect();
     if (verified) {
       queue(pull());
-      provider.mockResolvedValueOnce(checkRuns(sha, ["success"], headers));
+      provider.mockResolvedValueOnce(
+        checkRuns(sha, [mode === "pending" ? null : "success"], headers),
+      );
     }
     const phone = await personalClient(owner);
     let mobile = "";
-    const text = "Is it still failing?";
     await phone.chat({ text, conversationId }, (reply) => {
       mobile = reply;
     });
     if (verified) {
       expect(mobile).toContain(
-        "All requested CI results passed on the latest PR commit.",
+        mode === "pending"
+          ? "Some requested CI results are still pending on the latest PR commit."
+          : "All requested CI results passed on the latest PR commit.",
       );
+      if (mode === "pending") {
+        expect(mobile).toContain("1 pending");
+        expect(mobile).not.toMatch(/results passed|CI failure/i);
+      }
       expect(mobile).not.toMatch(
         /1 failed|commit statuses|private|ready to merge/i,
       );
@@ -2878,19 +2896,24 @@ it.each(["verified", "incomplete"])(
       `https://api.github.com/repos/Orbit/Tools/commits/${sha}/check-runs?filter=latest&per_page=10`,
     );
     expect(urls.slice(5)).toEqual(verified ? urls.slice(0, 5) : []);
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
   },
 );
 
 it.each([
-  ["both granted", false],
-  ["partial checks", false],
-  ["revoke checks", false],
-  ["revoke statuses", false],
-  ["partial checks", true],
-  ["revoke statuses", true],
+  ["both granted", "Dobara check karo"],
+  ["partial checks", "Dobara check karo"],
+  ["revoke checks", "Dobara check karo"],
+  ["revoke statuses", "Dobara check karo"],
+  ["partial checks", "Ab bhi fail ho raha hai?"],
+  ["revoke statuses", "Ab bhi fail ho raha hai?"],
+  ["both granted", allPassedHi],
+  ["recovered", allPassedHi],
+  ["revoke statuses", allPassedHi],
 ] as const)(
-  "Developer · GitHub combined CI rechecks on Expo with %s (still failing = %s)",
-  async (mode, stillFailing) => {
+  "Developer · GitHub combined CI rechecks on Expo with %s ('%s')",
+  async (mode, text) => {
     const {
       owner,
       queue,
@@ -2920,21 +2943,35 @@ it.each([
         );
       if (installation.permissions.statuses)
         provider.mockResolvedValueOnce(
-          commitStatuses(repo, sha, "failure", headers),
+          commitStatuses(
+            repo,
+            sha,
+            !initial && mode === "recovered" ? "success" : "failure",
+            headers,
+          ),
         );
     }
     queueRead(true);
-    const web = await chat(bothQuestion);
+    const web = await chat(
+      text === allPassedHi ? bothQuestionHi : bothQuestion,
+    );
     const conversationId = web.headers.get("x-conversation-id")!;
     const answer = await web.text();
-    expect(answer).toContain(
-      partial
-        ? "CI results are incomplete"
-        : "0 passed · 0 failed · 1 pending · 0 other",
-    );
-    expect(answer).toContain(
-      "Commit statuses · 1 succeeded · 1 failed · 1 error · 1 pending",
-    );
+    if (text === allPassedHi) {
+      expect(answer).toContain(allPassedHi);
+      expect(answer).toContain("0 pass · 0 fail · 1 pending · 0 baaki");
+      expect(answer).toContain("1 pass · 1 fail · 1 error · 1 pending");
+    } else {
+      expect(answer.includes(allPassed)).toBe(!partial);
+      expect(answer).toContain(
+        partial
+          ? "CI results are incomplete"
+          : "0 passed · 0 failed · 1 pending · 0 other",
+      );
+      expect(answer).toContain(
+        "Commit statuses · 1 succeeded · 1 failed · 1 error · 1 pending",
+      );
+    }
     expect(provider.mock.calls.slice(4).map(([url]) => url)).toEqual([
       checks,
       statuses,
@@ -2946,17 +2983,23 @@ it.each([
     queueRead(false);
     const phone = await personalClient(owner);
     let mobile = "";
-    const text = stillFailing
-      ? "Ab bhi fail ho raha hai?"
-      : "Dobara check karo";
     await phone.chat({ text, conversationId }, (reply) => {
       mobile = reply;
     });
-    if (stillFailing)
+    expect(mobile).not.toContain(allPassedHi);
+    if (text === "Ab bhi fail ho raha hai?")
       expect(mobile).toContain(
         mode === "revoke statuses"
           ? "PR ke latest commit par CI fail ho raha hai ya nahi, abhi confirm nahi hua."
           : "PR ke latest commit par CI failure hai.",
+      );
+    if (text === allPassedHi)
+      expect(mobile).toContain(
+        mode === "revoke statuses"
+          ? "PR ke latest commit par saare requested CI results pass hue ya nahi, abhi confirm nahi hua."
+          : mode === "recovered"
+            ? "PR ke latest commit par saare requested CI results pass hain."
+            : "PR ke latest commit par CI failure hai.",
       );
     expect(mobile).toContain("Latest commit wahi hai");
     if (mode === "revoke checks") {
@@ -2970,6 +3013,11 @@ it.each([
     if (mode === "revoke statuses") {
       expect(mobile).toContain("Commit statuses ki read permission");
       expect(mobile).not.toMatch(/Commit status counts|\d+ error/i);
+    } else if (mode === "recovered") {
+      expect(mobile).toContain("Commit status counts badal gaye");
+      expect(mobile).toContain(
+        "Commit statuses · 2 pass · 0 fail · 0 error · 0 pending",
+      );
     } else {
       expect(mobile).toContain("Commit status counts wahi hain");
       expect(mobile).toContain(
@@ -2988,7 +3036,7 @@ it.each([
     await chat("Tell me something", conversationId);
     const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
     expect(prompt).not.toMatch(
-      /Orbit|CI checks|commit statuses|CI check counts|commit status counts|private context|d{40}|ab bhi fail|PR ke latest commit/i,
+      /Orbit|CI checks|commit statuses|CI check counts|commit status counts|private context|d{40}|ab bhi fail|sab pass ho|did they all pass|PR ke latest commit/i,
     );
   },
 );
@@ -3053,6 +3101,7 @@ it.each([
 it.each([
   ["empty", "passed", "changed"],
   ["empty", "empty", "unchanged"],
+  ["empty", "incomplete", null],
   ["failed", "empty", "changed"],
   ["incomplete", "passed", null],
   ["passed", "incomplete", null],
@@ -3086,8 +3135,17 @@ it.each([
     ).text();
     expect(first).toContain("Check again");
     queueRead(after);
-    const text = before === "failed" ? "Still failing?" : "Check again";
+    const partial = before === "empty" && after === "incomplete";
+    const text = partial
+      ? allPassed
+      : before === "failed"
+        ? "Still failing?"
+        : "Check again";
     const retry = await (await chat(text, id)).text();
+    if (partial)
+      expect(retry).toContain(
+        "I can’t confirm that all requested CI results passed on the latest PR commit.",
+      );
     if (before === "failed")
       expect(retry).toContain("I can’t confirm whether CI is failing");
     expect(retry).toContain("Latest commit unchanged");
@@ -4325,13 +4383,18 @@ async function latestRecheckFixture() {
   };
 }
 
-it.each(["PR", "Vercel"])(
-  "Developer · 'Still failing?' leaves a non-CI %s conversation alone",
-  async (mode) => {
+it.each([
+  ["Still failing?", "PR"],
+  ["Still failing?", "Vercel"],
+  [allPassed, "PR"],
+  [allPassedHi, "Vercel"],
+] as const)(
+  "Developer · '%s' leaves a non-CI %s conversation alone",
+  async (text, mode) => {
     const { provider, conversationId } =
       mode === "PR" ? await promptedPull() : await promptedVercel();
     const reads = provider.mock.calls.length;
-    const response = await chat("Still failing?", conversationId);
+    const response = await chat(text, conversationId);
     expect(await response.text()).toBe("hello");
     expect(provider).toHaveBeenCalledTimes(reads);
     const otherReader =

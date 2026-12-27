@@ -6,6 +6,7 @@ import {
   isVercelCommitSha,
   isVercelProjectName,
   pullCiSources,
+  type DeveloperRecheck,
   type DeveloperRequest,
 } from "@/lib/developer-request";
 import {
@@ -120,16 +121,18 @@ function pullStatuses(
 }
 
 // Aggregate counts can't identify the same job across two reads.
-function pullFailureAnswer(
+function pullCiAnswer(
   pr: z.infer<typeof pullSummary>,
   sources: ReturnType<typeof pullCiSources>,
+  question: NonNullable<DeveloperRecheck["ciQuestion"]>,
   hi: boolean,
 ) {
-  let allPassed = true;
+  let unknown = false;
+  let pending = false;
   for (const source of sources) {
     const counts = pr[source];
     if (typeof counts !== "object") {
-      allPassed = false;
+      unknown = true;
       continue;
     }
     const failures =
@@ -138,13 +141,22 @@ function pullFailureAnswer(
       return hi
         ? "PR ke latest commit par CI failure hai."
         : "The latest PR commit has a CI failure.";
-    if (counts.pending || ("other" in counts && counts.other))
-      allPassed = false;
+    if ("other" in counts && counts.other) unknown = true;
+    if (counts.pending) pending = true;
   }
-  if (allPassed)
+  if (!unknown && !pending)
     return hi
       ? "PR ke latest commit par saare requested CI results pass hain."
       : "All requested CI results passed on the latest PR commit.";
+  if (question === "allPassed") {
+    if (!unknown)
+      return hi
+        ? "PR ke latest commit par kuch CI results abhi pending hain."
+        : "Some requested CI results are still pending on the latest PR commit.";
+    return hi
+      ? "PR ke latest commit par saare requested CI results pass hue ya nahi, abhi confirm nahi hua."
+      : "I can’t confirm that all requested CI results passed on the latest PR commit.";
+  }
   return hi
     ? "PR ke latest commit par CI fail ho raha hai ya nahi, abhi confirm nahi hua."
     : "I can’t confirm whether CI is failing on the latest PR commit.";
@@ -235,7 +247,7 @@ export function developerDisplay(
   request: DeveloperRequest,
   raw: unknown,
   timeZone?: string | null,
-  stillFailing?: true,
+  ciQuestion?: DeveloperRecheck["ciQuestion"],
 ): string {
   const { plugin, hinglish: hi } = request;
   const zone = timeZone ?? "UTC";
@@ -278,8 +290,8 @@ export function developerDisplay(
       )
         throw Error("Unexpected CI results");
       const lines = [header];
-      if (stillFailing && sources.length)
-        lines.push(pullFailureAnswer(pr, sources, hi));
+      if (ciQuestion && sources.length)
+        lines.push(pullCiAnswer(pr, sources, ciQuestion, hi));
       for (const source of sources)
         lines.push(
           source === "checks" ? pullChecks(pr, hi) : pullStatuses(pr, hi),

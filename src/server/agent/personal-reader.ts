@@ -112,6 +112,17 @@ function repositoryHint(page: z.infer<typeof repositoryPage>, hi: boolean) {
     : "Within 15 minutes, reply with " + hints.join(" or ") + ".";
 }
 
+function refreshHint(pull: PullSnapshot | undefined, hi: boolean) {
+  // Offer the all-pass question only when every requested source was verified.
+  if (pull?.ciDigests.length && !pull.ciDigests.includes("0"))
+    return hi
+      ? "15 minute ke andar agle message mein “Kya ab sab pass ho gaye?” ya “Dobara check karo” likho."
+      : "Within 15 minutes, reply with “Did they all pass?” or “Check again”.";
+  return hi
+    ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
+    : "To refresh this status, send “Check again” as your next message within 15 minutes.";
+}
+
 function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
   return createHash("sha256")
     .update(binding.identity)
@@ -364,11 +375,10 @@ export async function recheckDeveloper(
   const prior = last?.requestContent ?? "";
   const priorTurn = developerTurn(prior);
   const request = followUpRequest(priorTurn, last?.content ?? "", followUp);
-  const stillFailing =
-    "explicit" in followUp ? followUp.stillFailing : undefined;
+  const ciQuestion = "ciQuestion" in followUp ? followUp.ciQuestion : undefined;
   let retry = byNumber ? followUp : undefined;
-  if (stillFailing) {
-    // This phrase alone can't select a provider or add CI to a plain PR read.
+  if (ciQuestion) {
+    // Neither question can select a provider or add CI to a plain PR read.
     if (!request || !("pull" in request) || !request.checks) return;
     retry = {
       hinglish,
@@ -456,7 +466,7 @@ export async function recheckDeveloper(
     // Require at least one complete source from the verified reply. A second
     // source may have been unavailable, so keep its original slot and scope.
     if (
-      stillFailing &&
+      ciQuestion &&
       (!pull.headDigest ||
         pull.ciDigests.length !== pullCiSources(request.checks).length ||
         !pull.ciDigests.some((digest) => digest !== "0"))
@@ -529,7 +539,7 @@ export async function recheckDeveloper(
       pull,
       pullAccess,
       repositories,
-      stillFailing,
+      ciQuestion,
       question: nextQuestion,
     },
   );
@@ -546,7 +556,7 @@ export async function readPersonalList(
         account: string;
         expected?: string;
         question?: Question;
-        stillFailing?: true;
+        ciQuestion?: DeveloperRecheck["ciQuestion"];
       } & Comparison),
 ) {
   const { plugin, hinglish, ...filters } = request;
@@ -611,7 +621,7 @@ export async function readPersonalList(
           request,
           raw,
           timeZone,
-          "account" in source ? source.stillFailing : undefined,
+          "account" in source ? source.ciQuestion : undefined,
         );
         if (singleRepo)
           return { text, pullAccess: repositorySummary.parse(raw).pullAccess };
@@ -795,9 +805,7 @@ export async function readPersonalList(
           ? hinglish
             ? "Latest deployment ke liye 15 minute ke andar agle message mein “Dobara check karo” likho."
             : "To compare the latest deployment, send “Check again” as your next message within 15 minutes."
-          : hinglish
-            ? "15 minute ke andar agle message mein “Dobara check karo” bol sakte ho."
-            : "To refresh this status, send “Check again” as your next message within 15 minutes.");
+          : refreshHint(pull, hinglish));
   return {
     text,
     cursor: developerCursor(

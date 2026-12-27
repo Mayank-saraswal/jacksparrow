@@ -201,9 +201,14 @@ it("explains a partial combined GitHub read without mixing the two sources", () 
     expect(() => developerDisplay({ ...request, checks }, row)).toThrow();
 });
 
-it.each([false, true])(
-  "answers a failure follow-up only for the requested latest-commit CI results in Hinglish=%s",
-  (hinglish) => {
+it.each([
+  ["stillFailing", false],
+  ["stillFailing", true],
+  ["allPassed", false],
+  ["allPassed", true],
+] as const)(
+  "answers %s only for the requested latest-commit CI results in Hinglish=%s",
+  (question, hinglish) => {
     const pull = { repository: "Orbit/Tools", number: 42 };
     const row = {
       ...pull,
@@ -220,7 +225,7 @@ it.each([false, true])(
         { ...request, checks: source },
         { ...row, ...fields },
         null,
-        true,
+        question,
       ).split("\n")[1];
     const failure = hinglish
       ? "PR ke latest commit par CI failure hai."
@@ -228,9 +233,20 @@ it.each([false, true])(
     const passed = hinglish
       ? "PR ke latest commit par saare requested CI results pass hain."
       : "All requested CI results passed on the latest PR commit.";
-    const unknown = hinglish
-      ? "PR ke latest commit par CI fail ho raha hai ya nahi, abhi confirm nahi hua."
-      : "I can’t confirm whether CI is failing on the latest PR commit.";
+    const unknown =
+      question === "allPassed"
+        ? hinglish
+          ? "PR ke latest commit par saare requested CI results pass hue ya nahi, abhi confirm nahi hua."
+          : "I can’t confirm that all requested CI results passed on the latest PR commit."
+        : hinglish
+          ? "PR ke latest commit par CI fail ho raha hai ya nahi, abhi confirm nahi hua."
+          : "I can’t confirm whether CI is failing on the latest PR commit.";
+    const pending =
+      question === "stillFailing"
+        ? unknown
+        : hinglish
+          ? "PR ke latest commit par kuch CI results abhi pending hain."
+          : "Some requested CI results are still pending on the latest PR commit.";
     expect(verdict(true, { checks })).toBe(passed);
     expect(verdict("statuses", { statuses })).toBe(passed);
     expect(verdict("both", { checks, statuses })).toBe(passed);
@@ -255,10 +271,29 @@ it.each([false, true])(
     }
     expect(verdict("both", { checks })).toBe(unknown);
     expect(verdict(true, { checks: { ...checks, other: 1 } })).toBe(unknown);
-    expect(verdict(true, { checks: { ...checks, pending: 1 } })).toBe(unknown);
-    expect(verdict("statuses", { statuses: { ...statuses, pending: 1 } })).toBe(
-      unknown,
+    const pendingChecks = { ...checks, pending: 1 };
+    const pendingStatuses = { ...statuses, pending: 1 };
+    expect(verdict(true, { checks: pendingChecks })).toBe(pending);
+    expect(verdict("statuses", { statuses: pendingStatuses })).toBe(pending);
+    expect(verdict("both", { checks: pendingChecks, statuses })).toBe(pending);
+    expect(verdict("both", { checks, statuses: pendingStatuses })).toBe(
+      pending,
     );
+    expect(
+      verdict("both", { checks: pendingChecks, statuses: "permission" }),
+    ).toBe(unknown);
+    expect(
+      verdict("both", {
+        checks: { ...checks, other: 1 },
+        statuses: pendingStatuses,
+      }),
+    ).toBe(unknown);
+    expect(
+      verdict("both", {
+        checks: pendingChecks,
+        statuses: { ...statuses, error: 1 },
+      }),
+    ).toBe(failure);
     expect(() => verdict(true, { checks, statuses })).toThrow();
     expect(() => verdict(true, { checks, headDigest: undefined })).toThrow();
     expect(

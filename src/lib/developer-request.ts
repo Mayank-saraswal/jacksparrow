@@ -173,7 +173,7 @@ export function isVercelCommitSha(value: string): boolean {
 export type DeveloperRecheck = {
   hinglish: boolean;
   explicit: "github" | "vercel" | undefined;
-  stillFailing?: true;
+  ciQuestion?: "stillFailing" | "allPassed";
 };
 
 // Only the preceding verified turn can supply a PR or deployment selector.
@@ -184,10 +184,23 @@ export function developerRecheck(text: string): DeveloperRecheck | undefined {
     .replace(/[ \t]+/g, " ")
     .replace(/^please /i, "")
     .replace(/[.!?]$/, "");
-  // This question is ordinary chat unless the last reply verified PR CI.
-  const hinglish = /^(?:kya )?ab(?:hi)? bhi fail ho raha hai$/i.test(input);
-  if (hinglish || /^(?:is it )?still failing$/i.test(input))
-    return { hinglish, explicit: undefined, stillFailing: true };
+  // These questions are ordinary chat unless the last reply verified PR CI.
+  const failingHi = /^(?:kya )?ab(?:hi)? bhi fail ho raha hai$/i.test(input);
+  if (failingHi || /^(?:is it )?still failing$/i.test(input))
+    return {
+      hinglish: failingHi,
+      explicit: undefined,
+      ciQuestion: "stillFailing",
+    };
+  const passedHi =
+    /^(?:kya )?ab(?:hi)? sab pass ho (?:gaye|gae)(?: hain)?$/i.test(input);
+  if (
+    passedHi ||
+    /^(?:did they all pass|have they all passed|are they all passing|did everything pass)(?: now)?$/i.test(
+      input,
+    )
+  )
+    return { hinglish: passedHi, explicit: undefined, ciQuestion: "allPassed" };
   const en =
     /^check (?:(?:(?:that|this|the|the same|my) )?(vercel deployment|github (?:pr|pull request)) )?again$/i.exec(
       input,

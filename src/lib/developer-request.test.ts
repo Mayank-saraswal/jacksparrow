@@ -737,20 +737,32 @@ it.each([
 });
 
 it.each([
-  ["Is it still failing?", false],
-  ["Still failing?", false],
-  ["  PLEASE  is it\tstill failing! ", false],
-  ["Ab bhi fail ho raha hai?", true],
-  ["Kya ab bhi fail ho raha hai", true],
-  ["Abhi bhi fail ho raha hai?", true],
-] as const)("requires prior CI context for %s", (text, hinglish) => {
-  expect(developerRecheck(text)).toStrictEqual({
-    hinglish,
-    explicit: undefined,
-    stillFailing: true,
-  });
-  expect(developerTurn(text)).toBeUndefined();
-});
+  ["Is it still failing?", false, "stillFailing"],
+  ["Still failing?", false, "stillFailing"],
+  ["  PLEASE  is it\tstill failing! ", false, "stillFailing"],
+  ["Ab bhi fail ho raha hai?", true, "stillFailing"],
+  ["Kya ab bhi fail ho raha hai", true, "stillFailing"],
+  ["Abhi bhi fail ho raha hai?", true, "stillFailing"],
+  ["Did they all pass?", false, "allPassed"],
+  ["Have they all passed now?", false, "allPassed"],
+  ["Are they all passing now?", false, "allPassed"],
+  ["Did everything pass?", false, "allPassed"],
+  ["  PLEASE  did they\tall pass now! ", false, "allPassed"],
+  ["Kya ab sab pass ho gaye?", true, "allPassed"],
+  ["Ab sab pass ho gaye", true, "allPassed"],
+  ["Abhi sab pass ho gae hain?", true, "allPassed"],
+] as const)(
+  "requires prior CI context for %s",
+  (text, hinglish, ciQuestion) => {
+    expect(developerRecheck(text)).toStrictEqual({
+      hinglish,
+      explicit: undefined,
+      ciQuestion,
+    });
+    expect(developerRequest(text)).toBeUndefined();
+    expect(developerTurn(text)).toBeUndefined();
+  },
+);
 
 it.each([
   "Is it still failing for GitHub PR Orbit/Tools#99?",
@@ -760,6 +772,14 @@ it.each([
   "Ab bhi fail nahi ho raha hai?",
   "Still\nfailing?",
   "Ab bhi fail ho raha hai?\u2028",
+  "Did they all pass for GitHub PR Orbit/Tools#99?",
+  "Did they all pass? Merge it",
+  "Did they all pass the exam?",
+  "Have they all not passed now?",
+  "Ab sab pass ho gaye toh deploy karo",
+  "Kya ab sab pass nahi ho gaye?",
+  "Did they all\npass?",
+  "Kya ab sab pass ho gaye?\u2029",
   "Check\nagain",
   "Check again\r\n",
   "Don't check again",
