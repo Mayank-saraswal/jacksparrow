@@ -1,8 +1,11 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
 import {
   cloudPageExample,
+  cloudPrefix,
+  cloudTurn,
   cloudSubjects,
   supabaseStatuses,
   maxCloudPage,
@@ -10,6 +13,9 @@ import {
   type CloudTurn,
 } from "@/lib/cloud-request";
 import { getCloudTenant } from "@/server/corsair";
+import { db } from "@/server/db";
+import { accountKey } from "./binding";
+import { previousReply } from "./follow-up";
 import { gateTools } from "./policy";
 
 // Endpoints return display labels and enum values only. Reject a malformed
@@ -29,10 +35,66 @@ const page = z.strictObject({
   more: z.boolean(),
 });
 
-export async function readCloud(
-  userId: string,
-  request: CloudTurn,
-): Promise<string> {
+type Chat = { userId: string; conversationId: string; incomingId: string };
+const pendingTag = "higgsfield-pending:v1:";
+
+// Bind the pending reply to the original question and current connection.
+// The UUID stays in the user's message, never in the cursor or the reply.
+function pendingCursor(
+  chat: Chat,
+  messageId: string,
+  requestId: string,
+  answer: string,
+  account: string,
+) {
+  const fields = [
+    chat.userId,
+    chat.conversationId,
+    messageId,
+    requestId,
+    answer,
+    account,
+  ];
+  return (
+    pendingTag +
+    createHash("sha256").update(JSON.stringify(fields)).digest("hex")
+  );
+}
+
+async function claimPendingRequest(chat: Chat, account: string) {
+  const { userId, conversationId, incomingId } = chat;
+  const last = await previousReply(db, userId, conversationId, incomingId);
+  if (
+    last?.role !== "assistant" ||
+    last.expired ||
+    !last.requestId ||
+    !last.cursor?.startsWith(pendingTag)
+  )
+    return;
+  const original = cloudTurn(last.requestContent ?? "");
+  if (!original || !("requestId" in original)) return;
+  const { requestId } = original;
+  if (
+    last.cursor !==
+    pendingCursor(chat, last.requestId, requestId, last.content, account)
+  )
+    return;
+
+  // Spend the single recheck before calling the provider, even if it fails.
+  const claimed = await db.chatMessage.updateMany({
+    where: {
+      id: last.id,
+      conversationId,
+      role: "assistant",
+      summaryAfterId: last.cursor,
+    },
+    data: { summaryAfterId: null },
+  });
+  if (claimed.count === 1) return requestId;
+}
+
+export async function readCloud(chat: Chat, request: CloudTurn) {
+  const { userId } = chat;
   if ("clarification" in request) return request.clarification;
   const { plugin, hinglish: hi } = request;
   const numbered = plugin === "cloudflare" || plugin === "supabase";
@@ -62,7 +124,20 @@ export async function readCloud(
   // No model-selected tools or arguments. gateTools checks the binding before
   // and after the fetch, including disconnects while the response is in flight.
   const input: CloudInput = {};
-  if (plugin === "higgsfield") input.requestId = request.requestId;
+  let account: string | undefined;
+  if (plugin === "higgsfield") {
+    account = await accountKey(userId, plugin).catch(() => undefined);
+    if (!account) return unavailable;
+    const requestId =
+      "requestId" in request
+        ? request.requestId
+        : await claimPendingRequest(chat, account);
+    if (!requestId)
+      return hi
+        ? "Higgsfield check nahi kiya. Request ki UUID ke saath status dobara poochho."
+        : "I didn’t check Higgsfield. Ask for the status again with the request UUID.";
+    input.requestId = requestId;
+  }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneStatus) input.status = zoneStatus;
   if (statuses) input.statuses = true;
@@ -71,7 +146,13 @@ export async function readCloud(
     inputSchema: z.strictObject({}),
     execute: async () => getCloudTenant(userId, plugin).api.items.list(input),
   });
-  const allowed = gateTools({ [plugin]: reader }, userId, null, true);
+  const allowed = gateTools(
+    { [plugin]: reader },
+    userId,
+    null,
+    true,
+    account ? { [plugin]: account } : undefined,
+  );
   const result: unknown = await allowed[plugin]?.execute?.(
     {},
     { toolCallId: plugin, messages: [] },
@@ -80,7 +161,30 @@ export async function readCloud(
   if (!data || (data.more && !data.items.length)) return unavailable;
   if (plugin === "higgsfield") {
     if (data.more || data.items.length !== 1) return unavailable;
-    return heading + " · " + data.items[0];
+    const state = data.items[0];
+    const status = heading + " · " + state;
+    if (
+      !account ||
+      !("requestId" in request) ||
+      (state !== "queued" && state !== "in_progress")
+    )
+      return status;
+    const text =
+      status +
+      "\n\n" +
+      (hi
+        ? "15 minute ke andar agle message mein ek baar “Higgsfield status dobara check karo” likho."
+        : "For one update, ask “Recheck Higgsfield status” as your next message within 15 minutes.");
+    return {
+      text,
+      cursor: pendingCursor(
+        chat,
+        chat.incomingId,
+        request.requestId,
+        cloudPrefix + text,
+        account,
+      ),
+    };
   }
   const lines = [heading, ...data.items.map((item) => "• " + item)];
   if (data.more) {

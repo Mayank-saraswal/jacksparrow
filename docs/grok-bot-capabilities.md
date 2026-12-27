@@ -36,7 +36,7 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page, with names and regions. Ask explicitly to include status. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | Zone names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
-| “Check Higgsfield status &lt;UUID&gt;” | [Status](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status) for that exact existing request. No media, generation or cancellation. |
+| “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my PagerDuty incidents” | Recent [incident](https://developer.pagerduty.com/api-reference/9d0b1e6526029-list-incidents) numbers and states in the provider’s default time window. No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
@@ -48,6 +48,25 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
 **Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and permission expiry guidance. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### Higgsfield status recheck
+
+On 27 December 2026 the existing self-hosted Corsair reader gained a one-time follow-up in personal web and Expo chat. Start with `Check Higgsfield status <UUID>`. When the job is `queued` or `in_progress`, ask “Recheck Higgsfield status” or “Higgsfield status dobara check karo” as the next message in that chat within 15 minutes. Later checks require the UUID again, including after a failed recheck. There is no automatic polling.
+
+Firecrawl confirmed the [Higgsfield request status endpoint](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status) and its six states. Each check makes one GET for an existing request, verifies the response ID and shows only the status. The original user message can still contain the UUID in the transcript and chat title. The assistant reply and follow-up cursor omit it, and the chat excludes these turns from model history.
+
+The server checks the immediately preceding reply, reparses its original question and verifies a digest bound to the user, chat, question ID, job ID, reply text and current account revision. One atomic update claims the recheck before provider access. Permission checks still run before and after the read. A terminal result, intervening turn, edited job ID or reply, changed account, expired window or different conversation cannot authorize the follow-up. Workspace, attachment and linked-channel restrictions are unchanged.
+
+**Local evidence.** The first eight new chat cases failed before the handler was wired. Afterward, 263 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed. A fresh loopback database passed 38 focused checks including [web to Expo follow-ups, rejected reads and duplicate attempts during provider failure](../tests/assistant.integration.ts), [encrypted key handling](../tests/cloud-keys.integration.ts) and a timing probe.
+
+Each mode started with an identical queued lookup in a fresh conversation. The probe timed only the second chat POST through response text, using a mocked account binding, the real reader and the same synthetic completed response. After one warm-up per mode, it alternated order across 50 English and 50 Hinglish pairs. Success required one GET for the correct UUID, only the completed status in the answer and no model call.
+
+| Second message | Correct | Median | p95 | Max | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Repeat UUID | 100/100 | 19.06 ms | 28.29 ms | 35.09 ms | 100 | 0 |
+| Short recheck | 100/100 | 22.83 ms | 32.81 ms | 47.74 ms | 100 | 0 |
+
+An earlier 20-pair sample passed 40/40 with p95 of 34.48 ms for repeating the UUID and 61.66 ms for rechecking. The shorter command saves typing and adds database checks. Both local runs measured higher p95 for the recheck. Live latency, device timing and a matched comparison with other assistants remain unmeasured.
 
 ### Neon project search
 

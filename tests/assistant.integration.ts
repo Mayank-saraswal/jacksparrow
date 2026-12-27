@@ -1946,6 +1946,135 @@ it.each([
   },
 );
 
+const higgsfieldCheck = "Check Higgsfield status " + cloudRequestId;
+const higgsfieldAgain = "Recheck Higgsfield status";
+const higgsfieldAgainHi = "Higgsfield status dobara check karo";
+
+it.each([
+  ["queued", "completed", false],
+  ["in_progress", "in_progress", true],
+] as const)(
+  "Cloud · Higgsfield rechecks a %s request once from Expo without repeating its UUID",
+  async (initial, refreshed, hi) => {
+    const { owner, list, noFallback } = await readerFixture("higgsfield");
+    list
+      .mockResolvedValueOnce({ items: [initial], more: false })
+      .mockResolvedValueOnce({ items: [refreshed], more: false });
+    const first = await chat(
+      hi
+        ? `Higgsfield request ${cloudRequestId} ka status batao`
+        : higgsfieldCheck,
+    );
+    const conversationId = first.headers.get("x-conversation-id")!;
+    const hint = hi ? higgsfieldAgainHi : higgsfieldAgain;
+    const web = await first.text();
+    expect(web).toContain(hint);
+    expect(web).not.toContain(cloudRequestId);
+    const lastReply = () =>
+      db.chatMessage.findFirstOrThrow({
+        where: { conversationId, role: "assistant" },
+        orderBy: { createdAt: "desc" },
+        select: { summaryAfterId: true },
+      });
+    const cursor = (await lastReply()).summaryAfterId;
+    expect(cursor).toBeTruthy();
+    expect(cursor).not.toContain(cloudRequestId);
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text: hint, conversationId }, (text) => {
+      mobile = text;
+    });
+    expect(mobile).toContain(
+      "Cloud · Higgsfield request status · " + refreshed,
+    );
+    expect(mobile).not.toContain(cloudRequestId);
+    expect(mobile).not.toContain(hint);
+    expect((await lastReply()).summaryAfterId).toBeNull();
+    await chat(hint, conversationId);
+    const args = { requestId: cloudRequestId };
+    expect(list.mock.calls).toEqual([[args], [args]]);
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).not.toContain(cloudRequestId);
+    expect(prompt).not.toContain(hint);
+    expect(prompt).not.toContain("Cloud ·");
+  },
+);
+
+it.each([
+  "expired",
+  "terminal",
+  "interrupted",
+  "rotated",
+  "edited",
+  "edited reply",
+  "other chat",
+])(
+  "Cloud · Higgsfield refuses a recheck without a provider call after %s",
+  async (mode) => {
+    const { owner, list, noFallback } = await readerFixture("higgsfield");
+    const state = mode === "terminal" ? "failed" : "queued";
+    list.mockResolvedValue({ items: [state], more: false });
+    const first = await chat(higgsfieldCheck);
+    const id = first.headers.get("x-conversation-id")!;
+    const reply = await first.text();
+    expect(reply).toContain(state);
+    expect(reply.includes(higgsfieldAgain)).toBe(mode !== "terminal");
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "interrupted") await chat("Neon projects mat dikhao", id);
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "higgsfield" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "user" },
+        data: { content: "Check Higgsfield status " + randomUUID() },
+      });
+    if (mode === "edited reply")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "assistant" },
+        data: { content: "Cloud · Higgsfield request status · completed" },
+      });
+    const answer = await chat(
+      higgsfieldAgain,
+      mode === "other chat" ? undefined : id,
+    );
+    expect(await answer.text()).not.toContain(cloudRequestId);
+    expect(list.mock.calls).toEqual([[{ requestId: cloudRequestId }]]);
+    noFallback();
+  },
+);
+
+it("Cloud · Higgsfield duplicate rechecks share one attempt even when the provider fails", async () => {
+  const { readCloud } = await import("@/server/agent/cloud-reader");
+  const { owner, list, noFallback } = await readerFixture("higgsfield");
+  list
+    .mockResolvedValueOnce({ items: ["queued"], more: false })
+    .mockRejectedValue(new Error("private failure"));
+  const first = await chat(higgsfieldCheck);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(higgsfieldAgain);
+  const incoming = await db.chatMessage.create({
+    data: { role: "user", conversationId, content: higgsfieldAgain },
+  });
+  const run = () =>
+    readCloud(
+      { userId: owner, conversationId, incomingId: incoming.id },
+      { plugin: "higgsfield", recheck: true, hinglish: false },
+    );
+  const replies = await Promise.all([run(), run()]);
+  expect(JSON.stringify(replies)).not.toContain("private failure");
+  expect(replies).toContainEqual(expect.stringContaining("couldn’t verify"));
+  expect(replies).toContainEqual(expect.stringContaining("request UUID"));
+  expect(await run()).toContain("request UUID");
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
 it("Cloud · Supabase rejects filtered status requests and mixed actions", async () => {
   const { owner, noFallback } = await readerFixture("supabase");
   for (const input of [

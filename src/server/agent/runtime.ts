@@ -633,7 +633,11 @@ export async function turn(args: {
           : "Use a personal chat in Hedwigs without an attachment.",
         cloudPrefix,
       );
-    return reply(await readCloud(userId, cloud), cloudPrefix, {
+    const result = await readCloud(
+      { userId, conversationId, incomingId: incoming.id },
+      cloud,
+    );
+    return reply(result, cloudPrefix, {
       requestId: incoming.id,
       staleReply: cloud.hinglish
         ? "Is beech naya message aaya. Latest reply dekho."

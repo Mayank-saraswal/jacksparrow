@@ -32,6 +32,7 @@ export type CloudPage = { items: string[]; more: boolean };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
+  | { plugin: "higgsfield"; recheck: true }
   | { plugin: "cloudflare"; page?: number; status?: CloudflareStatus }
   | { plugin: "supabase"; page?: number; statuses?: true }
   | { plugin: "neon"; search?: string }
@@ -114,6 +115,17 @@ function read(text: string): CloudTurn | undefined {
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 180 || !/^[ -~]+$/.test(input)) return;
   const words = input.toLowerCase();
+  // Only an explicit status follow-up can ask the server to recover a prior ID.
+  if (
+    /^(?:(?:can|could) you )?(?:please )?(?:recheck (?:my )?higgsfield status|check (?:my )?higgsfield status again)$/.test(
+      words,
+    )
+  )
+    return { plugin: "higgsfield", recheck: true, hinglish: false };
+  if (
+    /^higgsfield (?:ka )?status (?:dobara|phir se) check k(?:a)?ro$/.test(words)
+  )
+    return { plugin: "higgsfield", recheck: true, hinglish: true };
   const en =
     /^(?:(?:can|could) you )?(?:please )?(?:show(?: me)?|list|display|check) (?:my )?(.+)$/.exec(
       words,
@@ -208,7 +220,7 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     /^(?:please )?(?:remind me|set (?:a )?reminder|(?:mujhe )?yaad dila\w*|how (?:do|can) i|how to|explain)\b/i.test(
       words,
     ) ||
-    !/\b(?:projects?|zones?|requests?|status|orgs?|organi[sz]ations?|incidents?|products?|keys?|tokens?|secrets?|show|display|list|read|check|search|find|open|send|share|create|update|delete|deploy|generate|cancel|refund|resolve|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
+    !/\b(?:projects?|zones?|requests?|status|orgs?|organi[sz]ations?|incidents?|products?|keys?|tokens?|secrets?|show|display|list|read|check|recheck|search|find|open|send|share|create|update|delete|deploy|generate|cancel|refund|resolve|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(
       words,
     )
   )

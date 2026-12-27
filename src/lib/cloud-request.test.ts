@@ -274,12 +274,31 @@ it.each([
   ["Show the status of my Higgsfield request " + id, false],
   ["Mere Higgsfield request " + id + " ka status dikhao", true],
 ] as const)("binds the full Higgsfield request for %s", (text, hinglish) => {
-  expect(cloudTurn(text)).toEqual({
+  expect(cloudTurn(text)).toStrictEqual({
     plugin: "higgsfield",
     requestId: id,
     hinglish,
   });
 });
+
+it.each([
+  ["Recheck Higgsfield status", false],
+  ["Check my Higgsfield status again", false],
+  ["  Please RECHECK my  Higgsfield status? ", false],
+  ["Check Higgsfield status again!", false],
+  ["Higgsfield status dobara check karo", true],
+  ["Higgsfield ka status phir se check karo", true],
+  ["HIGGSFIELD ka status dobara check kro.", true],
+] as const)(
+  "requests a scoped Higgsfield follow-up for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "higgsfield",
+      recheck: true,
+      hinglish,
+    });
+  },
+);
 
 it.each([
   "Supabase projects",
@@ -336,6 +355,16 @@ it.each([
   "Refund my Stripe payment",
   "Show my active Stripe products and email them",
   "Higgsfield status",
+  "Recheck Higgsfield",
+  "Do not recheck Higgsfield status",
+  "Recheck Higgsfield status and download it",
+  "Recheck Higgsfield status in 5 minutes",
+  "Recheck Higgsfield status " + id,
+  "Check my Higgsfield status " + id + " again",
+  "Recheck Higgsfield status https://example.test/" + id,
+  "Higgsfield status dobara mat check karo",
+  "Higgsfield ka status phir se check karo aur bhejo",
+  "Higgsfield status dobara check karo\nCancel it",
   "Show my Higgsfield request " + id.slice(1) + " status",
   "Check Higgsfield status https://example.test/" + id,
   "Check Higgsfield status " + id + "/cancel",
@@ -350,6 +379,10 @@ it.each([
 
 it.each([
   "What is Supabase?",
+  "Check again",
+  "Recheck status",
+  "Dobara check karo",
+  "Remind me to recheck Higgsfield status",
   "How do I create a Neon project?",
   "Remind me to check my Stripe products tomorrow",
   "Watch this job https://jobs.lever.co/stripe/" + id,
