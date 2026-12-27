@@ -57,6 +57,7 @@ export type CloudInput = {
   requestId?: string;
   page?: number;
   status?: CloudflareStatus;
+  zoneCount?: true;
   incidentStatus?: PagerDutyFilter;
   zoneName?: string;
   projectName?: string;
@@ -84,6 +85,7 @@ export type CloudTurn = { hinglish: boolean } & (
       plugin: "cloudflare";
       page?: number;
       status?: CloudflareStatus;
+      zoneCount?: true;
       zoneName?: string;
     }
   | {
@@ -244,6 +246,38 @@ export function cloudPageExample(
     : `Show my ${subject}${region ? " in " + region : ""} page ${page}`;
 }
 
+// A count is a separate request. Never strip a page, name or unsupported
+// filter to turn it into a broader list of zone names.
+function zoneCountRequest(words: string): CloudTurn | undefined {
+  const en =
+    /^how many (?:of my )?cloudflare zones are ([a-z]+)$/.exec(words) ??
+    /^how many (?:([a-z]+) cloudflare|cloudflare(?: ([a-z]+))?) zones do i have$/.exec(
+      words,
+    ) ??
+    /^(?:(?:can|could) you )?(?:please )?count (?:my )?(?:([a-z]+) cloudflare|cloudflare(?: ([a-z]+))?) zones$/.exec(
+      words,
+    );
+  const hi =
+    /^(?:mere )?(?:kitne cloudflare|cloudflare ke kitne) zones(?: ([a-z]+))? hain?$/.exec(
+      words,
+    ) ??
+    /^(?:mere )?kitne ([a-z]+) cloudflare zones hain?$/.exec(words) ??
+    /^(?:mujhe )?(?:mere )?(?:([a-z]+) cloudflare zones|cloudflare (?:ke )?(?:([a-z]+) )?zones) (?:kitne hain?|ka count (?:batao|dikhao))$/.exec(
+      words,
+    );
+  const match = en ?? hi;
+  if (!match) return;
+  const filter = match[1] ?? match[2];
+  const status = cloudflareStatuses.find((value) => value === filter);
+  if (filter && !status) return;
+  return {
+    plugin: "cloudflare",
+    zoneCount: true,
+    ...(status ? { status } : {}),
+    hinglish: !en,
+  };
+}
+
 // Only a complete question about one resource can authorize a read. Never
 // drop filters, split a multi-action turn or extract a request ID from a URL.
 function read(text: string): CloudTurn | undefined {
@@ -267,6 +301,10 @@ function read(text: string): CloudTurn | undefined {
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
   const words = input.toLowerCase();
+  if (words.includes("cloudflare") && /\b(?:count|many|kitne)\b/.test(words)) {
+    const count = zoneCountRequest(words);
+    if (count) return count;
+  }
   // The previous verified reply supplies the search and anchor. A follow-up
   // cannot change the filter, choose a page or provide its own cursor.
   if (!/[\r\n\u2028\u2029]/.test(text)) {
@@ -454,7 +492,7 @@ export function cloudTurn(text: string): CloudTurn | undefined {
   const granola = /\bgranola\b/i.test(words);
   if (!provider && !granola) return;
   const hinglish =
-    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
+    /\b(?:mer[iae]|mujhe|kitne|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
       words,
     );
   if (granola && /\bgrn_/i.test(text))
@@ -588,6 +626,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         : `No apps accessed. Choose one Cloudflare zone status (${options}) and ask again.`,
     };
   }
+  if (zoneRequest && /\b(?:count|how many|kitne)\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Bina page ke ek status poochho, jaise “Mere kitne Cloudflare zones pending hain?”"
+        : "No apps accessed. Ask for one status without a page, like “How many of my Cloudflare zones are pending?”",
+    };
   if (
     /\bpages?\b/i.test(words) &&
     (zoneRequest || (provider === "supabase" && /\bprojects?\b/i.test(words)))

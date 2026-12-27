@@ -1788,6 +1788,15 @@ const exactZone = {
   visible: ["“orchid.test” · active"],
   args: { zoneName: "orchid.test" },
 } as const;
+const pendingZoneCount = {
+  plugin: "cloudflare",
+  en: "How many of my Cloudflare zones are pending?",
+  hi: "Mere kitne Cloudflare zones pending hain?",
+  label: "Cloud · Cloudflare zone count · pending",
+  payload: { total: 2, status: "pending", atLeast: false },
+  visible: ["Total · 2"],
+  args: { zoneCount: true, status: "pending" },
+} as const;
 const openIncidents = {
   plugin: "pagerduty",
   en: "Show my open PagerDuty incidents",
@@ -1835,6 +1844,7 @@ it.each([
   ...cloudReads,
   openIncidents,
   exactZone,
+  pendingZoneCount,
   projectSummary,
   mumbaiSummary,
   unhealthyProjects,
@@ -2632,6 +2642,80 @@ it("Cloud · Granola qualifies empty results and keeps pasted keys out of the re
   noFallback();
 });
 
+it("Cloud · Cloudflare counts matches in one read without leaking names or the unfiltered total", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const items = cloudReader("cloudflare").endpoints.items;
+  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const provider = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      success: true,
+      result: ["a", "b"].map((id) => ({
+        id: id.repeat(32),
+        name: id + ".private.test",
+        status: "pending",
+      })),
+      result_info: {
+        page: 1,
+        per_page: 50,
+        count: 2,
+        total_pages: 1,
+        total_count: 91,
+      },
+    }),
+  );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const answer = await (await chat(pendingZoneCount.hi)).text();
+  expect(answer).toContain(pendingZoneCount.label);
+  expect(answer).toContain("Total · 2");
+  expect(answer).toContain("Cloudflare ke pending zones ka page 1 dikhao");
+  expect(answer).not.toMatch(/91|private|synthetic-key|[ab]{32}/);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(provider).toHaveBeenCalledWith(
+    expect.stringContaining("status=pending"),
+    expect.objectContaining({ method: "GET" }),
+  );
+  noFallback();
+});
+
+it("Cloud · Cloudflare count rejects lists and mismatched scopes and qualifies lower bounds", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { args, en, hi, payload } = pendingZoneCount;
+  const invalid = [
+    exactZone.payload,
+    { ...payload, status: null },
+    { ...payload, status: "active" },
+    { ...payload, name: "private.test" },
+    { ...payload, atLeast: true },
+  ];
+  for (const result of invalid) {
+    list.mockResolvedValueOnce(result);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Total ·|At least|\.test/);
+  }
+  const partial = { ...payload, total: 50, atLeast: true };
+  list.mockResolvedValue(partial);
+  const first = await chat(en);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain("At least 50");
+  expect(await (await chat(hi, id)).text()).toContain("Kam se kam 50");
+  list.mockResolvedValueOnce({ total: 0, status: null, atLeast: false });
+  const plain = await (await chat("Count my Cloudflare zones", id)).text();
+  expect(plain).toContain("Total · 0");
+  expect(plain).not.toMatch(/pending|\.test/);
+  expect(list.mock.calls).toEqual([
+    ...Array.from({ length: invalid.length + 2 }, () => [args]),
+    [{ zoneCount: true }],
+  ]);
+  noFallback();
+});
+
 it("Cloud · Cloudflare suggests just the next numbered page and qualifies empty results", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   list
@@ -2725,6 +2809,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Show my Cloudflare zones page 0",
     "Show my active and pending Cloudflare zones",
     "Show my pending Cloudflare zones page 2 and email them",
+    "Count my pending Cloudflare zones and email them",
+    "Count my Cloudflare zones page 2",
     "Check my Cloudflare zone *.orchid.test",
     exactZone.en + " page 2",
     exactZone.en + " and email the status",
@@ -2739,6 +2825,9 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
   expect(await (await chat(text)).text()).toContain("personal chat");
   const filtered = await chat("Mere pending Cloudflare zones dikhao");
   expect(await filtered.text()).toContain("personal chat");
+  expect(await (await chat(pendingZoneCount.en)).text()).toContain(
+    "personal chat",
+  );
   for (const list of Object.values(fake.readers))
     expect(list).not.toHaveBeenCalled();
   expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
@@ -6906,6 +6995,7 @@ it.each([
     payload: { items: ["private"], more: false },
   })),
   { ...projectSummary, text: projectSummary.en },
+  { ...pendingZoneCount, text: pendingZoneCount.en },
   {
     ...unhealthyProjects,
     text: unhealthyProjects.en,

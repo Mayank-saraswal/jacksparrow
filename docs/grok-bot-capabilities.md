@@ -35,7 +35,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or [check one name](#supabase-project-status-by-name). No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
+| “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | Recent incident numbers and states, optionally [filtered by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
@@ -249,6 +249,23 @@ Firecrawl verified that [List all projects](https://supabase.com/docs/reference/
 | With project status | 20/20 | 22.6 ms | 29.2 ms | 113.1 ms | 20 | 0 |
 
 These samples cover local routing and response handling. Live latency and device performance are unmeasured. Every page reads the full list again, so order can change and responses over 128 KiB are withheld. The [region filter](#supabase-region-filter) now narrows the results locally. Background monitoring remains open.
+
+### Cloudflare zone counts
+
+In personal web or Expo chat, ask **“How many of my Cloudflare zones are pending?”**, **“Mere kitne Cloudflare zones pending hain?”** or **“Count my Cloudflare zones”**. The existing self-hosted Corsair reader uses Zone Read. Choose one of `initializing`, `pending`, `active` or `moved`, or omit the filter. A positive answer offers a separate first-page request with the same filter. No names or account details appear in the count.
+
+Firecrawl checked [Cloudflare List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) and [Grok Bot app permissions](https://docs.grok.com/grok-bot/computer-and-apps). Cloudflare describes `total_count` as the total without search parameters. The [reader](../src/server/plugins/cloud-read.ts) treats that as an upper bound for status filters, including five-row lists. One count GET requests up to 50 matches. If the page fills and the last match cannot be confirmed, the reply says “At least 50” or “Kam se kam 50”. An unfiltered count can use a consistent provider total beyond 50.
+
+**27 December 2026 verification.** Three [chat cases](../tests/assistant.integration.ts) failed before the handler distinguished counts from pages. After the fix, 602 [parser](../src/lib/cloud-request.test.ts) and [adapter](../src/server/plugins/cloud-read.test.ts) tests and 90 focused chat and [encrypted binding](../tests/cloud-keys.integration.ts) cases passed. Two pending zones among 91 returned two. A zero stayed zero. Duplicate IDs, mismatched status, contradictory metadata and name lists passed off as counts produced no total.
+
+| Count pending zones | Correct | Mock GETs | Names displayed | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Count rows across five-item pages | 40/40 | 108 | 424 | 32.0 ms | 76.8 ms |
+| Ask for the count | 40/40 | 40 | 0 | 12.0 ms | 21.6 ms |
+
+The local probe used the same 91-zone account size with 0, 1, 5, 6, 8, 10, 12, 17, 21 or 26 matches. After one warm-up per mode it balanced order over 20 English and 20 Hinglish pairs in fresh conversations. Both modes used the updated chat POST, reader, local PostgreSQL and mocked HTTP with zero model calls. Timings sum POST through response text per task, excluding typing. The list probe checked each name in order and followed the suggested page until complete.
+
+**Limits.** Counts require page metadata and distinct 32-hex zone IDs within the 128 KiB response cap. Exact filtered counts beyond 50, network and device latency and cross-assistant comparisons remain unverified.
 
 ### Cloudflare exact zone lookup
 

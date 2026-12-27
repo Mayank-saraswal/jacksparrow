@@ -21,6 +21,7 @@ import {
 import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import {
+  cloudflareZoneCount,
   supabaseProjectStatus,
   supabaseStatusSummary,
 } from "@/server/plugins/cloud-read";
@@ -229,6 +230,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
+  const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const incidentStatus =
     plugin === "pagerduty" ? request.incidentStatus : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
@@ -248,6 +250,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (summary) subject = "Supabase project status summary";
   if (projectName !== undefined) subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
+  if (zoneCount) subject = "Cloudflare zone count";
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
@@ -292,6 +295,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
   if (zoneStatus) input.status = zoneStatus;
+  if (zoneCount) input.zoneCount = true;
   if (incidentStatus) input.incidentStatus = incidentStatus;
   if (region !== undefined) input.region = region;
   if (projectStatus) input.projectStatus = projectStatus;
@@ -325,8 +329,30 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? formatProjectSummary(heading, report, hi)
         : unavailable;
   }
+  if (zoneCount) {
+    const report = cloudflareZoneCount.safeParse(result).data;
+    if (report) {
+      if (report.status !== (zoneStatus ?? null)) return unavailable;
+      const prefix = report.atLeast
+        ? hi
+          ? "Kam se kam "
+          : "At least "
+        : "Total · ";
+      const answer = heading + "\n\n" + prefix + report.total;
+      if (!report.total) return answer;
+      const prompt = cloudPageExample("cloudflare", 1, hi, input);
+      return (
+        answer +
+        "\n\n" +
+        (hi
+          ? `Naam dekhne ke liye “${prompt}” likho.`
+          : `For zone names, ask “${prompt}”.`)
+      );
+    }
+  }
   // Never substitute a page of names for a counts-only request.
-  const data = summary ? undefined : (first ?? page.safeParse(result).data);
+  const data =
+    summary || zoneCount ? undefined : (first ?? page.safeParse(result).data);
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (

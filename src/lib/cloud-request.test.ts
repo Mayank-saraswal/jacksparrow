@@ -540,6 +540,8 @@ const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 
 it.each([
   ["Check my Cloudflare zone Orchid.test", "orchid.test", false],
+  ["Check my Cloudflare zone count.test", "count.test", false],
+  ["Check my Cloudflare zone many.test", "many.test", false],
   ["Show my Cloudflare zone orchid.test", "orchid.test", false],
   ["Show the status of my Cloudflare zone pending.test", "pending.test", false],
   [
@@ -618,6 +620,58 @@ it.each([
     ),
   );
   expect(JSON.stringify(turn)).not.toContain("orchid.test");
+});
+
+it.each([
+  ["Count my Cloudflare zones", false, {}],
+  ["How many Cloudflare zones do I have?", false, {}],
+  ["Mere kitne Cloudflare zones hain?", true, {}],
+  [
+    "How many pending Cloudflare zones do I have?",
+    false,
+    { status: "pending" },
+  ],
+  [
+    "How many of my Cloudflare zones are pending?",
+    false,
+    { status: "pending" },
+  ],
+  ["Count my pending Cloudflare zones", false, { status: "pending" }],
+  ["Count my Cloudflare moved zones", false, { status: "moved" }],
+  ["Mere kitne Cloudflare zones pending hain?", true, { status: "pending" }],
+  ["Cloudflare ke kitne zones pending hain?", true, { status: "pending" }],
+  ["Mere pending Cloudflare zones kitne hain?", true, { status: "pending" }],
+  ["Mere kitne active Cloudflare zones hain?", true, { status: "active" }],
+  [
+    "Cloudflare ke initializing zones ka count batao",
+    true,
+    { status: "initializing" },
+  ],
+] as const)(
+  "requests only a Cloudflare zone count for %s",
+  (text, hinglish, options) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneCount: true,
+      hinglish,
+      ...options,
+    });
+  },
+);
+
+it.each([
+  "Count my Cloudflare zones page 2",
+  "How many of my Cloudflare zones are paused?",
+  "Count my active and pending Cloudflare zones",
+  "Count my Cloudflare zone orchid.test",
+  "Count my Cloudflare zones and delete them",
+  "Mere Cloudflare zones ka count mat batao",
+  "Mere kitne pending Cloudflare zones active hain?",
+  "Mere pending Cloudflare zones kitne hain aur DNS badlo",
+])("never broadens an unsupported count for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).toHaveProperty("clarification");
+  expect(turn).not.toHaveProperty("plugin");
 });
 
 it.each([

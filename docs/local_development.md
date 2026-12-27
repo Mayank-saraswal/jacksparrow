@@ -63,6 +63,8 @@ To filter Supabase projects, ask `Show my Supabase projects in ap-south-1` or `M
 
 For [one Supabase project](grok-bot-capabilities.md#supabase-project-status-by-name), ask `Mere Supabase project "Orchid API" ka status batao`. If several projects share the name, include the region in the full question, e.g. `Check my Supabase project "Orchid API" status in Mumbai`. A duplicate within one region still hides the status. Use a connection scoped to the intended project. Keep keys out of chat.
 
+To [count Cloudflare zones](grok-bot-capabilities.md#cloudflare-zone-counts) without displaying names, ask `Count my Cloudflare zones` or `Mere kitne Cloudflare zones pending hain?`. Use the existing Zone Read connection. The count accepts one optional status and no page number. “Kam se kam 50” means the read verified 50 matches and more may exist.
+
 For one Cloudflare zone, ask `Check my Cloudflare zone orchid.test` or `Cloudflare zone orchid.test ka status batao`. Use the bare ASCII domain with no URL, wildcard, page or status filter. The existing Zone Read token should cover just the intended zones. Shared names across accounts are ambiguous. The reader reports the Cloudflare zone status only.
 
 To request more Cloudflare zones, ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao”. Pages contain up to five names in ascending order. Each page uses the currently connected personal account. For one status, try “Show my pending Cloudflare zones” or “Cloudflare ke pending zones ka page 2 dikhao”. The [status filter](grok-bot-capabilities.md#cloudflare-zone-status-filters) accepts `initializing`, `pending`, `active` or `moved` with the same Zone Read permission.
