@@ -29,6 +29,7 @@ import type { Identity } from "./goals";
 
 type Thread = Identity & { conversationId: string };
 type Scope = "personal" | { channel: string; linkId: string };
+type CalendarLookup = "direct" | "recheck" | "replacement";
 
 // End an unresolved choice without retaining any account or slot details.
 // A late ordinal is still a calendar reply, never a fresh model request.
@@ -134,13 +135,15 @@ async function readCalendarTurn(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  purpose: "search" | "recheck" | "selection" = "selection",
+  purpose: CalendarLookup = "direct",
 ) {
   const { userId, conversationId, timeZone } = identity;
   const lookup = (mode: "direct" | "status") =>
     previousReply(db, userId, conversationId, incomingId, mode);
-  const recheck = scope === "personal" && purpose === "recheck";
-  const last = await lookup(recheck ? "status" : "direct");
+  const explicitRead =
+    scope === "personal" &&
+    (purpose === "recheck" || purpose === "replacement");
+  const last = await lookup(explicitRead ? "status" : "direct");
   if (scope === "personal" && last?.cursor === ciDeliveryMarker) {
     // Classify an interrupted “Second” or “AM” without restoring the offer.
     // Unrelated replies can still belong to a reminder.
@@ -175,7 +178,7 @@ async function previousCalendarTurn(
   identity: Thread,
   scope: Scope,
   incomingId: string,
-  purpose: "search" | "recheck" = "search",
+  purpose: CalendarLookup = "direct",
 ) {
   const turn = await readCalendarTurn(identity, scope, incomingId, purpose);
   if (!turn) return turn;
@@ -534,7 +537,13 @@ export async function replaceCalendarOption(
   incomingId: string,
   input: CalendarReplacement | { clockReply: string },
 ) {
-  const state = await previousCalendarTurn(identity, scope, incomingId);
+  // A bare time must still answer the immediately preceding question.
+  const state = await previousCalendarTurn(
+    identity,
+    scope,
+    incomingId,
+    "clockReply" in input ? "direct" : "replacement",
+  );
   // Only this question consumes a bare clock. Otherwise leave it to the
   // existing reminder and chat handlers. Keep the original expiry.
   if ("clockReply" in input) {

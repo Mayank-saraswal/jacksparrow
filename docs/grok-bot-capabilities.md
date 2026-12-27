@@ -275,13 +275,23 @@ The [worker](../src/server/agent/ci-recheck.ts) marks new deliveries in server-o
 
 After Hedwigs shows two slots on the web, you can ask **“Dusra slot abhi bhi free hai?”** in the same personal chat on Expo even if a scheduled GitHub CI result arrived in between. The [calendar handler](../src/server/agent/calendar-range.ts) checks just the displayed interval once. It keeps the original account, time zone, working hours checks and deadline. The update cannot extend the 15-minute window.
 
-Only an explicit availability question can resume the offer. A hold request, “Second”, “AM” or a time range after the notice cannot resume it. Hedwigs asks for fresh slots and leaves a separate reminder’s own AM/PM choice available. Linked chats still require an immediate reply.
+An explicit availability question can resume the offer. After a conflict you can also [ask for another slot](#finding-another-slot-after-a-ci-update). A hold request, “Second”, “AM” or a bare time range after the notice cannot resume it. Hedwigs asks for fresh slots and leaves a separate reminder’s own AM/PM choice available. Linked chats still require an immediate reply.
 
 **Research.** On 27 December 2026 Firecrawl retrieved the [Google Calendar authorization guide](https://developers.google.com/workspace/calendar/api/auth) and [FreeBusy query reference](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query). The existing read uses the start and end of the chosen slot on the primary calendar. It needs no additional permission.
 
 **Evidence.** Before the fix the Expo recheck lost the slot and “Second” reached the model. Then 43 focused [integration tests](../tests/assistant.integration.ts) passed with fresh loopback PostgreSQL and mocked providers. A real worker wake and client reconnect preserved the 9:30–10:00 AM slot. The recheck made one FreeBusy request, with no repeat read, model call, draft or booking. An identical unmarked notice, a manual status question and the original expiry all blocked the recheck.
 
-**Remaining gap.** Test a delayed CI result during an explicit request for another slot after a conflict. Keep the original search bounds and exclusions, and require a fresh prompt for a bare cutoff time. Live providers and physical devices remain unverified.
+### Finding another slot after a CI update
+
+Suppose the second slot in a 9 AM–noon search is now busy. Even if a scheduled GitHub CI result arrives next, you can ask **“Koi aur slot batao”** in the same personal web or Expo chat. The [calendar handler](../src/server/agent/calendar-range.ts) skips only marked worker notices for this explicit request. It excludes both displayed slots and checks at most two remaining intervals within the original window and current working hours. The original account and deadline still apply.
+
+“Find another slot after 11” asks for AM or PM. If a second notice arrives, “11 AM” alone cannot answer the old prompt. A hold also needs an immediate reply to an offer. Telegram and WhatsApp continue to require an uninterrupted exchange.
+
+**Research.** On 27 December 2026 Firecrawl retrieved [Grok Bot run history](https://docs.grok.com/grok-bot/skills-routines-and-automations), [Dots read-only background work](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups). The search uses [Google Calendar FreeBusy bounds](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) with the existing [availability permission](https://developers.google.com/workspace/calendar/api/auth).
+
+**Evidence.** Three new cases failed before the change. Then 80 focused [integration tests](../tests/assistant.integration.ts) passed with fresh loopback PostgreSQL and mocked providers. After a real worker wake and Expo reconnect, the replacement search read only 10 AM–noon, offered 10:00–10:30 AM and made no repeat read, model call, draft or booking. A request for 11:30 AM–2 PM stopped at noon. Unmarked interruptions and expiry blocked the search.
+
+**Remaining gap.** Test a CI result arriving while Calendar is still looking for a replacement, followed by an explicit recheck of the returned slot. A late response must never displace a newer user turn. Live providers and physical devices remain unverified.
 
 ### Vercel deployment state
 

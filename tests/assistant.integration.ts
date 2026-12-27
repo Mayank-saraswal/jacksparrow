@@ -3163,7 +3163,7 @@ function calendarSideEffects() {
   ].map((fn) => fn.mock.calls.length);
 }
 
-it("calendar CI update preserves the second web slot for one explicit Expo recheck", async () => {
+async function calendarAfterCi(scenario: "recheck" | "replacement") {
   const { owner, conversationId, provider, original, queueRefresh } =
     await initialCI("same head");
   const where = { userId: owner, conversationId };
@@ -3193,6 +3193,17 @@ it("calendar CI update preserves the second web slot for one explicit Expo reche
   fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...range });
   const web = await chat(pairTomorrow, conversationId, zone);
   expect(await web.text()).toContain("9:30 AM–10:00 AM");
+  const replacement = scenario === "replacement";
+  if (replacement) {
+    const busy = [{ start: second.timeMin, end: second.timeMax }];
+    fake.freeBusy.mockResolvedValueOnce({
+      ...freeDay,
+      ...second,
+      calendars: { primary: { busy } },
+    });
+    const conflict = await chat(optionQuestion, conversationId, zone);
+    expect(await conflict.text()).toContain("9:30 AM–10:00 AM is now busy");
+  }
 
   vi.setSystemTime(check.wakeAt!);
   queueRefresh();
@@ -3200,28 +3211,47 @@ it("calendar CI update preserves the second web slot for one explicit Expo reche
   expect((await ciReplies(conversationId)).at(-1)?.content).toContain(
     "1 passed · 0 failed · 0 pending",
   );
-  expect(fake.freeBusy).toHaveBeenCalledTimes(1);
+  expect(fake.freeBusy).toHaveBeenCalledTimes(replacement ? 2 : 1);
   await db.$disconnect();
   const phone = await personalClient(owner);
-  fake.freeBusy.mockResolvedValueOnce({ ...freeDay, ...second });
+  const remaining = { timeMin: second.timeMax, timeMax: range.timeMax };
+  fake.freeBusy.mockResolvedValueOnce({
+    ...freeDay,
+    ...(replacement ? remaining : second),
+  });
   let answer = "";
-  const text = "Dusra slot abhi bhi free hai?";
+  const text = replacement
+    ? "Koi aur slot batao"
+    : "Dusra slot abhi bhi free hai?";
   await phone.chat({ text, conversationId }, (reply) => {
     answer = reply;
   });
-  expect(answer).toContain("9:30 AM–10:00 AM abhi bhi free hai");
   expect(answer).not.toMatch(/Orbit|Developer · /);
-  await chat(optionQuestion, conversationId, zone);
+  await chat(replacement ? replaceSlot : optionQuestion, conversationId, zone);
   const items = [{ id: "primary" }];
-  expect(fake.freeBusy.mock.calls).toEqual([
+  const reads = [
     [{ ...range, timeZone: zone, items }],
     [{ ...second, timeZone: "UTC", items }],
-  ]);
+  ];
+  if (replacement) reads.push([{ ...remaining, timeZone: zone, items }]);
+  expect(fake.freeBusy.mock.calls).toEqual(reads);
   expect(provider.mock.calls.map(([url]) => url)).toEqual(original);
   for (const [, options] of provider.mock.calls)
     expect(options?.method).toBe("GET");
   expect(await db.pendingAction.count({ where })).toBe(0);
   expect(calendarSideEffects()).toEqual(before);
+  return answer;
+}
+
+it("calendar CI update preserves the second web slot for one explicit Expo recheck", async () => {
+  const answer = await calendarAfterCi("recheck");
+  expect(answer).toContain("9:30 AM–10:00 AM abhi bhi free hai");
+});
+
+it("calendar CI update preserves the unused web window for one explicit Expo replacement", async () => {
+  const answer = await calendarAfterCi("replacement");
+  expect(answer).toContain("30 min ka naya free slot · 10:00 AM–10:30 AM");
+  expect(answer).toContain("Kuch book nahi kiya");
 });
 
 it.each([timedCI, "Check GitHub PR again"])(
@@ -10018,6 +10048,14 @@ it("calendar replacement on linked chats honors split shifts, language and the e
     await offer();
     await say(ask, randomUUID());
     expect(fake.freeBusy).not.toHaveBeenCalled();
+    // A marker can only preserve a personal web or Expo follow-up.
+    await offer();
+    const thread = await db.chatConversation.findFirstOrThrow({
+      where: { userId, title: "channel:" + channel, workspace: null },
+    });
+    await calendarCiUpdate(thread.id);
+    expect(await say(ask)).toContain("Pichhli range verify nahi hui");
+    expect(fake.freeBusy).not.toHaveBeenCalled();
     await offer();
     fake.freeBusy
       .mockResolvedValueOnce({
@@ -10052,7 +10090,7 @@ it("calendar replacement on linked chats honors split shifts, language and the e
   await chat(clearHours);
 });
 
-it("calendar replacement requires an immediate busy result and keeps the original deadline", async () => {
+it("calendar replacement requires a busy result and keeps the original deadline", async () => {
   hoursFixture();
   await chat(clearHours);
   const before = fake.stream.mock.calls.length;
@@ -10930,6 +10968,61 @@ it("calendar CI update cannot revive an interrupted or expired recheck", async (
   await calendarCiUpdate(expired);
   vi.setSystemTime(Date.now() + 60_000);
   await expectInterruptedCalendarReply(expired, optionQuestion, refusal);
+});
+
+it("calendar CI update preserves the original replacement window but interrupts a hold", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const id = await requestAfterConflict();
+  await calendarCiUpdate(id);
+  fake.freeBusy.mockResolvedValueOnce(firstHalf);
+  const request = "Find another slot between 11:30 AM and 2 PM";
+  expect(await (await chat(request, id)).text()).toContain("11:30 AM–12:00 PM");
+  expect(fake.freeBusy).toHaveBeenCalledExactlyOnceWith({
+    timeMin: firstHalf.timeMin,
+    timeMax: morning.timeMax,
+    timeZone,
+    items: [{ id: "primary" }],
+  });
+  await calendarCiUpdate(id);
+  await expectInterruptedCalendarReply(
+    id,
+    "Hold the replacement slot",
+    "Nothing booked",
+  );
+});
+
+it("calendar CI update cannot resume a bare cutoff or revive an interrupted or expired conflict", async () => {
+  hoursFixture();
+  await chat(clearHours);
+  const cutoff = await requestAfterConflict();
+  await calendarCiUpdate(cutoff);
+  await expectInterruptedCalendarReply(
+    cutoff,
+    "Find another slot after 11",
+    "AM or PM",
+  );
+  await calendarCiUpdate(cutoff);
+  await expectInterruptedCalendarReply(cutoff, "11 AM", "earlier window");
+
+  const range = await requestAfterConflict();
+  await calendarCiUpdate(range);
+  await expectInterruptedCalendarReply(
+    range,
+    shortRange,
+    "include the day and duration",
+  );
+
+  const unmarked = await requestAfterConflict();
+  await calendarCiUpdate(unmarked, false);
+  await calendarCiUpdate(unmarked);
+  await expectInterruptedCalendarReply(unmarked, replaceSlot, "earlier window");
+
+  const expired = await requestAfterConflict();
+  vi.setSystemTime(Date.now() + 14 * 60_000);
+  await calendarCiUpdate(expired);
+  vi.setSystemTime(Date.now() + 60_000);
+  await expectInterruptedCalendarReply(expired, replaceSlot, "earlier window");
 });
 
 it("calendar CI update interrupts a hold, a bare choice and short time replies", async () => {
