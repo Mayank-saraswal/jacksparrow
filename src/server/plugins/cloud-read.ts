@@ -6,6 +6,7 @@ import {
   supabaseRegions,
   validCloudflareZoneName,
   validNeonSearch,
+  validSupabaseProjectName,
   type CloudFailure,
   type CloudInput,
   type CloudPage,
@@ -28,11 +29,18 @@ const zoneRequest = z.union([
     zoneName: z.string().refine(validCloudflareZoneName).toLowerCase(),
   }),
 ]);
-const projectRequest = z.strictObject({
-  page: pageNumber,
-  region: z.enum(supabaseRegions).exactOptional(),
-  statuses: z.literal(true).optional(),
-});
+const projectRegion = z.enum(supabaseRegions).exactOptional();
+const projectRequest = z.union([
+  z.strictObject({
+    page: pageNumber,
+    region: projectRegion,
+    statuses: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    projectName: z.string().refine(validSupabaseProjectName),
+    region: projectRegion,
+  }),
+]);
 const neonRequest = z.strictObject({
   search: z.string().refine(validNeonSearch).exactOptional(),
 });
@@ -64,8 +72,17 @@ export const supabaseProjectStatus = z.enum([
   "PROMOTING",
   "RIGHTSIZING",
 ]);
-const projectsWithStatus = z.array(
-  project.extend({ status: supabaseProjectStatus }),
+const projectWithStatus = project.extend({ status: supabaseProjectStatus });
+const projectsWithStatus = z.array(projectWithStatus);
+// Trimming a provider name could turn a different project into an exact match.
+const exactProjects = z.array(
+  projectWithStatus.extend({
+    name: z
+      .string()
+      .min(1)
+      .max(1024)
+      .refine((n) => n === n.trim()),
+  }),
 );
 const neon = z.object({
   projects: z
@@ -256,14 +273,31 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   switch (id) {
     case "supabase": {
       const {
-        page: requested,
+        page: requested = 1,
         statuses,
         region: selected,
-      } = projectRequest.parse(input);
-      const { data } = await get("https://api.supabase.com/v1/projects");
-      // Validate the full list, then page only the matching projects in provider order.
+        projectName,
+      }: CloudInput = projectRequest.parse(input);
+      const term = projectName?.toLowerCase();
+      if (term?.includes(token.toLowerCase())) throw Error("Invalid project");
+      const { data, next } = await get("https://api.supabase.com/v1/projects");
       const matches = (p: { region: string }) =>
         selected === undefined || p.region === selected;
+      if (term) {
+        // Names may repeat across organizations, even within one region.
+        if (next) throw Error("Incomplete project list");
+        const found = exactProjects
+          .parse(data)
+          .filter(
+            (p) =>
+              matches(p) &&
+              validSupabaseProjectName(p.name) &&
+              p.name.toLowerCase() === term,
+          );
+        if (found.length > 1) return { failure: "ambiguous_project" } as const;
+        const [p] = found;
+        return page(p ? [display(p.name, p.region + " · " + p.status)] : []);
+      }
       const items = statuses
         ? projectsWithStatus
             .parse(data)

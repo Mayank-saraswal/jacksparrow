@@ -33,7 +33,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask explicitly to include status. No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for statuses or [check one name](#supabase-project-status-by-name). No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
@@ -129,6 +129,23 @@ The reader checks every returned project, including the sixth, for the saved org
 
 The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
 
+### Supabase project status by name
+
+On 27 December 2026 the self-hosted Corsair reader gained an exact lookup in personal web and Expo chat. Try `Check my Supabase project "Orchid API" status` or `Mumbai wale Supabase project "Orchid API" ka status dikhao`. Use the full quoted name, 2–48 ASCII characters. The reader ignores case and allows letters and digits with internal single spaces, hyphens and underscores between alphanumerics. It rejects credential markers, mixed actions and paging. A quoted app name such as “OneDrive API” stays inside the Supabase request.
+
+Firecrawl checked the [Supabase list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects), [single-project endpoint](https://supabase.com/docs/reference/api/v1-get-project), [regions](https://supabase.com/docs/guides/platform/regions) and public [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) and [Dots](https://openai.com/index/introducing-dots/) app access guidance. The list already includes name, region and status with `projects_read`. Fetching by reference would require `project_admin_read`. The existing connector uses one fixed GET. Neither the name nor the region goes in the URL. The reader checks the complete bounded list before selecting the project. Only a unique match shows its name, region and status. Duplicates prompt for a region or a narrower connection. No match stays empty.
+
+**Verification.** Two [chat regressions](../tests/assistant.integration.ts) initially failed when the handler treated a name request as a list. The corrected path checks the returned name, region, status and row count again before display. 447 focused [parser](../src/lib/cloud-request.test.ts) and [adapter](../src/server/plugins/cloud-read.test.ts) tests passed, including duplicates beyond the first five rows. 62 selected integration tests passed on a fresh local database, covering [encrypted account isolation](../tests/cloud-keys.integration.ts), same-name projects across organizations, empty and incomplete results, disconnection and refusals outside personal chat.
+
+| Find one known project's status | Correct | Mock GETs | Rows shown | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Page until the name appears | 40/40 | 100 | 500 | 39.30 ms | 65.77 ms |
+| Request the exact name | 40/40 | 40 | 40 | 14.55 ms | 20.66 ms |
+
+The local probe used the chat POST, `readerFixture`, the real reader and an identical synthetic 20-project response per GET. Each target was requested in English and Hinglish. After one warm-up per mode, paired tasks alternated the starting mode in balanced blocks. Each started a new conversation and summed POST-to-text time until the exact name, region and status appeared. Checks required one GET per turn, no private fields and zero model calls. Each GET still downloads the full visible list. Fewer chat turns explain the difference.
+
+**Remaining gaps.** Names outside this alphabet still need the list view. Test safe selection for same-region duplicates and localization of non-ASCII names. Live latency, native-device speed and comparative model performance remain unmeasured.
+
 ### Supabase region filter
 
 On 27 December 2026 the existing self-hosted Corsair reader gained a region filter for personal web and Expo chat. Try **“Show my Supabase projects in Mumbai”** or **“Mere Mumbai wale Supabase projects ka status page 2 dikhao”**. The reader accepts the 17 [specific region codes](https://supabase.com/docs/guides/platform/regions#specific-regions) plus Mumbai (`ap-south-1`), Singapore (`ap-southeast-1`) and Frankfurt (`eu-central-1`). A broad location such as Europe, multiple regions or a mixed action asks for clarification without a read. Next-page prompts keep the code, language and status selection. An independent list request clears the filter.
@@ -144,7 +161,7 @@ Firecrawl checked the [Supabase changelog](https://supabase.com/changelog), [lis
 
 The probe used `readerFixture`, the actual chat POST and reader, a mocked account binding and one identical 20-row synthetic response per GET. Rows alternated across four regions. After one warm-up per mode, 32 paired tasks balanced order, target region and language. Each task began in a fresh conversation and summed POST-to-text time across its turns. Checks required every expected name and status in order, correct pagination, no provider-private fields and zero model calls. The savings reflect fewer turns in this fixture. Each GET still downloads the entire list.
 
-**Remaining gaps.** Live latency and device performance are unmeasured. Lists over 128 KiB are withheld. Test exact project selection when two organizations have projects with the same name.
+**Remaining gaps.** Live latency and device performance are unmeasured. Lists over 128 KiB are withheld. For projects with the same name, see [exact status lookup](#supabase-project-status-by-name).
 
 ### Supabase project statuses
 

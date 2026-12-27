@@ -323,6 +323,69 @@ it("filters Supabase regions locally before paging, without broadening empty res
   }
 });
 
+it("checks exact Supabase names across all rows and narrows duplicates only by region", async () => {
+  const first = {
+    ...project,
+    name: "Orchid API",
+    organization_id: "hidden-a",
+    status: "INACTIVE",
+  };
+  const second = {
+    ...first,
+    name: "ORCHID API",
+    organization_id: "hidden-b",
+    region: "ap-south-1",
+    status: "ACTIVE_HEALTHY",
+  };
+  const others = Array.from({ length: 5 }, (_, i) => ({
+    ...first,
+    name: `Orchid API ${i}`,
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json([first, ...others, second]));
+  vi.stubGlobal("fetch", request);
+  const query = { projectName: "orchid api" };
+  const ambiguous = { failure: "ambiguous_project" };
+  expect(await read("supabase", query)).toStrictEqual(ambiguous);
+  expect(await read("supabase", { ...query, region: second.region })).toEqual({
+    items: ["“ORCHID API” · ap-south-1 · ACTIVE_HEALTHY"],
+    more: false,
+  });
+  expect(await read("supabase", { projectName: "Orchid" })).toEqual({
+    items: [],
+    more: false,
+  });
+  first.region = second.region;
+  expect(
+    await read("supabase", { ...query, region: second.region }),
+  ).toStrictEqual(ambiguous);
+  expect(request).toHaveBeenCalledTimes(4);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
+it("withholds Supabase name checks on padded, invalid or incomplete lists", async () => {
+  const row = { ...project, status: "ACTIVE_HEALTHY" };
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const response of [
+    Response.json([{ ...row, name: " Orchid" }]),
+    Response.json([row, { ...project, name: "Other" }]),
+    Response.json([row], {
+      headers: { link: '<https://hidden.test>; rel="next"' },
+    }),
+  ]) {
+    request.mockResolvedValueOnce(response);
+    await expect(
+      read("supabase", { projectName: project.name }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it("withholds a Supabase region page if another row cannot be verified", async () => {
   const request = vi
     .fn<typeof fetch>()
@@ -789,6 +852,25 @@ it("restricts page numbers, Supabase regions and status requests before fetching
     await expect(
       read("supabase", { statuses } as CloudInput),
     ).rejects.toThrow();
+  for (const projectName of [
+    undefined,
+    null,
+    "",
+    " Orchid",
+    "A/B",
+    token.toUpperCase(),
+  ])
+    await expect(
+      read("supabase", { projectName } as CloudInput),
+    ).rejects.toThrow();
+  for (const extra of [
+    { page: 1 },
+    { statuses: true as const },
+    { region: "Mumbai" },
+  ])
+    await expect(
+      read("supabase", { projectName: project.name, ...extra }),
+    ).rejects.toThrow();
   for (const region of [
     undefined,
     "",
@@ -808,6 +890,9 @@ it("restricts page numbers, Supabase regions and status requests before fetching
       read(id, { ...input, region: project.region }),
     ).rejects.toThrow();
     await expect(read(id, { ...input, statuses: true })).rejects.toThrow();
+    await expect(
+      read(id, { ...input, projectName: project.name }),
+    ).rejects.toThrow();
     if (id !== "cloudflare")
       await expect(read(id, { ...input, page: 2 })).rejects.toThrow();
   }

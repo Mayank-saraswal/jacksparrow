@@ -8,7 +8,9 @@ import {
   cloudPrefix,
   cloudTurn,
   cloudSubjects,
+  supabaseRegions,
   supabaseStatuses,
+  validSupabaseProjectName,
   maxCloudPage,
   type CloudFailure,
   type CloudInput,
@@ -42,6 +44,7 @@ const page = z.strictObject({
 // Only accept the reader's closed set of recovery hints after the account
 // check. Never display provider messages or arbitrary Retry-After strings.
 const failure: z.ZodType<CloudFailure> = z.union([
+  z.strictObject({ failure: z.literal("ambiguous_project") }),
   z.strictObject({ failure: z.enum(["unauthorized", "forbidden"]) }),
   z.strictObject({
     failure: z.enum(["rate_limited", "unavailable"]),
@@ -49,8 +52,16 @@ const failure: z.ZodType<CloudFailure> = z.union([
   }),
 ]);
 
-function recoveryHint(problem: CloudFailure, hi: boolean) {
+function recoveryHint(problem: CloudFailure, hi: boolean, region?: string) {
   switch (problem.failure) {
+    case "ambiguous_project":
+      if (region)
+        return hi
+          ? "Is region mein is naam ke ek se zyada projects hain. Sirf ek project ka access dene wala connection use karo."
+          : "Multiple projects in this region have the same name. Use a connection limited to one project.";
+      return hi
+        ? 'Is naam ke ek se zyada projects hain. Region bhi likho, jaise “Mumbai wale Supabase project "My App" ka status dikhao”.'
+        : 'Several projects have the same name. Include a region, like “Check my Supabase project "My App" status in Mumbai”.';
     case "unauthorized":
       return hi
         ? "Service ne authentication reject kar diya. Web par Connectors mein saved key check karo. Key chat mein mat bhejo."
@@ -149,10 +160,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
   const statuses = plugin === "supabase" && request.statuses;
+  const projectName = plugin === "supabase" ? request.projectName : undefined;
   const search = plugin === "neon" ? request.search : undefined;
   let subject: string = cloudSubjects[plugin];
   if (search !== undefined) subject = "Neon project matches";
   if (statuses) subject = supabaseStatuses;
+  if (projectName !== undefined) subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   const heading =
     subject +
@@ -190,6 +203,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneStatus) input.status = zoneStatus;
   if (region !== undefined) input.region = region;
   if (statuses) input.statuses = true;
+  if (projectName !== undefined) input.projectName = projectName;
   if (search !== undefined) input.search = search;
   const reader = tool({
     inputSchema: z.strictObject({}),
@@ -209,8 +223,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const data = page.safeParse(result).data;
   if (!data) {
     const problem = failure.safeParse(result).data;
-    if (!problem) return unavailable;
-    const hint = heading + " · " + recoveryHint(problem, hi);
+    if (
+      !problem ||
+      (problem.failure === "ambiguous_project" && projectName === undefined)
+    )
+      return unavailable;
+    const hint = heading + " · " + recoveryHint(problem, hi, region);
     // The one-time recheck was consumed before contacting Higgsfield.
     if ("recheck" in request)
       return (
@@ -222,16 +240,30 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return hint;
   }
   if (data.more && !data.items.length) return unavailable;
-  if (region !== undefined) {
+  if (projectName !== undefined) {
+    if (data.more || data.items.length > 1) return unavailable;
+    if (!data.items.length)
+      return (
+        heading +
+        (hi
+          ? " · Is connection se koi matching project nahi mila."
+          : " · No matching project visible to this connection.")
+      );
+  }
+  if (region !== undefined || projectName !== undefined) {
     // Provider labels cannot contain the field separator. Verify every row
     // before displaying even one project from the selected region.
     for (const item of data.items) {
       const [name, location, status, extra] = item.split(" · ");
       if (
         !name ||
-        location !== region ||
+        (region !== undefined && location !== region) ||
+        (projectName !== undefined &&
+          (!supabaseRegions.some((code) => code === location) ||
+            !validSupabaseProjectName(name.slice(1, -1)) ||
+            name.toLowerCase() !== label(projectName, false).toLowerCase())) ||
         extra !== undefined ||
-        (statuses
+        (statuses || projectName !== undefined
           ? !supabaseProjectStatus.safeParse(status).success
           : status !== undefined)
       )

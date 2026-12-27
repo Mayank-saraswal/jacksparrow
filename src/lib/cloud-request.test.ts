@@ -7,6 +7,7 @@ import {
   supabaseRegions,
   validCloudflareZoneName,
   validNeonSearch,
+  validSupabaseProjectName,
 } from "./cloud-request";
 
 const id = "89d6c110-7c69-46ce-b5f7-30b797262ab0";
@@ -149,6 +150,91 @@ it.each([
     "clarification",
     expect.stringContaining("Koi app access nahi ki."),
   );
+});
+
+it.each([
+  ['Check my Supabase project "Orchid API" status', false, {}],
+  ["Check status of my Supabase project “Orchid API”", false, {}],
+  ['Mere Supabase project "Orchid API" ka status batao', true, {}],
+  [
+    'Show the status of my Supabase project "Orchid API" in AP-SOUTH-1',
+    false,
+    { region: "ap-south-1" },
+  ],
+  [
+    'Check my Supabase project "Orchid API" status in Mumbai?',
+    false,
+    { region: "ap-south-1" },
+  ],
+  [
+    "Mumbai wale Supabase project “Orchid API” ka status dikhao",
+    true,
+    { region: "ap-south-1" },
+  ],
+] as const)(
+  "binds just one Supabase name for %s",
+  (text, hinglish, options) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "supabase",
+      projectName: "Orchid API",
+      hinglish,
+      ...options,
+    });
+  },
+);
+
+it.each(["A1", "DB-2_Test", "a".repeat(48)])(
+  "retains the spelling of a Supabase project named %s",
+  (projectName) => {
+    expect(
+      cloudTurn(`Check my Supabase project "${projectName}" status`),
+    ).toStrictEqual({ plugin: "supabase", projectName, hinglish: false });
+  },
+);
+
+it.each([
+  "",
+  "A",
+  "a".repeat(49),
+  "Orchid  API",
+  "Orchid _API",
+  "Orchid_ API",
+  "Orchid__API",
+  "Orchid-_API",
+  "Orchid\nAPI",
+  "Orchid\u200bAPI",
+  "Orchid*",
+  "sbp_example",
+  "sb_publishable_example",
+  "Test sb_secret_example",
+  "Bearer example",
+])("refuses unsafe project names %j before a Supabase read", (name) => {
+  expect(validSupabaseProjectName(name)).toBe(false);
+  const turn = cloudTurn(`Check my Supabase project "${name}" status`);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("clarification");
+  expect(JSON.stringify(turn)).not.toContain("example");
+});
+
+it.each([
+  "Check Supabase project Orchid status",
+  'Check my Supabase project “Orchid" status',
+  'Check Supabase project "Orchid" or "Lily" status',
+  'Check Supabase project "Orchid" status page 1',
+  'Check Supabase project "Orchid" status in Europe',
+  'Check Supabase project "Orchid" status in Mumbai and Singapore',
+  'Check Supabase project "Orchid" status and email it',
+  'Mere Supabase project "Orchid" ka status mat batao',
+  'APAC wale Supabase project "Orchid" ka status dikhao',
+  'Supabase project "Orchid" ka status batao aur delete karo',
+])("clarifies a malformed named status request for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining('"My App"'),
+  );
+  expect(JSON.stringify(turn)).not.toContain("Orchid");
 });
 
 it.each([

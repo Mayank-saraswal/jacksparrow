@@ -279,13 +279,39 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       more: false,
     });
     expect(fetch).toHaveBeenCalledTimes(calls + 1);
-    expect(fetch.mock.calls[calls]).toMatchObject([
+    const supabaseRead = [
       "https://api.supabase.com/v1/projects",
       {
         method: "GET",
         headers: { Authorization: "Bearer synthetic-replacement" },
       },
-    ]);
+    ];
+    expect(fetch.mock.calls[calls]).toMatchObject(supabaseRead);
+    // A shared name must not select the first organization or require admin access.
+    const sameName = [
+      { organization_id: "private-a", region: "us-east-1", status: "INACTIVE" },
+      {
+        organization_id: "private-b",
+        region: "ap-south-1",
+        status: "RESTORING",
+      },
+    ].map((row) => ({ ...row, name: "Orchid API" }));
+    const named = { projectName: "Orchid API" };
+    fetch.mockResolvedValueOnce(Response.json(sameName));
+    expect(await projects.api.items.list(named)).toStrictEqual({
+      failure: "ambiguous_project",
+    });
+    expect(fetch).toHaveBeenCalledTimes(calls + 2);
+    expect(fetch.mock.calls[calls + 1]).toMatchObject(supabaseRead);
+    fetch.mockResolvedValueOnce(Response.json(sameName));
+    expect(
+      await projects.api.items.list({ ...named, region: "ap-south-1" }),
+    ).toStrictEqual({
+      items: ["“Orchid API” · ap-south-1 · RESTORING"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(calls + 3);
+    expect(fetch.mock.calls[calls + 2]).toMatchObject(supabaseRead);
     // Use only the organization in the owner's encrypted Neon binding.
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -317,7 +343,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(8);
+    expect(fetch).toHaveBeenCalledTimes(10);
 
     fetch.mockClear();
     fetch.mockResolvedValueOnce(

@@ -1721,6 +1721,16 @@ const cloudRequestId = randomUUID();
 const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
 const mumbaiProject = "“Orchid” · ap-south-1";
 const mumbaiStatus = mumbaiProject + " · ACTIVE_HEALTHY";
+const namedStatus = "“OneDrive API” · ap-south-1 · ACTIVE_HEALTHY";
+const namedProject = {
+  plugin: "supabase",
+  en: 'Check my Supabase project "OneDrive API" status',
+  hi: 'Mere Supabase project "OneDrive API" ka status batao',
+  label: "Cloud · Supabase project status",
+  payload: { items: [namedStatus], more: false },
+  visible: [namedStatus],
+  args: { projectName: "OneDrive API" },
+} as const;
 const regionalProjects = {
   plugin: "supabase",
   en: "Show my Supabase project statuses in Mumbai page 2",
@@ -1775,6 +1785,7 @@ const cloudReads = (
 it.each([
   ...cloudReads,
   exactZone,
+  namedProject,
   regionalProjects,
   {
     plugin: "supabase",
@@ -2201,6 +2212,8 @@ it.each([
       "Show my Supabase projects in us-east-1 and ap-south-1",
       "Show my Supabase project statuses in Mumbai page 2 and email them",
       "Show my Supabase project statuses page 2 and email them",
+      'Check my Supabase project "Orchid API" status and email it',
+      'Check my Supabase project "Orchid API" status page 2',
     ],
   },
   {
@@ -2223,6 +2236,67 @@ it.each([
     noFallback();
   },
 );
+
+it("Cloud · Supabase project status by name distinguishes no match from duplicates and respects a narrower request", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  list
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ failure: "ambiguous_project" })
+    .mockResolvedValueOnce({ failure: "ambiguous_project" })
+    .mockResolvedValueOnce({ failure: "ambiguous_project" })
+    .mockResolvedValueOnce(namedProject.payload);
+  const first = await chat(namedProject.en);
+  const id = first.headers.get("x-conversation-id")!;
+  const ask = async (text: string) => (await chat(text, id)).text();
+  expect(await first.text()).toContain(
+    "No matching project visible to this connection.",
+  );
+  expect(await ask(namedProject.hi)).toContain(
+    "Is connection se koi matching project nahi mila.",
+  );
+  expect(await ask(namedProject.en)).toContain("same name");
+  expect(await ask(namedProject.hi)).toContain("ek se zyada");
+  const duplicate = await ask(namedProject.en + " in Singapore");
+  expect(duplicate).toContain("in this region have the same name");
+  expect(duplicate).not.toMatch(/OneDrive|ACTIVE_HEALTHY|Mumbai/);
+  const scoped = await ask(
+    'Mumbai wale Supabase project "OneDrive API" ka status dikhao',
+  );
+  expect(scoped).toContain(namedProject.label + " · ap-south-1");
+  expect(scoped).toContain(namedStatus);
+  expect(list.mock.calls).toEqual([
+    ...Array.from({ length: 4 }, () => [namedProject.args]),
+    [{ ...namedProject.args, region: "ap-southeast-1" }],
+    [{ ...namedProject.args, region: "ap-south-1" }],
+  ]);
+  noFallback();
+});
+
+it("Cloud · Supabase project status by name withholds mismatched, duplicate or incomplete rows", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  const invalid = [
+    { items: [namedStatus], more: true },
+    { items: [namedStatus, namedStatus], more: false },
+    { items: [namedStatus.replace("API", "API backup")], more: false },
+    { items: [namedStatus.replace("ap-south-1", "us-east-1")], more: false },
+    { items: ["“OneDrive API” · ap-south-1"], more: false },
+    { items: ["“OneDrive API” · ap-south-1 · PRIVATE"], more: false },
+    { failure: "ambiguous_project", items: [namedStatus] },
+  ];
+  for (const result of invalid) {
+    list.mockResolvedValueOnce(result);
+    const answer = await (
+      await chat('Check status of my Supabase project "OneDrive API" in Mumbai')
+    ).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/OneDrive|us-east-1|ACTIVE_HEALTHY|same name/);
+  }
+  expect(list.mock.calls).toEqual(
+    invalid.map(() => [{ ...namedProject.args, region: "ap-south-1" }]),
+  );
+  noFallback();
+});
 
 it("Cloud · an empty Supabase region never widens the read or persists into a plain list", async () => {
   const { list, noFallback } = await readerFixture("supabase");
@@ -6422,7 +6496,7 @@ it("Microsoft rejects unsupported filters and mixed actions without routing to G
 });
 
 it.each([
-  ...[...cloudReads, exactZone, regionalProjects].map(
+  ...[...cloudReads, exactZone, namedProject, regionalProjects].map(
     ({ plugin, label, en, hi }) => ({
       plugin,
       label,

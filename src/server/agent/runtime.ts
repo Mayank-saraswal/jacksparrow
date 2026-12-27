@@ -619,12 +619,12 @@ export async function turn(args: {
   // clarification too, e.g. for a short commit SHA on feat/onedrive.
   const microsoft = developer ? undefined : microsoftTurn(text);
   const cloud = cloudTurn(text);
-  // A complete search or exact zone command treats app names inside
-  // its search term or domain as literal text.
+  // A complete lookup treats app names inside the project or domain as text.
   const scopedLookup =
     cloud &&
     "plugin" in cloud &&
     ((cloud.plugin === "neon" && cloud.search !== undefined) ||
+      (cloud.plugin === "supabase" && cloud.projectName !== undefined) ||
       (cloud.plugin === "cloudflare" && cloud.zoneName !== undefined));
   if (cloud && (scopedLookup || (!developer && !microsoft))) {
     if (!personal || attachment)

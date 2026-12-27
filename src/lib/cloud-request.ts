@@ -27,12 +27,14 @@ export type CloudInput = {
   page?: number;
   status?: CloudflareStatus;
   zoneName?: string;
+  projectName?: string;
   statuses?: true;
   region?: string;
   search?: string;
 };
 export type CloudPage = { items: string[]; more: boolean };
 export type CloudFailure =
+  | { failure: "ambiguous_project" }
   | { failure: "unauthorized" | "forbidden" }
   | { failure: "rate_limited" | "unavailable"; retryMinutes?: number };
 export type CloudTurn = { hinglish: boolean } & (
@@ -45,7 +47,13 @@ export type CloudTurn = { hinglish: boolean } & (
       status?: CloudflareStatus;
       zoneName?: string;
     }
-  | { plugin: "supabase"; page?: number; statuses?: true; region?: string }
+  | {
+      plugin: "supabase";
+      projectName?: string;
+      page?: number;
+      statuses?: true;
+      region?: string;
+    }
   | { plugin: "neon"; search?: string }
   | {
       plugin: Exclude<
@@ -95,6 +103,13 @@ const supabaseCities = new Map<string, (typeof supabaseRegions)[number]>([
   ["frankfurt", "eu-central-1"],
 ]);
 
+function supabaseRegion(location: string) {
+  const value = location.toLowerCase();
+  return (
+    supabaseCities.get(value) ?? supabaseRegions.find((code) => code === value)
+  );
+}
+
 // Only bare ASCII zone names. A letter-led suffix excludes numeric IP forms,
 // and LDH labels rule out URLs, wildcards and Cloudflare filter operators.
 export function validCloudflareZoneName(value: string): boolean {
@@ -106,9 +121,9 @@ export function validCloudflareZoneName(value: string): boolean {
   );
 }
 
-// The search goes into a provider query string. Reject credential markers
-// as well as punctuation, controls and ambiguous spacing at both boundaries.
-export function validNeonSearch(value: string): boolean {
+// Keep quoted project terms narrow in chat and at the provider boundary.
+// Only Neon sends the term to its provider.
+function validProjectTerm(value: string): boolean {
   return (
     /^[a-z0-9][a-z0-9 _-]{0,46}[a-z0-9]$/i.test(value) &&
     !value.includes("  ") &&
@@ -119,6 +134,42 @@ export function validNeonSearch(value: string): boolean {
       value,
     )
   );
+}
+
+export const validNeonSearch = validProjectTerm;
+
+export function validSupabaseProjectName(value: string): boolean {
+  // Match the reader's Markdown-safe labels. Only allow intraword underscores.
+  return (
+    validProjectTerm(value) &&
+    !/[^a-z0-9]_|_[^a-z0-9]/i.test(value) &&
+    !/(?:^|[ _-])sb_publishable_/i.test(value)
+  );
+}
+
+function quotedSupabaseStatus(command: string): CloudTurn | undefined {
+  const en =
+    /^(?:check|show) (?:my )?supabase project (".+"|“.+”) status(?: in ([a-z0-9-]+))?$/i.exec(
+      command,
+    ) ??
+    /^(?:check|show) (?:the )?status of (?:my )?supabase project (".+"|“.+”)(?: in ([a-z0-9-]+))?$/i.exec(
+      command,
+    );
+  const hi =
+    /^(?:mujhe )?(?:mere )?(?:([a-z0-9-]+) wale )?supabase (?:ke )?project (".+"|“.+”) ka status (?:batao|dikhao|check k(?:a)?ro)$/i.exec(
+      command,
+    );
+  const projectName = (en?.[1] ?? hi?.[2])?.slice(1, -1);
+  if (!projectName || !validSupabaseProjectName(projectName)) return;
+  const location = en?.[2] ?? hi?.[1];
+  const region = location && supabaseRegion(location);
+  if (location && !region) return;
+  return {
+    plugin: "supabase",
+    projectName,
+    ...(region ? { region } : {}),
+    hinglish: !!hi,
+  };
 }
 
 export function cloudPageExample(
@@ -164,7 +215,7 @@ function read(text: string): CloudTurn | undefined {
     const search = (en ?? hi)?.[1]?.slice(1, -1);
     if (search && validNeonSearch(search))
       return { plugin: "neon", search, hinglish: !!hi };
-    return;
+    return quotedSupabaseStatus(command);
   }
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
@@ -237,10 +288,7 @@ function read(text: string): CloudTurn | undefined {
     (hinglish && topic === "supabase projects ka status");
   if (topic === "supabase projects" || statuses) {
     const location = filtered?.[2];
-    const region =
-      location &&
-      (supabaseCities.get(location) ??
-        supabaseRegions.find((code) => code === location));
+    const region = location && supabaseRegion(location);
     if (location && !region) return;
     return {
       plugin: "supabase",
@@ -342,6 +390,16 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? 'Koi app access nahi ki. Project ke naam ya ID ka hissa quotes mein likho, jaise “Mere Neon projects mein "Orchid API" dhoondo”.'
         : 'No apps accessed. Quote part of the project name or ID, like “Find my Neon projects matching "Orchid API"”.',
+    };
+  if (
+    provider === "supabase" &&
+    /\bproject\b(?! statuses\b)|["“”]/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? 'Koi app access nahi ki. Ek project ka poora naam quotes mein likho, jaise “Mere Supabase project "My App" ka status batao”.'
+        : 'No apps accessed. Quote one exact project name, like “Check my Supabase project "My App" status”.',
     };
   if (provider === "supabase" && /\b(?:in|wale|region|mein)\b/i.test(words))
     return {
