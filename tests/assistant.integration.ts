@@ -1718,6 +1718,8 @@ async function readerFixture(plugin: keyof typeof fake.readers) {
 
 const cloudRequestId = randomUUID();
 const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
+const neonSearch = 'Find my Neon projects matching "Orchid API"';
+const neonMatch = "“Orchid API” · aws-us-east-1";
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1767,6 +1769,15 @@ it.each([
     payload: { items: [supabaseStatus], more: true },
     visible: [supabaseStatus],
     args: { page: 2, statuses: true },
+  },
+  {
+    plugin: "neon",
+    en: neonSearch,
+    hi: 'Mere Neon projects mein "Orchid API" dhoondo',
+    label: "Cloud · Neon project matches",
+    payload: { items: [neonMatch], more: false },
+    visible: [neonMatch],
+    args: { search: "Orchid API" },
   },
   {
     plugin: "cloudflare",
@@ -1891,6 +1902,10 @@ it.each([
     if ("more" in payload && payload.more) {
       expect(web).toContain("Partial list");
       expect(mobile).toContain("Adhuri list");
+      if (plugin === "neon") {
+        expect(web).toContain('Find my Neon projects matching "demo"');
+        expect(mobile).toContain('Mere Neon projects mein "demo" dhoondo');
+      }
       if (plugin === "cloudflare") {
         expect(web).toContain("Show my Cloudflare zones page 2");
         expect(mobile).toContain("Cloudflare ke zones ka page 2 dikhao");
@@ -1965,12 +1980,44 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
   noFallback();
 });
 
+it("Cloud · app names inside a quoted Neon search never switch readers", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  list.mockResolvedValue({
+    items: ["“OneDrive API” · aws-us-east-1"],
+    more: true,
+  });
+  const answer = await (
+    await chat('Find my Neon projects matching "OneDrive API"')
+  ).text();
+  expect(answer).toContain("Cloud · Neon project matches");
+  expect(answer).toContain("Try a more specific part");
+  expect(list.mock.calls).toEqual([[{ search: "OneDrive API" }]]);
+  for (const other of Object.values(fake.readers))
+    if (other !== list) expect(other).not.toHaveBeenCalled();
+  noFallback();
+});
+
+it("Cloud · Neon distinguishes an empty search from an empty project list", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  list.mockResolvedValue({ items: [], more: false });
+  const search = await chat(neonSearch);
+  const id = search.headers.get("x-conversation-id")!;
+  expect(await search.text()).toContain("No matching projects found.");
+  const plain = await chat("Show my Neon projects", id);
+  expect(await plain.text()).toContain("No entries found.");
+  expect(list.mock.calls).toEqual([[{ search: "Orchid API" }], [{}]]);
+  noFallback();
+});
+
 it("Cloud · mixed requests, rotated keys and superseded replies never publish a result", async () => {
   const { owner, list, noFallback } = await readerFixture("neon");
   const text = "Show my Neon projects";
   const first = await chat(text + " and email them");
   const id = first.headers.get("x-conversation-id")!;
   expect(await first.text()).toContain("No apps accessed.");
+  expect(await (await chat(neonSearch + " and email them")).text()).toContain(
+    "No apps accessed.",
+  );
   fake.org = randomUUID();
   await db.organization.create({
     data: { id: fake.org, name: "Cloud fixture" },
@@ -1978,6 +2025,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   await db.membership.create({ data: { orgId: fake.org, userId: owner } });
   expect(await (await chat(text, id)).text()).toContain("personal chat");
   expect(await (await chat(text)).text()).toContain("personal chat");
+  expect(await (await chat(neonSearch)).text()).toContain("personal chat");
   fake.org = null;
   expect(list).not.toHaveBeenCalled();
   const data = { items: ["“Orchid” · aws-us-east-1"], more: false };

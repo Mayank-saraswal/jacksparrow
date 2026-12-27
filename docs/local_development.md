@@ -44,6 +44,8 @@ The [seven personal readers](grok-bot-capabilities.md#personal-cloud-readers) us
 * For Neon enter an organization ID and a dedicated viewer’s [personal API key](https://neon.com/docs/manage/api-keys). The organization ID limits the query. The key may still cover other organizations. Organization keys grant admin rights.
 * For Higgsfield use a dedicated [key ID and secret](https://docs.higgsfield.ai/docs/authentication) separated by a colon. This credential may authorize spending at the provider. Only the existing request status endpoint is available here. Skip setup if that credential scope is unacceptable.
 
+For Neon, try `Mere Neon projects mein "demo" dhoondo` or `Find my Neon projects matching "demo"` in personal web or Expo chat. Use a non-sensitive part of a name or ID. The reader sends it to Neon as a query parameter and limits the [search](grok-bot-capabilities.md#neon-project-search) to the organization in the saved connection.
+
 For Supabase, “Show my Supabase projects page 2” lists names and regions. Ask “Supabase projects ka status page 2 dikhao” to include the provider's current status with the same Projects Read permission. Each page uses a new list read. No project admin permission is required.
 
 To request more Cloudflare zones, ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao”. Pages contain up to five names in ascending order. Each page uses the currently connected personal account.

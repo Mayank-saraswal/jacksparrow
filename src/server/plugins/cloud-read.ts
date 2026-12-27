@@ -2,6 +2,7 @@ import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
 import {
   maxCloudPage,
+  validNeonSearch,
   type CloudInput,
   type CloudPage,
   type CloudPlugin,
@@ -19,6 +20,9 @@ const zoneRequest = z.strictObject({ page: pageNumber });
 const projectRequest = z.strictObject({
   page: pageNumber,
   statuses: z.literal(true).optional(),
+});
+const neonRequest = z.strictObject({
+  search: z.string().refine(validNeonSearch).exactOptional(),
 });
 const noErrors = z.object({
   error: z.never().optional(),
@@ -51,7 +55,13 @@ const projectStatus = z.enum([
 const projectsWithStatus = z.array(project.extend({ status: projectStatus }));
 const neon = z.object({
   projects: z
-    .array(named.extend({ region_id: region, org_id: z.string().optional() }))
+    .array(
+      named.extend({
+        region_id: region,
+        org_id: z.string().optional(),
+        id: z.unknown().optional(),
+      }),
+    )
     .max(6),
   unavailable_project_ids: z.array(z.never()).optional(),
   pagination: z.object({ cursor: z.string().min(1).nullish() }).optional(),
@@ -153,7 +163,12 @@ function hasMoreZones(
 
 async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const { token, orgId } = decodeCloudKey(id, key);
-  if (id !== "higgsfield" && id !== "cloudflare" && id !== "supabase")
+  if (
+    id !== "higgsfield" &&
+    id !== "cloudflare" &&
+    id !== "supabase" &&
+    id !== "neon"
+  )
     empty.parse(input);
   const get = async (url: string) => {
     const response = await fetch(url, {
@@ -198,17 +213,25 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
     }
     case "neon": {
       if (!orgId) throw Error("Missing organization");
+      const { search } = neonRequest.parse(input);
+      if (search?.includes(token)) throw Error("Invalid search");
       const { data } = await get(
         "https://console.neon.tech/api/v2/projects?limit=6&org_id=" +
-          encodeURIComponent(orgId),
+          encodeURIComponent(orgId) +
+          (search ? "&search=" + encodeURIComponent(search) : ""),
       );
       const result = neon.parse(data);
-      if (
-        result.projects.some(
-          (p) => p.org_id !== undefined && p.org_id !== orgId,
+      const term = search?.toLowerCase();
+      for (const p of result.projects) {
+        if ((term || p.org_id !== undefined) && p.org_id !== orgId)
+          throw Error("Different organization");
+        if (
+          term &&
+          !p.name.toLowerCase().includes(term) &&
+          !(typeof p.id === "string" && p.id.toLowerCase().includes(term))
         )
-      )
-        throw Error("Different organization");
+          throw Error("Different project");
+      }
       // Neon can include a cursor on the last page. Look for a sixth item.
       return page(result.projects.map((p) => display(p.name, p.region_id)));
     }

@@ -618,8 +618,14 @@ export async function turn(args: {
   // A branch or project can contain another app's name. Keep the developer
   // clarification too, e.g. for a short commit SHA on feat/onedrive.
   const microsoft = developer ? undefined : microsoftTurn(text);
-  const cloud = developer || microsoft ? undefined : cloudTurn(text);
-  if (cloud) {
+  const cloud = cloudTurn(text);
+  // A complete Neon search treats app names inside the quotes as literal text.
+  const neonSearch =
+    cloud &&
+    "plugin" in cloud &&
+    cloud.plugin === "neon" &&
+    cloud.search !== undefined;
+  if (cloud && (neonSearch || (!developer && !microsoft))) {
     if (!personal || attachment)
       return reply(
         cloud.hinglish

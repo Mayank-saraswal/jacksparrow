@@ -14,14 +14,25 @@ export function isCloudPlugin(value: string): value is CloudPlugin {
 }
 
 export const maxCloudPage = 9999;
-export type CloudInput = { requestId?: string; page?: number; statuses?: true };
+export type CloudInput = {
+  requestId?: string;
+  page?: number;
+  statuses?: true;
+  search?: string;
+};
 export type CloudPage = { items: string[]; more: boolean };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
   | { plugin: "cloudflare"; page?: number }
   | { plugin: "supabase"; page?: number; statuses?: true }
-  | { plugin: Exclude<CloudPlugin, "higgsfield" | "cloudflare" | "supabase"> }
+  | { plugin: "neon"; search?: string }
+  | {
+      plugin: Exclude<
+        CloudPlugin,
+        "higgsfield" | "cloudflare" | "supabase" | "neon"
+      >;
+    }
 );
 
 export const cloudSubjects = {
@@ -35,6 +46,21 @@ export const cloudSubjects = {
 } satisfies Record<CloudPlugin, string>;
 
 export const supabaseStatuses = "Supabase project statuses";
+
+// The search goes into a provider query string. Reject credential markers
+// as well as punctuation, controls and ambiguous spacing at both boundaries.
+export function validNeonSearch(value: string): boolean {
+  return (
+    /^[a-z0-9][a-z0-9 _-]{0,46}[a-z0-9]$/i.test(value) &&
+    !value.includes("  ") &&
+    !/(?:bearer|password|passwd|secret|token|credential|(?:api|access|private)[ _-]?key)/i.test(
+      value,
+    ) &&
+    !/(?:^|[ _-])(?:neonapi|npg|sbp|sk|rk|gh[pousr]|github_pat|xox[baprs])[-_]/i.test(
+      value,
+    )
+  );
+}
 
 export function cloudPageExample(
   plugin: "supabase" | "cloudflare",
@@ -59,10 +85,24 @@ export function cloudPageExample(
 // Only a complete question about one resource can authorize a read. Never
 // drop filters, split a multi-action turn or extract a request ID from a URL.
 function read(text: string): CloudTurn | undefined {
-  const input = text
-    .trim()
-    .replace(/[ \t]+/g, " ")
-    .replace(/[.!?]$/, "");
+  const command = text.trim().replace(/[.!?]$/, "");
+  // Match a complete quoted search before normalizing spaces or case. A
+  // malformed filter must never fall through to the ordinary list parser.
+  if (/["“”]/.test(command)) {
+    if (command.length > 180) return;
+    const en = /^(?:find|show) my neon projects matching (".+"|“.+”)$/i.exec(
+      command,
+    );
+    const hi =
+      /^(?:mere neon|neon ke) projects mein (".+"|“.+”) (?:dhoondo|search karo)$/i.exec(
+        command,
+      );
+    const search = (en ?? hi)?.[1]?.slice(1, -1);
+    if (search && validNeonSearch(search))
+      return { plugin: "neon", search, hinglish: !!hi };
+    return;
+  }
+  const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 180 || !/^[ -~]+$/.test(input)) return;
   const words = input.toLowerCase();
   const en =
@@ -155,7 +195,19 @@ export function cloudTurn(text: string): CloudTurn | undefined {
   )
     return;
   const hinglish =
-    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|karo|kro)\b/i.test(words);
+    /\b(?:mer[iae]|mujhe|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
+      words,
+    );
+  if (
+    provider === "neon" &&
+    /\b(?:matching|find|search|dhoondo|mein)\b|["“”]/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? 'Koi app access nahi ki. Project ke naam ya ID ka hissa quotes mein likho, jaise “Mere Neon projects mein "Orchid API" dhoondo”.'
+        : 'No apps accessed. Quote part of the project name or ID, like “Find my Neon projects matching "Orchid API"”.',
+    };
   if (
     /\bpages?\b/i.test(words) &&
     ((provider === "cloudflare" && /\bzones?\b/i.test(words)) ||

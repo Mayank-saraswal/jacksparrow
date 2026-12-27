@@ -224,6 +224,28 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       "https://api.supabase.com/v1/projects",
       expect.objectContaining({ method: "GET" }),
     );
+    // Use only the organization in the owner's encrypted Neon binding.
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        projects: [
+          {
+            id: "hidden-id",
+            name: "Orchid API",
+            region_id: "aws-us-east-1",
+            org_id: "org-private",
+          },
+        ],
+      }),
+    );
+    const neon = getCloudTenant(owner, "neon");
+    expect(await neon.api.items.list({ search: "Orchid API" })).toEqual({
+      items: ["“Orchid API” · aws-us-east-1"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenLastCalledWith(
+      "https://console.neon.tech/api/v2/projects?limit=6&org_id=org-private&search=Orchid%20API",
+      expect.objectContaining({ method: "GET" }),
+    );
     await change("supabase", 204);
     await change("supabase", 204);
     expect(await isConnected(ref, "supabase")).toBe(false);
@@ -233,7 +255,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(5);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

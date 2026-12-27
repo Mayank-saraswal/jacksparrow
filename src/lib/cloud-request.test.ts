@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { cloudPlugins, cloudTurn, isCloudPlugin } from "./cloud-request";
+import {
+  cloudPlugins,
+  cloudTurn,
+  isCloudPlugin,
+  validNeonSearch,
+} from "./cloud-request";
 
 const id = "89d6c110-7c69-46ce-b5f7-30b797262ab0";
 
@@ -27,6 +32,94 @@ it.each([
   ["Stripe ke active products list karo", "stripe", true],
 ] as const)("allows one named read for %s", (text, plugin, hinglish) => {
   expect(cloudTurn(text)).toStrictEqual({ plugin, hinglish });
+});
+
+it.each([
+  ['Find my Neon projects matching "Orchid API"', "Orchid API", false],
+  ["Show my Neon projects matching “Orchid API”", "Orchid API", false],
+  ['Mere Neon projects mein "Orchid API" dhoondo', "Orchid API", true],
+  ["Neon ke projects mein “Orchid API” search karo", "Orchid API", true],
+  ['  SHOW MY NEON PROJECTS MATCHING "Db-2_Test"? ', "Db-2_Test", false],
+  ['Find my Neon projects matching "A1"', "A1", false],
+  [`Find my Neon projects matching "${"a".repeat(48)}"`, "a".repeat(48), false],
+] as const)(
+  "binds only the original Neon search for %s",
+  (text, search, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({ plugin: "neon", search, hinglish });
+  },
+);
+
+it.each([
+  "",
+  "A",
+  "a".repeat(49),
+  " leading",
+  "trailing ",
+  "-prefix",
+  "suffix_",
+  "double  space",
+  "tab\there",
+  "line\nbreak",
+  "zero\u200bwidth",
+  "Café",
+  "https://example.test",
+  "db*",
+  "db&org_id=other",
+  "npg_example",
+  "neonapi_example",
+  "sk_test_example",
+  "Bearer example",
+  "API-key",
+  "access_token",
+  "Password",
+  "client secret",
+])("rejects invalid Neon input %j without normalizing or listing", (value) => {
+  expect(validNeonSearch(value)).toBe(false);
+  const turn = cloudTurn(`Find my Neon projects matching "${value}"`);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("No apps accessed."),
+  );
+});
+
+it.each([
+  "Show my Neon projects matching",
+  "Find my Neon projects matching unquoted",
+  "Find my Neon projects matching 'Orchid'",
+  'Show my Neon projects matching “Orchid"',
+  'Show my Neon projects matching "Orchid”',
+  'Find my Neon projects matching "Orchid" or "Lily"',
+  'Show my Neon projects matching "Orchid" page 2',
+  'Do not find my Neon projects matching "Orchid"',
+  'Find my Neon projects matching "Orchid" and show my Stripe products',
+  'Find my Neon projects matching "Orchid"\nDelete my account',
+])("suggests a quoted Neon search without a read for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("hinglish", false);
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining('Find my Neon projects matching "Orchid API"'),
+  );
+});
+
+it.each([
+  "Neon ke projects mein unquoted dhoondo",
+  'Mere Neon projects mein "Orchid" mat dhoondo',
+  'Neon ke projects mein "Orchid" search karo aur email karo',
+])("clarifies a malformed Hinglish Neon search for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("hinglish", true);
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining('Mere Neon projects mein "Orchid API" dhoondo'),
+  );
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("Koi app access nahi ki."),
+  );
 });
 
 it.each([

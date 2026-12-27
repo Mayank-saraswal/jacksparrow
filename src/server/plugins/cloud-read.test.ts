@@ -33,6 +33,11 @@ const project = {
   region: "us-east-1",
   database: { host: "hidden" },
 };
+const neonProject = {
+  ...project,
+  region_id: "aws-us-east-1",
+  org_id: "org-test",
+};
 const product = {
   object: "product",
   active: true,
@@ -65,9 +70,7 @@ const fixtures: [CloudPlugin, string, unknown, string][] = [
     "neon",
     "https://console.neon.tech/api/v2/projects?limit=6&org_id=org-test",
     {
-      projects: [
-        { ...project, region_id: "aws-us-east-1", org_id: "org-test" },
-      ],
+      projects: [neonProject],
       pagination: { cursor: "end" },
     },
     "“Orchid” · aws-us-east-1",
@@ -237,6 +240,119 @@ it.each([undefined, null, "active_healthy", "NEW_STATE", token])(
     expect(request).toHaveBeenCalledTimes(2);
   },
 );
+
+it("searches Neon once by partial name or ID and shows only five names and regions", async () => {
+  const projects = [
+    { ...neonProject, name: "API", id: "wild-orchid-123" },
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...neonProject,
+      name: `Team ORCHID ${i + 1}`,
+    })),
+  ];
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ projects }));
+  vi.stubGlobal("fetch", request);
+  expect(await read("neon", { search: "OrchID" })).toEqual({
+    items: projects.slice(0, 5).map((p) => `“${p.name}” · aws-us-east-1`),
+    more: true,
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith(
+    "https://console.neon.tech/api/v2/projects?limit=6&org_id=org-test&search=OrchID",
+    expect.objectContaining({
+      method: "GET",
+      redirect: "error",
+      cache: "no-store",
+    }),
+  );
+});
+
+it("encodes a Neon search and accepts no matches without following the cursor", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ projects: [], pagination: { cursor: "end" } }),
+    );
+  vi.stubGlobal("fetch", request);
+  expect(await read("neon", { search: "Orchid API" })).toEqual({
+    items: [],
+    more: false,
+  });
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    "https://console.neon.tech/api/v2/projects?limit=6&org_id=org-test&search=Orchid%20API",
+  ]);
+});
+
+it.each([
+  { org_id: "org-other" },
+  { org_id: undefined },
+  { name: "Other", id: "wild-flower-123" },
+  { name: "Other", id: ["orchid"] },
+  { name: "Other", description: "Orchid" },
+])(
+  "withholds all Neon matches for an unverified sixth row %j",
+  async (last) => {
+    const projects = [
+      ...Array.from({ length: 5 }, () => neonProject),
+      { ...neonProject, ...last },
+    ];
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ projects }));
+    vi.stubGlobal("fetch", request);
+    await expect(read("neon", { search: "orchid" })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("rejects unavailable Neon matches and still accepts an unfiltered list without row organization IDs", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        projects: [neonProject],
+        unavailable_project_ids: ["hidden"],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ projects: [{ ...neonProject, org_id: undefined }] }),
+    );
+  vi.stubGlobal("fetch", request);
+  await expect(read("neon", { search: "orchid" })).rejects.toThrow(
+    /^Could not verify cloud reader results$/,
+  );
+  expect(await read("neon")).toEqual({
+    items: ["“Orchid” · aws-us-east-1"],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("rejects malformed or unsupported searches before fetching", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const search of [
+    undefined,
+    null,
+    1,
+    "",
+    " Orchid",
+    "../invalid",
+    "x&org_id=other",
+    "prefix-" + token,
+  ])
+    await expect(read("neon", { search } as CloudInput)).rejects.toThrow();
+  await expect(read("neon", { search: "Orchid", page: 2 })).rejects.toThrow();
+  for (const [id] of fixtures) {
+    if (id === "neon") continue;
+    const input = id === "higgsfield" ? { requestId } : {};
+    await expect(read(id, { ...input, search: "Orchid" })).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
+});
 
 it("returns the sixth zone first on page two with one fixed GET per page", async () => {
   const request = vi.fn<typeof fetch>().mockImplementation(async (target) => {

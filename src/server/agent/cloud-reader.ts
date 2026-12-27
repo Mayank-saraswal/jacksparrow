@@ -38,7 +38,13 @@ export async function readCloud(
   const numbered = plugin === "cloudflare" || plugin === "supabase";
   const requestedPage = numbered ? request.page : undefined;
   const statuses = plugin === "supabase" && request.statuses;
-  const subject = statuses ? supabaseStatuses : cloudSubjects[plugin];
+  const search = plugin === "neon" ? request.search : undefined;
+  const subject =
+    search !== undefined
+      ? "Neon project matches"
+      : statuses
+        ? supabaseStatuses
+        : cloudSubjects[plugin];
   const heading = subject + (requestedPage ? " · Page " + requestedPage : "");
   const unavailable = hi
     ? heading +
@@ -55,6 +61,7 @@ export async function readCloud(
   if (plugin === "higgsfield") input.requestId = request.requestId;
   if (requestedPage !== undefined) input.page = requestedPage;
   if (statuses) input.statuses = true;
+  if (search !== undefined) input.search = search;
   const reader = tool({
     inputSchema: z.strictObject({}),
     execute: async () => getCloudTenant(userId, plugin).api.items.list(input),
@@ -74,7 +81,15 @@ export async function readCloud(
   if (data.more) {
     const next = (requestedPage ?? 1) + 1;
     let hint = "";
-    if (numbered && next <= maxCloudPage) {
+    if (search !== undefined) {
+      hint = hi
+        ? " Project ke naam ya ID ka thoda aur hissa likho."
+        : " Try a more specific part of the project name or ID.";
+    } else if (plugin === "neon") {
+      hint = hi
+        ? ' Naam ya ID se dhoondo, jaise “Mere Neon projects mein "demo" dhoondo”.'
+        : ' Search by name or ID, e.g. “Find my Neon projects matching "demo"”.';
+    } else if (numbered && next <= maxCloudPage) {
       const prompt = cloudPageExample(plugin, next, hi, statuses);
       hint = hi ? ` “${prompt}” likho.` : ` Ask “${prompt}”.`;
     }
@@ -82,6 +97,10 @@ export async function readCloud(
       (hi
         ? "Adhuri list · aur entries ho sakti hain."
         : "Partial list · more entries may be available.") + hint,
+    );
+  } else if (!data.items.length && search !== undefined) {
+    lines.push(
+      hi ? "Koi matching project nahi mila." : "No matching projects found.",
     );
   } else if (!data.items.length && requestedPage) {
     const item = plugin === "supabase" ? "project" : "zone";

@@ -34,7 +34,7 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page, with names and regions. Ask explicitly to include status. No table access. |
-| “Show my Neon projects” | [Projects](https://api-docs.neon.tech/reference/listprojects) in the configured organization and their regions. A mismatched organization or unavailable project invalidates the response. |
+| “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Zone](https://developers.cloudflare.com/api/zones/methods/list/) names and available status, five per [numbered page](#cloudflare-zone-pages). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | [Status](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status) for that exact existing request. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
@@ -48,6 +48,23 @@ On 27 December 2026 Hedwigs registered seven more self-hosted Corsair readers, b
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
 **Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and permission expiry guidance. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### Neon project search
+
+On 27 December 2026 the existing personal Neon reader gained search. If more than five projects match a plain list, web and Expo chat now suggest how to narrow it. Ask `Find my Neon projects matching "Orchid API"` or `Mere Neon projects mein "Orchid API" dhoondo`. A fresh question without a filter lists projects as before. A search with no matches gets its own reply.
+
+Firecrawl confirmed [partial name or ID search](https://api-docs.neon.tech/reference/listprojects) and [organization scope](https://neon.com/docs/manage/orgs-api). The self-hosted Corsair reader sends one GET with the quoted text as `search` and the saved organization as `org_id`. Only use project labels or IDs here. The filter travels in a query string. Both parsers limit it to 2–48 ASCII letters, digits, internal single spaces, underscores and hyphens, and reject common credential markers. A complete search treats other app names inside the quotes as text. In a regression test, “OneDrive API” previously triggered a Microsoft clarification.
+
+The reader checks every returned project, including the sixth, for the saved organization and a case-insensitive substring in its name or ID. Unavailable projects, missing organization evidence or unrelated rows withhold the whole search result. Chat shows at most five names and regions. The sixth signals more results without relying on the provider's cursor. No new plugin, permission, workspace, messaging or background access.
+
+**Local verification.** The [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) suites passed 208 tests. A fresh loopback database passed 26 focused checks including [web and Expo chat](../tests/assistant.integration.ts), [encrypted Corsair bindings](../tests/cloud-keys.integration.ts) and a timing probe. The probe used the chat POST through response text, mocked account lookup, the real Neon reader and a mocked GET over 12 projects. After one warm-up each, the two modes alternated order with 10 English and 10 Hinglish fresh conversations each. Success required the correct five names (1–5 or 7–11), heading, partial-list notice, scoped GET, no private fields and no model call.
+
+| Request | Correct | Median | p95 | Max | Mock GETs per turn | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plain list | 20/20 | 11.56 ms | 12.66 ms | 14.67 ms | 1 | 0 |
+| Search | 20/20 | 11.65 ms | 12.92 ms | 17.99 ms | 1 | 0 |
+
+The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
 
 ### Supabase project statuses
 
