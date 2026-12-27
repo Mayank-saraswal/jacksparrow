@@ -124,13 +124,15 @@ function formatProjectSummary(
     for (const [state, count] of states)
       lines.push("• " + state + " · " + count);
     const prompt = cloudPageExample("supabase", 1, hi, {
-      statuses: true,
+      ...(counts.ACTIVE_UNHEALTHY
+        ? { projectStatus: "ACTIVE_UNHEALTHY" as const }
+        : { statuses: true as const }),
       region: region ?? undefined,
     });
     lines.push(
       hi
-        ? `Project ke naam aur status ke liye “${prompt}” likho.`
-        : `For project names and statuses, ask “${prompt}”.`,
+        ? `Matching projects ke naam dekhne ke liye “${prompt}” likho.`
+        : `For matching project names, ask “${prompt}”.`,
     );
   }
   return lines.join("\n\n");
@@ -226,6 +228,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
+  const projectStatus =
+    plugin === "supabase" ? request.projectStatus : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const summary = plugin === "supabase" && request.summary;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
@@ -243,6 +247,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
+    (projectStatus ? " · " + projectStatus : "") +
     (region ? " · " + region : "") +
     (requestedPage ? " · Page " + requestedPage : "");
   const unavailable = hi
@@ -283,6 +288,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneName !== undefined) input.zoneName = zoneName;
   if (zoneStatus) input.status = zoneStatus;
   if (region !== undefined) input.region = region;
+  if (projectStatus) input.projectStatus = projectStatus;
   if (statuses) input.statuses = true;
   if (summary) input.summary = true;
   if (projectName !== undefined) input.projectName = projectName;
@@ -356,20 +362,26 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
           : " · No matching project visible to this connection.")
       );
   }
-  if (region !== undefined || projectName !== undefined) {
+  if (region !== undefined || projectName !== undefined || projectStatus) {
     // Provider labels cannot contain the field separator. Verify every row
-    // before displaying even one project from the selected region.
+    // before displaying even one project from the selected region or state.
+    if (projectStatus && data.more && data.items.length !== 5)
+      return unavailable;
     for (const item of data.items) {
       const [name, location, status, extra] = item.split(" · ");
       if (
         !name ||
         (region !== undefined && location !== region) ||
+        (projectStatus &&
+          (status !== projectStatus ||
+            !supabaseRegions.some((code) => code === location) ||
+            (name !== "Name hidden" && !/^“[^“”]+”$/.test(name)))) ||
         (projectName !== undefined &&
           (!supabaseRegions.some((code) => code === location) ||
             !validSupabaseProjectName(name.slice(1, -1)) ||
             name.toLowerCase() !== label(projectName, false).toLowerCase())) ||
         extra !== undefined ||
-        (statuses || projectName !== undefined
+        (statuses || projectName !== undefined || projectStatus
           ? !supabaseProjectStatus.safeParse(status).success
           : status !== undefined)
       )
@@ -478,7 +490,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? "Adhuri list · aur entries ho sakti hain."
         : "Partial list · more entries may be available.") + hint,
     );
-  } else if (!data.items.length && search !== undefined) {
+  } else if (
+    !data.items.length &&
+    (search !== undefined || (projectStatus && (requestedPage ?? 1) === 1))
+  ) {
     lines.push(
       hi ? "Koi matching project nahi mila." : "No matching projects found.",
     );

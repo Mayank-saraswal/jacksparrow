@@ -4,6 +4,7 @@ import {
   cloudPlugins,
   cloudTurn,
   isCloudPlugin,
+  supabaseProjectStates,
   supabaseRegions,
   validCloudflareZoneName,
   validNeonSearch,
@@ -332,6 +333,41 @@ it.each([
 });
 
 it.each([
+  [
+    "Show my healthy Supabase projects",
+    false,
+    { projectStatus: "ACTIVE_HEALTHY" },
+  ],
+  [
+    "Show my unhealthy Supabase projects in Mumbai page 2",
+    false,
+    { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1", page: 2 },
+  ],
+  [
+    "Show my Supabase projects with status active_unhealthy in Mumbai page 2",
+    false,
+    { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1", page: 2 },
+  ],
+  [
+    "Mere Mumbai wale unhealthy Supabase projects dikhao",
+    true,
+    { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1" },
+  ],
+  [
+    "Mere healthy Supabase projects ka page 2 dikhao",
+    true,
+    { projectStatus: "ACTIVE_HEALTHY", page: 2 },
+  ],
+  [
+    "Mere Mumbai wale Supabase ke unhealthy projects dikhao",
+    true,
+    { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1" },
+  ],
+  [
+    "Mere Mumbai wale Supabase projects mein ACTIVE_UNHEALTHY dikhao",
+    true,
+    { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1" },
+  ],
   ["Show my Supabase projects page 2", false, { page: 2 }],
   ["Show page 2 of my Supabase projects", false, { page: 2 }],
   ["Supabase projects ka page 2 dikhao", true, { page: 2 }],
@@ -391,6 +427,42 @@ it.each([
     });
   },
 );
+
+it.each(supabaseProjectStates)(
+  "preserves %s in Supabase page prompts",
+  (projectStatus) => {
+    for (const hinglish of [true, false]) {
+      for (const fields of [
+        { projectStatus },
+        { projectStatus, region: "ap-south-1" },
+      ]) {
+        const prompt = cloudPageExample("supabase", 2, hinglish, fields);
+        expect(cloudTurn(prompt)).toStrictEqual({
+          plugin: "supabase",
+          page: 2,
+          hinglish,
+          ...fields,
+        });
+      }
+    }
+  },
+);
+
+it.each([
+  "Show my active Supabase projects",
+  "Show my Supabase projects with status PAUSED",
+  "Show my Supabase projects with status UNKNOWN in Europe",
+  "Show my Supabase projects with status healthy page 0",
+  "Show my unhealthy Supabase projects with status ACTIVE_HEALTHY",
+  "Show my Supabase projects with status ACTIVE_UNHEALTHY and restart them",
+  "Mere Supabase projects mein unhealthy aur inactive dikhao",
+  "Mere Mumbai wale Supabase ke unhealthy projects mat dikhao",
+  "Mere Mumbai wale unhealthy Supabase projects in Frankfurt dikhao",
+  "Mere APAC wale healthy Supabase projects dikhao",
+  "Mere Mumbai wale unhealthy Supabase projects mat dikhao",
+])("never widens an invalid Supabase filter for %s", (text) => {
+  expect(cloudTurn(text)).toHaveProperty("clarification");
+});
 
 it.each(supabaseRegions)(
   "preserves %s and field selection in page prompts",
@@ -587,6 +659,14 @@ it.each([
 
 it.each([
   ["Show my Supabase projects page 0", "Show my Supabase projects page 2"],
+  [
+    "Show my RESTORING Supabase projects page 0",
+    "Show my Supabase projects with status RESTORING page 2",
+  ],
+  [
+    "Mere Mumbai wale unhealthy Supabase projects ka page 10000 dikhao",
+    "ap-south-1 wale Supabase projects mein ACTIVE_UNHEALTHY page 2 dikhao",
+  ],
   [
     "Supabase projects ka page 10000 dikhao",
     "Supabase projects ka page 2 dikhao",

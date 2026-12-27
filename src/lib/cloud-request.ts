@@ -22,12 +22,33 @@ export const cloudflareStatuses = [
   "moved",
 ] as const;
 export type CloudflareStatus = (typeof cloudflareStatuses)[number];
+export const supabaseProjectStates = [
+  "INACTIVE",
+  "ACTIVE_HEALTHY",
+  "ACTIVE_UNHEALTHY",
+  "COMING_UP",
+  "UNKNOWN",
+  "GOING_DOWN",
+  "INIT_FAILED",
+  "REMOVED",
+  "RESTORING",
+  "UPGRADING",
+  "PAUSING",
+  "RESTORE_FAILED",
+  "RESTARTING",
+  "PAUSE_FAILED",
+  "RESIZING",
+  "PROMOTING",
+  "RIGHTSIZING",
+] as const;
+export type SupabaseProjectState = (typeof supabaseProjectStates)[number];
 export type CloudInput = {
   requestId?: string;
   page?: number;
   status?: CloudflareStatus;
   zoneName?: string;
   projectName?: string;
+  projectStatus?: SupabaseProjectState;
   statuses?: true;
   summary?: true;
   region?: string;
@@ -57,6 +78,7 @@ export type CloudTurn = { hinglish: boolean } & (
       plugin: "supabase";
       projectName?: string;
       page?: number;
+      projectStatus?: SupabaseProjectState;
       statuses?: true;
       summary?: true;
       region?: string;
@@ -186,8 +208,9 @@ export function cloudPageExample(
   {
     status,
     statuses,
+    projectStatus,
     region,
-  }: Pick<CloudInput, "status" | "statuses" | "region"> = {},
+  }: Pick<CloudInput, "status" | "statuses" | "projectStatus" | "region"> = {},
 ) {
   if (plugin === "cloudflare") {
     const filter = status ? `${status} ` : "";
@@ -195,6 +218,10 @@ export function cloudPageExample(
       ? `Cloudflare ke ${filter}zones ka page ${page} dikhao`
       : `Show my ${filter}Cloudflare zones page ${page}`;
   }
+  if (projectStatus)
+    return hinglish
+      ? `${region ? region + " wale " : ""}Supabase projects mein ${projectStatus} page ${page} dikhao`
+      : `Show my Supabase projects with status ${projectStatus}${region ? " in " + region : ""} page ${page}`;
   const topic = statuses
     ? "Supabase projects ka status"
     : "Supabase projects ka";
@@ -305,12 +332,14 @@ function read(text: string): CloudTurn | undefined {
       hinglish,
     };
   const projects = hinglish
-    ? resource.replace(
-        /^(\S+) wale supabase (?:ke )?(.+)$/,
-        "supabase $2 in $1",
-      )
+    ? resource
+        .replace(
+          /^(\S+ wale )?((?:un)?healthy) supabase projects$/,
+          "$1supabase $2 projects",
+        )
+        .replace(/^(\S+) wale supabase (?:ke )?(.+)$/, "supabase $2 in $1")
     : resource;
-  const filtered = /^(supabase .+) in (\S+)$/.exec(projects);
+  const filtered = /^((?:[a-z_]+ )?supabase .+) in (\S+)$/.exec(projects);
   const topic = filtered?.[1] ?? projects;
   const summary =
     !!summarize ||
@@ -323,7 +352,16 @@ function read(text: string): CloudTurn | undefined {
     (topic === "supabase project statuses" ||
       topic === "supabase projects status" ||
       (hinglish && topic === "supabase projects ka status"));
-  if (topic === "supabase projects" || statuses || summary) {
+  const state = hinglish
+    ? (/^supabase projects mein ([a-z_]+)$/.exec(topic)?.[1] ??
+      /^supabase ([a-z_]+) projects$/.exec(topic)?.[1])
+    : (/^supabase projects with status ([a-z_]+)$/.exec(topic)?.[1] ??
+      /^([a-z_]+) supabase projects$/.exec(topic)?.[1]);
+  const code = (
+    state === "healthy" || state === "unhealthy" ? "active_" + state : state
+  )?.toUpperCase();
+  const projectStatus = supabaseProjectStates.find((value) => value === code);
+  if (topic === "supabase projects" || statuses || summary || projectStatus) {
     const location = filtered?.[2];
     const region = location && supabaseRegion(location);
     if (location && !region) return;
@@ -332,6 +370,7 @@ function read(text: string): CloudTurn | undefined {
       ...(region ? { region } : {}),
       ...(summary ? { summary: true } : {}),
       ...(statuses ? { statuses: true } : {}),
+      ...(projectStatus ? { projectStatus } : {}),
       ...(page ? { page } : {}),
       hinglish,
     };
@@ -365,6 +404,15 @@ function read(text: string): CloudTurn | undefined {
     )
       return { plugin, hinglish };
   }
+}
+
+function pageClarification(prompt: string, hinglish: boolean) {
+  return {
+    hinglish,
+    clarification: hinglish
+      ? `Koi app access nahi ki. 1 se ${maxCloudPage} tak ka ek page maango, jaise “${prompt}”.`
+      : `No apps accessed. Ask for one page from 1 to ${maxCloudPage}, for example “${prompt}”.`,
+  };
 }
 
 export function cloudTurn(text: string): CloudTurn | undefined {
@@ -457,6 +505,32 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         ? 'Koi app access nahi ki. Ek project ka poora naam quotes mein likho, jaise “Mere Supabase project "My App" ka status batao”.'
         : 'No apps accessed. Quote one exact project name, like “Check my Supabase project "My App" status”.',
     };
+  if (provider === "supabase" && /\bpage \d+\b/i.test(words)) {
+    // Only suggest a correction when changing the page alone yields a valid
+    // request. Keep the original scope and never execute the example.
+    const example = read(text.replace(/\bpage \d+\b/i, "page 2"));
+    if (
+      example &&
+      "plugin" in example &&
+      example.plugin === "supabase" &&
+      example.page === 2 &&
+      example.projectStatus
+    )
+      return pageClarification(
+        cloudPageExample("supabase", 2, example.hinglish, example),
+        example.hinglish,
+      );
+  }
+  if (
+    provider === "supabase" &&
+    /\bprojects (?:with status|mein)\b|\b(?:un)?healthy\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek status chuno, jaise “Mumbai wale Supabase projects mein ACTIVE_UNHEALTHY dikhao”."
+        : "No apps accessed. Choose one status, like “Show my Supabase projects with status ACTIVE_UNHEALTHY in Mumbai”.",
+    };
   if (provider === "supabase" && /\b(?:in|wale|region|mein)\b/i.test(words))
     return {
       hinglish,
@@ -495,12 +569,7 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       hinglish,
       statuses ? { statuses: true } : { status: filters[0] },
     );
-    return {
-      hinglish,
-      clarification: hinglish
-        ? `Koi app access nahi ki. 1 se ${maxCloudPage} tak ka ek page maango, jaise “${prompt}”.`
-        : `No apps accessed. Ask for one page from 1 to ${maxCloudPage}, for example “${prompt}”.`,
-    };
+    return pageClarification(prompt, hinglish);
   }
   const example =
     provider === "higgsfield"

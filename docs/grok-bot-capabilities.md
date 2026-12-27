@@ -33,7 +33,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary) or [check one name](#supabase-project-status-by-name). No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or [check one name](#supabase-project-status-by-name). No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
@@ -148,6 +148,23 @@ The reader checks every returned project, including the sixth, for the saved org
 
 The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
 
+### Supabase status filter
+
+Ask `Show my unhealthy Supabase projects in Mumbai` or `Mere Mumbai wale unhealthy Supabase projects dikhao` in personal web or Expo chat. For another state use the exact code, such as `Show my Supabase projects with status RESTORING`. When a summary counts `ACTIVE_UNHEALTHY` projects, it suggests a separate request for those names. Only an explicit follow-up triggers the read. Next-page prompts keep the selected status, region and language. An empty first page reports no matches, even if the earlier summary counted some.
+
+Firecrawl checked Supabase’s [list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects) and [specific regions](https://supabase.com/docs/guides/platform/regions). The existing self-hosted Corsair [reader](../src/server/plugins/cloud-read.ts) uses one GET with `projects_read` per page. It validates the full list and unique project references, filters by region and one of 17 exact states, then sorts by reference before taking five entries. References stay private. An invalid row or a pagination link withholds the result. `UNKNOWN` remains distinct. Project state alone cannot establish a service outage.
+
+**Local verification on 27 December 2026.** On `c81f466`, the new provider test and three chat regressions failed. After implementation, 536 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests passed. A fresh loopback database passed 82 selected integration checks including the timing probe, [personal web and Expo chat](../tests/assistant.integration.ts), [encrypted account routing](../tests/cloud-keys.integration.ts), revoked access, hidden labels, and mixed actions. An invalid numeric page now suggests a valid page with the same status and region without making a read.
+
+| Collect all ACTIVE_UNHEALTHY projects | Correct | Mock GETs | Names shown | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read full status pages | 32/32 | 96 | 480 | 43.10 ms | 59.39 ms |
+| Request the exact state | 32/32 | 48 | 160 | 19.83 ms | 45.21 ms |
+
+The paired probe used the chat POST and real reader with a mocked binding and provider. Every GET returned the same 20 synthetic projects, seven unhealthy, including three of ten in Mumbai. After one warm-up per path, tasks balanced English, Hinglish, region scope and execution order. Each began in a fresh conversation and followed the generated page prompts. Time sums POST through response text for all pages in one task. Checks required the expected rows, one GET per turn, no model calls and no provider-private fields.
+
+**Ordering and limits.** An earlier in-memory simulation of 5,040 reorderings of seven regional rows on the second read found the exact six matches 840 times in provider order and 5,040 times when sorted by unique reference. The app regression reverses the provider response between pages. Each page still reads the full visible list. Additions, removals or status changes can shift page boundaries. A future check could detect a changed result set between reads. Live network latency, device performance and comparisons with other assistants remain unmeasured.
+
 ### Supabase status summary
 
 On 27 December 2026 the existing self-hosted Corsair reader gained a count by project status. Ask `Summarize my Supabase project statuses` in personal web or Expo chat. Try `Mere Mumbai wale Supabase projects ka status summary dikhao` for one region. The reply shows the visible total and one count for each reported state, with `ACTIVE_UNHEALTHY` first when present and `ACTIVE_HEALTHY` last. For a nonempty result it suggests a separate names-and-status request in the same language and region. The summary itself includes no names, identifiers or database hosts.
@@ -165,7 +182,7 @@ The [reader](../src/server/plugins/cloud-read.ts) validates the entire bounded l
 
 The probe used the chat POST and real reader with a mocked binding and the same 20 synthetic projects per GET. Half the tasks covered both regions and half selected Mumbai with ten matches. After one warm-up per mode, 32 pairs balanced English, Hinglish, region scope and order. Each task began in a new conversation and summed POST-to-response-text time across all its turns. Checks required exact counts, no model calls, one GET per turn and no provider-private fields. Fewer turns explain the local saving. Every GET still downloads the full visible list.
 
-**Remaining gaps.** Test drilling into one specific state while preserving the region. The 128 KiB response limit still applies. Live network latency, device timing and comparative assistant performance remain unmeasured.
+**Remaining gaps.** The [status filter](#supabase-status-filter) covers a single state in the same region. The 128 KiB response limit still applies. Live network latency, device timing and comparative assistant performance remain unmeasured.
 
 ### Supabase project status by name
 

@@ -6,6 +6,8 @@ import { recheckDeveloper } from "@/server/agent/personal-reader";
 import { POST } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
+import { encodeCloudKey } from "@/server/plugins/cloud-key";
+import { cloudReader } from "@/server/plugins/cloud-read";
 import { developerReaders } from "@/server/plugins/developer-read";
 import { assistantDelivery, deliver } from "@/inngest/jobs/delivery";
 import { channelMessageReceived } from "@/inngest/jobs/channels";
@@ -1743,6 +1745,20 @@ const mumbaiSummary = {
   payload: { ...projectSummary.payload, region: "ap-south-1" },
   args: { summary: true, region: "ap-south-1" },
 } as const;
+const unhealthyStatus = mumbaiProject + " · ACTIVE_UNHEALTHY";
+const unhealthyProjects = {
+  plugin: "supabase",
+  en: "Show my unhealthy Supabase projects in Mumbai",
+  hi: "Mere Mumbai wale unhealthy Supabase projects dikhao",
+  label: "Cloud · Supabase projects · ACTIVE_UNHEALTHY · ap-south-1",
+  payload: { items: [unhealthyStatus], more: false },
+  visible: [unhealthyStatus],
+  args: { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1" },
+} as const;
+const unhealthyHint = {
+  en: "Show my Supabase projects with status ACTIVE_UNHEALTHY in ap-south-1 page 1",
+  hi: "ap-south-1 wale Supabase projects mein ACTIVE_UNHEALTHY page 1 dikhao",
+} as const;
 const namedProject = {
   plugin: "supabase",
   en: 'Check my Supabase project "OneDrive API" status',
@@ -1808,6 +1824,7 @@ it.each([
   exactZone,
   projectSummary,
   mumbaiSummary,
+  unhealthyProjects,
   namedProject,
   regionalProjects,
   {
@@ -1971,12 +1988,8 @@ it.each([
       expect(reply).not.toContain("private");
     }
     if ("summary" in args && "region" in args) {
-      expect(web).toContain(
-        "Show my Supabase project statuses in ap-south-1 page 1",
-      );
-      expect(mobile).toContain(
-        "ap-south-1 wale Supabase projects ka status page 1 dikhao",
-      );
+      expect(web).toContain(unhealthyHint.en);
+      expect(mobile).toContain(unhealthyHint.hi);
     }
     if ("more" in payload && payload.more) {
       expect(web).toContain("Partial list");
@@ -2016,7 +2029,7 @@ it.each([
     expect(prompt).not.toMatch(/Orchid|Microsoft · /);
     expect(prompt).not.toMatch(/Developer · |orbit\/tools|sample-web/);
     expect(prompt).not.toMatch(/Cloud · |orchid\.test|#1763|in_progress/);
-    expect(prompt).not.toContain("ACTIVE_HEALTHY");
+    expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
@@ -2249,6 +2262,8 @@ it.each([
       "Show my Supabase project statuses page 2 and email them",
       projectSummary.en + " and email them",
       mumbaiSummary.en + " page 2",
+      unhealthyProjects.en + " and email them",
+      "Show my Supabase projects with status ACTIVE_UNHEALTHY and INACTIVE",
       'Check my Supabase project "Orchid API" status and email it',
       'Check my Supabase project "Orchid API" status page 2',
     ],
@@ -2297,9 +2312,113 @@ it("Cloud · Supabase project status summary rejects inconsistent counts and wro
   expect(empty).toContain(mumbaiSummary.label);
   expect(empty).toContain("Total · 0");
   expect(empty).not.toMatch(/ACTIVE_|Orchid/);
-  expect(list.mock.calls).toEqual(
-    Array.from({ length: invalid.length + 1 }, () => [mumbaiSummary.args]),
+  list.mockResolvedValueOnce({
+    ...summary,
+    total: 1,
+    counts: { ACTIVE_HEALTHY: 1 },
+  });
+  const healthy = await (await chat(mumbaiSummary.en)).text();
+  expect(healthy).toContain(
+    "Show my Supabase project statuses in ap-south-1 page 1",
   );
+  expect(healthy).not.toContain("ACTIVE_UNHEALTHY");
+  expect(list.mock.calls).toEqual(
+    Array.from({ length: invalid.length + 2 }, () => [mumbaiSummary.args]),
+  );
+  noFallback();
+});
+
+it.each(["en", "hi"] as const)(
+  "Cloud · Supabase summary hints preserve status and region across pages in %s",
+  async (language) => {
+    const { list, noFallback } = await readerFixture("supabase");
+    const { args, label } = unhealthyProjects;
+    const items = cloudReader("supabase").endpoints.items;
+    const key = encodeCloudKey("supabase", { token: "synthetic-key" });
+    list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+      items.list({ key }, input),
+    );
+    const rows = Array.from("abcdefgh", (ref, i) => ({
+      ref: ref.repeat(20),
+      name: i === 7 ? "Orchid" : i === 2 ? "www.private.test" : "Lily " + i,
+      status: i === 0 ? "ACTIVE_HEALTHY" : "ACTIVE_UNHEALTHY",
+      region: i === 1 ? "us-east-1" : "ap-south-1",
+      database: { host: "private-host" },
+    }));
+    const provider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(rows))
+      .mockResolvedValueOnce(Response.json(rows))
+      .mockResolvedValueOnce(Response.json([...rows].reverse()));
+    vi.stubGlobal("fetch", provider);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const first = await chat(mumbaiSummary[language]);
+    const id = first.headers.get("x-conversation-id")!;
+    const summary = await first.text();
+    const hint = unhealthyHint[language];
+    expect(summary).toContain("ACTIVE_UNHEALTHY · 6");
+    expect(summary).not.toMatch(/Orchid|Lily/);
+    expect(summary).toContain(hint);
+    const page = await (await chat(hint, id)).text();
+    const next = hint.replace("page 1", "page 2");
+    expect(page).toContain("Name hidden · ap-south-1 · ACTIVE_UNHEALTHY");
+    for (const i of [3, 4, 5, 6]) expect(page).toContain("“Lily " + i + "”");
+    expect(page).not.toMatch(/Orchid|Lily [01]/);
+    expect(page).toContain(next);
+    const last = await (await chat(next, id)).text();
+    expect(last).toContain(label + " · Page 2");
+    expect(last).toContain(unhealthyStatus);
+    expect(last).not.toMatch(/Lily|page 3/i);
+    expect([summary, page, last].join(" ")).not.toMatch(
+      /private|synthetic-key|([a-h])\1{19}/,
+    );
+    expect(provider).toHaveBeenCalledTimes(3);
+    for (const [url, init] of provider.mock.calls) {
+      expect(url).toBe("https://api.supabase.com/v1/projects");
+      expect(init?.method).toBe("GET");
+    }
+    expect(list.mock.calls).toEqual([
+      [mumbaiSummary.args],
+      [{ ...args, page: 1 }],
+      [{ ...args, page: 2 }],
+    ]);
+    noFallback();
+  },
+);
+
+it("Cloud · Supabase withholds mismatched status or region and never widens empty results", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  const { en, hi, args } = unhealthyProjects;
+  for (const wrong of [
+    mumbaiStatus,
+    unhealthyStatus.replace("ap-south-1", "us-east-1"),
+    unhealthyStatus + " · extra",
+    unhealthyStatus.replace("“Orchid”", "unquoted"),
+  ]) {
+    list.mockResolvedValueOnce({
+      items: [unhealthyStatus, wrong],
+      more: false,
+    });
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Orchid|ACTIVE_HEALTHY|us-east-1/);
+  }
+  list.mockResolvedValueOnce({ items: [unhealthyStatus], more: true });
+  expect(await (await chat(en)).text()).toContain("couldn’t verify");
+  list.mockResolvedValue({ items: [], more: false });
+  expect(await (await chat(en)).text()).toContain("No matching projects");
+  expect(await (await chat(hi)).text()).toContain(
+    "Koi matching project nahi mila.",
+  );
+  expect(await (await chat(unhealthyHint.en)).text()).toContain(
+    "No matching projects",
+  );
+  expect(list.mock.calls).toEqual([
+    ...Array.from({ length: 7 }, () => [args]),
+    [{ ...args, page: 1 }],
+  ]);
   noFallback();
 });
 
@@ -6692,6 +6811,14 @@ it.each([
     }),
   ),
   { ...projectSummary, text: projectSummary.en },
+  {
+    ...unhealthyProjects,
+    text: unhealthyProjects.en,
+    payload: {
+      items: [unhealthyStatus.replace("Orchid", "private")],
+      more: false,
+    },
+  },
   {
     label: "Microsoft",
     plugin: "onedrive",

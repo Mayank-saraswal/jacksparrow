@@ -321,6 +321,48 @@ it("filters Supabase regions locally before paging, without broadening empty res
   }
 });
 
+it("filters Supabase by state and optional region before paging verified projects", async () => {
+  const projectStatus = "ACTIVE_UNHEALTHY";
+  const region = "ap-south-1";
+  const rows = Array.from("abcdefgh", (letter, i) => ({
+    ...project,
+    name: `Project ${i}`,
+    ref: letter.repeat(20),
+    region: i === 1 ? project.region : region,
+    status: i === 2 ? "UNKNOWN" : projectStatus,
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  expect(await read("supabase", { projectStatus, region })).toStrictEqual({
+    items: [0, 3, 4, 5, 6].map(
+      (i) => `“Project ${i}” · ${region} · ACTIVE_UNHEALTHY`,
+    ),
+    more: true,
+  });
+  request.mockResolvedValueOnce(Response.json([...rows].reverse()));
+  expect(
+    await read("supabase", { projectStatus, region, page: 2 }),
+  ).toStrictEqual({
+    items: ["“Project 7” · ap-south-1 · ACTIVE_UNHEALTHY"],
+    more: false,
+  });
+  expect(await read("supabase", { projectStatus: "UNKNOWN" })).toStrictEqual({
+    items: ["“Project 2” · ap-south-1 · UNKNOWN"],
+    more: false,
+  });
+  expect(await read("supabase", { projectStatus: "INACTIVE" })).toStrictEqual({
+    items: [],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(4);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
 it("counts all visible Supabase projects by status without returning any names or refs", async () => {
   const rows = Array.from("abcdefg", (letter, i) => ({
     ...project,
@@ -358,7 +400,7 @@ it("counts all visible Supabase projects by status without returning any names o
   }
 });
 
-it("withholds a summary for incomplete lists or invalid projects even outside the selected region", async () => {
+it("withholds summaries and state matches for incomplete or invalid lists before filtering", async () => {
   const first = { ...project, ref: "a".repeat(20), status: "INACTIVE" };
   const other = { ...first, ref: "b".repeat(20), region: "ap-south-1" };
   const request = vi.fn<typeof fetch>();
@@ -376,7 +418,12 @@ it("withholds a summary for incomplete lists or invalid projects even outside th
       { name: "" },
     ].map((patch) => Response.json([first, { ...other, ...patch }])),
   ]) {
-    request.mockResolvedValueOnce(response);
+    request
+      .mockResolvedValueOnce(response.clone())
+      .mockResolvedValueOnce(response);
+    await expect(
+      read("supabase", { projectStatus: "INACTIVE", region: first.region }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
     await expect(
       read("supabase", { summary: true, region: first.region }),
     ).rejects.toThrow(/^Could not verify cloud reader results$/);
@@ -1006,6 +1053,20 @@ it("restricts page numbers, Supabase regions and status requests before fetching
       await expect(read(id, { page } as CloudInput)).rejects.toThrow();
     await expect(read(id, { page: 2, requestId })).rejects.toThrow();
   }
+  for (const extra of [
+    { projectStatus: undefined },
+    { projectStatus: "inactive" },
+    { projectStatus: "NEW" },
+    { page: maxCloudPage + 1 },
+    { region: "Mumbai" },
+    { summary: true },
+    { statuses: true },
+    { projectName: project.name },
+    { status: "active" },
+  ])
+    await expect(
+      read("supabase", { projectStatus: "INACTIVE", ...extra } as CloudInput),
+    ).rejects.toThrow();
   for (const statuses of [false, 1, "true", null])
     await expect(
       read("supabase", { statuses } as CloudInput),
@@ -1060,6 +1121,9 @@ it("restricts page numbers, Supabase regions and status requests before fetching
     ).rejects.toThrow();
     await expect(read(id, { ...input, statuses: true })).rejects.toThrow();
     await expect(read(id, { ...input, summary: true })).rejects.toThrow();
+    await expect(
+      read(id, { ...input, projectStatus: "INACTIVE" }),
+    ).rejects.toThrow();
     await expect(
       read(id, { ...input, projectName: project.name }),
     ).rejects.toThrow();
