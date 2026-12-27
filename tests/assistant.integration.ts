@@ -1719,6 +1719,17 @@ async function readerFixture(plugin: keyof typeof fake.readers) {
 
 const cloudRequestId = randomUUID();
 const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
+const mumbaiProject = "“Orchid” · ap-south-1";
+const mumbaiStatus = mumbaiProject + " · ACTIVE_HEALTHY";
+const regionalProjects = {
+  plugin: "supabase",
+  en: "Show my Supabase project statuses in Mumbai page 2",
+  hi: "Mere Mumbai wale Supabase projects ka status page 2 dikhao",
+  label: "Cloud · Supabase project statuses · ap-south-1 · Page 2",
+  payload: { items: [mumbaiStatus], more: true },
+  visible: [mumbaiStatus],
+  args: { region: "ap-south-1", page: 2, statuses: true },
+} as const;
 const neonSearch = 'Find my Neon projects matching "Orchid API"';
 const neonMatch = "“Orchid API” · aws-us-east-1";
 const exactZone = {
@@ -1764,6 +1775,7 @@ const cloudReads = (
 it.each([
   ...cloudReads,
   exactZone,
+  regionalProjects,
   {
     plugin: "supabase",
     en: "Show my Supabase project statuses",
@@ -1936,7 +1948,14 @@ it.each([
         expect(web).toContain("Show my Cloudflare zones page 2");
         expect(mobile).toContain("Cloudflare ke zones ka page 2 dikhao");
       }
-      if (plugin === "supabase" && "statuses" in args) {
+      if (plugin === "supabase" && "region" in args) {
+        expect(web).toContain(
+          "Show my Supabase project statuses in ap-south-1 page 3",
+        );
+        expect(mobile).toContain(
+          "ap-south-1 wale Supabase projects ka status page 3 dikhao",
+        );
+      } else if (plugin === "supabase" && "statuses" in args) {
         expect(web).toContain("Show my Supabase project statuses page 3");
         expect(mobile).toContain("Supabase projects ka status page 3 dikhao");
       }
@@ -2178,7 +2197,9 @@ it.each([
   {
     plugin: "supabase",
     requests: [
-      "Show my Supabase project statuses in us-east-1",
+      "Show my Supabase project statuses in APAC",
+      "Show my Supabase projects in us-east-1 and ap-south-1",
+      "Show my Supabase project statuses in Mumbai page 2 and email them",
       "Show my Supabase project statuses page 2 and email them",
     ],
   },
@@ -2202,6 +2223,48 @@ it.each([
     noFallback();
   },
 );
+
+it("Cloud · an empty Supabase region never widens the read or persists into a plain list", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  list
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ items: ["“Lily” · us-east-1"], more: false });
+  const first = await chat("Show my Supabase projects in ap-south-1");
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain("No projects visible in this region.");
+  const second = await chat("Mumbai wale Supabase projects dikhao", id);
+  expect(await second.text()).toContain(
+    "Is region mein koi project nahi dikha.",
+  );
+  const plain = await chat("Show my Supabase projects", id);
+  expect(await plain.text()).toContain("“Lily” · us-east-1");
+  expect(list.mock.calls).toEqual([
+    [{ region: "ap-south-1" }],
+    [{ region: "ap-south-1" }],
+    [{}],
+  ]);
+  noFallback();
+});
+
+it("Cloud · Supabase withholds a regional page with mismatched regions or fields", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  const invalid = [
+    [regionalProjects.en, [mumbaiStatus, supabaseStatus]],
+    [regionalProjects.en, [mumbaiProject]],
+    [regionalProjects.en, [mumbaiProject + " · UNRECOGNIZED"]],
+    [regionalProjects.en, [mumbaiStatus + " · extra"]],
+    ["Show my Supabase projects in ap-south-1", [mumbaiStatus]],
+  ] as const;
+  for (const [question, items] of invalid) {
+    list.mockResolvedValueOnce({ items, more: false });
+    const reply = await (await chat(question)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Orchid|us-east-1|ACTIVE_HEALTHY/);
+  }
+  expect(list).toHaveBeenCalledTimes(invalid.length);
+  noFallback();
+});
 
 it("Cloud · Granola qualifies empty results and keeps pasted keys out of the reader", async () => {
   const { list, noFallback } = await readerFixture("granola");
@@ -6359,13 +6422,15 @@ it("Microsoft rejects unsupported filters and mixed actions without routing to G
 });
 
 it.each([
-  ...[...cloudReads, exactZone].map(({ plugin, label, en, hi }) => ({
-    plugin,
-    label,
-    text: en,
-    hi,
-    payload: { items: ["private"], more: false },
-  })),
+  ...[...cloudReads, exactZone, regionalProjects].map(
+    ({ plugin, label, en, hi }) => ({
+      plugin,
+      label,
+      text: en,
+      hi,
+      payload: { items: ["private"], more: false },
+    }),
+  ),
   {
     label: "Microsoft",
     plugin: "onedrive",

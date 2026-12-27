@@ -16,6 +16,7 @@ import {
 } from "@/lib/cloud-request";
 import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
+import { supabaseProjectStatus } from "@/server/plugins/cloud-read";
 import { accountKey } from "./binding";
 import { previousReply } from "./follow-up";
 import { gateTools } from "./policy";
@@ -146,6 +147,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
+  const region = plugin === "supabase" ? request.region : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const search = plugin === "neon" ? request.search : undefined;
   let subject: string = cloudSubjects[plugin];
@@ -155,6 +157,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
+    (region ? " · " + region : "") +
     (requestedPage ? " · Page " + requestedPage : "");
   const unavailable = hi
     ? heading +
@@ -185,6 +188,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
   if (zoneStatus) input.status = zoneStatus;
+  if (region !== undefined) input.region = region;
   if (statuses) input.statuses = true;
   if (search !== undefined) input.search = search;
   const reader = tool({
@@ -218,6 +222,22 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return hint;
   }
   if (data.more && !data.items.length) return unavailable;
+  if (region !== undefined) {
+    // Provider labels cannot contain the field separator. Verify every row
+    // before displaying even one project from the selected region.
+    for (const item of data.items) {
+      const [name, location, status, extra] = item.split(" · ");
+      if (
+        !name ||
+        location !== region ||
+        extra !== undefined ||
+        (statuses
+          ? !supabaseProjectStatus.safeParse(status).success
+          : status !== undefined)
+      )
+        return unavailable;
+    }
+  }
   if (zoneName !== undefined) {
     if (data.more || data.items.length > 1) return unavailable;
     if (!data.items.length)
@@ -301,6 +321,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   } else if (!data.items.length && search !== undefined) {
     lines.push(
       hi ? "Koi matching project nahi mila." : "No matching projects found.",
+    );
+  } else if (!data.items.length && region && !requestedPage) {
+    lines.push(
+      hi
+        ? "Is region mein koi project nahi dikha."
+        : "No projects visible in this region.",
     );
   } else if (!data.items.length && zoneStatus && !requestedPage) {
     lines.push(

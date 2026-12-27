@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   cloudflareStatuses,
   maxCloudPage,
+  supabaseRegions,
   validCloudflareZoneName,
   validNeonSearch,
   type CloudFailure,
@@ -29,6 +30,7 @@ const zoneRequest = z.union([
 ]);
 const projectRequest = z.strictObject({
   page: pageNumber,
+  region: z.enum(supabaseRegions).exactOptional(),
   statuses: z.literal(true).optional(),
 });
 const neonRequest = z.strictObject({
@@ -43,7 +45,7 @@ const region = z.string().regex(/^[a-z0-9-]{1,64}$/);
 const named = z.object({ name });
 const project = named.extend({ region });
 const projects = z.array(project);
-const projectStatus = z.enum([
+export const supabaseProjectStatus = z.enum([
   "INACTIVE",
   "ACTIVE_HEALTHY",
   "ACTIVE_UNHEALTHY",
@@ -62,7 +64,9 @@ const projectStatus = z.enum([
   "PROMOTING",
   "RIGHTSIZING",
 ]);
-const projectsWithStatus = z.array(project.extend({ status: projectStatus }));
+const projectsWithStatus = z.array(
+  project.extend({ status: supabaseProjectStatus }),
+);
 const neon = z.object({
   projects: z
     .array(
@@ -251,14 +255,24 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   };
   switch (id) {
     case "supabase": {
-      const { page: requested, statuses } = projectRequest.parse(input);
+      const {
+        page: requested,
+        statuses,
+        region: selected,
+      } = projectRequest.parse(input);
       const { data } = await get("https://api.supabase.com/v1/projects");
-      // Supabase returns the whole list in provider order, without page parameters.
+      // Validate the full list, then page only the matching projects in provider order.
+      const matches = (p: { region: string }) =>
+        selected === undefined || p.region === selected;
       const items = statuses
         ? projectsWithStatus
             .parse(data)
+            .filter(matches)
             .map((p) => display(p.name, p.region + " · " + p.status))
-        : projects.parse(data).map((p) => display(p.name, p.region));
+        : projects
+            .parse(data)
+            .filter(matches)
+            .map((p) => display(p.name, p.region));
       return page(items.slice((requested - 1) * pageSize));
     }
     case "neon": {

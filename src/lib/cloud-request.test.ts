@@ -4,6 +4,7 @@ import {
   cloudPlugins,
   cloudTurn,
   isCloudPlugin,
+  supabaseRegions,
   validCloudflareZoneName,
   validNeonSearch,
 } from "./cloud-request";
@@ -158,6 +159,28 @@ it.each([
   ["Show my Supabase project statuses", false, { statuses: true }],
   ["Check my Supabase projects status", false, { statuses: true }],
   ["Mere Supabase projects ka status dikhao", true, { statuses: true }],
+  ["Show my Supabase projects in Mumbai", false, { region: "ap-south-1" }],
+  ["Mumbai wale Supabase projects dikhao", true, { region: "ap-south-1" }],
+  [
+    "Show my Supabase project statuses in US-EAST-1 page 2",
+    false,
+    { region: "us-east-1", page: 2, statuses: true },
+  ],
+  [
+    "Mere Mumbai wale Supabase projects ka status page 2 dikhao",
+    true,
+    { region: "ap-south-1", page: 2, statuses: true },
+  ],
+  [
+    "Show page 3 of my Supabase projects in Frankfurt",
+    false,
+    { region: "eu-central-1", page: 3 },
+  ],
+  [
+    "Mujhe Singapore wale Supabase ke projects ka page 2 batao",
+    true,
+    { region: "ap-southeast-1", page: 2 },
+  ],
   [
     "Show my Supabase project statuses page 2",
     false,
@@ -188,6 +211,45 @@ it.each([
     });
   },
 );
+
+it.each(supabaseRegions)(
+  "preserves %s and field selection in page prompts",
+  (region) => {
+    for (const hinglish of [true, false]) {
+      for (const fields of [{ region }, { region, statuses: true }] as const) {
+        const prompt = cloudPageExample("supabase", 3, hinglish, fields);
+        expect(cloudTurn(prompt)).toStrictEqual({
+          plugin: "supabase",
+          page: 3,
+          hinglish,
+          ...fields,
+        });
+      }
+    }
+  },
+);
+
+it.each([
+  "Show my Supabase projects in Europe",
+  "Show my Supabase projects in ap-south-99",
+  "Show my Supabase projects in constructor",
+  "Show my Supabase projects in sbp_private",
+  "Show my Supabase projects in Mumbai and Singapore",
+  "Show my Supabase project statuses in us-east-1 page 0",
+  "Show my Supabase projects in Mumbai page 1 and email them",
+  "Mere APAC wale Supabase projects ka status batao",
+  "Mumbai wale Supabase projects ka status page 10000 dikhao",
+  "Mumbai wale Supabase projects in Singapore dikhao",
+  "Singapore wale Supabase projects mat dikhao",
+])("clarifies without widening a regional request for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("region code"),
+  );
+  expect(JSON.stringify(turn)).not.toContain("sbp_private");
+});
 
 const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 

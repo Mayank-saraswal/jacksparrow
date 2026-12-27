@@ -33,7 +33,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page, with names and regions. Ask explicitly to include status. No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask explicitly to include status. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
@@ -129,6 +129,23 @@ The reader checks every returned project, including the sixth, for the saved org
 
 The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
 
+### Supabase region filter
+
+On 27 December 2026 the existing self-hosted Corsair reader gained a region filter for personal web and Expo chat. Try **“Show my Supabase projects in Mumbai”** or **“Mere Mumbai wale Supabase projects ka status page 2 dikhao”**. The reader accepts the 17 [specific region codes](https://supabase.com/docs/guides/platform/regions#specific-regions) plus Mumbai (`ap-south-1`), Singapore (`ap-southeast-1`) and Frankfurt (`eu-central-1`). A broad location such as Europe, multiple regions or a mixed action asks for clarification without a read. Next-page prompts keep the code, language and status selection. An independent list request clears the filter.
+
+Firecrawl checked the [Supabase changelog](https://supabase.com/changelog), [list](https://supabase.com/docs/reference/api/v1-list-all-projects) and [single-project](https://supabase.com/docs/reference/api/v1-get-project) endpoints and [Grok Bot account connections](https://docs.grok.com/grok-bot/computer-and-apps). One fixed GET with `projects_read` returns the accessible list. The server validates the full response, selects exact region matches in provider order and then takes five rows per page. The region stays out of the provider URL. The token still determines which projects the server can read. No admin grant, query against project databases or new registration is involved.
+
+**Verification.** Two new [chat regressions](../tests/assistant.integration.ts) failed before the handler passed the region through. Empty replies lost the scope and mismatched results could be shown. The handler now checks each row’s region and requested fields before showing the page. All 411 focused [parser](../src/lib/cloud-request.test.ts) and [adapter](../src/server/plugins/cloud-read.test.ts) cases passed. A fresh local database passed 58 selected chat and [encrypted key](../tests/cloud-keys.integration.ts) cases plus a timing probe. They cover English web and Hinglish Expo, malformed results, empty lists, revoked or ambiguous accounts and denial in workspaces, linked messengers and attachment turns.
+
+| Collect all five statuses in one region | Correct | Mock GETs | Rows shown | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read all four pages | 32/32 | 128 | 640 | 64.59 ms | 223.53 ms |
+| Request the region | 32/32 | 32 | 160 | 16.06 ms | 29.81 ms |
+
+The probe used `readerFixture`, the actual chat POST and reader, a mocked account binding and one identical 20-row synthetic response per GET. Rows alternated across four regions. After one warm-up per mode, 32 paired tasks balanced order, target region and language. Each task began in a fresh conversation and summed POST-to-text time across its turns. Checks required every expected name and status in order, correct pagination, no provider-private fields and zero model calls. The savings reflect fewer turns in this fixture. Each GET still downloads the entire list.
+
+**Remaining gaps.** Live latency and device performance are unmeasured. Lists over 128 KiB are withheld. Test exact project selection when two organizations have projects with the same name.
+
 ### Supabase project statuses
 
 On 27 December 2026 the existing Supabase connector gained numbered pages and an explicit status request in personal web and Expo chat. “Show my Supabase projects page 2” returns names and regions for entries 6–10. “Mere Supabase projects ka status dikhao” includes each provider status. The next-page suggestion preserves both the language and the requested fields. A fresh question checks the account binding again.
@@ -142,7 +159,7 @@ Firecrawl verified that [List all projects](https://supabase.com/docs/reference/
 | Names and regions | 20/20 | 22.7 ms | 37.0 ms | 58.5 ms | 20 | 0 |
 | With project status | 20/20 | 22.6 ms | 29.2 ms | 113.1 ms | 20 | 0 |
 
-These samples cover local routing and response handling. Live latency and device performance are unmeasured. Every page reads the full list again, so order can change and responses over 128 KiB are withheld. Filtering by region and background monitoring remain open.
+These samples cover local routing and response handling. Live latency and device performance are unmeasured. Every page reads the full list again, so order can change and responses over 128 KiB are withheld. The [region filter](#supabase-region-filter) now narrows the results locally. Background monitoring remains open.
 
 ### Cloudflare exact zone lookup
 

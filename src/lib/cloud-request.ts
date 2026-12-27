@@ -28,6 +28,7 @@ export type CloudInput = {
   status?: CloudflareStatus;
   zoneName?: string;
   statuses?: true;
+  region?: string;
   search?: string;
 };
 export type CloudPage = { items: string[]; more: boolean };
@@ -44,7 +45,7 @@ export type CloudTurn = { hinglish: boolean } & (
       status?: CloudflareStatus;
       zoneName?: string;
     }
-  | { plugin: "supabase"; page?: number; statuses?: true }
+  | { plugin: "supabase"; page?: number; statuses?: true; region?: string }
   | { plugin: "neon"; search?: string }
   | {
       plugin: Exclude<
@@ -66,6 +67,33 @@ export const cloudSubjects = {
 } satisfies Record<CloudPlugin, string>;
 
 export const supabaseStatuses = "Supabase project statuses";
+
+// Supabase's specific regions only. General regions can resolve to different
+// locations, so never guess which code the user intended.
+export const supabaseRegions = [
+  "us-west-1",
+  "us-west-2",
+  "us-east-1",
+  "us-east-2",
+  "ca-central-1",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-west-3",
+  "eu-central-1",
+  "eu-central-2",
+  "eu-north-1",
+  "ap-south-1",
+  "ap-southeast-1",
+  "ap-northeast-1",
+  "ap-northeast-2",
+  "ap-southeast-2",
+  "sa-east-1",
+] as const;
+const supabaseCities = new Map<string, (typeof supabaseRegions)[number]>([
+  ["mumbai", "ap-south-1"],
+  ["singapore", "ap-southeast-1"],
+  ["frankfurt", "eu-central-1"],
+]);
 
 // Only bare ASCII zone names. A letter-led suffix excludes numeric IP forms,
 // and LDH labels rule out URLs, wildcards and Cloudflare filter operators.
@@ -97,7 +125,11 @@ export function cloudPageExample(
   plugin: "supabase" | "cloudflare",
   page: number,
   hinglish: boolean,
-  { status, statuses }: Pick<CloudInput, "status" | "statuses"> = {},
+  {
+    status,
+    statuses,
+    region,
+  }: Pick<CloudInput, "status" | "statuses" | "region"> = {},
 ) {
   if (plugin === "cloudflare") {
     const filter = status ? `${status} ` : "";
@@ -110,8 +142,8 @@ export function cloudPageExample(
     : "Supabase projects ka";
   const subject = statuses ? supabaseStatuses : cloudSubjects[plugin];
   return hinglish
-    ? `${topic} page ${page} dikhao`
-    : `Show my ${subject} page ${page}`;
+    ? `${region ? region + " wale " : ""}${topic} page ${page} dikhao`
+    : `Show my ${subject}${region ? " in " + region : ""} page ${page}`;
 }
 
 // Only a complete question about one resource can authorize a read. Never
@@ -191,19 +223,33 @@ function read(text: string): CloudTurn | undefined {
       ...(page ? { page } : {}),
       hinglish,
     };
-  if (page && resource === "supabase projects")
-    return { plugin: "supabase", page, hinglish };
-  if (
-    resource === "supabase project statuses" ||
-    resource === "supabase projects status" ||
-    (hinglish && resource === "supabase projects ka status")
-  )
+  const projects = hinglish
+    ? resource.replace(
+        /^(\S+) wale supabase (?:ke )?(.+)$/,
+        "supabase $2 in $1",
+      )
+    : resource;
+  const filtered = /^(supabase .+) in (\S+)$/.exec(projects);
+  const topic = filtered?.[1] ?? projects;
+  const statuses =
+    topic === "supabase project statuses" ||
+    topic === "supabase projects status" ||
+    (hinglish && topic === "supabase projects ka status");
+  if (topic === "supabase projects" || statuses) {
+    const location = filtered?.[2];
+    const region =
+      location &&
+      (supabaseCities.get(location) ??
+        supabaseRegions.find((code) => code === location));
+    if (location && !region) return;
     return {
       plugin: "supabase",
-      statuses: true,
+      ...(region ? { region } : {}),
+      ...(statuses ? { statuses: true } : {}),
       ...(page ? { page } : {}),
       hinglish,
     };
+  }
 
   const requestId =
     /^higgsfield (?:request )?(\S+) status$/.exec(subject)?.[1] ??
@@ -296,6 +342,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? 'Koi app access nahi ki. Project ke naam ya ID ka hissa quotes mein likho, jaise “Mere Neon projects mein "Orchid API" dhoondo”.'
         : 'No apps accessed. Quote part of the project name or ID, like “Find my Neon projects matching "Orchid API"”.',
+    };
+  if (provider === "supabase" && /\b(?:in|wale|region|mein)\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? `Koi app access nahi ki. Ek exact Supabase region code likho, jaise ap-south-1. Page 1 se ${maxCloudPage} tak ho sakta hai.`
+        : `No apps accessed. Specify one exact Supabase region code, such as ap-south-1. Pages range from 1 to ${maxCloudPage}.`,
     };
   if (provider === "cloudflare" && /\bzone\b/i.test(words))
     return {

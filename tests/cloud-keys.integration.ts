@@ -261,6 +261,31 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       "https://api.supabase.com/v1/projects",
       expect.objectContaining({ method: "GET" }),
     );
+    // Use the same read permission and filter before taking the second page.
+    const calls = fetch.mock.calls.length;
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        Array.from({ length: 12 }, (_, i) => ({
+          name: "Project " + (i + 1),
+          region: i % 2 ? "ap-south-1" : "us-east-1",
+          status: "ACTIVE_HEALTHY",
+        })),
+      ),
+    );
+    expect(
+      await projects.api.items.list({ region: "ap-south-1", page: 2 }),
+    ).toStrictEqual({
+      items: ["“Project 12” · ap-south-1"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(calls + 1);
+    expect(fetch.mock.calls[calls]).toMatchObject([
+      "https://api.supabase.com/v1/projects",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer synthetic-replacement" },
+      },
+    ]);
     // Use only the organization in the owner's encrypted Neon binding.
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -292,7 +317,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(fetch).toHaveBeenCalledTimes(8);
 
     fetch.mockClear();
     fetch.mockResolvedValueOnce(

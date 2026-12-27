@@ -294,6 +294,48 @@ it("pages Supabase projects in provider order and includes statuses only on requ
   }
 });
 
+it("filters Supabase regions locally before paging, without broadening empty results", async () => {
+  const region = "ap-south-1";
+  const rows = [6, 5, 4, 3, 2, 1].flatMap((n) => [
+    { ...project, name: "Private", status: "INACTIVE" },
+    { ...project, name: `Project ${n}`, region, status: "ACTIVE_HEALTHY" },
+  ]);
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  expect(await read("supabase", { region })).toEqual({
+    items: [6, 5, 4, 3, 2].map((n) => `“Project ${n}” · ap-south-1`),
+    more: true,
+  });
+  expect(await read("supabase", { region, page: 2, statuses: true })).toEqual({
+    items: ["“Project 1” · ap-south-1 · ACTIVE_HEALTHY"],
+    more: false,
+  });
+  expect(await read("supabase", { region: "eu-central-1" })).toEqual({
+    items: [],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
+it("withholds a Supabase region page if another row cannot be verified", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json([project, { ...project, region: null }]),
+    );
+  vi.stubGlobal("fetch", request);
+  await expect(read("supabase", { region: project.region })).rejects.toThrow(
+    /^Could not verify cloud reader results$/,
+  );
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("keeps unsafe labels hidden on a full final Supabase status page", async () => {
   const projects = [
     "UNKNOWN",
@@ -727,7 +769,7 @@ it.each([
   },
 );
 
-it("restricts page numbers and Supabase status requests before fetching", async () => {
+it("restricts page numbers, Supabase regions and status requests before fetching", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   for (const id of ["supabase", "cloudflare"] as const) {
@@ -747,9 +789,24 @@ it("restricts page numbers and Supabase status requests before fetching", async 
     await expect(
       read("supabase", { statuses } as CloudInput),
     ).rejects.toThrow();
+  for (const region of [
+    undefined,
+    "",
+    null,
+    "Mumbai",
+    "us-east-9",
+    "us-east-1&limit=1",
+  ])
+    await expect(read("supabase", { region } as CloudInput)).rejects.toThrow();
+  await expect(
+    read("supabase", { region: project.region, status: "active" }),
+  ).rejects.toThrow();
   for (const [id] of fixtures) {
     if (id === "supabase") continue;
     const input = id === "higgsfield" ? { requestId } : {};
+    await expect(
+      read(id, { ...input, region: project.region }),
+    ).rejects.toThrow();
     await expect(read(id, { ...input, statuses: true })).rejects.toThrow();
     if (id !== "cloudflare")
       await expect(read(id, { ...input, page: 2 })).rejects.toThrow();
