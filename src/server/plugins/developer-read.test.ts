@@ -1667,8 +1667,7 @@ function githubStatusesFixture() {
     reply({ ...detail, id: 29, head, ...fields });
   }
   const statuses = () => list({ pull, checks: "statuses" });
-  function combined(fields = {}, headers = {}) {
-    prepare();
+  function replyStatuses(fields = {}, headers = {}) {
     reply(
       {
         repository: repo,
@@ -1680,9 +1679,13 @@ function githubStatusesFixture() {
       },
       headers,
     );
+  }
+  function combined(fields = {}, headers = {}) {
+    prepare();
+    replyStatuses(fields, headers);
     return statuses();
   }
-  return { ...fixture, head, row, prepare, statuses, combined };
+  return { ...fixture, head, row, prepare, statuses, combined, replyStatuses };
 }
 
 it("reads GitHub commit statuses separately from PR checks and discloses only counts", async () => {
@@ -1778,6 +1781,78 @@ it("distinguishes empty, incomplete and unverifiable GitHub commit statuses", as
   ])
     expect(await combined(fields)).toMatchObject({ statuses: "unavailable" });
 });
+
+it.each([
+  ["read", "read", false],
+  ["read", "write", false],
+  [undefined, "read", false],
+  ["write", undefined, false],
+  ["read", "read", true],
+] as const)(
+  "gates both GitHub reads by checks=%s statuses=%s fork=%s",
+  async (checks, statuses, fork) => {
+    const { prepare, request, list, pull, reply, repo, head, replyStatuses } =
+      githubStatusesFixture();
+    prepare(fork ? { head: { ...head, repo: { ...repo, id: 18 } } } : {}, {
+      checks,
+      statuses,
+    });
+    const prefix = `https://api.github.com/repos/Orbit/Tools/commits/${head.sha}/`;
+    const urls: string[] = [];
+    if (checks === "read" && !fork) {
+      urls.push(prefix + "check-runs?filter=latest&per_page=10");
+      reply({ total_count: 0, check_runs: [] });
+    }
+    if (statuses === "read" && !fork) {
+      urls.push(prefix + "status?per_page=10");
+      replyStatuses();
+    }
+    expect(await list({ pull, checks: "both" })).toMatchObject({
+      checks: fork ? "unavailable" : checks === "read" ? "none" : "permission",
+      statuses: fork
+        ? "unavailable"
+        : statuses === "read"
+          ? { success: 1, failure: 0, error: 0, pending: 0 }
+          : "permission",
+    });
+    expect(request.mock.calls.slice(3).map(([url]) => url)).toEqual(urls);
+  },
+);
+
+it("keeps the verified GitHub source when the other page cannot be summarized", async () => {
+  const { prepare, list, pull, reply, replyStatuses } = githubStatusesFixture();
+  const grants = { checks: "read", statuses: "read" };
+  const both = () => list({ pull, checks: "both" });
+  prepare({}, grants);
+  reply({ total_count: 2, check_runs: [] });
+  replyStatuses();
+  expect(await both()).toMatchObject({
+    checks: "incomplete",
+    statuses: { success: 1 },
+  });
+  prepare({}, grants);
+  reply({ total_count: 0, check_runs: [] });
+  reply({ message: "Private error" });
+  expect(await both()).toMatchObject({
+    checks: "none",
+    statuses: "unavailable",
+  });
+});
+
+it.each(["checks", "statuses"])(
+  "stops a combined GitHub read at the %s quota and suppresses partial results",
+  async (source) => {
+    const { prepare, list, pull, reply, request } = githubStatusesFixture();
+    prepare({}, { checks: "read", statuses: "read" });
+    if (source === "statuses") reply({ total_count: 0, check_runs: [] });
+    reply({ message: "Private quota" }, { "Retry-After": "75" }, 429);
+    expect(await list({ pull, checks: "both" })).toStrictEqual({
+      rateLimited: true,
+      retryMinutes: 2,
+    });
+    expect(request).toHaveBeenCalledTimes(source === "checks" ? 4 : 5);
+  },
+);
 
 it("stops at a GitHub PR quota response and measures the longer wait from GitHub's clock", async () => {
   const { read, request, reply, user } = githubPullFixture();

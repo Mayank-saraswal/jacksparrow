@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   isGitHubRepository,
   isGitHubRepositoryLookup,
+  pullCiSources,
 } from "../../lib/developer-request";
 import { parseRetryAfter } from "../rate-limit";
 import { readPage } from "./reader-page";
@@ -23,7 +24,7 @@ const repositorySelector = z.strictObject({
 });
 const pullLookup = z.strictObject({
   pull: selector,
-  checks: z.literal([true, "statuses"]).exactOptional(),
+  checks: z.literal([true, "statuses", "both"]).exactOptional(),
 });
 const lookup = z.union([
   repositorySelector.extend({
@@ -755,20 +756,21 @@ async function lookupOwned(get: Get, input: z.infer<typeof lookup>) {
           : "open",
     updatedAt: row.updated_at,
   });
-  if (!input.checks) return summary;
-  // Only an explicit request may read the verified base repository's own head.
+  // Both reads share the verified head and deadline. Run serially so a quota
+  // response stops the lookup before another request can leave.
   const head = row.head;
-  const source = input.checks === "statuses" ? "statuses" : "checks";
-  if (grant.permissions[source] !== "read") summary[source] = "permission";
-  else if (!binding || head?.repo?.id !== repo.id || !matches(head.repo))
-    summary[source] = "unavailable";
-  else if (source === "statuses")
-    summary.statuses = await readStatuses(
-      get,
-      request.repository,
-      head.sha,
-      repo,
-    );
-  else summary.checks = await readChecks(get, request.repository, head.sha);
+  for (const source of pullCiSources(input.checks)) {
+    if (grant.permissions[source] !== "read") summary[source] = "permission";
+    else if (!binding || head?.repo?.id !== repo.id || !matches(head.repo))
+      summary[source] = "unavailable";
+    else if (source === "statuses")
+      summary.statuses = await readStatuses(
+        get,
+        request.repository,
+        head.sha,
+        repo,
+      );
+    else summary.checks = await readChecks(get, request.repository, head.sha);
+  }
   return summary;
 }

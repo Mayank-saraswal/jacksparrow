@@ -210,6 +210,31 @@ it.each([
     true,
     "statuses",
   ],
+  [
+    "Show CI checks and commit statuses for GitHub PR Orbit/Tools#42",
+    false,
+    "both",
+  ],
+  [
+    "Show commit statuses and CI checks for GitHub PR Orbit/Tools#42",
+    false,
+    "both",
+  ],
+  [
+    `Show both CI checks and commit statuses for my GitHub PR ${pullLink}.`,
+    false,
+    "both",
+  ],
+  [
+    "GitHub PR Orbit/Tools#42 ke CI checks aur commit statuses dikhao",
+    true,
+    "both",
+  ],
+  [
+    "Mere GitHub PR #42 in Orbit/Tools ke commit statuses aur CI checks batao",
+    true,
+    "both",
+  ],
 ] as const)(
   "selects the requested CI source for the named GitHub PR in %s",
   (text, hinglish, checks) => {
@@ -227,6 +252,8 @@ it.each([
   ["GitHub PR #42 ke CI checks batao", true, true],
   ["Show commit statuses for GitHub PR #42", false, "statuses"],
   ["GitHub PR #42 ka commit status batao", true, "statuses"],
+  ["Show CI checks and commit statuses for GitHub PR #42", false, "both"],
+  ["GitHub PR #42 ke commit statuses aur CI checks dikhao", true, "both"],
 ] as const)(
   "requires a verified repository for CI in %s",
   (text, hinglish, checks) => {
@@ -337,9 +364,14 @@ it.each([
   "Don't show commit statuses for GitHub PR Orbit/Tools#42",
   "GitHub PR #42 ke commit statuses mat dikhao",
   "Show commit statuses for GitHub PR #42 and #43",
-  "Show commit statuses and CI checks for GitHub PR Orbit/Tools#42",
   "Show commit statuses for GitHub PR Orbit/Tools#42 and merge it",
   `Show commit statuses for GitHub PR ${pullLink}/commits`,
+  "Show CI checks and commit statuses for GitHub PR #42 and #43",
+  "Show CI checks and CI checks for GitHub PR Orbit/Tools#42",
+  "Show CI checks or commit statuses for GitHub PR Orbit/Tools#42",
+  "Show commit statuses and CI checks for GitHub PR Orbit/Tools#42 and merge it",
+  "GitHub PR #42 ke CI checks aur commit statuses mat dikhao",
+  `Show CI checks and commit statuses for GitHub PR ${pullLink}/checks`,
   `Check for merge conflicts in GitHub PR ${pullLink}/files`,
   "Show filenames for GitHub PR Orbit/Tools#42",
   "Show changes for GitHub PR #42 including patches",

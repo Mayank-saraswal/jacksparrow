@@ -7,6 +7,7 @@ import {
   developerPrefix,
   developerTurn,
   isGitHubRepositoryLookup,
+  pullCiSources,
   type DeveloperRecheck,
   type DeveloperRequest,
   type PullNumber,
@@ -76,7 +77,7 @@ const pullSnapshot = z.strictObject({
   status: snapshotDigest,
   repositoryIdentity: snapshotDigest.optional(),
   headDigest: snapshotDigest.optional(),
-  ciDigest: snapshotDigest.optional(),
+  ciDigests: z.array(z.union([snapshotDigest, z.literal("0")])).max(2),
 });
 type PullSnapshot = z.infer<typeof pullSnapshot>;
 const repositoryPage = z.strictObject({
@@ -118,18 +119,21 @@ function pullStatus(binding: z.infer<typeof pullBinding>, state: string) {
     .digest("hex");
 }
 
-function ciDigest({
-  headDigest,
-  checks,
-  statuses,
-}: z.infer<typeof pullSummary>) {
-  const result = checks ?? statuses;
-  // A verified empty page is comparable. Missing or partial reads are not.
-  if (!headDigest || (result !== "none" && typeof result !== "object")) return;
-  // Bind the source and the validated category counts, independent of language.
-  return createHash("sha256")
-    .update(JSON.stringify([headDigest, checks, statuses]))
-    .digest("hex");
+function ciDigests(
+  summary: z.infer<typeof pullSummary>,
+  checks: PullNumber["checks"],
+) {
+  if (!summary.headDigest) return [];
+  return pullCiSources(checks).map((source) => {
+    const result = summary[source];
+    // Leave the slot in place when a read is missing or partial. An empty
+    // verified page is comparable and keeps the original single-source digest.
+    if (result !== "none" && typeof result !== "object") return "0";
+    const values = source === "checks" ? [result, null] : [null, result];
+    return createHash("sha256")
+      .update(JSON.stringify([summary.headDigest, ...values]))
+      .digest("hex");
+  });
 }
 
 // A number-only lookup inherits the repository's Metadata grant and visibility
@@ -177,19 +181,25 @@ function comparePull(
   if (headChanged === undefined) return status;
   const comparison =
     status + " · Latest commit " + (headChanged ? changed : same);
-  if (headChanged || !checks || !before.ciDigest || !after.ciDigest)
-    return comparison;
-  const label =
-    checks === "statuses" ? "Commit status counts" : "CI check counts";
-  const countsChanged = before.ciDigest !== after.ciDigest;
-  const delta = hi
-    ? countsChanged
-      ? "badal gaye"
-      : "wahi hain"
-    : countsChanged
-      ? "changed"
-      : "unchanged";
-  return comparison + "\n" + label + " " + delta;
+  if (headChanged) return comparison;
+  const lines = [comparison];
+  for (const [i, source] of pullCiSources(checks).entries()) {
+    const prior = before.ciDigests[i];
+    const current = after.ciDigests[i];
+    if (!prior || !current || prior === "0" || current === "0") continue;
+    const label =
+      source === "statuses" ? "Commit status counts" : "CI check counts";
+    const delta =
+      prior === current
+        ? hi
+          ? "wahi hain"
+          : "unchanged"
+        : hi
+          ? "badal gaye"
+          : "changed";
+    lines.push(label + " " + delta);
+  }
+  return lines.join("\n");
 }
 
 function compareLatest(before: Snapshot, after: Snapshot, hi: boolean) {
@@ -228,7 +238,7 @@ function cursorFields({
         ? [pull.repositoryIdentity ?? "0"]
         : []),
       ...(pull.headDigest ? [pull.headDigest] : []),
-      ...(pull.ciDigest ? [pull.ciDigest] : []),
+      ...pull.ciDigests,
     ];
   if (latest)
     return [deploymentTag, latest.created, latest.project, latest.deployment];
@@ -318,13 +328,17 @@ function followUpRequest(
   if ("plugin" in prior) return prior;
 }
 
-function ciSource(checks: PullNumber["checks"]) {
+function ciSource(checks: PullNumber["checks"], hi: boolean) {
+  if (checks === "both")
+    return hi
+      ? "CI checks aur commit statuses"
+      : "CI checks and commit statuses";
   return checks === "statuses" ? "commit statuses" : "CI checks";
 }
 
 function pullRestart(hi: boolean, request?: PullNumber) {
   if (request?.checks) {
-    const ci = ciSource(request.checks);
+    const ci = ciSource(request.checks, hi);
     return hi
       ? `GitHub PR check nahi kiya. Repo ke saath phir poochho, jaise “GitHub PR owner/repo#${request.pullNumber} ke ${ci} dikhao”.`
       : `GitHub PR wasn’t checked. Include the repository, for example “Show ${ci} for GitHub PR owner/repo#${request.pullNumber}”.`;
@@ -402,8 +416,15 @@ export async function recheckDeveloper(
     }).data;
     if (!repositories || (!choosing && !repositories.next)) return missing;
   } else if ("pull" in request) {
-    const [updated, scope, identity, status, repository, headDigest, ciDigest] =
-      comparison;
+    const [
+      updated,
+      scope,
+      identity,
+      status,
+      repository,
+      headDigest,
+      ...ciDigests
+    ] = comparison;
     const repositoryIdentity = repository === "0" ? undefined : repository;
     // Never downgrade a number-only lookup to an ordinary PR recheck.
     if (
@@ -417,7 +438,7 @@ export async function recheckDeveloper(
       status,
       repositoryIdentity,
       headDigest,
-      ciDigest,
+      ciDigests,
     }).data;
     if (!pull) return missing;
   } else if (!request.deploymentId) {
@@ -599,7 +620,7 @@ export async function readPersonalList(
                 status: pullStatus(binding, state),
                 repositoryIdentity: access?.identity,
                 headDigest,
-                ciDigest: ciDigest(summary),
+                ciDigests: ciDigests(summary, request.checks),
               },
             };
         }
@@ -651,7 +672,7 @@ export async function readPersonalList(
     if ("rateLimited" in bound) {
       const minutes = bound.retryMinutes;
       const pull = "pull" in request;
-      const ci = pull && request.checks && ciSource(request.checks);
+      const ci = pull && request.checks && ciSource(request.checks, hinglish);
       if (hinglish) {
         const when = minutes
           ? `Kam se kam ${minutes} minute baad`

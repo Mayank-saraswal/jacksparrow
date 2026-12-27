@@ -176,6 +176,31 @@ it("keeps commit statuses bound to the requested read and verified head", () => 
   ).toThrow();
 });
 
+it("explains a partial combined GitHub read without mixing the two sources", () => {
+  const pull = { repository: "Orbit/Tools", number: 42 };
+  const request = {
+    plugin: "github",
+    pull,
+    hinglish: false,
+    checks: "both",
+  } as const;
+  const row = {
+    ...pull,
+    state: "open",
+    updatedAt: "2025-03-12T12:00:00Z",
+    binding: { scope: "a".repeat(64), identity: "b".repeat(64) },
+    headDigest: "c".repeat(64),
+    checks: "incomplete",
+    statuses: { success: 2, failure: 0, error: 0, pending: 0 },
+  };
+  const answer = developerDisplay(request, row);
+  expect(answer).toContain("CI results are incomplete");
+  expect(answer).toContain("Commit statuses · 2 succeeded");
+  expect(answer).not.toMatch(/2 passed|ready to merge/i);
+  for (const checks of [true, "statuses"] as const)
+    expect(() => developerDisplay({ ...request, checks }, row)).toThrow();
+});
+
 it("distinguishes zero PR changes from unavailable counts in both languages", () => {
   const pull = { repository: "Orbit/Tools", number: 42 };
   const row = { ...pull, state: "open", updatedAt: "2025-03-12T12:00:00Z" };

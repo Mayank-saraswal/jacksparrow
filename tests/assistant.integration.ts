@@ -2657,6 +2657,10 @@ function checkRuns(
 
 const statusQuestion = "Show commit statuses for GitHub PR Orbit/Tools#42";
 const statusQuestionHi = "GitHub PR Orbit/Tools#42 ke commit statuses dikhao";
+const bothQuestion =
+  "Show CI checks and commit statuses for GitHub PR Orbit/Tools#42";
+const bothQuestionHi =
+  "GitHub PR Orbit/Tools#42 ke CI checks aur commit statuses dikhao";
 
 function commitStatuses(
   repository: { id: number },
@@ -2809,28 +2813,136 @@ it.each([
   },
 );
 
-it("Developer · GitHub commit statuses without a repo keep the requested source in the retry", async () => {
-  const { provider, noFallback } = await pullFixture();
-  const answer = await (
-    await chat("GitHub PR #42 ke commit statuses dikhao")
-  ).text();
-  expect(answer).toContain("GitHub PR owner/repo#42 ke commit statuses dikhao");
-  expect(provider).not.toHaveBeenCalled();
-  noFallback();
-});
+it.each([
+  "both granted",
+  "partial checks",
+  "revoke checks",
+  "revoke statuses",
+] as const)(
+  "Developer · GitHub combined CI rechecks on Expo with %s",
+  async (mode) => {
+    const {
+      owner,
+      queue,
+      headers,
+      open,
+      installation,
+      provider,
+      repo,
+      noFallback,
+    } = await pullFixture({
+      pull_requests: "read",
+      checks: "read",
+      statuses: "read",
+    });
+    const sha = "d".repeat(40);
+    const commit = `https://api.github.com/repos/Orbit/Tools/commits/${sha}`;
+    const checks = commit + "/check-runs?filter=latest&per_page=10";
+    const statuses = commit + "/status?per_page=10";
+    const partial = mode === "partial checks";
+    function queueRead(initial: boolean) {
+      queue(Response.json({ ...open, head: { repo, sha } }, { headers }));
+      if (installation.permissions.checks)
+        provider.mockResolvedValueOnce(
+          initial && partial
+            ? Response.json({ total_count: 2, check_runs: [] }, { headers })
+            : checkRuns(sha, [initial ? null : "success"], headers),
+        );
+      if (installation.permissions.statuses)
+        provider.mockResolvedValueOnce(
+          commitStatuses(repo, sha, "failure", headers),
+        );
+    }
+    queueRead(true);
+    const web = await chat(bothQuestion);
+    const conversationId = web.headers.get("x-conversation-id")!;
+    const answer = await web.text();
+    expect(answer).toContain(
+      partial
+        ? "CI results are incomplete"
+        : "0 passed · 0 failed · 1 pending · 0 other",
+    );
+    expect(answer).toContain(
+      "Commit statuses · 1 succeeded · 1 failed · 1 error · 1 pending",
+    );
+    expect(provider.mock.calls.slice(4).map(([url]) => url)).toEqual([
+      checks,
+      statuses,
+    ]);
+
+    await db.$disconnect();
+    if (mode === "revoke checks") delete installation.permissions.checks;
+    if (mode === "revoke statuses") delete installation.permissions.statuses;
+    queueRead(false);
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text: "Dobara check karo", conversationId }, (reply) => {
+      mobile = reply;
+    });
+    expect(mobile).toContain("Latest commit wahi hai");
+    if (mode === "revoke checks") {
+      expect(mobile).toContain("Checks ki read permission");
+      expect(mobile).not.toMatch(/CI check counts|\d+ baaki/i);
+    } else {
+      if (partial) expect(mobile).not.toContain("CI check counts");
+      else expect(mobile).toContain("CI check counts badal gaye");
+      expect(mobile).toContain("1 pass · 0 fail · 0 pending · 0 baaki");
+    }
+    if (mode === "revoke statuses") {
+      expect(mobile).toContain("Commit statuses ki read permission");
+      expect(mobile).not.toMatch(/Commit status counts|\d+ error/i);
+    } else {
+      expect(mobile).toContain("Commit status counts wahi hain");
+      expect(mobile).toContain(
+        "Commit statuses · 1 pass · 1 fail · 1 error · 1 pending",
+      );
+    }
+    expect(provider.mock.calls.slice(10).map(([url]) => url)).toEqual([
+      ...(mode === "revoke checks" ? [] : [checks]),
+      ...(mode === "revoke statuses" ? [] : [statuses]),
+    ]);
+    for (const [, options] of provider.mock.calls)
+      expect(options?.method).toBe("GET");
+    for (const reply of [answer, mobile])
+      expect(reply).not.toMatch(/private|[0-9a-f]{40}|ready to merge/i);
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).not.toMatch(
+      /Orbit|CI checks|commit statuses|CI check counts|commit status counts|private context|d{40}/i,
+    );
+  },
+);
+
+it.each(["commit statuses", "CI checks aur commit statuses"])(
+  "Developer · GitHub %s without a repo keeps the requested source in the retry",
+  async (source) => {
+    const { provider, noFallback } = await pullFixture();
+    const answer = await (
+      await chat(`GitHub PR #42 ke ${source} dikhao`)
+    ).text();
+    expect(answer).toContain(`GitHub PR owner/repo#42 ke ${source} dikhao`);
+    expect(provider).not.toHaveBeenCalled();
+    noFallback();
+  },
+);
 
 it.each([
   ["Show CI checks for GitHub PR Orbit/Tools#42", "after at least 2 minutes"],
   ["GitHub PR Orbit/Tools#42 ke CI checks dikhao", "Kam se kam 2 minute baad"],
   [statusQuestion, "after at least 2 minutes"],
   [statusQuestionHi, "Kam se kam 2 minute baad"],
+  [bothQuestion, "after at least 2 minutes"],
+  [bothQuestionHi, "Kam se kam 2 minute baad"],
 ] as const)(
   "Developer · GitHub CI rate limit keeps the original request for %s",
   async (question, wait) => {
+    const checks = question.includes("CI checks");
     const statuses = question.includes("commit statuses");
     const { queue, headers, open, provider, noFallback } = await pullFixture({
       pull_requests: "read",
-      [statuses ? "statuses" : "checks"]: "read",
+      ...(checks && { checks: "read" }),
+      ...(statuses && { statuses: "read" }),
     });
     queue(
       Response.json(
@@ -2846,7 +2958,13 @@ it.each([
     );
     const answer = await (await chat(question)).text();
     expect(answer).toContain(wait);
-    expect(answer).toContain(statuses ? "commit statuses" : "CI checks");
+    if (checks && statuses)
+      expect(answer).toContain(
+        question === bothQuestionHi
+          ? "CI checks aur commit statuses"
+          : "CI checks and commit statuses",
+      );
+    else expect(answer).toContain(statuses ? "commit statuses" : "CI checks");
     expect(answer).not.toMatch(/Orbit|Open|passed|pending/i);
     expect(provider).toHaveBeenCalledTimes(5);
     noFallback();
@@ -3590,7 +3708,14 @@ it("Developer · GitHub PR rechecks cannot select a different provider or chat",
   const conflicts = "Kya GitHub PR Orbit/Tools#42 mein merge conflict hai?";
   const checks = "GitHub PR Orbit/Tools#42 ke CI checks dikhao";
   for (const channel of ["telegram", "whatsapp"])
-    for (const text of [again, linked, conflicts, checks, statusQuestionHi])
+    for (const text of [
+      again,
+      linked,
+      conflicts,
+      checks,
+      statusQuestionHi,
+      bothQuestionHi,
+    ])
       expect((await runChannelAgent(owner, channel, text)).text).toContain(
         "personal chat",
       );

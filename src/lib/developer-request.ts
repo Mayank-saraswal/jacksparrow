@@ -48,7 +48,15 @@ type ListRequest =
       state?: never;
       explainLatest: true;
     };
-type PullChecks = true | "statuses";
+type PullChecks = true | "statuses" | "both";
+
+// The order also defines the comparison slots on a personal recheck.
+export function pullCiSources(checks?: PullChecks): ("checks" | "statuses")[] {
+  if (checks === "both") return ["checks", "statuses"];
+  if (checks === "statuses") return ["statuses"];
+  return checks === true ? ["checks"] : [];
+}
+
 export type DeveloperRequest =
   | ListRequest
   | ({
@@ -201,11 +209,11 @@ function pullTarget(
 ): { target: string; hinglish: boolean; checks?: PullChecks } | undefined {
   const request = input.replace(/[.!?]$/, "");
   const enChecks =
-    /^(?:please )?show(?: me)? (?:the )?(?:ci checks|(?<statuses>commit status(?:es)?)) for (?:my )?github (?:pr|pull request) (?<target>.+)$/i.exec(
+    /^(?:please )?show(?: me)? (?:the )?(?:ci checks|(?<statuses>commit status(?:es)?)|(?:both )?(?<both>ci checks and commit statuses|commit statuses and ci checks)) for (?:my )?github (?:pr|pull request) (?<target>.+)$/i.exec(
       request,
     );
   const hiChecks =
-    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (?<target>.+) (?:ke ci checks|(?<statuses>ka commit status|ke commit statuses)) (?:dikhao|batao)$/i.exec(
+    /^(?:mujhe )?(?:mer[iae] )?github (?:pr|pull request) (?<target>.+) (?:ke ci checks|(?<statuses>ka commit status|ke commit statuses)|ke (?<both>ci checks aur commit statuses|commit statuses aur ci checks)) (?:dikhao|batao)$/i.exec(
       request,
     );
   const selection = (enChecks ?? hiChecks)?.groups;
@@ -213,7 +221,7 @@ function pullTarget(
     return {
       target: selection.target,
       hinglish: !!hiChecks,
-      checks: selection.statuses ? "statuses" : true,
+      checks: selection.both ? "both" : selection.statuses ? "statuses" : true,
     };
 
   const en =

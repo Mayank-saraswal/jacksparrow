@@ -5,6 +5,7 @@ import {
   isVercelBranchName,
   isVercelCommitSha,
   isVercelProjectName,
+  pullCiSources,
   type DeveloperRequest,
 } from "@/lib/developer-request";
 import {
@@ -238,14 +239,17 @@ export function developerDisplay(
         (hi ? "Aakhri update " : "Last updated ") +
           stamp.format(Date.parse(pr.updatedAt)),
       ].join(" · ");
+      const sources = pullCiSources(request.checks);
       if (
-        (pr.checks && request.checks !== true) ||
-        (pr.statuses && request.checks !== "statuses")
+        (pr.checks && !sources.includes("checks")) ||
+        (pr.statuses && !sources.includes("statuses"))
       )
         throw Error("Unexpected CI results");
       const lines = [header];
-      if (request.checks === "statuses") lines.push(pullStatuses(pr, hi));
-      else if (request.checks) lines.push(pullChecks(pr, hi));
+      for (const source of sources)
+        lines.push(
+          source === "checks" ? pullChecks(pr, hi) : pullStatuses(pr, hi),
+        );
       lines.push(pullChanges(pr, hi));
       if (pr.state === "open" || pr.state === "draft")
         lines.push(pullConflicts(pr.mergeable, hi));
