@@ -448,6 +448,45 @@ try {
       await page.setViewportSize({ width, height });
     }
     console.log(name, "Developer read-only connection states passed");
+    const changes = [];
+    await page.route("**/api/integrations/*/key", async (route) => {
+      const req = route.request();
+      changes.push([req.url(), req.method(), req.postData() ? req.postDataJSON() : null]);
+      await route.fulfill({ status: changes.length === 1 ? 400 : 204 });
+    });
+    await page.goto("http://fixture.test/integrations?cloud");
+    await cards.getByText("Key saved").waitFor();
+    assert.equal(await cards.getByRole("button", { name: /^Connect / }).count(), 6);
+    assert.equal(await cards.getByRole("link").count(), 0);
+    if (width < 600) await page.setViewportSize({ width: 320, height });
+    await cards.getByRole("button", { name: "Connect Neon" }).press("Enter");
+    const keyDialog = page.getByRole("dialog", { name: "Connect Neon" });
+    const token = keyDialog.getByLabel("API key or token");
+    assert.equal(await token.getAttribute("type"), "password");
+    assert(await keyDialog.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth));
+    for (const key of ["invalid", "synthetic"]) {
+      await keyDialog.getByLabel("Organization ID").fill("org-demo");
+      await token.fill(key);
+      await token.press("Enter");
+      if (key === "invalid") {
+        await keyDialog.getByRole("alert").waitFor();
+        assert.equal(await token.inputValue(), "");
+      }
+    }
+    await keyDialog.waitFor({ state: "hidden" });
+    await cards.getByRole("button", { name: "Manage Supabase" }).click();
+    const manage = page.getByRole("dialog", { name: "Manage Supabase" });
+    assert.equal(await manage.getByLabel("Replacement API key").inputValue(), "");
+    await manage.getByRole("button", { name: "Disconnect" }).click();
+    await manage.waitFor({ state: "hidden" });
+    const base = "http://fixture.test/api/integrations/";
+    assert.deepEqual(changes, [
+      [base + "neon/key", "POST", { orgId: "org-demo", token: "invalid" }],
+      [base + "neon/key", "POST", { orgId: "org-demo", token: "synthetic" }],
+      [base + "supabase/key", "DELETE", null],
+    ]);
+    if (width < 600) await page.setViewportSize({ width, height });
+    console.log(name, "Cloud connector key forms passed");
     await page.goto("http://fixture.test/settings");
     const optIn = page.getByRole("checkbox", {
       name: "Alert me when a scheduled email needs review",

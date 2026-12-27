@@ -1,0 +1,191 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+import { expect, it, vi } from "vitest";
+import { cloudPlugins } from "@/lib/cloud-request";
+import { encodeCloudKey } from "@/server/plugins/cloud-key";
+
+const session = vi.hoisted(() => ({
+  userId: null as string | null,
+  orgId: "active-workspace",
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@clerk/nextjs/server", () => ({ auth: () => session }));
+
+it("isolates encrypted cloud keys by Clerk user through save, rotation and disconnect", async () => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (
+    !url ||
+    !/^postgresql:\/\/postgres@127\.0\.0\.1:\d+\/hedwigs_test\w*$/.test(url)
+  )
+    throw Error("Loopback test database required");
+  const schema = "cloud_" + randomUUID().replaceAll("-", "");
+  const pool = new Pool({
+    connectionString: url,
+    options: "-c search_path=" + schema,
+  });
+  const origin = "https://app.example.test";
+  vi.doMock("@/env", () => ({
+    env: {
+      NODE_ENV: "test",
+      APP_URL: origin,
+      DATABASE_URL: url,
+      CORSAIR_KEK: randomBytes(32).toString("base64"),
+    },
+  }));
+  // Use the app's real Corsair factory with its pool confined to this schema.
+  vi.stubGlobal("corsairPool", pool);
+  vi.stubGlobal("corsair", undefined);
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+    throw Error("Unexpected provider call");
+  });
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await pool.query("CREATE SCHEMA " + schema);
+    const sql = readFileSync("prisma/neon/baseline.sql", "utf8");
+    await pool.query(
+      sql.slice(
+        sql.indexOf('CREATE TABLE "corsair_integrations"'),
+        sql.indexOf('CREATE TABLE "users"'),
+      ),
+    );
+    const { POST, DELETE } =
+      await import("@/app/api/integrations/[plugin]/key/route");
+    const {
+      getCloudTenant,
+      getCloudStatus,
+      getCloudBindings,
+      isConnected,
+      setCloudKey,
+    } = await import("@/server/corsair");
+
+    async function change(
+      plugin: string,
+      expected: number,
+      input?: unknown,
+      init: RequestInit = {},
+      query = "",
+    ) {
+      const path = origin + "/api/integrations/" + plugin + "/key" + query;
+      const request = new Request(path, {
+        method: input === undefined ? "DELETE" : "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify(input),
+        ...init,
+      });
+      const handler = request.method === "POST" ? POST : DELETE;
+      const response = await handler(request, {
+        params: Promise.resolve({ plugin }),
+      });
+      expect(response.status).toBe(expected);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe("");
+    }
+
+    const first = { token: "synthetic-first" };
+    const owner = "user_fixture";
+    const other = "user_other";
+    await change("supabase", 401, first);
+    session.userId = owner;
+    await change("gmail", 404, first);
+    await change("supabase", 403, first, {}, "?scope=org");
+    await change("supabase", 403, first, { headers: {} });
+    await change("supabase", 415, first, { headers: { origin } });
+    await change("supabase", 400, first, { body: '{"token":"synthetic' });
+    await change("supabase", 400, first, {
+      body: " ".repeat(8192) + JSON.stringify(first),
+    });
+    await change("supabase", 400, { ...first, userId: other });
+    await change("supabase", 400, { token: "secret\r\nsecond" });
+    await change("higgsfield", 400, { token: "incomplete:" });
+    await change("neon", 400, first);
+    await change("neon", 400, { ...first, orgId: "org-X&limit=10" });
+    await change("stripe", 400, { token: "sk_test_synthetic" });
+    await change("supabase", 204);
+    expect((await pool.query("SELECT id FROM corsair_accounts")).rowCount).toBe(
+      0,
+    );
+    expect(await getCloudStatus(other)).toEqual([]);
+
+    // Two tabs and a second tenant race the first installation.
+    await Promise.all([
+      change("supabase", 204, first),
+      change("supabase", 204, first),
+      setCloudKey(
+        other,
+        "supabase",
+        encodeCloudKey("supabase", { token: "synthetic-other" }),
+      ),
+    ]);
+    expect(
+      (await pool.query("SELECT id FROM corsair_integrations")).rowCount,
+    ).toBe(1);
+    expect((await pool.query("SELECT id FROM corsair_accounts")).rowCount).toBe(
+      2,
+    );
+
+    const credentials = {
+      neon: { ...first, orgId: "org-private" },
+      higgsfield: { token: "synthetic-key:synthetic-secret" },
+      stripe: { token: "rk_test_synthetic" },
+      cloudflare: first,
+      sentry: first,
+      pagerduty: first,
+    };
+    for (const plugin of cloudPlugins)
+      if (plugin !== "supabase") await change(plugin, 204, credentials[plugin]);
+    const accounts = await pool.query("SELECT config FROM corsair_accounts");
+    expect(accounts.rowCount).toBe(cloudPlugins.length + 1);
+    expect(JSON.stringify(accounts.rows)).not.toMatch(/synthetic|org-private/);
+    expect((await getCloudStatus(owner)).sort()).toEqual(
+      [...cloudPlugins].sort(),
+    );
+    expect(await getCloudStatus(other)).toEqual(["supabase"]);
+    const ref = { kind: "user", userId: owner } as const;
+    expect(await isConnected(ref, "supabase")).toBe(true);
+    expect(await getCloudStatus("org:active-workspace")).toEqual([]);
+    const before = await getCloudBindings(owner, "supabase");
+    expect(before).toHaveLength(1);
+    await change("supabase", 204, { token: "synthetic-replacement" });
+    const after = await getCloudBindings(owner, "supabase");
+    expect(after[0]?.id).toBe(before[0]?.id);
+    expect(after[0]?.revision).not.toBe(before[0]?.revision);
+    expect(fetch).not.toHaveBeenCalled();
+
+    async function checkRead(userId: string, token: string) {
+      fetch.mockImplementationOnce(async (url, init) => {
+        const request = new Request(url, init);
+        expect(request.method).toBe("GET");
+        expect(request.url).toBe("https://api.supabase.com/v1/projects");
+        expect(request.headers.get("authorization")).toBe("Bearer " + token);
+        return Response.json([{ name: "Orchid", region: "us-east-1" }]);
+      });
+      const tenant = getCloudTenant(userId, "supabase");
+      expect(await tenant.api.items.list({})).toEqual({
+        items: ["“Orchid” · us-east-1"],
+        more: false,
+      });
+    }
+    await change("supabase", 403, undefined, {
+      headers: { origin: "https://foreign.test" },
+    });
+    await checkRead(owner, "synthetic-replacement");
+    expect(await getCloudBindings(owner, "supabase")).toEqual(after);
+    await change("supabase", 204);
+    await change("supabase", 204);
+    expect(await isConnected(ref, "supabase")).toBe(false);
+    expect(await getCloudStatus(owner)).not.toContain("supabase");
+    expect(await getCloudStatus(other)).toEqual(["supabase"]);
+    expect(
+      await getCloudTenant(owner, "supabase").keys.get_api_key(),
+    ).toBeNull();
+    await checkRead(other, "synthetic-other");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.doUnmock("@/env");
+    await pool
+      .query("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+      .finally(() => pool.end());
+  }
+}, 30000);

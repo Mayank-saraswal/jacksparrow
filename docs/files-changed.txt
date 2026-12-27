@@ -169,6 +169,7 @@ M	src/app/(app)/dashboard/c/[id]/page.tsx
 A	src/app/(app)/dashboard/chat/page.tsx
 M	src/app/(app)/inbox/_components/inbox-app.tsx
 M	src/app/(app)/inbox/_components/thread-view.tsx
+A	src/app/(app)/integrations/_components/cloud-connection.tsx
 M	src/app/(app)/integrations/_components/integrations-list.tsx
 M	src/app/(app)/integrations/page.tsx
 M	src/app/(app)/layout.tsx
@@ -196,6 +197,7 @@ A	src/app/api/health/route.ts
 M	src/app/api/inngest/route.ts
 M	src/app/api/integrations/[plugin]/callback/route.ts
 M	src/app/api/integrations/[plugin]/connect/route.ts
+A	src/app/api/integrations/[plugin]/key/route.ts
 A	src/app/api/live/route.ts
 M	src/app/api/webhooks/corsair/route.ts
 A	src/app/landing.css
@@ -224,6 +226,8 @@ A	src/lib/calendar-slot.test.ts
 A	src/lib/calendar-slot.ts
 A	src/lib/cancel-reminder.test.ts
 A	src/lib/cancel-reminder.ts
+A	src/lib/cloud-request.test.ts
+A	src/lib/cloud-request.ts
 A	src/lib/developer-request.test.ts
 A	src/lib/developer-request.ts
 A	src/lib/goal.ts
@@ -272,6 +276,7 @@ A	src/server/agent/calendar-receipt.ts
 A	src/server/agent/change-reminder.ts
 A	src/server/agent/ci-recheck.ts
 A	src/server/agent/city-choices.ts
+A	src/server/agent/cloud-reader.ts
 A	src/server/agent/context.ts
 A	src/server/agent/days-off.ts
 A	src/server/agent/developer-display.test.ts
@@ -337,6 +342,9 @@ A	src/server/mail/gmail-reply.ts
 M	src/server/memory/mem0.ts
 A	src/server/models.test.ts
 M	src/server/models.ts
+A	src/server/plugins/cloud-key.ts
+A	src/server/plugins/cloud-read.test.ts
+A	src/server/plugins/cloud-read.ts
 A	src/server/plugins/deployment-summary.ts
 A	src/server/plugins/developer-auth.ts
 A	src/server/plugins/developer-read.test.ts
@@ -360,6 +368,7 @@ A	tests/bootstrap.mjs
 A	tests/browser-stubs.jsx
 A	tests/browser.jsx
 A	tests/browser.mjs
+A	tests/cloud-keys.integration.ts
 A	tests/connectors.integration.ts
 A	tests/expo-preview.mjs
 A	tests/standalone.mjs

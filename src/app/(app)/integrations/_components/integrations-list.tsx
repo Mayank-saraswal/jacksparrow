@@ -9,6 +9,8 @@ import {
   ArrowsClockwise,
 } from "@phosphor-icons/react";
 
+import { isCloudPlugin } from "@/lib/cloud-request";
+import { cloudMeta, CloudConnection } from "./cloud-connection";
 import { api } from "@/trpc/react";
 import type { USER_PLUGINS } from "@/server/corsair";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +33,7 @@ function isBackfillPlugin(p: string): p is BackfillPlugin {
 }
 
 const PLUGIN_META: Record<
-  SupportedPlugin,
+  Exclude<SupportedPlugin, keyof typeof cloudMeta>,
   { name: string; description: string; logo: string; example?: string }
 > = {
   gmail: {
@@ -202,7 +204,10 @@ export function IntegrationsList() {
       onMouseLeave={() => setHoveredCard(null)}
     >
       {statusQuery.data.map(({ plugin, state }) => {
-        const meta = PLUGIN_META[plugin];
+        const meta = isCloudPlugin(plugin)
+          ? cloudMeta[plugin]
+          : PLUGIN_META[plugin];
+        const saved = state === "key_saved";
         const connected = state === "connected";
         const missingCreds = state === "missing_credentials";
         const backfillCapable = isBackfillPlugin(plugin);
@@ -239,17 +244,27 @@ export function IntegrationsList() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <span className="flex size-9 items-center justify-center rounded-lg border border-[#E8E8E8] bg-white p-1.5 shadow-sm">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={meta.logo}
-                        alt=""
-                        className="size-full object-contain"
-                      />
+                      {"Icon" in meta ? (
+                        <meta.Icon
+                          aria-hidden
+                          size={22}
+                          weight="duotone"
+                          className={meta.color}
+                        />
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={meta.logo}
+                          alt=""
+                          className="size-full object-contain"
+                        />
+                      )}
                     </span>
                     <CardTitle className="text-[#262626] dark:text-neutral-200">
                       {meta.name}
                     </CardTitle>
                   </div>
+                  {saved && <Badge variant="secondary">Key saved</Badge>}
                   {synced && (
                     <Badge variant="success">
                       <CheckCircle weight="fill" /> Connected
@@ -284,7 +299,12 @@ export function IntegrationsList() {
               </CardHeader>
 
               <CardContent>
-                {missingCreds ? (
+                {saved ? (
+                  <p className="text-muted-foreground text-xs">
+                    Access is checked when you ask “{meta.example}” in personal
+                    chat.
+                  </p>
+                ) : missingCreds ? (
                   <p className="text-muted-foreground text-xs">
                     An administrator needs to enable {meta.name} before you can
                     connect.
@@ -310,7 +330,9 @@ export function IntegrationsList() {
               </CardContent>
 
               <CardFooter className="mt-auto gap-2">
-                {connected ? (
+                {isCloudPlugin(plugin) ? (
+                  <CloudConnection plugin={plugin} saved={saved} />
+                ) : connected ? (
                   <>
                     <a
                       href={`/api/integrations/${plugin}/connect`}

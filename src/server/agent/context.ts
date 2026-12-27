@@ -12,6 +12,7 @@ import {
   developerRecheck,
   developerTurn,
 } from "@/lib/developer-request";
+import { cloudPrefix, cloudTurn } from "@/lib/cloud-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
@@ -53,6 +54,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
           linkedJobRetry(content) ||
           ((!answer || answer.content.startsWith(watchBriefPrefix)) &&
             linkedJobRetryChoice(content)) ||
+          cloudTurn(content) ||
           microsoftTurn(content) ||
           ciRecheckCommand(content) ||
           ((!answer || answer.content.startsWith(developerPrefix)) &&
@@ -66,6 +68,7 @@ function modelHistory(messages: { role: string; content: string }[]) {
       if (
         role === "assistant" &&
         (content.startsWith(hoursPrefix) ||
+          content.startsWith(cloudPrefix) ||
           content.startsWith(microsoftPrefix) ||
           content.startsWith(developerPrefix) ||
           content.startsWith(recapPrefix) ||

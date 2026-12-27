@@ -92,7 +92,12 @@ if (review)
     version: 1,
   });
 const data = {
-  "integrations.status": location.search === "?developers" ? [
+  "integrations.status": location.search === "?cloud" ? [
+    { plugin: "supabase", state: "key_saved" },
+    ...["neon", "cloudflare", "higgsfield", "sentry", "pagerduty", "stripe"].map(
+      (plugin) => ({ plugin, state: "not_connected" }),
+    ),
+  ] : location.search === "?developers" ? [
     { plugin: "github", state: "connected" },
     { plugin: "vercel", state: "not_connected" },
     { plugin: "railway", state: "missing_credentials" },

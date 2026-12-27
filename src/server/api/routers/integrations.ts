@@ -1,15 +1,18 @@
+import { isCloudPlugin } from "@/lib/cloud-request";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import {
   corsair,
   getConnectionStatus,
+  getCloudStatus,
   USER_PLUGINS,
   ORG_PLUGINS,
 } from "@/server/corsair";
 import { inngest } from "@/inngest/client";
 
 export type PluginConnectionState =
+  | "key_saved"
   | "connected"
   | "missing_credentials"
   | "not_connected";
@@ -24,14 +27,18 @@ export const integrationsRouter = createTRPCRouter({
    * signed-in user. Slack is org-level and surfaced on the org settings page.
    */
   status: protectedProcedure.query(async ({ ctx }) => {
-    const status = await getConnectionStatus({
-      kind: "user",
-      userId: ctx.userId,
-    });
+    const [status, saved] = await Promise.all([
+      getConnectionStatus({ kind: "user", userId: ctx.userId }),
+      getCloudStatus(ctx.userId),
+    ]);
 
     return USER_PLUGINS.map((plugin) => ({
       plugin,
-      state: status[plugin] ?? "not_connected",
+      state: isCloudPlugin(plugin)
+        ? saved.includes(plugin)
+          ? "key_saved"
+          : "not_connected"
+        : (status[plugin] ?? "not_connected"),
     }));
   }),
 

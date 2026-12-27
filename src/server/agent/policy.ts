@@ -1,4 +1,5 @@
 import "server-only";
+import { cloudPlugins, isCloudPlugin } from "@/lib/cloud-request";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -43,6 +44,7 @@ export const registry = {
   githubPullRequest: policy("github"),
   vercelDeployments: policy("vercel"),
   railwayProjects: policy("railway"),
+  ...Object.fromEntries(cloudPlugins.map((id) => [id, policy(id)])),
   oneDriveRoot: policy("onedrive"),
   outlookAgenda: policy("outlookcalendar"),
   powerBIWorkspaces: policy("powerbi"),
@@ -155,6 +157,7 @@ export function gateTools(
               plugin === "github" ||
               plugin === "vercel" ||
               plugin === "railway" ||
+              isCloudPlugin(plugin) ||
               name === "gmailBrief" ||
               name === "gmailReceipt"
             )

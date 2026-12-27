@@ -44,8 +44,8 @@ export default async function IntegrationsPage({
         </h1>
         <p className="text-muted-foreground mt-2 max-w-md text-sm">
           Choose which accounts Hedwigs can use. Gmail, Outlook mail and Google
-          Calendar sync in the background. Read-only Microsoft apps run when you
-          ask.
+          Calendar sync in the background. Microsoft readers and personal API keys are used
+          when you ask.
         </p>
       </header>
 

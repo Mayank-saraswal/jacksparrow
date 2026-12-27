@@ -36,6 +36,16 @@ Open [Chat](http://localhost:3000/dashboard) and [Inngest](http://localhost:8288
 
 Enable the Google People and Slides APIs before requesting those grants. Register `{APP_URL}/api/integrations/googlecontacts/callback` and `{APP_URL}/api/integrations/googleslides/callback`. Confirm the app requests only `contacts.readonly` and `presentations.readonly` for these connectors. Each user must grant access. Run the setup script only for the intended environment. An empty Neon database has no connector records.
 
+### Personal cloud keys
+
+The [seven personal readers](grok-bot-capabilities.md#personal-cloud-readers) use the existing self-hosted Corsair database, matching `CORSAIR_KEK` and the exact `APP_URL` origin. No hosted Corsair account, OAuth callback, background sync or schema change is required for these readers. In an authorized environment open **Connectors** on the web, choose the provider and save a dedicated, least-privilege key. Never paste credentials into chat. **Key saved** means encrypted storage only. Ask the matching example in personal chat to check access. **Manage** replaces or removes the local key. Revoke access separately at the provider. Existing chat messages remain.
+
+* For Supabase use a fine-grained token with Projects Read only. For Cloudflare use Zone Read for the selected zones. For Sentry use `org:read`. For PagerDuty use a read-only REST API key. For Stripe use a [restricted key](https://docs.stripe.com/keys) with Products Read only. Hedwigs rejects standard Stripe secret keys.
+* For Neon enter an organization ID and a dedicated viewer’s [personal API key](https://neon.com/docs/manage/api-keys). The organization ID limits the query. The key may still cover other organizations. Organization keys grant admin rights.
+* For Higgsfield use a dedicated [key ID and secret](https://docs.higgsfield.ai/docs/authentication) separated by a colon. This credential may authorize spending at the provider. Only the existing request status endpoint is available here. Skip setup if that credential scope is unacceptable.
+
+Each supported request uses one fixed HTTPS GET, a six-second fetch timeout and a 128 KiB response cap. Lists show at most five safe entries and flag additional results. No retries, redirects or provider-supplied links. The personal account must still match after the read. Keys stay server-side after setup. Tests use only synthetic keys, mocked providers and a fresh loopback database.
+
 ### Self-hosted Corsair developer readers
 
 The Corsair SDK runs inside Hedwigs with the app's [Postgres pool](https://docs.corsair.dev/concepts/database). You supply the provider apps. The [setup script](../scripts/corsair-setup.ts) stores encrypted client credentials locally. No separate Corsair service, Hub account, hosted OAuth credentials, Google client or model key is needed for this setup command. The rest of Hedwigs retains its own requirements.

@@ -37,6 +37,8 @@ import {
   developerTurn,
 } from "@/lib/developer-request";
 import { cancelCiRecheck, ciRecheckStatus } from "./ci-recheck";
+import { readCloud } from "./cloud-reader";
+import { cloudPrefix, cloudTurn } from "@/lib/cloud-request";
 import { microsoftPrefix, microsoftTurn } from "@/lib/microsoft-request";
 import {
   readPersonalList,
@@ -616,6 +618,22 @@ export async function turn(args: {
   // A branch or project can contain another app's name. Keep the developer
   // clarification too, e.g. for a short commit SHA on feat/onedrive.
   const microsoft = developer ? undefined : microsoftTurn(text);
+  const cloud = developer || microsoft ? undefined : cloudTurn(text);
+  if (cloud) {
+    if (!personal || attachment)
+      return reply(
+        cloud.hinglish
+          ? "Bina attachment ke Hedwigs mein personal chat kholo."
+          : "Use a personal chat in Hedwigs without an attachment.",
+        cloudPrefix,
+      );
+    return reply(await readCloud(userId, cloud), cloudPrefix, {
+      requestId: incoming.id,
+      staleReply: cloud.hinglish
+        ? "Is beech naya message aaya. Latest reply dekho."
+        : "A newer message arrived. Check the latest reply.",
+    });
+  }
   const change =
     reminderStatusRequest(text) ??
     moveRequest(text) ??

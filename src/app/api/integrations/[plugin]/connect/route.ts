@@ -3,6 +3,7 @@ import { developerRedirect, isDeveloper } from "@/server/plugins/developer-auth"
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isCloudPlugin } from "@/lib/cloud-request";
 import { env } from "@/env";
 import { db } from "@/server/db";
 import {
@@ -30,7 +31,7 @@ export async function GET(
 ) {
   const { plugin } = await params;
 
-  if (!isSupportedPlugin(plugin)) {
+  if (!isSupportedPlugin(plugin) || isCloudPlugin(plugin)) {
     return NextResponse.json({ error: "Unknown integration" }, { status: 404 });
   }
 

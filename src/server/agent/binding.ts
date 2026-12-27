@@ -1,11 +1,17 @@
 import "server-only";
 import { db } from "@/server/db";
-import { getConnectionStatus, parseTenantId } from "@/server/corsair";
+import { isCloudPlugin } from "@/lib/cloud-request";
+import {
+  getCloudBindings,
+  getConnectionStatus,
+  parseTenantId,
+} from "@/server/corsair";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { resolveSupportProvider } from "@/server/support/provider";
 import { createHash } from "node:crypto";
 
-export async function accountKey(owner: string, plugin: string) {
+async function connectedAccount(owner: string, plugin: string) {
+  if (isCloudPlugin(plugin)) return (await getCloudBindings(owner, plugin))[0];
   const [status, accounts] = await Promise.all([
     getConnectionStatus(parseTenantId(owner)),
     db.corsairAccount.findMany({
@@ -14,9 +20,13 @@ export async function accountKey(owner: string, plugin: string) {
       take: 2,
     }),
   ]);
-  if (status[plugin] !== "connected" || accounts.length !== 1)
-    throw new Error("Reconnect " + plugin + " and try again.");
-  const account = accounts[0]!;
+  if (status[plugin] === "connected" && accounts.length === 1)
+    return accounts[0];
+}
+
+export async function accountKey(owner: string, plugin: string) {
+  const account = await connectedAccount(owner, plugin);
+  if (!account) throw new Error("Reconnect " + plugin + " and try again.");
   return (
     plugin +
     " · " +

@@ -26,6 +26,7 @@ import { feedRouter } from "@/server/api/routers/feed";
 import { assistantRouter } from "@/server/api/routers/assistant";
 import { schedule, settle } from "@/server/agent/goals";
 import { propose } from "@/server/agent/approval";
+import type { CloudPlugin } from "@/lib/cloud-request";
 import { openingKey, parseJobLink, renewal } from "@/lib/goal";
 import type { ToolSet } from "ai";
 import type * as AI from "ai";
@@ -63,6 +64,13 @@ const fake = vi.hoisted(() => {
       onedrive: vi.fn(),
       outlookcalendar: vi.fn(),
       powerbi: vi.fn(),
+      supabase: vi.fn(),
+      neon: vi.fn(),
+      cloudflare: vi.fn(),
+      higgsfield: vi.fn(),
+      sentry: vi.fn(),
+      pagerduty: vi.fn(),
+      stripe: vi.fn(),
     },
     readersConnected: true,
     send: vi.fn(),
@@ -84,6 +92,18 @@ vi.mock("@clerk/nextjs/server", () => ({
   auth: () => ({ userId: fake.user, orgId: fake.org }),
 }));
 vi.mock("@/server/corsair", () => ({
+  getCloudBindings: async (owner: string, plugin: CloudPlugin) => {
+    if (!fake.readersConnected || owner !== fake.user) return [];
+    const rows = await db.corsairAccount.findMany({
+      where: { tenantId: owner, integration: { name: plugin } },
+      select: { id: true, updatedAt: true },
+    });
+    return rows.length === 1 ? rows : [];
+  },
+  getCloudTenant: (owner: string, plugin: CloudPlugin) => {
+    if (owner !== fake.user) throw Error("Wrong cloud tenant");
+    return { api: { items: { list: fake.readers[plugin] } } };
+  },
   getTenant: () => ({
     googlecalendar: {
       keys: { get_access_token: async () => "fixture" },
@@ -1696,7 +1716,39 @@ async function readerFixture(plugin: keyof typeof fake.readers) {
   };
 }
 
+const cloudRequestId = randomUUID();
+const cloudReads = (
+  [
+    ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
+    ["neon", "Neon projects", "“Orchid” · aws-us-east-1"],
+    ["cloudflare", "Cloudflare zones", "“orchid.test” · active"],
+    ["sentry", "Sentry organizations", "“Orchid”"],
+    ["pagerduty", "PagerDuty incidents", "#1763 · triggered"],
+    ["stripe", "Stripe active products", "“Orchid”"],
+    ["higgsfield", "Higgsfield request status", "in_progress"],
+  ] as const
+).map(([plugin, subject, item]) => {
+  const status = plugin === "higgsfield";
+  return {
+    plugin,
+    label: "Cloud · " + subject,
+    en:
+      "Show my " +
+      (status ? "Higgsfield request " + cloudRequestId + " status" : subject),
+    hi:
+      (plugin === "sentry" ? "Meri " : "Mere ") +
+      (status
+        ? "Higgsfield request " + cloudRequestId + " ka status"
+        : subject) +
+      " dikhao",
+    payload: { items: [item], more: !status },
+    visible: [item],
+    args: status ? { requestId: cloudRequestId } : {},
+  };
+});
+
 it.each([
+  ...cloudReads,
   {
     plugin: "onedrive",
     en: "Show my OneDrive files",
@@ -1808,6 +1860,10 @@ it.each([
       for (const field of visible) expect(reply).toContain(field);
       expect(reply).not.toContain("private");
     }
+    if ("more" in payload && payload.more) {
+      expect(web).toContain("Partial list");
+      expect(mobile).toContain("Adhuri list");
+    }
     expect(list.mock.calls).toEqual([[args], [args]]);
     for (const otherList of Object.values(fake.readers))
       if (otherList !== list) expect(otherList).not.toHaveBeenCalled();
@@ -1817,10 +1873,56 @@ it.each([
     expect(prompt).toContain("Tell me something");
     expect(prompt).not.toMatch(/Orchid|Microsoft · /);
     expect(prompt).not.toMatch(/Developer · |orbit\/tools|sample-web/);
+    expect(prompt).not.toMatch(/Cloud · |orchid\.test|#1763|in_progress/);
+    expect(prompt).not.toContain(cloudRequestId);
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
   },
 );
+
+it("Cloud · mixed requests, rotated keys and superseded replies never publish a result", async () => {
+  const { owner, list, noFallback } = await readerFixture("neon");
+  const text = "Show my Neon projects";
+  const first = await chat(text + " and email them");
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain("No apps accessed.");
+  fake.org = randomUUID();
+  await db.organization.create({
+    data: { id: fake.org, name: "Cloud fixture" },
+  });
+  await db.membership.create({ data: { orgId: fake.org, userId: owner } });
+  expect(await (await chat(text, id)).text()).toContain("personal chat");
+  expect(await (await chat(text)).text()).toContain("personal chat");
+  fake.org = null;
+  expect(list).not.toHaveBeenCalled();
+  const data = { items: ["“Orchid” · aws-us-east-1"], more: false };
+  let newer = "";
+  list
+    .mockImplementationOnce(async () => {
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "neon" } },
+        data: { updatedAt: past() },
+      });
+      return data;
+    })
+    .mockImplementationOnce(async () => {
+      newer = await (await chat("Neon projects mat dikhao", id)).text();
+      return data;
+    });
+  expect(await (await chat(text, id)).text()).toContain("Connectors");
+  const late = await (await chat(text, id)).text();
+  expect(newer).toContain("Koi app access nahi ki.");
+  expect(late).toContain("A newer message arrived");
+  expect(late).not.toContain("Orchid");
+  expect(
+    await db.chatMessage.count({
+      where: { conversationId: id, content: { contains: "Orchid" } },
+    }),
+  ).toBe(0);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+  noFallback();
+});
 
 const pullQuestion = "Show my GitHub PR Orbit/Tools#42";
 
@@ -5772,6 +5874,13 @@ it("Microsoft rejects unsupported filters and mixed actions without routing to G
 });
 
 it.each([
+  ...cloudReads.map(({ plugin, label, en, hi }) => ({
+    plugin,
+    label,
+    text: en,
+    hi,
+    payload: { items: ["private"], more: false },
+  })),
   {
     label: "Microsoft",
     plugin: "onedrive",

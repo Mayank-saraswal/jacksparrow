@@ -4,6 +4,7 @@ import { initializeAccountDEK } from "corsair/core";
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isCloudPlugin } from "@/lib/cloud-request";
 import { env } from "@/env";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
@@ -29,7 +30,7 @@ export async function GET(
   const { plugin } = await params;
   const settingsUrl = new URL("/integrations", env.APP_URL);
 
-  if (!isSupportedPlugin(plugin)) {
+  if (!isSupportedPlugin(plugin) || isCloudPlugin(plugin)) {
     return NextResponse.json({ error: "Unknown integration" }, { status: 404 });
   }
 

@@ -1,7 +1,14 @@
 // import "server-only";
 
+import {
+  cloudPlugins,
+  isCloudPlugin,
+  type CloudPlugin,
+} from "@/lib/cloud-request";
+import { cloudReader } from "./plugins/cloud-read";
 import { Pool } from "pg";
 import { createCorsair } from "corsair";
+import { createCorsairDatabase, sql } from "corsair/db";
 import { googleReaders } from "./plugins/google-read";
 import { microsoftReaders } from "./plugins/microsoft-read";
 import { developerReaders, vercelSlug } from "./plugins/developer-read";
@@ -77,10 +84,89 @@ if (env.NODE_ENV !== "production") {
   globalForCorsair.corsair = corsair;
 }
 
-/**
- * Plugins registered in the Corsair instance (have OAuth + entity sync wired).
- * Connect/callback routes validate against this set.
- */
+// Keep API-key readers out of the OAuth client's connection scans. Only
+// create the requested plugin and never retain a tenant or a decrypted key.
+const cloudDb = createCorsairDatabase(pool).db;
+function createCloudClient(plugin: CloudPlugin, database = cloudDb) {
+  return createCorsair({
+    plugins: [cloudReader(plugin)],
+    database,
+    kek: env.CORSAIR_KEK,
+    multiTenancy: true,
+  });
+}
+const cloudClients = new Map<
+  CloudPlugin,
+  ReturnType<typeof createCloudClient>
+>();
+
+function personalOwner(userId: string) {
+  return !!userId && userId !== "default" && !userId.startsWith("org:");
+}
+
+export function getCloudTenant(userId: string, plugin: CloudPlugin) {
+  if (!personalOwner(userId) || !isCloudPlugin(plugin))
+    throw new Error("A personal cloud account is required");
+  let client = cloudClients.get(plugin);
+  if (!client) {
+    client = createCloudClient(plugin);
+    cloudClients.set(plugin, client);
+  }
+  return client.withTenant(userId)[plugin];
+}
+
+export async function setCloudKey(
+  userId: string,
+  plugin: CloudPlugin,
+  key: string | null,
+) {
+  if (!personalOwner(userId) || !isCloudPlugin(plugin))
+    throw new Error("A personal cloud account is required");
+  await cloudDb.transaction().execute(async (tx) => {
+    // Corsair provisions a shared integration before the tenant account.
+    // Lock per plugin across processes, including saves by different users.
+    const scope = "hedwigs-cloud:" + plugin;
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${scope}, 0))`.execute(
+      tx,
+    );
+    const { rows } = await sql<{ saved: boolean | null }>`
+      SELECT a.config ? 'api_key' AS saved FROM corsair_integrations i
+        LEFT JOIN corsair_accounts a ON a.integration_id = i.id AND a.tenant_id = ${userId}
+       WHERE i.name = ${plugin} LIMIT 2`.execute(tx);
+    if (rows.length > 1) throw Error("Ambiguous cloud account");
+    if (key === null && !rows[0]?.saved) return;
+    const tenant = createCloudClient(plugin, tx).withTenant(userId);
+    await tenant[plugin].keys.set_api_key(key);
+  });
+}
+
+// Read key presence and the Postgres row version in one snapshot. The version
+// changes even for rotations within the same millisecond. Keep it server-side
+// and compare only across the short lifetime of a single read.
+export async function getCloudBindings(userId: string, plugin?: CloudPlugin) {
+  if (!personalOwner(userId)) return [];
+  const { rows } = await pool.query<{
+    name: CloudPlugin;
+    id: string;
+    revision: string;
+  }>(
+    `SELECT name, id, revision FROM (
+       SELECT i.name, a.id, a.xmin::text AS revision, count(*) OVER (PARTITION BY i.name) AS matches,
+              a.dek IS NOT NULL AND a.config ? 'api_key' AS saved
+         FROM corsair_integrations i
+         LEFT JOIN corsair_accounts a ON a.integration_id = i.id AND a.tenant_id = $1
+        WHERE i.name = ANY($2::text[])
+     ) accounts WHERE matches = 1 AND saved`,
+    [userId, plugin ? [plugin] : cloudPlugins],
+  );
+  return rows;
+}
+
+export async function getCloudStatus(userId: string) {
+  return (await getCloudBindings(userId)).map(({ name }) => name);
+}
+
+/** All supported plugins. API-key plugins use a separate setup route. */
 export const SUPPORTED_PLUGINS = [
   "gmail",
   "googlecalendar",
@@ -95,6 +181,7 @@ export const SUPPORTED_PLUGINS = [
   "github",
   "vercel",
   "railway",
+  ...cloudPlugins,
   "outlook",
   "slack",
   "hubspot",
@@ -136,6 +223,7 @@ export const USER_PLUGINS = [
   "github",
   "vercel",
   "railway",
+  ...cloudPlugins,
   "outlook",
   "notion",
   "zoom",
@@ -241,6 +329,10 @@ export async function isConnected(
   ref: TenantRef,
   plugin: RegisteredPlugin,
 ): Promise<boolean> {
+  if (isCloudPlugin(plugin))
+    return (
+      ref.kind === "user" && (await getCloudStatus(ref.userId)).includes(plugin)
+    );
   const status = await getConnectionStatus(ref);
   return status[plugin] === "connected";
 }
