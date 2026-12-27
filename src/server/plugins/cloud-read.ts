@@ -30,8 +30,10 @@ const zoneRequest = z.union([
     zoneName: z.string().refine(validCloudflareZoneName).toLowerCase(),
   }),
 ]);
-const projectRegion = z.enum(supabaseRegions).exactOptional();
+const specificRegion = z.enum(supabaseRegions);
+const projectRegion = specificRegion.exactOptional();
 const projectRequest = z.union([
+  z.strictObject({ summary: z.literal(true), region: projectRegion }),
   z.strictObject({
     page: pageNumber,
     region: projectRegion,
@@ -79,6 +81,25 @@ export const supabaseProjectStatus = z.enum([
 ]);
 const projectWithStatus = project.extend({ status: supabaseProjectStatus });
 const projectsWithStatus = z.array(projectWithStatus);
+const summaryProjects = z.array(
+  projectWithStatus.extend({
+    ref: z.string().regex(/^[a-z]{20}$/),
+    region: specificRegion,
+  }),
+);
+export const supabaseStatusSummary = z
+  .strictObject({
+    // Even a minimal valid project takes over 64 bytes in the 128 KiB body.
+    total: z.int().min(0).max(2048),
+    region: specificRegion.nullable(),
+    counts: z.partialRecord(supabaseProjectStatus, z.int().positive()),
+  })
+  .refine(
+    ({ counts, total }) =>
+      Object.values(counts).reduce((sum, count) => sum + count, 0) === total,
+  );
+type SupabaseStatusSummary = z.infer<typeof supabaseStatusSummary>;
+
 // Trimming a provider name could turn a different project into an exact match.
 const exactProjects = z.array(
   projectWithStatus.extend({
@@ -288,6 +309,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const {
         page: requested = 1,
         statuses,
+        summary,
         region: selected,
         projectName,
       }: CloudInput = projectRequest.parse(input);
@@ -296,6 +318,22 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const { data, next } = await get("https://api.supabase.com/v1/projects");
       const matches = (p: { region: string }) =>
         selected === undefined || p.region === selected;
+      if (summary) {
+        if (next !== null) throw Error("Incomplete project list");
+        // Check every reference before filtering. Repeated names are valid.
+        const rows = summaryProjects.parse(data);
+        if (new Set(rows.map((row) => row.ref)).size !== rows.length)
+          throw Error("Duplicate project");
+        const visible = rows.filter(matches);
+        const counts: SupabaseStatusSummary["counts"] = {};
+        for (const { status } of visible)
+          counts[status] = (counts[status] ?? 0) + 1;
+        return supabaseStatusSummary.parse({
+          total: visible.length,
+          region: selected ?? null,
+          counts,
+        });
+      }
       if (term) {
         // Names may repeat across organizations, even within one region.
         if (next) throw Error("Incomplete project list");
@@ -510,7 +548,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
         async list(
           { key }: { key: string },
           input: CloudInput,
-        ): Promise<CloudPage | CloudFailure> {
+        ): Promise<CloudPage | SupabaseStatusSummary | CloudFailure> {
           try {
             return await readCloud(id, key, input);
           } catch (error) {

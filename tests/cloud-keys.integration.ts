@@ -295,7 +295,11 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         region: "ap-south-1",
         status: "RESTORING",
       },
-    ].map((row) => ({ ...row, name: "Orchid API" }));
+    ].map((row, i) => ({
+      ...row,
+      name: "Orchid API",
+      ref: (i ? "b" : "a").repeat(20),
+    }));
     const named = { projectName: "Orchid API" };
     fetch.mockResolvedValueOnce(Response.json(sameName));
     expect(await projects.api.items.list(named)).toStrictEqual({
@@ -312,6 +316,16 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     });
     expect(fetch).toHaveBeenCalledTimes(calls + 3);
     expect(fetch.mock.calls[calls + 2]).toMatchObject(supabaseRead);
+    fetch.mockResolvedValueOnce(Response.json(sameName));
+    expect(
+      await projects.api.items.list({ summary: true, region: "ap-south-1" }),
+    ).toStrictEqual({
+      total: 1,
+      region: "ap-south-1",
+      counts: { RESTORING: 1 },
+    });
+    expect(fetch).toHaveBeenCalledTimes(calls + 4);
+    expect(fetch.mock.calls[calls + 3]).toMatchObject(supabaseRead);
     // Use only the organization in the owner's encrypted Neon binding.
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -369,7 +383,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(12);
+    expect(fetch).toHaveBeenCalledTimes(13);
 
     fetch.mockClear();
     fetch.mockResolvedValueOnce(

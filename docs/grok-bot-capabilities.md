@@ -33,7 +33,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for statuses or [check one name](#supabase-project-status-by-name). No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary) or [check one name](#supabase-project-status-by-name). No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
@@ -147,6 +147,25 @@ The reader checks every returned project, including the sixth, for the saved org
 | Search | 20/20 | 11.65 ms | 12.92 ms | 17.99 ms | 1 | 0 |
 
 The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
+
+### Supabase status summary
+
+On 27 December 2026 the existing self-hosted Corsair reader gained a count by project status. Ask `Summarize my Supabase project statuses` in personal web or Expo chat. Try `Mere Mumbai wale Supabase projects ka status summary dikhao` for one region. The reply shows the visible total and one count for each reported state, with `ACTIVE_UNHEALTHY` first when present and `ACTIVE_HEALTHY` last. For a nonempty result it suggests a separate names-and-status request in the same language and region. The summary itself includes no names, identifiers or database hosts.
+
+Firecrawl checked [List all projects](https://supabase.com/docs/reference/api/v1-list-all-projects), [specific regions](https://supabase.com/docs/guides/platform/regions) and [service health](https://supabase.com/docs/reference/api/v1-get-services-health). One fixed GET with `projects_read` supplies the full list. These are project states reported by Supabase. Service probes require `project_admin_read` and stay outside this read. [Grok Bot briefings](https://docs.grok.com/grok-bot/use-cases), [Dots app permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the short personal answer and explicit follow-up.
+
+The [reader](../src/server/plugins/cloud-read.ts) validates the entire bounded list before filtering. Duplicate names count separately when references differ. Duplicate or missing references, a pagination link, unrecognized regions or unknown enum values withhold the summary. The documented `UNKNOWN` state retains its own count. The [chat handler](../src/server/agent/cloud-reader.ts) checks the region and sum again, rejects extra fields or a page of names and keeps an empty region at zero. No background job or expanded permissions.
+
+**Verification.** The empty-region [chat regression](../tests/assistant.integration.ts) initially returned a verification error. With summary handling in place, 498 focused [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed. A fresh loopback database passed 76 selected integration tests including [encrypted key routing](../tests/cloud-keys.integration.ts), web and Expo, malformed results, mixed actions, revocation and personal access checks, plus the timing probe.
+
+| Count every status | Correct | Mock GETs | Project names shown | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Collect five-row pages | 32/32 | 96 | 480 | 40.42 ms | 73.21 ms |
+| Request the summary | 32/32 | 32 | 0 | 14.78 ms | 26.02 ms |
+
+The probe used the chat POST and real reader with a mocked binding and the same 20 synthetic projects per GET. Half the tasks covered both regions and half selected Mumbai with ten matches. After one warm-up per mode, 32 pairs balanced English, Hinglish, region scope and order. Each task began in a new conversation and summed POST-to-response-text time across all its turns. Checks required exact counts, no model calls, one GET per turn and no provider-private fields. Fewer turns explain the local saving. Every GET still downloads the full visible list.
+
+**Remaining gaps.** Test drilling into one specific state while preserving the region. The 128 KiB response limit still applies. Live network latency, device timing and comparative assistant performance remain unmeasured.
 
 ### Supabase project status by name
 

@@ -1,13 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   maxCloudPage,
-  type CloudFailure,
   type CloudInput,
-  type CloudPage,
   type CloudPlugin,
 } from "@/lib/cloud-request";
 import { encodeCloudKey } from "./cloud-key";
-import { cloudReader } from "./cloud-read";
+import { cloudReader, supabaseStatusSummary } from "./cloud-read";
 
 const requestId = "83ee7dd9-75db-4be2-a835-01937900cacb";
 const token = "synthetic-key";
@@ -27,8 +25,8 @@ function read(
   return cloudReader(id).endpoints.items.list({ key }, input);
 }
 
-function requirePage(result: CloudPage | CloudFailure) {
-  if ("failure" in result) throw Error("Expected a verified page");
+function requirePage(result: Awaited<ReturnType<typeof read>>) {
+  if (!("items" in result)) throw Error("Expected a verified page");
   return result;
 }
 
@@ -321,6 +319,82 @@ it("filters Supabase regions locally before paging, without broadening empty res
     expect(url).toBe("https://api.supabase.com/v1/projects");
     expect(init?.method).toBe("GET");
   }
+});
+
+it("counts all visible Supabase projects by status without returning any names or refs", async () => {
+  const rows = Array.from("abcdefg", (letter, i) => ({
+    ...project,
+    ref: letter.repeat(20),
+    region: i < 5 ? "us-east-1" : "ap-south-1",
+    status: i < 5 ? "ACTIVE_HEALTHY" : i === 5 ? "ACTIVE_UNHEALTHY" : "UNKNOWN",
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  expect(await read("supabase", { summary: true })).toStrictEqual({
+    total: 7,
+    region: null,
+    counts: { ACTIVE_HEALTHY: 5, ACTIVE_UNHEALTHY: 1, UNKNOWN: 1 },
+  });
+  expect(
+    await read("supabase", { summary: true, region: "ap-south-1" }),
+  ).toStrictEqual({
+    total: 2,
+    region: "ap-south-1",
+    counts: { ACTIVE_UNHEALTHY: 1, UNKNOWN: 1 },
+  });
+  expect(
+    await read("supabase", { summary: true, region: "eu-west-1" }),
+  ).toStrictEqual({
+    total: 0,
+    region: "eu-west-1",
+    counts: {},
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
+it("withholds a summary for incomplete lists or invalid projects even outside the selected region", async () => {
+  const first = { ...project, ref: "a".repeat(20), status: "INACTIVE" };
+  const other = { ...first, ref: "b".repeat(20), region: "ap-south-1" };
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const response of [
+    Response.json([first], {
+      headers: { link: '<https://hidden.test>; rel="next"' },
+    }),
+    ...[
+      { ref: first.ref },
+      { ref: undefined },
+      { ref: "B".repeat(20) },
+      { status: "NEW" },
+      { region: "unknown" },
+      { name: "" },
+    ].map((patch) => Response.json([first, { ...other, ...patch }])),
+  ]) {
+    request.mockResolvedValueOnce(response);
+    await expect(
+      read("supabase", { summary: true, region: first.region }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
+  }
+});
+
+it("rejects inconsistent Supabase counts, unknown states and extra fields", () => {
+  const valid = { total: 1, region: null, counts: { INACTIVE: 1 } };
+  for (const patch of [
+    { total: 2 },
+    { counts: { NEW: 1 } },
+    { counts: { INACTIVE: 1, UNKNOWN: 0 } },
+    { total: 2049, counts: { UNKNOWN: 2049 } },
+    { items: ["private"] },
+  ])
+    expect(
+      supabaseStatusSummary.safeParse({ ...valid, ...patch }).success,
+    ).toBe(false);
 });
 
 it("checks exact Supabase names across all rows and narrows duplicates only by region", async () => {
@@ -936,6 +1010,17 @@ it("restricts page numbers, Supabase regions and status requests before fetching
     await expect(
       read("supabase", { statuses } as CloudInput),
     ).rejects.toThrow();
+  for (const extra of [
+    { page: 1 },
+    { projectName: project.name },
+    { statuses: true },
+    { region: "Mumbai" },
+    { summary: false },
+    { summary: "true" },
+  ])
+    await expect(
+      read("supabase", { summary: true, ...extra } as CloudInput),
+    ).rejects.toThrow();
   for (const projectName of [
     undefined,
     null,
@@ -974,6 +1059,7 @@ it("restricts page numbers, Supabase regions and status requests before fetching
       read(id, { ...input, region: project.region }),
     ).rejects.toThrow();
     await expect(read(id, { ...input, statuses: true })).rejects.toThrow();
+    await expect(read(id, { ...input, summary: true })).rejects.toThrow();
     await expect(
       read(id, { ...input, projectName: project.name }),
     ).rejects.toThrow();

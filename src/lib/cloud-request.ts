@@ -29,6 +29,7 @@ export type CloudInput = {
   zoneName?: string;
   projectName?: string;
   statuses?: true;
+  summary?: true;
   region?: string;
   search?: string;
   neonAnchor?: string;
@@ -57,6 +58,7 @@ export type CloudTurn = { hinglish: boolean } & (
       projectName?: string;
       page?: number;
       statuses?: true;
+      summary?: true;
       region?: string;
     }
   | { plugin: "neon"; search?: string; next?: true }
@@ -252,7 +254,14 @@ function read(text: string): CloudTurn | undefined {
     /^higgsfield (?:ka )?status (?:dobara|phir se) check k(?:a)?ro$/.test(words)
   )
     return { plugin: "higgsfield", recheck: true, hinglish: true };
+  // Keep the summary verb scoped to project statuses. Other readers only
+  // accept their existing list commands.
+  const summarize =
+    /^(?:(?:can|could) you )?(?:please )?summari[sz]e (?:my )?(supabase project statuses(?: in \S+)?)$/.exec(
+      words,
+    )?.[1];
   const en =
+    summarize ??
     /^(?:(?:can|could) you )?(?:please )?(?:show(?: me)?|list|display|check) (?:my )?(.+)$/.exec(
       words,
     )?.[1];
@@ -303,17 +312,25 @@ function read(text: string): CloudTurn | undefined {
     : resource;
   const filtered = /^(supabase .+) in (\S+)$/.exec(projects);
   const topic = filtered?.[1] ?? projects;
+  const summary =
+    !!summarize ||
+    topic === "supabase project status summary" ||
+    (hinglish &&
+      /^supabase projects (?:k[ai] status|ke status ki) summary$/.test(topic));
+  if (summary && page !== undefined) return;
   const statuses =
-    topic === "supabase project statuses" ||
-    topic === "supabase projects status" ||
-    (hinglish && topic === "supabase projects ka status");
-  if (topic === "supabase projects" || statuses) {
+    !summary &&
+    (topic === "supabase project statuses" ||
+      topic === "supabase projects status" ||
+      (hinglish && topic === "supabase projects ka status"));
+  if (topic === "supabase projects" || statuses || summary) {
     const location = filtered?.[2];
     const region = location && supabaseRegion(location);
     if (location && !region) return;
     return {
       plugin: "supabase",
       ...(region ? { region } : {}),
+      ...(summary ? { summary: true } : {}),
       ...(statuses ? { statuses: true } : {}),
       ...(page ? { page } : {}),
       hinglish,
@@ -394,6 +411,17 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         : "No apps accessed. I can list Granola note titles only. Try “Show my Granola notes”.",
     };
 
+  if (
+    provider === "supabase" &&
+    /\b(?:projects?|status(?:es)?)\b/i.test(words) &&
+    /\bsummar(?:y|ies|i[sz]e)\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Bina page ya project naam ke poochho, jaise “Mumbai wale Supabase projects ka status summary dikhao”."
+        : "No apps accessed. Ask without a page or project name, like “Summarize my Supabase project statuses in Mumbai”.",
+    };
   if (
     !provider ||
     !isCloudPlugin(provider) ||

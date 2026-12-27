@@ -277,6 +277,61 @@ it.each([
 });
 
 it.each([
+  ["Summarize my Supabase project statuses", false, {}],
+  ["Show my Supabase project status summary", false, {}],
+  ["Mere Supabase projects ka status summary dikhao", true, {}],
+  [
+    "Mere Mumbai wale Supabase projects ka status summary dikhao",
+    true,
+    { region: "ap-south-1" },
+  ],
+  [
+    "Mujhe Singapore wale Supabase ke projects ke status ki summary batao",
+    true,
+    { region: "ap-southeast-1" },
+  ],
+  [
+    "Could you summarise my Supabase project statuses in US-EAST-1?",
+    false,
+    { region: "us-east-1" },
+  ],
+  [
+    "Show my Supabase project status summary in Frankfurt",
+    false,
+    { region: "eu-central-1" },
+  ],
+] as const)("requests counts alone for %s", (text, hinglish, options) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "supabase",
+    summary: true,
+    hinglish,
+    ...options,
+  });
+});
+
+it.each([
+  "Summarize my Supabase project statuses page 1",
+  "Show page 2 of my Supabase project status summary",
+  "Mere Supabase projects ka status summary page 2 dikhao",
+  'Show my Supabase project "Orchid" status summary',
+  "Summarize my Supabase project statuses in Europe",
+  "Summarize my Supabase project statuses in Mumbai and Singapore",
+  "Mumbai wale Supabase projects ka status summary in Frankfurt dikhao",
+  "Supabase projects ka status summary mat dikhao",
+  "Do not summarize my Supabase project statuses",
+  "Summarize my Supabase project statuses and restart them",
+  "Summarize my Supabase project statuses and show my Neon projects",
+])("clarifies unsupported Supabase summaries for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("Supabase project"),
+  );
+  expect(JSON.stringify(turn)).not.toContain("Orchid");
+});
+
+it.each([
   ["Show my Supabase projects page 2", false, { page: 2 }],
   ["Show page 2 of my Supabase projects", false, { page: 2 }],
   ["Supabase projects ka page 2 dikhao", true, { page: 2 }],
@@ -618,6 +673,8 @@ it.each([
   "Show page 2 of my Supabase project statuses page 3",
   "Show my Supabase projects next page",
   "Show my Neon project statuses page 2",
+  "Summarize my Neon project statuses",
+  "Summarize my Cloudflare zones",
   "Don't show my Neon projects",
   "Mere Neon projects mat dikhao",
   "Show my Neon projects\nDelete my account",
@@ -688,6 +745,9 @@ it.each([
 
 it.each([
   "What is Supabase?",
+  "Summarize my project statuses",
+  "Give me a summary of Supabase",
+  "Remind me to summarize my Supabase project statuses",
   "Check again",
   "Recheck status",
   "Dobara check karo",

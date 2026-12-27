@@ -1722,6 +1722,27 @@ const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
 const mumbaiProject = "“Orchid” · ap-south-1";
 const mumbaiStatus = mumbaiProject + " · ACTIVE_HEALTHY";
 const namedStatus = "“OneDrive API” · ap-south-1 · ACTIVE_HEALTHY";
+const projectSummary = {
+  plugin: "supabase",
+  en: "Summarize my Supabase project statuses",
+  hi: "Mere Supabase projects ka status summary dikhao",
+  label: "Cloud · Supabase project status summary",
+  payload: {
+    total: 7,
+    region: null,
+    counts: { ACTIVE_HEALTHY: 6, ACTIVE_UNHEALTHY: 1 },
+  },
+  visible: ["Total · 7", "ACTIVE_UNHEALTHY · 1", "ACTIVE_HEALTHY · 6"],
+  args: { summary: true },
+} as const;
+const mumbaiSummary = {
+  ...projectSummary,
+  en: "Show my Supabase project status summary in Mumbai",
+  hi: "Mere Mumbai wale Supabase projects ka status summary dikhao",
+  label: projectSummary.label + " · ap-south-1",
+  payload: { ...projectSummary.payload, region: "ap-south-1" },
+  args: { summary: true, region: "ap-south-1" },
+} as const;
 const namedProject = {
   plugin: "supabase",
   en: 'Check my Supabase project "OneDrive API" status',
@@ -1785,6 +1806,8 @@ const cloudReads = (
 it.each([
   ...cloudReads,
   exactZone,
+  projectSummary,
+  mumbaiSummary,
   namedProject,
   regionalProjects,
   {
@@ -1941,7 +1964,19 @@ it.each([
     for (const reply of [web, mobile]) {
       expect(reply.startsWith(label)).toBe(true);
       for (const field of visible) expect(reply).toContain(field);
+      if ("summary" in args)
+        expect(reply.indexOf("ACTIVE_UNHEALTHY")).toBeLessThan(
+          reply.indexOf("ACTIVE_HEALTHY"),
+        );
       expect(reply).not.toContain("private");
+    }
+    if ("summary" in args && "region" in args) {
+      expect(web).toContain(
+        "Show my Supabase project statuses in ap-south-1 page 1",
+      );
+      expect(mobile).toContain(
+        "ap-south-1 wale Supabase projects ka status page 1 dikhao",
+      );
     }
     if ("more" in payload && payload.more) {
       expect(web).toContain("Partial list");
@@ -2212,6 +2247,8 @@ it.each([
       "Show my Supabase projects in us-east-1 and ap-south-1",
       "Show my Supabase project statuses in Mumbai page 2 and email them",
       "Show my Supabase project statuses page 2 and email them",
+      projectSummary.en + " and email them",
+      mumbaiSummary.en + " page 2",
       'Check my Supabase project "Orchid API" status and email it',
       'Check my Supabase project "Orchid API" status page 2',
     ],
@@ -2236,6 +2273,35 @@ it.each([
     noFallback();
   },
 );
+
+it("Cloud · Supabase project status summary rejects inconsistent counts and wrong scopes without widening an empty region", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  const summary = mumbaiSummary.payload;
+  const invalid = [
+    projectSummary.payload,
+    { ...summary, region: "us-east-1" },
+    { ...summary, total: 8 },
+    { ...summary, counts: { ACTIVE_HEALTHY: 7.5, UNKNOWN: -0.5 } },
+    { ...summary, counts: { PRIVATE: 7 } },
+    { ...summary, name: "private" },
+    { items: [mumbaiStatus], more: false },
+  ];
+  for (const result of invalid) {
+    list.mockResolvedValueOnce(result);
+    const answer = await (await chat(mumbaiSummary.en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Orchid|private|Total ·|ACTIVE_|us-east-1/i);
+  }
+  list.mockResolvedValueOnce({ region: "ap-south-1", total: 0, counts: {} });
+  const empty = await (await chat(mumbaiSummary.hi)).text();
+  expect(empty).toContain(mumbaiSummary.label);
+  expect(empty).toContain("Total · 0");
+  expect(empty).not.toMatch(/ACTIVE_|Orchid/);
+  expect(list.mock.calls).toEqual(
+    Array.from({ length: invalid.length + 1 }, () => [mumbaiSummary.args]),
+  );
+  noFallback();
+});
 
 it("Cloud · Supabase project status by name distinguishes no match from duplicates and respects a narrower request", async () => {
   const { list, noFallback } = await readerFixture("supabase");
@@ -6625,6 +6691,7 @@ it.each([
       payload: { items: ["private"], more: false },
     }),
   ),
+  { ...projectSummary, text: projectSummary.en },
   {
     label: "Microsoft",
     plugin: "onedrive",

@@ -55,6 +55,8 @@ When a personal Neon list or search offers [the next five](grok-bot-capabilities
 
 For Supabase, “Show my Supabase projects page 2” lists names and regions. Ask “Supabase projects ka status page 2 dikhao” to include the provider's current status with the same Projects Read permission. Each page uses a new list read. No project admin permission is required.
 
+For [counts by status](grok-bot-capabilities.md#supabase-status-summary), ask `Summarize my Supabase project statuses` or `Mere Mumbai wale Supabase projects ka status summary dikhao`. This uses the existing Projects Read permission and omits project names. The counts describe the provider's project states. To see names, use the separate list command suggested in the reply.
+
 To filter Supabase projects, ask `Show my Supabase projects in ap-south-1` or `Mere Mumbai wale Supabase projects ka status page 2 dikhao`. Use one [specific region code](https://supabase.com/docs/guides/platform/regions#specific-regions), Mumbai, Singapore or Frankfurt. Filtering happens on the server before pagination. Keep the token scoped to the intended projects because the provider sends the full visible list on each request.
 
 For [one Supabase project](grok-bot-capabilities.md#supabase-project-status-by-name), ask `Mere Supabase project "Orchid API" ka status batao`. If several projects share the name, include the region in the full question, e.g. `Check my Supabase project "Orchid API" status in Mumbai`. A duplicate within one region still hides the status. Use a connection scoped to the intended project. Keep keys out of chat.

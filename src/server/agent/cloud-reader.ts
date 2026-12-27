@@ -18,14 +18,16 @@ import {
 } from "@/lib/cloud-request";
 import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
-import { supabaseProjectStatus } from "@/server/plugins/cloud-read";
+import {
+  supabaseProjectStatus,
+  supabaseStatusSummary,
+} from "@/server/plugins/cloud-read";
 import { accountKey } from "./binding";
 import { previousReply } from "./follow-up";
 import { gateTools } from "./policy";
 import { label } from "./reader-label";
 
-// Endpoints return display labels and enum values only. Reject a malformed
-// page as a whole rather than implying an empty result or a complete list.
+// A malformed page cannot establish an empty result or a complete list.
 const page = z.strictObject({
   items: z
     .array(
@@ -97,6 +99,41 @@ function recoveryHint(problem: CloudFailure, hi: boolean, region?: string) {
         : `${reason} Try again later.`;
     }
   }
+}
+
+function formatProjectSummary(
+  heading: string,
+  { total, counts, region }: z.infer<typeof supabaseStatusSummary>,
+  hi: boolean,
+) {
+  const lines = [heading, "Total · " + total];
+  if (!total) {
+    lines.push(
+      hi
+        ? "Is connection se koi matching project nahi mila."
+        : "No matching projects visible to this connection.",
+    );
+  } else {
+    // Keep the provider's exact states. Inactive or transitioning projects
+    // do not necessarily indicate an outage.
+    const states = Object.entries(counts).sort(
+      ([a], [b]) =>
+        Number(a === "ACTIVE_HEALTHY") - Number(b === "ACTIVE_HEALTHY") ||
+        a.localeCompare(b),
+    );
+    for (const [state, count] of states)
+      lines.push("• " + state + " · " + count);
+    const prompt = cloudPageExample("supabase", 1, hi, {
+      statuses: true,
+      region: region ?? undefined,
+    });
+    lines.push(
+      hi
+        ? `Project ke naam aur status ke liye “${prompt}” likho.`
+        : `For project names and statuses, ask “${prompt}”.`,
+    );
+  }
+  return lines.join("\n\n");
 }
 
 type Chat = { userId: string; conversationId: string; incomingId: string };
@@ -190,6 +227,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
   const statuses = plugin === "supabase" && request.statuses;
+  const summary = plugin === "supabase" && request.summary;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
   const nextNeon = plugin === "neon" && request.next;
   const restart = hi
@@ -199,6 +237,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   let subject: string = cloudSubjects[plugin];
   if (search !== undefined) subject = "Neon project matches";
   if (statuses) subject = supabaseStatuses;
+  if (summary) subject = "Supabase project status summary";
   if (projectName !== undefined) subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   const heading =
@@ -245,6 +284,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneStatus) input.status = zoneStatus;
   if (region !== undefined) input.region = region;
   if (statuses) input.statuses = true;
+  if (summary) input.summary = true;
   if (projectName !== undefined) input.projectName = projectName;
   if (search !== undefined) input.search = search;
   const reader = tool({
@@ -266,7 +306,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "neon" && !nextNeon
       ? anchoredPage.safeParse(result).data
       : undefined;
-  const data = first ?? page.safeParse(result).data;
+  if (summary) {
+    const report = supabaseStatusSummary.safeParse(result).data;
+    if (report)
+      return report.region === (region ?? null)
+        ? formatProjectSummary(heading, report, hi)
+        : unavailable;
+  }
+  // Never substitute a page of names for a counts-only request.
+  const data = summary ? undefined : (first ?? page.safeParse(result).data);
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (
