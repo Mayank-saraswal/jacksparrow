@@ -23,6 +23,8 @@ export default function Anchor({
     />
   );
 }
+export const SignInButton = ({ children }) => children;
+export const getDemoLoginUrl = () => { throw Error("Demo login disabled"); };
 export const usePathname = () => location.pathname;
 export const useRouter = () => ({ push: (href) => location.assign(href) });
 export const UserButton = () => (

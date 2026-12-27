@@ -169,7 +169,7 @@ Run browser captures only with the fixture Expo export, leaving both mobile publ
 
 ## Screenshots
 
-[Desktop landing](screens/desktop-landing.png) · [Phone landing](screens/mobile-landing.png) · [Small phone in dark mode](screens/mobile-narrow-dark.png) · [Drawer](screens/mobile-menu.png) · [Interactive examples](screens/desktop-examples.png)
+[Desktop landing](screens/desktop-landing.png) · [Phone landing](screens/mobile-landing.png) · [Small phone in dark mode](screens/mobile-narrow-dark.png) · [Reminder planner](screens/desktop-planner.png) · [Phone planner](screens/mobile-planner.png)
 
 | UI | Chat | Activity | Subscriptions | Automations |
 |---|---|---|---|---|

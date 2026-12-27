@@ -184,6 +184,7 @@ M	src/app/_components/chat-panel.tsx
 M	src/app/_components/landing-chat-input.tsx
 A	src/app/_components/landing.tsx
 M	src/app/_components/pending-tray.tsx
+A	src/app/_components/reminder-planner-page.tsx
 A	src/app/_components/review.tsx
 A	src/app/_components/routine-planner.tsx
 M	src/app/_components/site-header.tsx

@@ -154,6 +154,67 @@ export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
   );
 }
 
+export function LandingHeader({ signedIn }: { signedIn: boolean }) {
+  return (
+    <header className="border-border bg-background/80 sticky top-0 z-40 flex h-12 items-center justify-between border-b px-4 backdrop-blur">
+      <div className="flex items-center gap-6">
+        <Link
+          href="/"
+          className="flex items-center gap-1.5 text-sm font-semibold tracking-tight"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo/FIRE_SVG_Animated.svg" alt="" className="size-5" />
+          Hedwigs
+        </Link>
+      </div>
+      <div className="flex items-center gap-6">
+        <nav className="text-muted-foreground hidden items-center gap-4 text-xs font-medium md:flex">
+          <Link
+            href="/#features"
+            className="hover:text-foreground transition-colors"
+          >
+            Features
+          </Link>
+          <Link
+            href="/#pricing"
+            className="hover:text-foreground transition-colors"
+          >
+            Pricing
+          </Link>
+          <Link
+            href="/integrations"
+            className="hover:text-foreground transition-colors"
+          >
+            Integrations
+          </Link>
+        </nav>
+        <nav className="flex items-center gap-3">
+          {signedIn ? (
+            <>
+              <Link
+                href="/dashboard"
+                className="text-muted-foreground hover:text-foreground text-sm font-medium transition-colors"
+              >
+                Dashboard
+              </Link>
+              <OrganizationSwitcher
+                hidePersonal={true}
+                afterCreateOrganizationUrl="/dashboard"
+                afterSelectOrganizationUrl="/dashboard"
+              />
+              <UserButton />
+            </>
+          ) : (
+            <DemoLoginPopover>
+              <Button size="sm">Sign in</Button>
+            </DemoLoginPopover>
+          )}
+        </nav>
+      </div>
+    </header>
+  );
+}
+
 export function SiteHeader({ userId }: { userId: string | null }) {
   const pathname = usePathname();
 

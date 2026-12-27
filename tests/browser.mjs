@@ -16,6 +16,7 @@ const output = await build({
         "next/image",
         "next/navigation",
         "@clerk/nextjs",
+        "@/app/actions/demo-login",
         "@/trpc/react",
         "@/hooks/use-realtime-sync",
       ].map((find) => ({ find, replacement: stub })),
@@ -57,6 +58,11 @@ try {
           body: "Reminder set for Dec 18, 2026, 9:00 AM (UTC).",
           headers: { "x-conversation-id": "fixture" },
         });
+      const font = output.output.find(
+        (entry) => entry.type === "asset" && entry.fileName.endsWith(".woff2") && path === "/" + entry.fileName,
+      );
+      if (font)
+        return route.fulfill({ contentType: "font/woff2", body: Buffer.from(font.source) });
       if (path === "/app.js")
         return route.fulfill({ contentType: "text/javascript", body: js });
       if (/^\/(fonts|logo|images)\/[a-zA-Z0-9._-]+$/.test(path)) {
@@ -86,62 +92,51 @@ try {
       );
       await page.screenshot({ path: dir + "/" + name + "-" + key + ".png" });
     };
-    await page.goto("http://fixture.test/");
-    await page.getByRole("heading", { name: /Your day/ }).waitFor();
-    await page.evaluate(() => document.fonts.ready);
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("http://fixture.test/");
+    await page.getByText("Sleep more, inbox less").waitFor();
+    await page.getByRole("heading", { name: /that runs your inbox and calendar/ }).waitFor();
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+    assert.equal(await page.getByRole("link", { name: /Try it now/ }).getAttribute("href"), "/sign-up");
+    assert.equal(await page.locator(".valley").count(), 0);
+    await page.getByAltText("Hedwigs Inbox Feature").evaluate((img) => img.decode());
+    const checkTypography = async () => {
+      const result = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const title = document.querySelector("h1");
+        const input = title.querySelector("input");
+        const label = document.querySelector(".classic-landing .font-mono");
+        const families = [title, input, label].map((el) =>
+          getComputedStyle(el).fontFamily.split(",")[0].replaceAll('"', ""),
+        );
+        const loaded = Array.from(document.fonts)
+          .filter((font) => font.status === "loaded")
+          .map((font) => font.family.replaceAll('"', ""));
+        const box = input.getBoundingClientRect();
+        return {
+          families,
+          loaded: families.every((family) => loaded.includes(family)),
+          fits: title.scrollWidth <= title.clientWidth && box.left >= 0 && box.right <= innerWidth,
+        };
+      });
+      assert.deepEqual(result, { families: ["Geist", "Geist", "Geist Mono"], loaded: true, fits: true });
+    };
+    await checkTypography();
     await capture("landing");
     if (width < 600) {
-      await page.getByLabel("Open menu").click();
-      await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();
-      await capture("menu");
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(
-        () =>
-          document.activeElement?.getAttribute("aria-label") === "Open menu",
-      );
-      await page.getByLabel("Open menu").click();
-      await page
-        .getByRole("dialog")
-        .getByRole("link", { name: "Pricing" })
-        .click();
-      await page.waitForURL("**/#pricing");
-      await page.evaluate(() => window.scrollTo(0, 0));
-    }
-    const follow = page.getByRole("tab", { name: "Follow up", exact: true });
-    await follow.click();
-    await page.keyboard.press("ArrowRight");
-    await page.getByRole("tabpanel", { name: "Review a draft" }).waitFor();
-    await page.keyboard.press("ArrowLeft");
-    await page.getByRole("tabpanel", { name: "Follow up" }).waitFor();
-    await page.getByText("Gmail reply watch", { exact: true }).waitFor();
-    await page
-      .getByRole("tabpanel", { name: "Follow up" })
-      .evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await capture("examples");
-    if (width < 600) {
       await page.setViewportSize({ width: 320, height: 660 });
-      await page.evaluate(() => {
-        window.scrollTo(0, 0);
-        document.documentElement.classList.add("dark");
-      });
+      await checkTypography();
       await capture("narrow-dark");
-      await page.getByLabel("Open menu").click();
-      await page
-        .getByRole("dialog")
-        .getByRole("link", { name: "Get started" })
-        .waitFor();
-      await page.getByLabel("Close menu").click();
-      await page.getByRole("dialog").waitFor({ state: "hidden" });
-      await page.evaluate(() =>
-        document.documentElement.classList.remove("dark"),
-      );
       await page.setViewportSize({ width, height });
+    } else {
+      await page.getByRole("link", { name: "Pricing", exact: true }).click();
+      await page.waitForURL("**/#pricing");
     }
-    await page.getByText("How do I manage personal information?").click();
+    await page.getByRole("link", { name: /see how it works/ }).click();
+    await page.waitForURL("**/#features");
+    await page.getByText("How does the AI keep me in control?").click();
     assert.equal(await page.locator("details[open]").count(), 1);
-    await page.getByRole("link", { name: "Try the reminder planner" }).click();
-    await page.waitForURL("**/?planner=1");
+    await page.goto("http://fixture.test/?planner=1");
     await page.getByText(/No account or app access needed/).waitFor();
     await page.goto("http://fixture.test/?planner");
     await page.getByText(/account sync are paused/).waitFor();
@@ -167,9 +162,10 @@ try {
       "device-only planner, local times and calendar export passed",
     );
     await page.goto("http://fixture.test/?signed");
-    await page.getByRole("button", { name: "Plan my day" }).click();
+    await page.getByRole("link", { name: "Dashboard", exact: true }).waitFor();
+    assert(await page.getByLabel("Continue to chat").isDisabled());
     await page.getByLabel("Ask Hedwigs").fill("Check my personal notes");
-    assert(await page.locator(".valley-ideas button").first().isDisabled());
+    assert(await page.getByLabel("Continue to chat").isEnabled());
     await page.getByLabel("Continue to chat").click();
     await page.waitForURL("http://fixture.test/dashboard");
     await page.getByLabel("Message Hedwigs").waitFor();
@@ -186,7 +182,7 @@ try {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     console.log(
       name,
-      "landing, main menu, keyboard tabs, FAQ and one-time private chat draft passed",
+      "original landing, local fonts, section links, FAQ and one-time private chat draft passed",
     );
     await page.goto("http://fixture.test/dashboard");
     await page.getByText("Hello, Mayank.").waitFor();
