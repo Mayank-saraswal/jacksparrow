@@ -53,6 +53,8 @@ For Neon, try `Mere Neon projects mein "demo" dhoondo` or `Find my Neon projects
 
 For Supabase, “Show my Supabase projects page 2” lists names and regions. Ask “Supabase projects ka status page 2 dikhao” to include the provider's current status with the same Projects Read permission. Each page uses a new list read. No project admin permission is required.
 
+For one Cloudflare zone, ask `Check my Cloudflare zone orchid.test` or `Cloudflare zone orchid.test ka status batao`. Use the bare ASCII domain with no URL, wildcard, page or status filter. The existing Zone Read token should cover just the intended zones. Shared names across accounts are ambiguous. The reader reports the Cloudflare zone status only.
+
 To request more Cloudflare zones, ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao”. Pages contain up to five names in ascending order. Each page uses the currently connected personal account. For one status, try “Show my pending Cloudflare zones” or “Cloudflare ke pending zones ka page 2 dikhao”. The [status filter](grok-bot-capabilities.md#cloudflare-zone-status-filters) accepts `initializing`, `pending`, `active` or `moved` with the same Zone Read permission.
 
 Each supported request uses one fixed HTTPS GET, a six-second fetch timeout and a 128 KiB response cap. Lists show at most five safe entries and flag additional results. No retries, redirects or provider-supplied links. The personal account must still match after the read. Keys stay server-side after setup. Tests use only synthetic keys, mocked providers and a fresh loopback database.

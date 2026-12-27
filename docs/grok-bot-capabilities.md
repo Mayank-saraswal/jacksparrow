@@ -35,7 +35,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page, with names and regions. Ask explicitly to include status. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) to narrow the list. A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | Zone names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
+| “Cloudflare ke zones batao” | Check [one exact zone](#cloudflare-exact-zone-lookup) or list names and available status, five per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my PagerDuty incidents” | Recent [incident](https://developer.pagerduty.com/api-reference/9d0b1e6526029-list-incidents) numbers and states in the provider’s default time window. No titles or acknowledgement actions. |
@@ -144,6 +144,23 @@ Firecrawl verified that [List all projects](https://supabase.com/docs/reference/
 
 These samples cover local routing and response handling. Live latency and device performance are unmeasured. Every page reads the full list again, so order can change and responses over 128 KiB are withheld. Filtering by region and background monitoring remain open.
 
+### Cloudflare exact zone lookup
+
+On 27 December 2026 the existing self-hosted Corsair reader gained a direct status check in personal web and Expo chat. Ask **“Check my Cloudflare zone orchid.test”** or **“Cloudflare zone orchid.test ka status batao”**. No new registration or permission is required.
+
+Firecrawl checked [Cloudflare List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) and [Grok Bot account connections](https://docs.grok.com/grok-bot/computer-and-apps). The Cloudflare API accepts Zone Read and defaults the `name` filter to equality. The reader sends one GET with the lowercase domain to the fixed Cloudflare endpoint. It never contacts the named site. The connector checks the full returned name and status before shortening the display label. Empty results describe only what this connection can see. Duplicate names, a different zone, missing status or inconsistent pagination withhold the result. There is no unfiltered retry or DNS record lookup.
+
+**Regression evidence.** Four [chat tests](../tests/assistant.integration.ts) initially failed with the new parser and the previous chat handler. The handler omitted the name, used the list heading and could display unrelated results. After wiring the lookup, 375 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests passed. A fresh loopback database passed all 54 selected chat and [encrypted key](../tests/cloud-keys.integration.ts) cases. These cover app names inside domains, English web and Hinglish Expo, later model context, account revocation, ambiguous bindings, mixed actions and refusal on Telegram, WhatsApp, workspace and attachment turns.
+
+| Find a named zone’s status | Correct | Mock GETs | Zone labels displayed | Median | p95 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Follow pages until found | 40/40 | 100 | 500 | 31.72 ms | 56.28 ms | 60.61 ms |
+| Ask for the exact zone | 40/40 | 40 | 40 | 11.98 ms | 18.16 ms | 62.63 ms |
+
+The local probe used `readerFixture`, the real chat POST and Cloudflare adapter, mock account binding and mocked fetch. Both modes searched the same 20 sorted synthetic zones once in each language after one warm-up per mode. Paired runs balanced order and started fresh conversations. The list used five rows per page. The probe summed POST-to-text time per task and checked each GET, target name and status. Both modes made zero model calls. This measures local handling with a fixed distribution of target positions. It excludes user think time, live Cloudflare latency and device rendering.
+
+**Remaining gaps.** Test an explicit account choice for duplicate names and safe internationalized domain entry. Current input accepts ASCII including Punycode. Zone status alone cannot establish website health.
+
 ### Cloudflare zone status filters
 
 On 27 December 2026 the existing self-hosted Corsair reader gained a status filter for personal web and Expo chat. Ask “Mere pending Cloudflare zones dikhao” to find zones awaiting activation. A page prompt such as “Show my pending Cloudflare zones page 2” keeps the filter. A new plain list starts unfiltered. Two statuses together prompt a choice without accessing the account.
@@ -159,7 +176,7 @@ The probe timed the chat POST through response text using a mocked account bindi
 | All zones (6–10) | 20/20 | 14.14 ms | 25.33 ms | 47.62 ms | 20 | 0 |
 | Pending (12, 14, 16, 18, 20) | 20/20 | 14.00 ms | 23.90 ms | 25.86 ms | 20 | 0 |
 
-These small local samples leave live provider and device latency unmeasured. Each page is a fresh read, so status changes can shift results. Exact zone lookup and comparable cross-assistant evaluation remain open.
+These small local samples leave live provider and device latency unmeasured. Each page is a fresh read, so status changes can shift results. See the [subsequent exact zone test](#cloudflare-exact-zone-lookup). Comparable cross-assistant evaluation remains open.
 
 ### Cloudflare zone pages
 

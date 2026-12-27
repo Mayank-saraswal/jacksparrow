@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { tool } from "ai";
 import { z } from "zod";
 import {
+  cloudflareStatuses,
   cloudPageExample,
   cloudPrefix,
   cloudTurn,
@@ -18,6 +19,7 @@ import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { previousReply } from "./follow-up";
 import { gateTools } from "./policy";
+import { label } from "./reader-label";
 
 // Endpoints return display labels and enum values only. Reject a malformed
 // page as a whole rather than implying an empty result or a complete list.
@@ -142,15 +144,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const { plugin, hinglish: hi } = request;
   const numbered = plugin === "cloudflare" || plugin === "supabase";
   const requestedPage = numbered ? request.page : undefined;
+  const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const search = plugin === "neon" ? request.search : undefined;
-  const subject =
-    search !== undefined
-      ? "Neon project matches"
-      : statuses
-        ? supabaseStatuses
-        : cloudSubjects[plugin];
+  let subject: string = cloudSubjects[plugin];
+  if (search !== undefined) subject = "Neon project matches";
+  if (statuses) subject = supabaseStatuses;
+  if (zoneName !== undefined) subject = "Cloudflare zone status";
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
@@ -182,6 +183,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     input.requestId = requestId;
   }
   if (requestedPage !== undefined) input.page = requestedPage;
+  if (zoneName !== undefined) input.zoneName = zoneName;
   if (zoneStatus) input.status = zoneStatus;
   if (statuses) input.statuses = true;
   if (search !== undefined) input.search = search;
@@ -216,6 +218,24 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return hint;
   }
   if (data.more && !data.items.length) return unavailable;
+  if (zoneName !== undefined) {
+    if (data.more || data.items.length > 1) return unavailable;
+    if (!data.items.length)
+      return (
+        heading +
+        (hi
+          ? " · Is connection se koi matching zone nahi mila."
+          : " · No matching zone visible to this connection.")
+      );
+    // The adapter checks the full name before shortening it for display.
+    const expected = label(zoneName, false);
+    if (
+      !cloudflareStatuses.some(
+        (status) => data.items[0] === expected + " · " + status,
+      )
+    )
+      return unavailable;
+  }
   if (plugin === "higgsfield") {
     if (data.more || data.items.length !== 1) return unavailable;
     const state = data.items[0];

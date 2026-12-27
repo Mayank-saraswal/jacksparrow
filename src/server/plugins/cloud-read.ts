@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   cloudflareStatuses,
   maxCloudPage,
+  validCloudflareZoneName,
   validNeonSearch,
   type CloudFailure,
   type CloudInput,
@@ -20,10 +21,12 @@ const request = z.strictObject({ requestId: z.guid() });
 const pageSize = 5;
 const pageNumber = z.int().positive().max(maxCloudPage).default(1);
 const zoneStatus = z.enum(cloudflareStatuses);
-const zoneRequest = z.strictObject({
-  page: pageNumber,
-  status: zoneStatus.exactOptional(),
-});
+const zoneRequest = z.union([
+  z.strictObject({ page: pageNumber, status: zoneStatus.exactOptional() }),
+  z.strictObject({
+    zoneName: z.string().refine(validCloudflareZoneName).toLowerCase(),
+  }),
+]);
 const projectRequest = z.strictObject({
   page: pageNumber,
   statuses: z.literal(true).optional(),
@@ -283,15 +286,31 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page(result.projects.map((p) => display(p.name, p.region_id)));
     }
     case "cloudflare": {
-      const { page: requested, status } = zoneRequest.parse(input);
+      const {
+        page: requested = 1,
+        status,
+        zoneName,
+      }: CloudInput = zoneRequest.parse(input);
+      if (zoneName?.includes(token.toLowerCase()))
+        throw Error("Invalid zone name");
       const { data } = await get(
         `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${pageSize}&order=name&direction=asc` +
-          (status ? "&status=" + status : ""),
+          (status ? "&status=" + status : "") +
+          (zoneName ? "&name=" + encodeURIComponent(zoneName) : ""),
       );
       const parsed = zones.parse(data);
       if (status && parsed.result.some((row) => row.status !== status))
         throw Error("Unexpected zone status");
       const more = hasMoreZones(requested, parsed);
+      if (zoneName) {
+        // The same name may appear in different accounts. Never pick a winner.
+        const [match] = parsed.result;
+        if (more || parsed.result.length > 1) throw Error("Ambiguous zone");
+        if (!match) return page([]);
+        if (match.name.toLowerCase() !== zoneName || !match.status)
+          throw Error("Unverified zone");
+        return page([display(zoneName, match.status)]);
+      }
       return {
         items: parsed.result.map((z) => display(z.name, z.status)),
         more,

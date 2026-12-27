@@ -26,6 +26,7 @@ export type CloudInput = {
   requestId?: string;
   page?: number;
   status?: CloudflareStatus;
+  zoneName?: string;
   statuses?: true;
   search?: string;
 };
@@ -37,7 +38,12 @@ export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
   | { plugin: "higgsfield"; recheck: true }
-  | { plugin: "cloudflare"; page?: number; status?: CloudflareStatus }
+  | {
+      plugin: "cloudflare";
+      page?: number;
+      status?: CloudflareStatus;
+      zoneName?: string;
+    }
   | { plugin: "supabase"; page?: number; statuses?: true }
   | { plugin: "neon"; search?: string }
   | {
@@ -60,6 +66,17 @@ export const cloudSubjects = {
 } satisfies Record<CloudPlugin, string>;
 
 export const supabaseStatuses = "Supabase project statuses";
+
+// Only bare ASCII zone names. A letter-led suffix excludes numeric IP forms,
+// and LDH labels rule out URLs, wildcards and Cloudflare filter operators.
+export function validCloudflareZoneName(value: string): boolean {
+  return (
+    value.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/i.test(
+      value,
+    )
+  );
+}
 
 // The search goes into a provider query string. Reject credential markers
 // as well as punctuation, controls and ambiguous spacing at both boundaries.
@@ -118,7 +135,7 @@ function read(text: string): CloudTurn | undefined {
     return;
   }
   const input = command.replace(/[ \t]+/g, " ");
-  if (input.length > 180 || !/^[ -~]+$/.test(input)) return;
+  if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
   const words = input.toLowerCase();
   // Only an explicit status follow-up can ask the server to recover a prior ID.
   if (
@@ -142,6 +159,15 @@ function read(text: string): CloudTurn | undefined {
   const subject = en ?? hi;
   if (!subject) return;
   const hinglish = !en;
+  // Match the entire subject before extracting any page or status filters.
+  // Only an exact zone lookup needs room for a 253-character domain.
+  const zoneName = hinglish
+    ? /^cloudflare (?:ke )?zone (\S+)(?: ka status)?$/.exec(subject)?.[1]
+    : (/^cloudflare zone (\S+)(?: status)?$/.exec(subject)?.[1] ??
+      /^(?:the )?status of (?:my )?cloudflare zone (\S+)$/.exec(subject)?.[1]);
+  if (zoneName && validCloudflareZoneName(zoneName))
+    return { plugin: "cloudflare", zoneName, hinglish };
+  if (input.length > 180) return;
   // Only these two readers accept pages. Keep the original subject intact
   // for every other reader so an unsupported page cannot become a full list.
   const paged = hinglish
@@ -271,7 +297,14 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         ? 'Koi app access nahi ki. Project ke naam ya ID ka hissa quotes mein likho, jaise “Mere Neon projects mein "Orchid API" dhoondo”.'
         : 'No apps accessed. Quote part of the project name or ID, like “Find my Neon projects matching "Orchid API"”.',
     };
-  const zoneRequest = provider === "cloudflare" && /\bzones?\b/i.test(words);
+  if (provider === "cloudflare" && /\bzone\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf ek domain ka naam likho, jaise “Cloudflare zone example.com ka status batao”."
+        : "No apps accessed. Ask for one bare domain, like “Check my Cloudflare zone example.com”.",
+    };
+  const zoneRequest = provider === "cloudflare" && /\bzones\b/i.test(words);
   const tokens = zoneRequest ? words.toLowerCase().split(/[^a-z0-9_]+/) : [];
   const filters = cloudflareStatuses.filter((value) => tokens.includes(value));
   if (filters.length > 1) {

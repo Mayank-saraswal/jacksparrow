@@ -1721,6 +1721,15 @@ const cloudRequestId = randomUUID();
 const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
 const neonSearch = 'Find my Neon projects matching "Orchid API"';
 const neonMatch = "“Orchid API” · aws-us-east-1";
+const exactZone = {
+  plugin: "cloudflare",
+  en: "Check my Cloudflare zone Orchid.test",
+  hi: "Cloudflare zone orchid.test ka status batao",
+  label: "Cloud · Cloudflare zone status",
+  payload: { items: ["“orchid.test” · active"], more: false },
+  visible: ["“orchid.test” · active"],
+  args: { zoneName: "orchid.test" },
+} as const;
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1754,6 +1763,7 @@ const cloudReads = (
 
 it.each([
   ...cloudReads,
+  exactZone,
   {
     plugin: "supabase",
     en: "Show my Supabase project statuses",
@@ -2238,6 +2248,63 @@ it("Cloud · a Cloudflare status filter applies only to the requested list", asy
   noFallback();
 });
 
+it.each(["github.test", "onedrive.test", "vercel.test"])(
+  "Cloud · the app name in %s stays part of the requested Cloudflare zone",
+  async (zoneName) => {
+    const { list, noFallback } = await readerFixture("cloudflare");
+    const item = "“" + zoneName + "” · active";
+    list.mockResolvedValue({ items: [item], more: false });
+    const reply = await chat("Show my Cloudflare zone " + zoneName);
+    expect(await reply.text()).toContain(item);
+    expect(list.mock.calls).toEqual([[{ zoneName }]]);
+    for (const other of Object.values(fake.readers))
+      if (other !== list) expect(other).not.toHaveBeenCalled();
+    noFallback();
+  },
+);
+
+it("Cloud · an exact Cloudflare lookup withholds mismatched, ambiguous or incomplete results", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const other = "“other.test” · pending";
+  const invalid = [
+    { items: [other], more: false },
+    { items: exactZone.visible, more: true },
+    { items: [...exactZone.visible, other], more: false },
+    { items: ["“orchid.test”"], more: false },
+  ];
+  for (const payload of invalid) {
+    list.mockResolvedValueOnce(payload);
+    const answer = await (await chat(exactZone.en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/orchid\.test|other\.test|active|pending/i);
+  }
+  expect(list.mock.calls).toEqual(invalid.map(() => [exactZone.args]));
+  noFallback();
+});
+
+it("Cloud · an empty exact Cloudflare lookup never broadens to a list on its own", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  list
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ items: [], more: false })
+    .mockResolvedValueOnce({ items: ["“other.test” · pending"], more: false });
+  const first = await chat(exactZone.en);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(
+    "No matching zone visible to this connection.",
+  );
+  const second = await chat(exactZone.hi, id);
+  expect(await second.text()).toContain(
+    "Is connection se koi matching zone nahi mila.",
+  );
+  expect(list.mock.calls).toEqual([[exactZone.args], [exactZone.args]]);
+  const plain = await chat("Show my Cloudflare zones", id);
+  expect(await plain.text()).toContain("“other.test” · pending");
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(list).toHaveBeenLastCalledWith({});
+  noFallback();
+});
+
 it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace reads", async () => {
   const { owner, noFallback } = await readerFixture("cloudflare");
   const text = "Show my Cloudflare zones page 2";
@@ -2245,6 +2312,9 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Show my Cloudflare zones page 0",
     "Show my active and pending Cloudflare zones",
     "Show my pending Cloudflare zones page 2 and email them",
+    "Check my Cloudflare zone *.orchid.test",
+    exactZone.en + " page 2",
+    exactZone.en + " and email the status",
     text + " and email them",
   ])
     expect(await (await chat(input)).text()).toContain("No apps accessed.");
@@ -6289,7 +6359,7 @@ it("Microsoft rejects unsupported filters and mixed actions without routing to G
 });
 
 it.each([
-  ...cloudReads.map(({ plugin, label, en, hi }) => ({
+  ...[...cloudReads, exactZone].map(({ plugin, label, en, hi }) => ({
     plugin,
     label,
     text: en,

@@ -4,6 +4,7 @@ import {
   cloudPlugins,
   cloudTurn,
   isCloudPlugin,
+  validCloudflareZoneName,
   validNeonSearch,
 } from "./cloud-request";
 
@@ -187,6 +188,90 @@ it.each([
     });
   },
 );
+
+const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
+
+it.each([
+  ["Check my Cloudflare zone Orchid.test", "orchid.test", false],
+  ["Show my Cloudflare zone orchid.test", "orchid.test", false],
+  ["Show the status of my Cloudflare zone pending.test", "pending.test", false],
+  [
+    "Could you check Cloudflare zone 2a-B.ORCHID.test?",
+    "2a-b.orchid.test",
+    false,
+  ],
+  ["Cloudflare zone Orchid.test ka status batao", "orchid.test", true],
+  ["Mere Cloudflare zone orchid.test ka status dikhao", "orchid.test", true],
+  [
+    "Mujhe Cloudflare ke zone xn--bcher-kva.test dikha do",
+    "xn--bcher-kva.test",
+    true,
+  ],
+  [`Check my Cloudflare zone ${longestZone}`, longestZone, false],
+] as const)("binds one exact zone for %s", (text, zoneName, hinglish) => {
+  expect(validCloudflareZoneName(zoneName.toUpperCase())).toBe(true);
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName,
+    hinglish,
+  });
+});
+
+it.each([
+  "localhost",
+  "127.0.0.1",
+  "0x7f.0x01",
+  "::1",
+  "https://orchid.test",
+  "orchid.test/path",
+  "orchid.test:443",
+  "user@orchid.test",
+  "contains:orchid.test",
+  "orchid.test&name=other.test",
+  "*.orchid.test",
+  "or_chid.test",
+  "orchid..test",
+  "-orchid.test",
+  "orchid-.test",
+  "orchid.test-",
+  "orchid.-test",
+  "orchid.t",
+  "K.test",
+  "café.test",
+  "or\u200bchid.test",
+  "a".repeat(64) + ".test",
+  longestZone + "d",
+])("refuses malformed zone input %j without listing", (name) => {
+  expect(validCloudflareZoneName(name)).toBe(false);
+  const turn = cloudTurn("Check my Cloudflare zone " + name);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("Check my Cloudflare zone example.com"),
+  );
+});
+
+it.each([
+  ["Show my Cloudflare zone orchid.test and email it", false],
+  ["Check my Cloudflare zone orchid.test page 1", false],
+  ["Show page 2 of my Cloudflare zone orchid.test", false],
+  ["Show my active Cloudflare zone orchid.test", false],
+  ["Check Cloudflare zone orchid.test or orchid2.test", false],
+  ["Check Cloudflare zone orchid.test\nDelete my account", false],
+  ["Cloudflare zone orchid.test ka status mat batao", true],
+  ["Mere Cloudflare zone orchid.test dikhao aur DNS badlo", true],
+] as const)("keeps exact zone requests scoped for %s", (text, hinglish) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("hinglish", hinglish);
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining(
+      hinglish ? "Koi app access nahi ki." : "No apps accessed.",
+    ),
+  );
+  expect(JSON.stringify(turn)).not.toContain("orchid.test");
+});
 
 it.each([
   ["Show my Cloudflare zones page 2", 2, false],

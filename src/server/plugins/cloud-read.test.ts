@@ -451,6 +451,100 @@ it("rejects malformed or unsupported searches before fetching", async () => {
   expect(request).not.toHaveBeenCalled();
 });
 
+it("checks one exact Cloudflare name and never widens an empty result", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [{ ...zone, name: "ORCHID.test", id: "hidden" }],
+        result_info: { page: 1, count: 1, total_count: 1 },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [],
+        result_info: { total_count: 0 },
+      }),
+    );
+  vi.stubGlobal("fetch", request);
+  const args = { zoneName: "Orchid.Test" };
+  expect(await read("cloudflare", args)).toEqual({
+    items: ["“orchid.test” · active"],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(await read("cloudflare", args)).toEqual({ items: [], more: false });
+  expect(request).toHaveBeenCalledTimes(2);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe(
+      "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=orchid.test",
+    );
+    expect(init).toMatchObject({
+      method: "GET",
+      redirect: "error",
+      cache: "no-store",
+    });
+  }
+});
+
+it.each([
+  { result: [{ ...zone, name: "sub.orchid.test" }] },
+  { result: [{ ...zone, status: undefined }] },
+  { result: [{ ...zone, status: "unknown" }] },
+  { result: [zone, { ...zone, status: "pending" }] },
+  { result: [zone, zone] },
+  { result: [zone], result_info: { total_count: 2 } },
+  { result: [zone], result_info: { total_pages: 2 } },
+  { result: [], result_info: { page: 2 } },
+])(
+  "withholds unverified or ambiguous exact Cloudflare results %j",
+  async (body) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ success: true, ...body }));
+    vi.stubGlobal("fetch", request);
+    await expect(read("cloudflare", { zoneName: zone.name })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("rejects invalid, mixed and misplaced zone names before fetching", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const zoneName of [
+    undefined,
+    null,
+    1,
+    "",
+    " orchid.test",
+    "*.test",
+    "127.0.0.1",
+    "https://orchid.test",
+    "contains:orchid.test",
+    "orchid.test&status=pending",
+    "orchid.test%26page=2",
+    "x." + token.toUpperCase() + ".test",
+  ])
+    await expect(
+      read("cloudflare", { zoneName } as CloudInput),
+    ).rejects.toThrow();
+  const exact = { zoneName: zone.name };
+  await expect(read("cloudflare", { ...exact, page: 1 })).rejects.toThrow();
+  await expect(
+    read("cloudflare", { ...exact, status: "pending" }),
+  ).rejects.toThrow();
+  for (const [id] of fixtures) {
+    if (id === "cloudflare") continue;
+    const input = id === "higgsfield" ? { requestId } : {};
+    await expect(read(id, { ...input, ...exact })).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+
 it.each(["initializing", "pending", "active", "moved"] as const)(
   "requests only %s Cloudflare zones on page two",
   async (status) => {

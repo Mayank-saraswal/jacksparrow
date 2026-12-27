@@ -619,13 +619,14 @@ export async function turn(args: {
   // clarification too, e.g. for a short commit SHA on feat/onedrive.
   const microsoft = developer ? undefined : microsoftTurn(text);
   const cloud = cloudTurn(text);
-  // A complete Neon search treats app names inside the quotes as literal text.
-  const neonSearch =
+  // A complete search or exact zone command treats app names inside
+  // its search term or domain as literal text.
+  const scopedLookup =
     cloud &&
     "plugin" in cloud &&
-    cloud.plugin === "neon" &&
-    cloud.search !== undefined;
-  if (cloud && (neonSearch || (!developer && !microsoft))) {
+    ((cloud.plugin === "neon" && cloud.search !== undefined) ||
+      (cloud.plugin === "cloudflare" && cloud.zoneName !== undefined));
+  if (cloud && (scopedLookup || (!developer && !microsoft))) {
     if (!personal || attachment)
       return reply(
         cloud.hinglish
