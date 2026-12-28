@@ -948,6 +948,60 @@ it("filters Supabase by state and optional region before paging verified project
   }
 });
 
+it("counts Supabase projects across regions without exposing project records", async () => {
+  const rows = supabaseProjectStates.map((status, index) => ({
+    ...project,
+    ref: String.fromCharCode(97 + index).repeat(20),
+    region: status === "ACTIVE_UNHEALTHY" ? "ap-south-1" : "us-east-1",
+    status,
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  const query = { supabaseRegionCounts: true } as const;
+  expect(await read("supabase", query)).toStrictEqual({
+    projectStatus: null,
+    total: 17,
+    counts: { "us-east-1": 16, "ap-south-1": 1 },
+  });
+  expect(
+    await read("supabase", { ...query, projectStatus: "unhealthy or failed" }),
+  ).toStrictEqual({
+    projectStatus: "unhealthy or failed",
+    total: 4,
+    counts: { "us-east-1": 3, "ap-south-1": 1 },
+  });
+  expect(
+    await read("supabase", { ...query, projectStatus: "ACTIVE_UNHEALTHY" }),
+  ).toStrictEqual({
+    projectStatus: "ACTIVE_UNHEALTHY",
+    total: 1,
+    counts: { "ap-south-1": 1 },
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("never widens invalid Supabase regional counts to a list", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const extra of [
+    { page: 1 },
+    { summary: true },
+    { region: "us-east-1" },
+    { projectStatus: "failed" },
+    { projectStatus: undefined },
+    { supabaseRegionCounts: false },
+  ])
+    await expect(
+      read("supabase", { supabaseRegionCounts: true, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  for (const [id] of fixtures)
+    if (id !== "supabase")
+      await expect(read(id, { supabaseRegionCounts: true })).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("counts all visible Supabase projects by status without returning any names or refs", async () => {
   const rows = Array.from("abcdefg", (letter, i) => ({
     ...project,
@@ -1039,7 +1093,14 @@ it("withholds Supabase summaries, state and ref matches for incomplete or invali
       .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response.clone())
+      .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response);
+    await expect(
+      read("supabase", {
+        supabaseRegionCounts: true,
+        projectStatus: "ACTIVE_UNHEALTHY",
+      }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
     await expect(read("supabase", { projectRef: first.ref })).rejects.toThrow(
       /^Could not verify cloud reader results$/,
     );

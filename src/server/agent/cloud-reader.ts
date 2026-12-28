@@ -38,6 +38,7 @@ import {
   stripeProductStatus,
   supabaseProjectByRef,
   supabaseProjectStatus,
+  supabaseRegionCounts,
   supabaseStatusSummary,
 } from "@/server/plugins/cloud-read";
 import { accountKey } from "./binding";
@@ -126,6 +127,12 @@ function recoveryHint(problem: CloudFailure, hi: boolean, region?: string) {
   }
 }
 
+function projectNamesHint(prompt: string, hi: boolean) {
+  return hi
+    ? `Matching projects ke naam dekhne ke liye “${prompt}” likho.`
+    : `For matching project names, ask “${prompt}”.`;
+}
+
 function formatProjectSummary(
   heading: string,
   { total, counts, region }: z.infer<typeof supabaseStatusSummary>,
@@ -157,11 +164,7 @@ function formatProjectSummary(
       ...(filter ? { projectStatus: filter } : { statuses: true as const }),
       region: region ?? undefined,
     });
-    lines.push(
-      hi
-        ? `Matching projects ke naam dekhne ke liye “${prompt}” likho.`
-        : `For matching project names, ask “${prompt}”.`,
-    );
+    lines.push(projectNamesHint(prompt, hi));
   }
   return lines.join("\n\n");
 }
@@ -332,9 +335,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "supabase" ? request.projectStatus : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const summary = plugin === "supabase" && request.summary;
+  const supabaseByRegion = plugin === "supabase" && request.supabaseRegionCounts;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
   const projectRef = plugin === "supabase" ? request.projectRef : undefined;
-  const byRegion = plugin === "neon" && request.neonRegionCounts;
+  const neonByRegion = plugin === "neon" && request.neonRegionCounts;
   const neonCount = plugin === "neon" && request.neonCount;
   const nextPage = (plugin === "neon" || plugin === "granola") && request.next;
   const restart =
@@ -391,12 +395,13 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       " · " +
       noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
-  if (byRegion) subject = "Neon projects by region";
+  if (neonByRegion) subject = "Neon projects by region";
   if (neonCount)
     subject =
       search === undefined ? "Neon project count" : "Matching Neon projects";
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
+  if (supabaseByRegion) subject = "Supabase projects by region";
   if (projectName !== undefined || projectRef !== undefined)
     subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
@@ -452,9 +457,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectStatus) input.projectStatus = projectStatus;
   if (statuses) input.statuses = true;
   if (summary) input.summary = true;
+  if (supabaseByRegion) input.supabaseRegionCounts = true;
   if (projectName !== undefined) input.projectName = projectName;
   if (projectRef !== undefined) input.projectRef = projectRef;
-  if (byRegion) input.neonRegionCounts = true;
+  if (neonByRegion) input.neonRegionCounts = true;
   if (neonCount) input.neonCount = true;
   if (search !== undefined) input.search = search;
   if (granolaWindow) input.granolaWindow = granolaWindow;
@@ -492,7 +498,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     { toolCallId: plugin, messages: [] },
   );
   const first =
-    !nextPage && !byRegion && !neonCount && plugin === "neon"
+    !nextPage && !neonByRegion && !neonCount && plugin === "neon"
       ? neonPage.safeParse(result).data
       : !nextPage && plugin === "granola"
         ? firstNotes.safeParse(result).data
@@ -528,21 +534,35 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         : noProject();
     }
   }
-  if (byRegion) {
-    const report = neonRegionCounts.safeParse(result).data;
+  if (neonByRegion || supabaseByRegion) {
+    const report = supabaseByRegion
+      ? supabaseRegionCounts.safeParse(result).data
+      : neonRegionCounts.safeParse(result).data;
     if (report) {
-      const { counts, total, atLeast } = report;
-      const intro = atLeast
-        ? hi
-          ? `Kam se kam ${total} projects hain. Neeche sirf pehle ${total} ka count hai.`
-          : `At least ${total} projects. Counts below cover only the first ${total}.`
-        : `Total · ${total}`;
-      const rows = Object.entries(counts)
-        .sort(
-          ([a, left], [b, right]) => right - left || a.localeCompare(b, "en"),
-        )
-        .map(([code, count]) => code + " · " + count);
-      return heading + "\n\n" + [intro, ...rows].join("\n");
+      if (
+        "projectStatus" in report &&
+        report.projectStatus !== (projectStatus ?? null)
+      )
+        return unavailable;
+      const { counts, total } = report;
+      const intro =
+        "atLeast" in report && report.atLeast
+          ? hi
+            ? `Kam se kam ${total} projects hain. Neeche sirf pehle ${total} ka count hai.`
+            : `At least ${total} projects. Counts below cover only the first ${total}.`
+          : `Total · ${total}`;
+      const sorted = Object.entries(counts).sort(
+        ([a, left], [b, right]) => right - left || a.localeCompare(b, "en"),
+      );
+      const rows = sorted.map(([code, count]) => code + " · " + count);
+      const answer = heading + "\n\n" + [intro, ...rows].join("\n");
+      const firstRegion = sorted[0]?.[0];
+      if (!supabaseByRegion || !firstRegion) return answer;
+      const prompt = cloudPageExample("supabase", 1, hi, {
+        projectStatus,
+        region: firstRegion,
+      });
+      return answer + "\n\n" + projectNamesHint(prompt, hi);
     }
   }
   if (summary) {
@@ -620,7 +640,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   // A list of names cannot verify counts or a specific account or ID.
   const data =
     summary ||
-    byRegion ||
+    supabaseByRegion ||
+    neonByRegion ||
     neonCount ||
     zoneCount ||
     zoneSummary ||

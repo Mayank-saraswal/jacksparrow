@@ -33,7 +33,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by region](#supabase-project-counts-by-region), [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
@@ -328,6 +328,23 @@ The reader checks every returned project, including the sixth, for the saved org
 | Search | 20/20 | 11.65 ms | 12.92 ms | 17.99 ms | 1 | 0 |
 
 The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
+
+### Supabase project counts by region
+
+Ask **“Har region mein kitne unhealthy ya failed Supabase projects hain?”** or **“Count my Supabase projects by region”** in personal web or Expo chat. For a single state, try “Count my INACTIVE Supabase projects by region”. The reply shows the total and matching regions ranked by count, breaking ties by code. It suggests a separate request for names in the first region with the same filter. Only sending that request starts another read.
+
+Firecrawl confirmed the [Supabase list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects) and [specific regions](https://supabase.com/docs/guides/platform/regions). The existing [Corsair reader](../src/server/plugins/cloud-read.ts) uses one Projects Read GET. It validates every reference, region and state before filtering, rejects repeated references and incomplete lists, and returns counts without names or IDs. The [chat handler](../src/server/agent/cloud-reader.ts) verifies the status filter and total even on empty results. [Grok Bot connections](https://docs.grok.com/grok-bot/computer-and-apps), [Dots permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the scope.
+
+**28 December 2026 verification.** Nine unit and four integration tests failed before implementation. After updating the encrypted-key test to include its new GET, 943 focused [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests and 166 selected [chat](../tests/assistant.integration.ts) and [key](../tests/cloud-keys.integration.ts) tests passed. Cases include all 17 states, wrong scopes, permission changes, mixed actions and a bilingual follow-up through page two after the provider reversed its order.
+
+| Recover counts of unhealthy or failed projects by region | Correct | GETs | Names shown | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read all matching pages | 40/40 | 68 | 248 | 31.5 ms | 81.2 ms |
+| Request counts directly | 40/40 | 40 | 0 | 17.6 ms | 37.7 ms |
+
+After two warm-up pairs, each 20-project fixture had 0, 1, 2, 3, 5, 6, 9, 10, 11 or 15 matches across three regions. Each size ran in both languages and both request orders. The probe checked every list row or the exact sorted counts and summed chat POST time through response text across all pages. Fresh conversations, local PostgreSQL, mocked HTTP and zero model calls applied to both paths.
+
+The provider still sends the full project list, subject to the 128 KiB response limit. Project states alone cannot confirm a regional outage. Live latency, changing data between requests and comparable cross-assistant performance remain unmeasured.
 
 ### Unhealthy or failed Supabase projects
 

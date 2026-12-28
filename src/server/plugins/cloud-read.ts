@@ -57,6 +57,10 @@ const specificRegion = z.enum(supabaseRegions);
 const projectRegion = specificRegion.exactOptional();
 const supabaseRef = z.string().refine(validSupabaseProjectRef);
 export const supabaseProjectStatus = z.enum(supabaseProjectStates);
+const statusFilter = z.union([
+  supabaseProjectStatus,
+  z.literal(supabaseIssueFilter),
+]);
 export const supabaseProjectByRef = z.strictObject({
   projectRef: supabaseRef,
   project: z
@@ -66,12 +70,13 @@ export const supabaseProjectByRef = z.strictObject({
 const projectRequest = z.union([
   z.strictObject({ projectRef: supabaseRef }),
   z.strictObject({
-    projectStatus: z.union([
-      supabaseProjectStatus,
-      z.literal(supabaseIssueFilter),
-    ]),
+    projectStatus: statusFilter,
     region: projectRegion,
     page: pageNumber,
+  }),
+  z.strictObject({
+    supabaseRegionCounts: z.literal(true),
+    projectStatus: statusFilter.exactOptional(),
   }),
   z.strictObject({ summary: z.literal(true), region: projectRegion }),
   z.strictObject({
@@ -136,17 +141,31 @@ const verifiedProjects = z.array(
     region: specificRegion,
   }),
 );
+// Even a minimal valid project takes over 64 bytes in the 128 KiB body.
+const projectTotal = z.int().min(0).max(2048);
+function matchesTotal({
+  counts,
+  total,
+}: {
+  counts: Record<string, number>;
+  total: number;
+}) {
+  return Object.values(counts).reduce((sum, count) => sum + count, 0) === total;
+}
 export const supabaseStatusSummary = z
   .strictObject({
-    // Even a minimal valid project takes over 64 bytes in the 128 KiB body.
-    total: z.int().min(0).max(2048),
+    total: projectTotal,
     region: specificRegion.nullable(),
     counts: z.partialRecord(supabaseProjectStatus, z.int().positive()),
   })
-  .refine(
-    ({ counts, total }) =>
-      Object.values(counts).reduce((sum, count) => sum + count, 0) === total,
-  );
+  .refine(matchesTotal);
+export const supabaseRegionCounts = z
+  .strictObject({
+    total: projectTotal,
+    projectStatus: statusFilter.nullable(),
+    counts: z.partialRecord(specificRegion, z.int().positive()),
+  })
+  .refine(matchesTotal);
 type SupabaseStatusSummary = z.infer<typeof supabaseStatusSummary>;
 
 // Trimming a provider name could turn a different project into an exact match.
@@ -478,6 +497,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         page: requested = 1,
         statuses,
         summary,
+        supabaseRegionCounts: byRegion,
         region: selected,
         projectName,
         projectRef,
@@ -491,7 +511,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         selected === undefined || p.region === selected;
       const displayStatus = (p: z.infer<typeof projectWithStatus>) =>
         display(p.name, p.region + " · " + p.status);
-      if (summary || projectStatus || projectRef) {
+      if (summary || byRegion || projectStatus || projectRef) {
         if (next !== null) throw Error("Incomplete project list");
         // Check every reference before filtering. Repeated names are valid.
         const rows = verifiedProjects.parse(data);
@@ -507,11 +527,25 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
               : null,
           });
         }
-        const visible = rows.filter(matches);
+        const visible = rows.filter(
+          (row) =>
+            matches(row) &&
+            (!projectStatus ||
+              matchesSupabaseStatus(row.status, projectStatus)),
+        );
+        if (byRegion) {
+          const counts: z.infer<typeof supabaseRegionCounts>["counts"] = {};
+          for (const { region } of visible)
+            counts[region] = (counts[region] ?? 0) + 1;
+          return supabaseRegionCounts.parse({
+            total: visible.length,
+            projectStatus: projectStatus ?? null,
+            counts,
+          });
+        }
         if (projectStatus)
           return page(
             visible
-              .filter((p) => matchesSupabaseStatus(p.status, projectStatus))
               // Separate page requests can return the same projects in a new order.
               .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0))
               .slice((requested - 1) * pageSize, requested * pageSize + 1)
@@ -927,6 +961,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof supabaseProjectByRef>
           | z.infer<typeof stripeProductStatus>
           | SupabaseStatusSummary
+          | z.infer<typeof supabaseRegionCounts>
           | NeonRegionCounts
           | z.infer<typeof neonMatchCount>
           | z.infer<typeof neonProjectCount>

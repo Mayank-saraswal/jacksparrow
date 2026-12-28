@@ -664,6 +664,55 @@ it.each([
 });
 
 it.each([
+  ["Count my Supabase projects by region", false, {}],
+  ["How many Supabase projects do I have in each region?", false, {}],
+  ["Har region mein mere kitne Supabase projects hain?", true, {}],
+  ["Mere Supabase projects ka region wise count batao", true, {}],
+  [
+    "Count unhealthy Supabase projects by region",
+    false,
+    { projectStatus: "ACTIVE_UNHEALTHY" },
+  ],
+  [
+    "Mere INACTIVE Supabase projects ka region-wise count dikhao",
+    true,
+    { projectStatus: "INACTIVE" },
+  ],
+  [
+    "Count my unhealthy or failed Supabase projects by region",
+    false,
+    { projectStatus: "unhealthy or failed" },
+  ],
+  [
+    "Har region mein kitne unhealthy ya failed Supabase projects hain?",
+    true,
+    { projectStatus: "unhealthy or failed" },
+  ],
+] as const)(
+  "binds only the requested Supabase regional counts for %s",
+  (text, hinglish, filter) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "supabase",
+      supabaseRegionCounts: true,
+      hinglish,
+      ...filter,
+    });
+  },
+);
+
+it.each([
+  "Count my failed Supabase projects by region",
+  "Count my unavailable Supabase projects by region",
+  "Count my Supabase projects in Mumbai by region",
+  "Count my Supabase projects by region page 2",
+  "Count my Supabase projects\nby region",
+  "Mere Supabase projects ka region wise count mat batao",
+  "Count my Supabase projects by region and restart them",
+])("clarifies ambiguous Supabase counts for %s", (text) => {
+  expect(cloudTurn(text)).toHaveProperty("clarification");
+});
+
+it.each([
   ["Summarize my Supabase project statuses", false, {}],
   ["Show my Supabase project status summary", false, {}],
   ["Mere Supabase projects ka status summary dikhao", true, {}],
