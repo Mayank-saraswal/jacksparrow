@@ -310,6 +310,35 @@ it.each([
 });
 
 it.each([
+  ["Count my Neon projects by Postgres version", false],
+  ["Could you please count Neon projects by PostgreSQL version?", false],
+  ["How many of my Neon projects use each Postgres version?", false],
+  ["Mere Neon projects ka Postgres version wise count batao", true],
+  ["Mujhe Neon ke projects ka PostgreSQL version-wise count dikhao", true],
+  ["Har Postgres version par kitne Neon projects hain?", true],
+] as const)(
+  "counts Neon projects by Postgres version in %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonVersionCounts: true,
+      hinglish,
+    });
+  },
+);
+
+it("clarifies unsupported Neon version counts without suggesting a named list", () => {
+  const turn = cloudTurn(
+    "Count my Neon projects by Postgres version in Mumbai",
+  );
+  expect(turn).toStrictEqual({
+    hinglish: false,
+    clarification:
+      "No apps accessed. Ask “Count my Neon projects by Postgres version”.",
+  });
+});
+
+it.each([
   ["Count my Neon projects by region", false],
   ["How many Neon projects do I have in each region?", false],
   ["Could you please count NEON projects by region?", false],
@@ -1607,6 +1636,12 @@ it.each([
   "Cloudflare ke zones ka page 2 dikhao aur email karo",
   "Show my Neon projects page 2",
   "List PostgreSQL versions for my Neon projects in Mumbai",
+  "Count my Neon projects by Postgres version page 2",
+  "Count my Neon projects by Postgres version\n",
+  'Count my Neon projects matching "demo" by Postgres version',
+  "Count my Neon projects by Postgres version and upgrade them",
+  "Har Postgres version par kitne Neon projects hain aur names batao",
+  "Mere Neon projects ka Postgres version wise count mat batao",
   "Show my Neon projects with Postgres versions and upgrade them",
   "Show my Neon projects with Postgres versions\n",
   "Mere Neon projects ke Postgres versions mat dikhao",

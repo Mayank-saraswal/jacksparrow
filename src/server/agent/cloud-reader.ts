@@ -38,6 +38,7 @@ import {
   neonProjectCount,
   neonRegionCounts,
   neonSearchDigest,
+  neonVersionCounts,
   stripeProductStatus,
   supabaseProjectByRef,
   supabaseProjectStatus,
@@ -284,6 +285,7 @@ async function claimPendingRequest(
   if (
     ((original.plugin === "neon" &&
       !original.neonCount &&
+      !original.neonVersionCounts &&
       !original.neonRegionCounts) ||
       original.plugin === "granola") &&
     !original.next
@@ -379,6 +381,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const projectName = plugin === "supabase" ? request.projectName : undefined;
   const projectRef = plugin === "supabase" ? request.projectRef : undefined;
   const neonByRegion = plugin === "neon" && request.neonRegionCounts;
+  const neonByVersion = plugin === "neon" && request.neonVersionCounts;
+  const neonBreakdown = neonByRegion ?? neonByVersion;
   const neonCount = plugin === "neon" && request.neonCount;
   const nextPage = (plugin === "neon" || plugin === "granola") && request.next;
   const restart =
@@ -440,6 +444,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
   if (neonVersions) subject = "Neon projects · PostgreSQL versions";
+  if (neonByVersion) subject = "Neon projects by PostgreSQL version";
   if (neonByRegion)
     subject =
       search === undefined
@@ -515,6 +520,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectName !== undefined) input.projectName = projectName;
   if (projectRef !== undefined) input.projectRef = projectRef;
   if (neonByRegion) input.neonRegionCounts = true;
+  if (neonByVersion) input.neonVersionCounts = true;
   if (neonCount) input.neonCount = true;
   if (neonVersions) input.neonVersions = true;
   if (search !== undefined) input.search = search;
@@ -555,7 +561,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     { toolCallId: plugin, messages: [] },
   );
   const first =
-    !nextPage && !neonByRegion && !neonCount && plugin === "neon"
+    !nextPage && !neonBreakdown && !neonCount && plugin === "neon"
       ? (neonVersions ? firstVersions : neonPage).safeParse(result).data
       : !nextPage && plugin === "granola"
         ? firstNotes.safeParse(result).data
@@ -591,12 +597,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         : noProject();
     }
   }
-  if (neonByRegion || supabaseByRegion) {
+  if (neonBreakdown || supabaseByRegion) {
     const schema = supabaseByRegion
       ? supabaseRegionCounts
-      : search === undefined
-        ? neonRegionCounts
-        : neonMatchRegionCounts;
+      : neonByVersion
+        ? neonVersionCounts
+        : search === undefined
+          ? neonRegionCounts
+          : neonMatchRegionCounts;
     const report = schema.safeParse(result).data;
     if (report) {
       if (
@@ -610,7 +618,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         report.projectStatus !== (projectStatus ?? null)
       )
         return unavailable;
-      const { counts, total } = report;
+      const { total } = report;
+      const counts =
+        "versionCounts" in report ? report.versionCounts : report.counts;
       const intro =
         "atLeast" in report && report.atLeast
           ? hi
@@ -620,7 +630,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       const sorted = Object.entries(counts).sort(
         ([a, left], [b, right]) => right - left || a.localeCompare(b, "en"),
       );
-      const rows = sorted.map(([code, count]) => code + " · " + count);
+      const rows = sorted.map(
+        ([code, count]) =>
+          (neonByVersion ? "PostgreSQL " : "") + code + " · " + count,
+      );
       const answer = heading + "\n\n" + [intro, ...rows].join("\n");
       const firstRegion = sorted[0]?.[0];
       if (!supabaseByRegion || !firstRegion) return answer;
@@ -710,7 +723,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const data: CloudPage | undefined =
     summary ||
     supabaseByRegion ||
-    neonByRegion ||
+    neonBreakdown ||
     neonCount ||
     zoneCount ||
     zoneSummary ||

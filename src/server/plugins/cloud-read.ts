@@ -105,6 +105,7 @@ const pageAnchor = z
   .exactOptional();
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRequest = z.union([
+  z.strictObject({ neonVersionCounts: z.literal(true) }),
   z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
   z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
   z.strictObject({ neonRegionCounts: z.literal(true), search: neonSearch }),
@@ -222,9 +223,9 @@ const versionedNeon = countedNeon.extend({
     .array(
       countedNeon.shape.projects.element.extend({ pg_version: neonPgVersion }),
     )
-    .max(2 * pageSize + 1),
+    .max(neonCountLimit),
 });
-// These are the only provider labels a counts-only reply may display,
+// These are the only region labels a counts-only reply may display,
 // including the deprecated Azure regions where existing projects may remain.
 const neonRegion = z.enum([
   "aws-us-east-1",
@@ -261,6 +262,18 @@ export const neonRegionCounts = neonProjectCount
       Object.values(counts).reduce((sum, count) => sum + count, 0) === total,
   );
 type NeonRegionCounts = z.infer<typeof neonRegionCounts>;
+// Keep even an empty version report distinct from a regional breakdown.
+const majorKey = z
+  .string()
+  .regex(/^\d{2}$/)
+  .refine((key) => neonPgVersion.safeParse(Number(key)).success);
+export const neonVersionCounts = neonProjectCount
+  .safeExtend({ versionCounts: z.record(majorKey, z.int().positive()) })
+  .refine(
+    ({ versionCounts, total }) =>
+      Object.values(versionCounts).reduce((sum, count) => sum + count, 0) ===
+      total,
+  );
 export const neonMatchRegionCounts = neonRegionCounts.safeExtend({
   searchDigest: neonMatchCount.shape.searchDigest,
 });
@@ -613,21 +626,23 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         neonAnchor,
         neonVersions,
         neonCount,
+        neonVersionCounts: countByVersion,
         neonRegionCounts: countByRegion,
       }: CloudInput = neonRequest.parse(input);
       const term = search?.toLowerCase();
       if (term?.includes(token.toLowerCase())) throw Error("Invalid search");
       const offset = neonAnchor ? pageSize : 0;
-      const counting = neonCount ?? countByRegion;
+      const counting = neonCount ?? countByRegion ?? countByVersion;
       const limit = counting ? neonCountLimit : offset + pageSize + 1;
       const { data, next } = await get(
         `https://console.neon.tech/api/v2/projects?limit=${limit}&org_id=` +
           encodeURIComponent(orgId) +
           (search ? "&search=" + encodeURIComponent(search) : ""),
       );
-      const versionRows = neonVersions
-        ? versionedNeon.parse(data).projects
-        : undefined;
+      const versionRows =
+        neonVersions || countByVersion
+          ? versionedNeon.parse(data).projects
+          : undefined;
       const projects =
         versionRows ?? (counting ? countedNeon : neon).parse(data).projects;
       if (projects.length > limit) throw Error("Unexpected project count");
@@ -660,6 +675,12 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           total: projects.length,
           atLeast: projects.length === neonCountLimit,
         };
+        if (countByVersion && versionRows) {
+          const versionCounts: Record<string, number> = {};
+          for (const { pg_version } of versionRows)
+            versionCounts[pg_version] = (versionCounts[pg_version] ?? 0) + 1;
+          return neonVersionCounts.parse({ ...report, versionCounts });
+        }
         if (countByRegion) {
           const regional = { ...report, counts };
           return search === undefined

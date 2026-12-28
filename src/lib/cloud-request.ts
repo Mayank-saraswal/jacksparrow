@@ -107,6 +107,7 @@ export type CloudInput = {
   search?: string;
   neonCount?: true;
   neonRegionCounts?: true;
+  neonVersionCounts?: true;
   neonVersions?: true;
   neonAnchor?: string;
   granolaAnchor?: string;
@@ -157,6 +158,7 @@ export type CloudTurn = { hinglish: boolean } & (
       next?: true;
       neonCount?: true;
       neonRegionCounts?: true;
+      neonVersionCounts?: true;
       neonVersions?: true;
     }
   | { plugin: "granola"; next?: true; period?: never }
@@ -661,6 +663,24 @@ function read(text: string): CloudTurn | undefined {
       )
     )
       return { plugin: "neon", neonVersions: true, hinglish: true };
+    if (
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects by postgres(?:ql)? version$/.test(
+        words,
+      ) ||
+      /^how many (?:of my )?neon projects use each postgres(?:ql)? version$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", neonVersionCounts: true, hinglish: false };
+    if (
+      /^(?:mujhe )?(?:mere )?neon (?:ke )?projects ka postgres(?:ql)? version[ -]wise count (?:batao|dikhao)$/.test(
+        words,
+      ) ||
+      /^har postgres(?:ql)? version (?:par|pe) (?:mere )?kitne neon projects hain?$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", neonVersionCounts: true, hinglish: true };
     // A count alone does not request locations.
     if (
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects$/.test(
@@ -1081,13 +1101,21 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         ? "Koi app access nahi ki. Neon ki list ke baad “Agle 5 Neon projects dikhao” likho."
         : "No apps accessed. After a Neon list, ask “Show the next 5 Neon projects”.",
     };
-  if (provider === "neon" && /\bpostgres(?:ql)?\b/i.test(words))
+  if (provider === "neon" && /\bpostgres(?:ql)?\b/i.test(words)) {
+    if (/\b(?:count|how many|kitne)\b/i.test(words))
+      return {
+        hinglish,
+        clarification: hinglish
+          ? "Koi app access nahi ki. “Har Postgres version par kitne Neon projects hain?” poochho."
+          : "No apps accessed. Ask “Count my Neon projects by Postgres version”.",
+      };
     return {
       hinglish,
       clarification: hinglish
         ? "Koi app access nahi ki. “Mere Neon projects ke Postgres versions batao” poochho."
         : "No apps accessed. Ask “Show my Neon projects with Postgres versions”.",
     };
+  }
   if (provider === "neon" && /\b(?:count|how many|kitne)\b/i.test(words)) {
     if (/\bregion\b/i.test(words) && /["“”]/.test(words))
       return {

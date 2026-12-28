@@ -1854,6 +1854,24 @@ const neonRegions = {
   ],
   args: { neonRegionCounts: true },
 } as const;
+const neonByVersion = {
+  plugin: "neon",
+  en: "Count my Neon projects by Postgres version",
+  hi: "Har Postgres version par kitne Neon projects hain?",
+  label: "Cloud · Neon projects by PostgreSQL version",
+  payload: {
+    total: 4,
+    atLeast: false,
+    versionCounts: { "17": 2, "19": 1, "14": 1 },
+  },
+  visible: [
+    "Total · 4",
+    "PostgreSQL 17 · 2",
+    "PostgreSQL 14 · 1",
+    "PostgreSQL 19 · 1",
+  ],
+  args: { neonVersionCounts: true },
+} as const;
 const neonMatchingRegions = {
   ...neonRegions,
   en: 'Count my Neon projects matching "Orchid API" by region',
@@ -2026,6 +2044,7 @@ it.each([
   zoneBreakdown,
   accountBreakdown,
   neonRegions,
+  neonByVersion,
   neonTotal,
   neonFiltered,
   neonMatchingRegions,
@@ -2194,7 +2213,11 @@ it.each([
         if ("zoneName" in args) expect(reply).toBe(label);
       }
       if ("stripeProductId" in args) expect(reply).toBe(label);
-      if ("neonRegionCounts" in args || "neonCount" in args)
+      if (
+        "neonRegionCounts" in args ||
+        "neonCount" in args ||
+        "neonVersionCounts" in args
+      )
         expect(reply).toBe(label + "\n\n" + visible.join("\n"));
       for (const field of visible) expect(reply).toContain(field);
       if ("summary" in args)
@@ -2262,6 +2285,8 @@ it.each([
     expect(prompt).not.toContain(stripeProductId);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
     if ("neonRegionCounts" in args) expect(prompt).not.toContain("aws-us-west-2");
+    if ("neonVersionCounts" in args)
+      expect(prompt).not.toContain("PostgreSQL 17");
     if ("supabaseRegionCounts" in args) expect(prompt).not.toContain("ap-south-1");
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
@@ -4099,6 +4124,54 @@ it("Cloud · Neon totals reject regional or named replies and inconsistent bound
   noFallback();
 });
 
+it("Cloud · Neon version counts distinguish zero and a full page without offering names", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const full = { total: 25, versionCounts: { "17": 25 }, atLeast: true };
+  list
+    .mockResolvedValueOnce({ total: 0, versionCounts: {}, atLeast: false })
+    .mockResolvedValueOnce(full)
+    .mockResolvedValueOnce(full);
+  expect(await (await chat(neonByVersion.en)).text()).toBe(
+    neonByVersion.label + "\n\nTotal · 0",
+  );
+  const first = await chat(neonByVersion.en);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toBe(
+    neonByVersion.label +
+      "\n\nAt least 25 projects. Counts below cover only the first 25.\nPostgreSQL 17 · 25",
+  );
+  expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
+  expect(await (await chat(neonByVersion.hi)).text()).toBe(
+    neonByVersion.label +
+      "\n\nKam se kam 25 projects hain. Neeche sirf pehle 25 ka count hai.\nPostgreSQL 17 · 25",
+  );
+  expect(list.mock.calls).toEqual(Array(3).fill([neonByVersion.args]));
+  noFallback();
+});
+
+it("Cloud · Neon version counts reject lists, regional counts and unverified keys or totals", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const valid = neonByVersion.payload;
+  for (const payload of [
+    neonVersions.payload,
+    neonRegions.payload,
+    { total: 0, counts: {}, atLeast: false },
+    { ...valid, total: 3 },
+    { ...valid, atLeast: true },
+    { ...valid, versionCounts: { private: 4 } },
+    { ...valid, versionCounts: { "017": 4 } },
+    { ...valid, versionCounts: { "20": 4 } },
+    { ...valid, versionCounts: { "16": 4, "15": 0 } },
+    { ...valid, name: "private" },
+  ]) {
+    list.mockResolvedValueOnce(payload);
+    const answer = await (await chat(neonByVersion.en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Orchid|private|Total ·|aws-|next 5/);
+  }
+  noFallback();
+});
+
 it("Cloud · Neon region counts label a full read and never show names or offer a next page", async () => {
   const { list, noFallback } = await readerFixture("neon");
   const full = { total: 25, counts: { "aws-us-east-1": 25 }, atLeast: true };
@@ -4131,6 +4204,7 @@ it("Cloud · Neon region counts reject inconsistent totals, private labels and o
   const valid = neonRegions.payload;
   const invalid = [
     neonMatchingRegions.payload,
+    neonByVersion.payload,
     { ...valid, total: 5 },
     { ...valid, counts: { "private-project": 4 } },
     { ...valid, atLeast: true },
@@ -4648,6 +4722,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   for (const prompt of [
     neonSearch,
     neonRegions.en,
+    neonByVersion.en,
     neonTotal.en,
     neonFiltered.en,
     neonMatchingRegions.en,
@@ -4664,6 +4739,9 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   expect(await (await chat(text)).text()).toContain("personal chat");
   expect(await (await chat(neonSearch)).text()).toContain("personal chat");
   expect(await (await chat(neonRegions.en)).text()).toContain("personal chat");
+  expect(await (await chat(neonByVersion.hi)).text()).toContain(
+    "personal chat",
+  );
   expect(await (await chat(neonMatchingRegions.hi)).text()).toContain(
     "personal chat",
   );
@@ -8683,6 +8761,7 @@ it.each([
   { ...sentryEU, text: sentryEU.en },
   { ...neonVersions, text: neonVersions.en },
   { ...neonRegions, text: neonRegions.en },
+  { ...neonByVersion, text: neonByVersion.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
   { ...neonMatchingRegions, text: neonMatchingRegions.en },

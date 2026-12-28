@@ -1495,14 +1495,39 @@ it("never widens an incomplete Neon version request or combines unsupported filt
 });
 
 const regionQuery = { neonRegionCounts: true } as const;
+const byVersion = { neonVersionCounts: true } as const;
 const totalQuery = { neonCount: true } as const;
 const matchQuery = { ...totalQuery, search: "OrchID" };
 const regionMatches = { ...regionQuery, search: matchQuery.search };
 const regionalProjects = Array.from({ length: 25 }, (_, i) => ({
   ...neonProject,
   id: `private-id-${i}`,
+  pg_version: i === 0 ? 14 : 18,
   region_id: i === 0 ? "azure-gwc" : "aws-us-east-1",
 }));
+
+it.each([0, 24, 25])(
+  "groups %i Neon projects by major version without exposing labels or cursors",
+  async (total) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        projects: regionalProjects.slice(0, total),
+        pagination: { cursor: "private-cursor" },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("neon", byVersion)).toStrictEqual({
+      total,
+      versionCounts: total ? { "14": 1, "18": total - 1 } : {},
+      atLeast: total === 25,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]).toMatchObject([
+      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test",
+      { method: "GET", redirect: "error", cache: "no-store" },
+    ]);
+  },
+);
 
 it.each([0, 24, 25])(
   "counts %i Neon projects by region without exposing names or following cursors",
@@ -1615,7 +1640,7 @@ it.each([0, 1, 24, 25])(
   },
 );
 
-it.each([regionQuery, totalQuery, matchQuery, regionMatches])(
+it.each([regionQuery, totalQuery, matchQuery, regionMatches, byVersion])(
   "withholds Neon counts on partial data or an unverified final row (%j)",
   async (query) => {
     const request = vi.fn<typeof fetch>();
@@ -1638,6 +1663,9 @@ it.each([regionQuery, totalQuery, matchQuery, regionMatches])(
       { projects: [...regionalProjects, { ...neonProject, id: "extra" }] },
     ];
     if ("search" in query) cases.push(last({ name: "Rose" }));
+    if ("neonVersionCounts" in query)
+      for (const pg_version of [undefined, null, "17", 17.5, 13, 20])
+        cases.push(last({ pg_version }));
     for (const body of cases) {
       request.mockResolvedValueOnce(Response.json(body));
       await expect(read("neon", query)).rejects.toThrow(
@@ -1648,7 +1676,7 @@ it.each([regionQuery, totalQuery, matchQuery, regionMatches])(
   },
 );
 
-it.each([regionQuery, totalQuery, matchQuery, regionMatches])(
+it.each([regionQuery, totalQuery, matchQuery, regionMatches, byVersion])(
   "refuses mixed or misplaced Neon counts before fetching (%j)",
   async (query) => {
     const request = vi.fn<typeof fetch>();
@@ -1661,6 +1689,10 @@ it.each([regionQuery, totalQuery, matchQuery, regionMatches])(
       { ...query, neonAnchor: "a".repeat(64) },
       { ...query, page: 2 },
       { ...regionQuery, ...totalQuery },
+      { ...byVersion, ...versionQuery },
+      { ...byVersion, ...totalQuery },
+      { ...byVersion, ...regionQuery },
+      { ...byVersion, search: "Orchid" },
       { neonCount: false },
       { neonRegionCounts: false },
     ])
