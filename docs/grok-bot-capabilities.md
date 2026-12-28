@@ -34,7 +34,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
-| “Show my Neon projects” | Project names and regions in the configured organization. [Count by region without names](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
+| “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
@@ -227,9 +227,24 @@ The local probe timed the second chat POST through response text with the real r
 
 **Limits.** Two observations cannot establish intermediate transitions or their timing. There is no background polling. Live latency, physical device timing and comparisons with other assistants remain unmeasured.
 
+### Neon project count
+
+Ask **“How many Neon projects do I have?”** or **“Mere kitne Neon projects hain?”** in personal web or Expo chat. The existing self-hosted Corsair reader checks the connected organization. The reply gives just the visible total, including zero. “At least 25” or “Kam se kam 25” means the page filled. The count cannot start a list continuation.
+
+Firecrawl verified the [organization filter and partial responses](https://api-docs.neon.tech/reference/listprojects) and [Neon pagination rule](https://neon.com/docs/reference/api/key-concepts#pagination). A cursor can be present on the final page. The [reader](../src/server/plugins/cloud-read.ts) uses one GET with a limit of 25. Neon still sends project records. Only the count and lower-bound flag leave the adapter on success. Missing or duplicate IDs, a different organization or unavailable projects invalidate the count. Requests with extra actions or unsupported filters never start a read. [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps), [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal permission boundary.
+
+**28 December 2026 verification.** Before implementation, 12 focused unit checks and five integration cases failed. Then 862 [parser](../src/lib/cloud-request.test.ts) and [adapter](../src/server/plugins/cloud-read.test.ts) checks and 144 selected [chat](../tests/assistant.integration.ts) and [encrypted account](../tests/cloud-keys.integration.ts) cases passed. Coverage includes account revocation, workspace and linked-chat exclusions, rejection of regional and named results and model history exclusion.
+
+| Read the visible total or lower bound | Correct | Region labels shown | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ask for a regional breakdown | 40/40 | 96 | 40 | 15.3 ms | 49.7 ms |
+| Ask for the total alone | 40/40 | 0 | 40 | 15.7 ms | 24.5 ms |
+
+The local probe timed the chat POST through response text using fresh PostgreSQL, the real reader, mocked account and fetch, and no model calls. After two warm-up pairs, each size (0, 1, 2, 5, 6, 10, 19, 24, 25 and 36) ran in both languages and both command orders. Neither command printed names. Latency varied across runs. Exact larger counts need verified pagination. The 128 KiB response limit still applies. Live performance and cross-assistant comparisons remain unmeasured.
+
 ### Neon project counts by region
 
-On 28 December 2026 the existing Neon reader gained a private breakdown for personal web and Expo chat. Ask `Count my Neon projects by region` or `Mere Neon projects ka region wise count batao`. The reply shows the visible total and region codes ordered by count, then by code. It omits names, IDs and provider cursors. A request for a count alone prompts for clarification before looking up locations.
+On 28 December 2026 the existing Neon reader gained a private breakdown for personal web and Expo chat. Ask `Count my Neon projects by region` or `Mere Neon projects ka region wise count batao`. The reply shows the visible total and region codes ordered by count, then by code. It omits names, IDs and provider cursors. For the total alone, use the [Neon project count](#neon-project-count).
 
 Firecrawl checked [organization scope](https://neon.com/docs/manage/orgs-api), [list projects](https://api-docs.neon.tech/reference/listprojects), [pagination](https://neon.com/docs/reference/api/key-concepts#pagination) and [region codes](https://neon.com/docs/introduction/regions). As with [Grok Bot connections](https://docs.grok.com/grok-bot/computer-and-apps), access depends on the connected account. Self-hosted Corsair makes one GET with the saved organization and a limit of 25. Neon can return a cursor even on the last page. A short page gives an exact total. A full page yields “at least 25” and a breakdown of just those 25. Unknown regions, missing or duplicate IDs, wrong organizations and unavailable projects invalidate the breakdown.
 

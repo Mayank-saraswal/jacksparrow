@@ -457,6 +457,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         unavailable_project_ids: [],
       }),
     );
+    fetch.mockResolvedValueOnce(Response.json({ projects: six }));
     expect(await neon.api.items.list({ neonRegionCounts: true })).toStrictEqual(
       {
         total: 6,
@@ -464,11 +465,16 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         atLeast: false,
       },
     );
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]).toMatchObject([
-      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-private",
-      { method: "GET", headers: { Authorization: "Bearer " + first.token } },
-    ]);
+    expect(await neon.api.items.list({ neonCount: true })).toStrictEqual({
+      total: 6,
+      atLeast: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const call of fetch.mock.calls)
+      expect(call).toMatchObject([
+        "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-private",
+        { method: "GET", headers: { Authorization: "Bearer " + first.token } },
+      ]);
 
     fetch.mockClear();
     fetch.mockResolvedValueOnce(

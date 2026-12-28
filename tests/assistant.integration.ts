@@ -1779,6 +1779,15 @@ const regionalProjects = {
 } as const;
 const neonSearch = 'Find my Neon projects matching "Orchid API"';
 const neonMatch = "“Orchid API” · aws-us-east-1";
+const neonTotal = {
+  plugin: "neon",
+  en: "How many Neon projects do I have?",
+  hi: "Mere kitne Neon projects hain?",
+  label: "Cloud · Neon project count",
+  payload: { total: 4, atLeast: false },
+  visible: ["Total · 4"],
+  args: { neonCount: true },
+} as const;
 const neonRegions = {
   plugin: "neon",
   en: "Count my Neon projects by region",
@@ -1905,6 +1914,7 @@ it.each([
   accountZone,
   pendingZoneCount,
   neonRegions,
+  neonTotal,
   projectSummary,
   mumbaiSummary,
   unhealthyProjects,
@@ -2065,7 +2075,7 @@ it.each([
       expect(reply.startsWith(label)).toBe(true);
       if ("zoneAccountId" in args) expect(reply).toBe(label);
       if ("stripeProductId" in args) expect(reply).toBe(label);
-      if ("neonRegionCounts" in args)
+      if ("neonRegionCounts" in args || "neonCount" in args)
         expect(reply).toBe(label + "\n\n" + visible.join("\n"));
       for (const field of visible) expect(reply).toContain(field);
       if ("summary" in args)
@@ -3377,6 +3387,46 @@ it("Cloud · Neon distinguishes an empty search from an empty project list", asy
 });
 
 const neonNext = "Show the next 5 Neon projects";
+it("Cloud · Neon totals distinguish zero and full pages without offering names or locations", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  list
+    .mockResolvedValueOnce({ total: 0, atLeast: false })
+    .mockResolvedValue({ total: 25, atLeast: true });
+  const heading = neonTotal.label + "\n\n";
+  expect(await (await chat(neonTotal.en)).text()).toBe(heading + "Total · 0");
+  const first = await chat(neonTotal.en);
+  expect(await first.text()).toBe(heading + "At least 25");
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
+  expect(await (await chat(neonTotal.hi)).text()).toBe(
+    heading + "Kam se kam 25",
+  );
+  expect(list.mock.calls).toEqual(Array(3).fill([neonTotal.args]));
+  noFallback();
+});
+
+it("Cloud · Neon totals reject regional or named replies and inconsistent bounds", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const invalid = [
+    neonRegions.payload,
+    { items: [neonMatch], more: false },
+    { items: Array(5).fill(neonMatch), more: true, neonAnchor: "a".repeat(64) },
+    { ...neonTotal.payload, org_id: "private" },
+    { total: 25, atLeast: false },
+    { total: 24, atLeast: true },
+    { total: 26, atLeast: true },
+    { total: 1.5, atLeast: false },
+  ];
+  for (const payload of invalid) {
+    list.mockResolvedValueOnce(payload);
+    const answer = await (await chat(neonTotal.en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Orchid|private|Total ·|At least|aws-|next 5/);
+  }
+  expect(list).toHaveBeenCalledTimes(invalid.length);
+  noFallback();
+});
+
 it("Cloud · Neon region counts label a full read and never show names or offer a next page", async () => {
   const { list, noFallback } = await readerFixture("neon");
   const full = { total: 25, counts: { "aws-us-east-1": 25 }, atLeast: true };
@@ -3835,7 +3885,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   const first = await chat(text + " and email them");
   const id = first.headers.get("x-conversation-id")!;
   expect(await first.text()).toContain("No apps accessed.");
-  for (const prompt of [neonSearch, neonRegions.en])
+  for (const prompt of [neonSearch, neonRegions.en, neonTotal.en])
     expect(await (await chat(prompt + " and email them")).text()).toContain(
       "No apps accessed.",
     );
@@ -3848,6 +3898,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   expect(await (await chat(text)).text()).toContain("personal chat");
   expect(await (await chat(neonSearch)).text()).toContain("personal chat");
   expect(await (await chat(neonRegions.en)).text()).toContain("personal chat");
+  expect(await (await chat(neonTotal.hi)).text()).toContain("personal chat");
   expect(await (await chat(neonNext, id)).text()).toContain("personal chat");
   fake.org = null;
   expect(list).not.toHaveBeenCalled();
@@ -7859,6 +7910,7 @@ it.each([
   { ...accountZone, text: accountZone.en },
   { ...stripeLookup, text: stripeLookup.en },
   { ...neonRegions, text: neonRegions.en },
+  { ...neonTotal, text: neonTotal.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   {
     ...unhealthyProjects,

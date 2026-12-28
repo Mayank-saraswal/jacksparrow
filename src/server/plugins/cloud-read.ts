@@ -82,6 +82,7 @@ const pageAnchor = z
   .regex(/^[a-f0-9]{64}$/)
   .exactOptional();
 const neonRequest = z.union([
+  z.strictObject({ neonCount: z.literal(true) }),
   z.strictObject({ neonRegionCounts: z.literal(true) }),
   z.strictObject({
     search: z.string().refine(validNeonSearch).exactOptional(),
@@ -190,15 +191,18 @@ const neonRegion = z.enum([
   "azure-westus3",
   "azure-gwc",
 ]);
-export const neonRegionCounts = z
+export const neonProjectCount = z
   .strictObject({
     total: z.int().min(0).max(neonCountLimit),
-    counts: z.partialRecord(neonRegion, z.int().positive()),
     atLeast: z.boolean(),
   })
+  .refine(({ total, atLeast }) => atLeast === (total === neonCountLimit));
+export const neonRegionCounts = neonProjectCount
+  .safeExtend({
+    counts: z.partialRecord(neonRegion, z.int().positive()),
+  })
   .refine(
-    ({ counts, total, atLeast }) =>
-      atLeast === (total === neonCountLimit) &&
+    ({ counts, total }) =>
       Object.values(counts).reduce((sum, count) => sum + count, 0) === total,
   );
 type NeonRegionCounts = z.infer<typeof neonRegionCounts>;
@@ -521,18 +525,20 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const {
         search,
         neonAnchor,
+        neonCount,
         neonRegionCounts: countByRegion,
       }: CloudInput = neonRequest.parse(input);
       const term = search?.toLowerCase();
       if (term?.includes(token.toLowerCase())) throw Error("Invalid search");
       const offset = neonAnchor ? pageSize : 0;
-      const limit = countByRegion ? neonCountLimit : offset + pageSize + 1;
+      const counting = neonCount ?? countByRegion;
+      const limit = counting ? neonCountLimit : offset + pageSize + 1;
       const { data, next } = await get(
         `https://console.neon.tech/api/v2/projects?limit=${limit}&org_id=` +
           encodeURIComponent(orgId) +
           (search ? "&search=" + encodeURIComponent(search) : ""),
       );
-      const { projects } = (countByRegion ? countedNeon : neon).parse(data);
+      const { projects } = (counting ? countedNeon : neon).parse(data);
       if (projects.length > limit) throw Error("Unexpected project count");
       const ids = new Set<string>();
       for (const p of projects) {
@@ -549,20 +555,22 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         )
           throw Error("Different project");
       }
-      if (countByRegion) {
+      if (counting) {
         if (next !== null) throw Error("Incomplete project list");
         const counts: NeonRegionCounts["counts"] = {};
         for (const project of projects) {
           const code = neonRegion.parse(project.region_id);
-          counts[code] = (counts[code] ?? 0) + 1;
+          if (countByRegion) counts[code] = (counts[code] ?? 0) + 1;
         }
         // Neon returns a cursor even on the last page. Only a short page
         // establishes an exact total without a second request.
-        return neonRegionCounts.parse({
+        const report = {
           total: projects.length,
-          counts,
           atLeast: projects.length === neonCountLimit,
-        });
+        };
+        return countByRegion
+          ? neonRegionCounts.parse({ ...report, counts })
+          : neonProjectCount.parse(report);
       }
       // Following the provider cursor would skip the sixth (undisplayed)
       // project. Re-read one bounded prefix and check it before advancing.
@@ -866,6 +874,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof stripeProductStatus>
           | SupabaseStatusSummary
           | NeonRegionCounts
+          | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareZoneCount>
           | CloudFailure

@@ -1171,6 +1171,7 @@ const neonRows = Array.from({ length: 11 }, (_, i) => ({
 }));
 
 const regionQuery = { neonRegionCounts: true } as const;
+const totalQuery = { neonCount: true } as const;
 const regionalProjects = Array.from({ length: 25 }, (_, i) => ({
   ...neonProject,
   id: `private-id-${i}`,
@@ -1205,49 +1206,80 @@ it.each([0, 24, 25])(
   },
 );
 
-it("withholds Neon region counts on partial data or an unverified final row", async () => {
-  const request = vi.fn<typeof fetch>();
-  vi.stubGlobal("fetch", request);
-  const projects = regionalProjects.slice(0, 24);
-  const last = (patch: object) => ({
-    projects: [...projects, { ...regionalProjects[24], ...patch }],
-  });
-  const cases = [
-    last({ id: undefined }),
-    last({ id: " " }),
-    last({ id: "private-id-0" }),
-    last({ name: " " }),
-    last({ org_id: undefined }),
-    last({ org_id: "org-other" }),
-    last({ region_id: "aws-private-name-1" }),
-    last({ region_id: undefined }),
-    { projects, unavailable_project_ids: ["hidden"] },
-    { projects, unavailable: ["hidden"] },
-    { projects: [...regionalProjects, { ...neonProject, id: "extra" }] },
-  ];
-  for (const body of cases) {
-    request.mockResolvedValueOnce(Response.json(body));
-    await expect(read("neon", regionQuery)).rejects.toThrow(
-      /^Could not verify cloud reader results$/,
+it.each([0, 1, 24, 25])(
+  "returns only a total for %i visible Neon projects in one scoped GET",
+  async (total) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        projects: regionalProjects.slice(0, total),
+        pagination: { cursor: "private-cursor" },
+      }),
     );
-  }
-  expect(request).toHaveBeenCalledTimes(cases.length);
-});
+    vi.stubGlobal("fetch", request);
+    expect(await read("neon", totalQuery)).toStrictEqual({
+      total,
+      atLeast: total === 25,
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test",
+        { method: "GET", redirect: "error", cache: "no-store" },
+      ],
+    ]);
+  },
+);
 
-it("refuses mixed or misplaced Neon region counts before fetching", async () => {
-  const request = vi.fn<typeof fetch>();
-  vi.stubGlobal("fetch", request);
-  for (const input of [
-    { ...regionQuery, search: "Orchid" },
-    { ...regionQuery, neonAnchor: "a".repeat(64) },
-    { ...regionQuery, page: 2 },
-    { neonRegionCounts: false },
-  ])
-    await expect(read("neon", input as CloudInput)).rejects.toThrow();
-  for (const [id] of fixtures)
-    if (id !== "neon") await expect(read(id, regionQuery)).rejects.toThrow();
-  expect(request).not.toHaveBeenCalled();
-});
+it.each([regionQuery, totalQuery])(
+  "withholds Neon counts on partial data or an unverified final row (%j)",
+  async (query) => {
+    const request = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", request);
+    const projects = regionalProjects.slice(0, 24);
+    const last = (patch: object) => ({
+      projects: [...projects, { ...regionalProjects[24], ...patch }],
+    });
+    const cases = [
+      last({ id: undefined }),
+      last({ id: " " }),
+      last({ id: "private-id-0" }),
+      last({ name: " " }),
+      last({ org_id: undefined }),
+      last({ org_id: "org-other" }),
+      last({ region_id: "aws-private-name-1" }),
+      last({ region_id: undefined }),
+      { projects, unavailable_project_ids: ["hidden"] },
+      { projects, unavailable: ["hidden"] },
+      { projects: [...regionalProjects, { ...neonProject, id: "extra" }] },
+    ];
+    for (const body of cases) {
+      request.mockResolvedValueOnce(Response.json(body));
+      await expect(read("neon", query)).rejects.toThrow(
+        /^Could not verify cloud reader results$/,
+      );
+    }
+    expect(request).toHaveBeenCalledTimes(cases.length);
+  },
+);
+
+it.each([regionQuery, totalQuery])(
+  "refuses mixed or misplaced Neon counts before fetching (%j)",
+  async (query) => {
+    const request = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", request);
+    for (const input of [
+      { ...query, search: "Orchid" },
+      { ...query, neonAnchor: "a".repeat(64) },
+      { ...query, page: 2 },
+      { ...regionQuery, ...totalQuery },
+      { neonCount: false },
+      { neonRegionCounts: false },
+    ])
+      await expect(read("neon", input as CloudInput)).rejects.toThrow();
+    for (const [id] of fixtures)
+      if (id !== "neon") await expect(read(id, query)).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  },
+);
 
 it.each([6, 10, 11])(
   "continues Neon at the sixth project out of %i",

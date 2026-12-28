@@ -250,9 +250,28 @@ it.each([
 });
 
 it.each([
-  "Count my Neon projects",
-  "How many Neon projects do I have?",
-  "Mere kitne Neon projects hain?",
+  ["Count my Neon projects", false],
+  ["How many Neon projects do I have?", false],
+  ["Can you please count my Neon projects?", false],
+  ["Mere kitne Neon projects hain?", true],
+  ["Neon mein mere kitne projects hain?", true],
+  ["Mujhe Neon ke projects ka total count batao", true],
+  ["Mere Neon projects ka count dikhao", true],
+] as const)("asks only for the visible Neon total for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "neon",
+    neonCount: true,
+    hinglish,
+  });
+});
+
+it.each([
+  "Count my Neon projects in Singapore",
+  "Count my Neon projects page 2",
+  'Count my Neon projects matching "Orchid"',
+  "Count my Neon projects\n",
+  "Mere Neon projects ka count mat batao",
+  "Mere kitne Neon projects hain aur names bhi dikhao",
   "Count my Neon projects by region in Singapore",
   'Count my Neon projects by region matching "Orchid"',
   "Count my Neon projects by region page 2",

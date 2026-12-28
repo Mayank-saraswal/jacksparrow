@@ -71,6 +71,7 @@ export type CloudInput = {
   summary?: true;
   region?: string;
   search?: string;
+  neonCount?: true;
   neonRegionCounts?: true;
   neonAnchor?: string;
   granolaAnchor?: string;
@@ -111,7 +112,13 @@ export type CloudTurn = { hinglish: boolean } & (
       summary?: true;
       region?: string;
     }
-  | { plugin: "neon"; search?: string; next?: true; neonRegionCounts?: true }
+  | {
+      plugin: "neon";
+      search?: string;
+      next?: true;
+      neonCount?: true;
+      neonRegionCounts?: true;
+    }
   | { plugin: "granola"; next?: true; period?: never }
   | { plugin: "granola"; period: "today" | "yesterday"; next?: never }
   | {
@@ -465,6 +472,21 @@ function read(text: string): CloudTurn | undefined {
       return { plugin: "higgsfield", recheck: true, hinglish: true };
     // A count alone does not request locations.
     if (
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects$/.test(
+        words,
+      ) ||
+      words === "how many neon projects do i have"
+    )
+      return { plugin: "neon", neonCount: true, hinglish: false };
+    if (
+      /^(?:mere )?kitne neon projects hain?$/.test(words) ||
+      /^neon mein (?:mere )?kitne projects hain?$/.test(words) ||
+      /^(?:mujhe )?(?:mere )?neon (?:ke )?projects (?:kitne hain?|ka (?:total )?count (?:batao|dikhao))$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", neonCount: true, hinglish: true };
+    if (
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects by region$/.test(
         words,
       ) ||
@@ -809,8 +831,8 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     return {
       hinglish,
       clarification: hinglish
-        ? "Koi app access nahi ki. Bina filter ya page ke poochho, jaise “Mere Neon projects ka region wise count batao”."
-        : "No apps accessed. For a regional breakdown, ask “Count my Neon projects by region” without a filter or page.",
+        ? "Koi app access nahi ki. Bina filter ya page ke poochho “Mere kitne Neon projects hain?” ya “Mere Neon projects ka region wise count batao”."
+        : "No apps accessed. Ask “Count my Neon projects” or “Count my Neon projects by region” without a filter or page.",
     };
   if (
     provider === "neon" &&
