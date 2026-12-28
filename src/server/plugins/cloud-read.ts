@@ -86,11 +86,12 @@ const pageAnchor = z
   .string()
   .regex(/^[a-f0-9]{64}$/)
   .exactOptional();
+const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRequest = z.union([
-  z.strictObject({ neonCount: z.literal(true) }),
+  z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
   z.strictObject({ neonRegionCounts: z.literal(true) }),
   z.strictObject({
-    search: z.string().refine(validNeonSearch).exactOptional(),
+    search: neonSearch,
     neonAnchor: pageAnchor,
   }),
 ]);
@@ -202,6 +203,13 @@ export const neonProjectCount = z
     atLeast: z.boolean(),
   })
   .refine(({ total, atLeast }) => atLeast === (total === neonCountLimit));
+// Bind a count to the original filter without returning project labels.
+export function neonSearchDigest(search: string) {
+  return createHash("sha256").update(search).digest("hex");
+}
+export const neonMatchCount = neonProjectCount.safeExtend({
+  searchDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
 export const neonRegionCounts = neonProjectCount
   .safeExtend({
     counts: z.partialRecord(neonRegion, z.int().positive()),
@@ -573,9 +581,13 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           total: projects.length,
           atLeast: projects.length === neonCountLimit,
         };
-        return countByRegion
-          ? neonRegionCounts.parse({ ...report, counts })
-          : neonProjectCount.parse(report);
+        if (countByRegion) return neonRegionCounts.parse({ ...report, counts });
+        if (search !== undefined)
+          return neonMatchCount.parse({
+            ...report,
+            searchDigest: neonSearchDigest(search),
+          });
+        return neonProjectCount.parse(report);
       }
       // Following the provider cursor would skip the sixth (undisplayed)
       // project. Re-read one bounded prefix and check it before advancing.
@@ -879,6 +891,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof stripeProductStatus>
           | SupabaseStatusSummary
           | NeonRegionCounts
+          | z.infer<typeof neonMatchCount>
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareZoneCount>

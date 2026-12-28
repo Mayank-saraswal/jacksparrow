@@ -1802,6 +1802,17 @@ const neonTotal = {
   visible: ["Total · 4"],
   args: { neonCount: true },
 } as const;
+const neonFiltered = {
+  ...neonTotal,
+  en: 'Count my Neon projects matching "Orchid API"',
+  hi: 'Mere kitne Neon projects "Orchid API" se match karte hain?',
+  label: "Cloud · Matching Neon projects",
+  payload: {
+    ...neonTotal.payload,
+    searchDigest: createHash("sha256").update("Orchid API").digest("hex"),
+  },
+  args: { neonCount: true, search: "Orchid API" },
+} as const;
 const neonRegions = {
   plugin: "neon",
   en: "Count my Neon projects by region",
@@ -1929,6 +1940,7 @@ it.each([
   pendingZoneCount,
   neonRegions,
   neonTotal,
+  neonFiltered,
   projectSummary,
   mumbaiSummary,
   unhealthyProjects,
@@ -3467,10 +3479,77 @@ it("Cloud · Neon totals distinguish zero and full pages without offering names 
   noFallback();
 });
 
+it("Cloud · Matching Neon projects withhold the count when the last row is unrelated", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const items = cloudReader("neon").endpoints.items;
+  const key = encodeCloudKey("neon", {
+    token: "synthetic-key",
+    orgId: "org-test",
+  });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const projects = Array.from({ length: 25 }, (_, i) => ({
+    org_id: "org-test",
+    id: "private-" + i,
+    name: i === 24 ? "Other" : "OneDrive API " + i,
+    region_id: "aws-us-east-1",
+  }));
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ projects }));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const reply = await (
+    await chat('How many Neon projects match "OneDrive API"?')
+  ).text();
+  expect(reply).toContain("couldn’t verify");
+  expect(reply).not.toMatch(/Total ·|At least|OneDrive|private|aws-/);
+  expect(provider.mock.calls).toMatchObject([
+    [
+      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test&search=OneDrive%20API",
+      { method: "GET" },
+    ],
+  ]);
+  noFallback();
+});
+
+it("Cloud · Matching Neon projects require the same filter and cannot continue as a list", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const { payload, en, hi, label, args } = neonFiltered;
+  for (const invalid of [
+    neonTotal.payload,
+    {
+      ...payload,
+      searchDigest: createHash("sha256").update("Rose").digest("hex"),
+    },
+    { ...payload, items: [neonMatch] },
+    { ...payload, total: 25 },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Orchid|Total ·|At least|aws-/);
+  }
+  list
+    .mockResolvedValueOnce({ ...payload, total: 0 })
+    .mockResolvedValueOnce({ ...payload, total: 25, atLeast: true });
+  expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
+  const first = await chat(hi);
+  expect(await first.text()).toBe(label + "\n\nKam se kam 25");
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
+  expect(list.mock.calls).toEqual(Array(6).fill([args]));
+  noFallback();
+});
+
 it("Cloud · Neon totals reject regional or named replies and inconsistent bounds", async () => {
   const { list, noFallback } = await readerFixture("neon");
   const invalid = [
     neonRegions.payload,
+    neonFiltered.payload,
     { items: [neonMatch], more: false },
     { items: Array(5).fill(neonMatch), more: true, neonAnchor: "a".repeat(64) },
     { ...neonTotal.payload, org_id: "private" },
@@ -3947,7 +4026,12 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   const first = await chat(text + " and email them");
   const id = first.headers.get("x-conversation-id")!;
   expect(await first.text()).toContain("No apps accessed.");
-  for (const prompt of [neonSearch, neonRegions.en, neonTotal.en])
+  for (const prompt of [
+    neonSearch,
+    neonRegions.en,
+    neonTotal.en,
+    neonFiltered.en,
+  ])
     expect(await (await chat(prompt + " and email them")).text()).toContain(
       "No apps accessed.",
     );
@@ -7973,6 +8057,7 @@ it.each([
   { ...stripeLookup, text: stripeLookup.en },
   { ...neonRegions, text: neonRegions.en },
   { ...neonTotal, text: neonTotal.en },
+  { ...neonFiltered, text: neonFiltered.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   { ...projectIssues, text: projectIssues.en },
   {

@@ -287,6 +287,23 @@ export function validStripeProductId(value: string): boolean {
   return /^prod_[A-Za-z0-9]{1,64}$/.test(value);
 }
 
+function quotedNeonCount(command: string): CloudTurn | undefined {
+  const en =
+    /^(?:count my neon projects matching|how many (?:of my )?neon projects match) (".+"|“.+”)$/i.exec(
+      command,
+    );
+  const hi =
+    /^mere kitne neon projects (".+"|“.+”) se match karte hain?$/i.exec(
+      command,
+    ) ??
+    /^mere neon projects mein (".+"|“.+”) se kitne match hote hain?$/i.exec(
+      command,
+    );
+  const search = (en ?? hi)?.[1]?.slice(1, -1);
+  if (search && validNeonSearch(search))
+    return { plugin: "neon", neonCount: true, search, hinglish: !!hi };
+}
+
 function quotedSupabaseStatus(command: string): CloudTurn | undefined {
   const en =
     /^(?:check|show) (?:my )?supabase project (".+"|“.+”) status(?: in ([a-z0-9-]+))?$/i.exec(
@@ -386,6 +403,8 @@ function read(text: string): CloudTurn | undefined {
   // malformed filter must never fall through to the ordinary list parser.
   if (/["“”]/.test(command)) {
     if (command.length > 180) return;
+    const count = !/[\r\n\u2028\u2029]/.test(text) && quotedNeonCount(command);
+    if (count) return count;
     const en = /^(?:find|show) my neon projects matching (".+"|“.+”)$/i.exec(
       command,
     );
@@ -863,8 +882,8 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     return {
       hinglish,
       clarification: hinglish
-        ? "Koi app access nahi ki. Bina filter ya page ke poochho “Mere kitne Neon projects hain?” ya “Mere Neon projects ka region wise count batao”."
-        : "No apps accessed. Ask “Count my Neon projects” or “Count my Neon projects by region” without a filter or page.",
+        ? 'Koi app access nahi ki. “Mere kitne Neon projects hain?”, “Mere kitne Neon projects "demo" se match karte hain?” ya “Mere Neon projects ka region wise count batao” poochho.'
+        : 'No apps accessed. Ask “Count my Neon projects”, “Count my Neon projects matching "demo"” or “Count my Neon projects by region”.',
     };
   if (
     provider === "neon" &&

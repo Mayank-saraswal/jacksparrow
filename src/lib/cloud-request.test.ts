@@ -266,9 +266,41 @@ it.each([
 });
 
 it.each([
+  ['Count my Neon projects matching "Orchid"', "Orchid", false],
+  ["How many of my Neon projects match “Orchid API”?", "Orchid API", false],
+  ['How many Neon projects match "prod-2"?', "prod-2", false],
+  [
+    'Mere kitne Neon projects "Orchid API" se match karte hain?',
+    "Orchid API",
+    true,
+  ],
+  [
+    "Mere Neon projects mein “Orchid” se kitne match hote hain?",
+    "Orchid",
+    true,
+  ],
+] as const)(
+  "counts only the quoted Neon matches for %s",
+  (text, search, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      search,
+      neonCount: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   "Count my Neon projects in Singapore",
   "Count my Neon projects page 2",
-  'Count my Neon projects matching "Orchid"',
+  "Count my Neon projects matching Orchid",
+  'Count my Neon projects matching “Orchid"',
+  'Count my Neon projects matching "Orchid" and show names',
+  'Count my Neon projects matching "Orchid" page 2',
+  'Count my Neon projects matching "Orchid"\n',
+  'Count my Neon projects matching "Orchid" or "Rose"',
+  'Mere kitne Neon projects "Orchid" se match karte hain aur email karo',
   "Count my Neon projects\n",
   "Mere Neon projects ka count mat batao",
   "Mere kitne Neon projects hain aur names bhi dikhao",
@@ -372,6 +404,9 @@ it.each([
   "client secret",
 ])("rejects invalid Neon input %j without normalizing or listing", (value) => {
   expect(validNeonSearch(value)).toBe(false);
+  expect(
+    cloudTurn(`Count my Neon projects matching "${value}"`),
+  ).not.toHaveProperty("plugin");
   const turn = cloudTurn(`Find my Neon projects matching "${value}"`);
   expect(turn).not.toHaveProperty("plugin");
   expect(turn).toHaveProperty(

@@ -242,6 +242,23 @@ Firecrawl verified the [organization filter and partial responses](https://api-d
 
 The local probe timed the chat POST through response text using fresh PostgreSQL, the real reader, mocked account and fetch, and no model calls. After two warm-up pairs, each size (0, 1, 2, 5, 6, 10, 19, 24, 25 and 36) ran in both languages and both command orders. Neither command printed names. Latency varied across runs. Exact larger counts need verified pagination. The 128 KiB response limit still applies. Live performance and cross-assistant comparisons remain unmeasured.
 
+### Counting matching Neon projects
+
+In personal web or Expo chat, ask **“Count my Neon projects matching "Orchid API"”** or **“Mere kitne Neon projects "Orchid API" se match karte hain?”**. The existing self-hosted Corsair reader returns a count without listing project names, IDs or regions. The [quoted search rules](#neon-project-search) apply. Use a non-sensitive label or ID fragment. The original question remains in the chat and Neon receives the filter in the GET query.
+
+On 28 December 2026 Firecrawl confirmed [partial name or ID matching and incomplete responses](https://api-docs.neon.tech/reference/listprojects) and [Neon pagination](https://neon.com/docs/reference/api/key-concepts#pagination). A final page may still have a cursor. The [reader](../src/server/plugins/cloud-read.ts) sends one request for up to 25 matches in the saved organization. A full page means “At least 25” or “Kam se kam 25”. A shorter complete page gives the exact visible count, including zero. Unavailable projects, duplicate IDs, an unexpected organization or an unrelated row invalidate the count.
+
+The [chat handler](../src/server/agent/cloud-reader.ts) checks a digest of the requested filter. An unfiltered total, a different search, a regional breakdown or a list cannot answer this question. No list continuation, extra permission or background read is granted. Product references include [Grok Bot connected apps](https://docs.grok.com/grok-bot/computer-and-apps), [Dots permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups).
+
+**Local verification.** Initially 11 unit and four integration cases failed. The final [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) suites passed 890 checks, including the last-row mismatch in the shared invalid-response cases. All 153 selected [chat](../tests/assistant.integration.ts) and [encrypted account](../tests/cloud-keys.integration.ts) cases passed. Tests cover revocation, linked chats, workspaces, suppression from model history and 24 matches followed by one unrelated record.
+
+| Request | Correct | Median | p95 | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All visible projects | 40/40 | 13.41 ms | 19.41 ms | 40 | 0 |
+| Matching projects | 40/40 | 13.68 ms | 19.16 ms | 40 | 0 |
+
+A temporary local probe timed the chat POST through response text with fresh PostgreSQL, synthetic accounts, the real reader and mocked fetch. After two warm-up pairs, both languages and both command orders covered 0, 1, 2, 5, 6, 10, 19, 24, 25 and 36 matches plus three unrelated projects per organization. Each answer and scoped GET had to match exactly. The next test is verified pagination beyond 25 matches. Live service latency, physical devices and comparative assistant performance remain unmeasured.
+
 ### Neon project counts by region
 
 On 28 December 2026 the existing Neon reader gained a private breakdown for personal web and Expo chat. Ask `Count my Neon projects by region` or `Mere Neon projects ka region wise count batao`. The reply shows the visible total and region codes ordered by count, then by code. It omits names, IDs and provider cursors. For the total alone, use the [Neon project count](#neon-project-count).

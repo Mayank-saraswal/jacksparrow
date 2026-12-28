@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   maxCloudPage,
@@ -1209,6 +1210,7 @@ const neonRows = Array.from({ length: 11 }, (_, i) => ({
 
 const regionQuery = { neonRegionCounts: true } as const;
 const totalQuery = { neonCount: true } as const;
+const matchQuery = { ...totalQuery, search: "OrchID" };
 const regionalProjects = Array.from({ length: 25 }, (_, i) => ({
   ...neonProject,
   id: `private-id-${i}`,
@@ -1266,7 +1268,35 @@ it.each([0, 1, 24, 25])(
   },
 );
 
-it.each([regionQuery, totalQuery])(
+it.each([0, 1, 24, 25])(
+  "counts %i Neon matches by name or ID in one filtered GET",
+  async (total) => {
+    const projects = regionalProjects
+      .slice(0, total)
+      .map((p, i) => (i ? p : { ...p, name: "API", id: "wild-orchid-123" }));
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ projects, pagination: { cursor: "private" } }),
+      );
+    vi.stubGlobal("fetch", request);
+    expect(await read("neon", matchQuery)).toStrictEqual({
+      total,
+      atLeast: total === 25,
+      searchDigest: createHash("sha256")
+        .update(matchQuery.search)
+        .digest("hex"),
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test&search=OrchID",
+        { method: "GET", cache: "no-store", redirect: "error" },
+      ],
+    ]);
+  },
+);
+
+it.each([regionQuery, totalQuery, matchQuery])(
   "withholds Neon counts on partial data or an unverified final row (%j)",
   async (query) => {
     const request = vi.fn<typeof fetch>();
@@ -1288,6 +1318,7 @@ it.each([regionQuery, totalQuery])(
       { projects, unavailable: ["hidden"] },
       { projects: [...regionalProjects, { ...neonProject, id: "extra" }] },
     ];
+    if ("search" in query) cases.push(last({ name: "Rose" }));
     for (const body of cases) {
       request.mockResolvedValueOnce(Response.json(body));
       await expect(read("neon", query)).rejects.toThrow(
@@ -1298,13 +1329,16 @@ it.each([regionQuery, totalQuery])(
   },
 );
 
-it.each([regionQuery, totalQuery])(
+it.each([regionQuery, totalQuery, matchQuery])(
   "refuses mixed or misplaced Neon counts before fetching (%j)",
   async (query) => {
     const request = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", request);
     for (const input of [
-      { ...query, search: "Orchid" },
+      { ...regionQuery, search: "Orchid" },
+      { ...query, search: "db&org_id=other" },
+      { ...query, search: token },
+      { ...query, search: undefined },
       { ...query, neonAnchor: "a".repeat(64) },
       { ...query, page: 2 },
       { ...regionQuery, ...totalQuery },
