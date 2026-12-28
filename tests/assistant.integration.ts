@@ -2593,6 +2593,67 @@ it("Cloud · Supabase withholds mismatched status or region and never widens emp
   noFallback();
 });
 
+it("Cloud · Supabase matches Devanagari names across web and Expo without dropping the nukta", async () => {
+  const { owner, list, noFallback } = await readerFixture("supabase");
+  const items = cloudReader("supabase").endpoints.items;
+  const key = encodeCloudKey("supabase", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const region = "ap-south-1";
+  const projectName = "क़िला api";
+  const rows = [
+    { name: "किला API", region, status: "INACTIVE" },
+    {
+      name: "क़िला API",
+      region,
+      status: "ACTIVE_HEALTHY",
+      organization_id: "private",
+    },
+  ];
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const question = `Check my Supabase project "${projectName}" status`;
+  const first = await chat(question);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat(
+    {
+      text: `Mumbai wale Supabase project “${projectName}” ka status dikhao`,
+      conversationId,
+    },
+    (text) => {
+      mobile = text;
+    },
+  );
+  for (const reply of [await first.text(), mobile]) {
+    expect(reply).toContain("“क़िला API” · ap-south-1 · ACTIVE_HEALTHY");
+    expect(reply).not.toMatch(/किला|INACTIVE|private/);
+  }
+  expect(list.mock.calls).toEqual([
+    [{ projectName }],
+    [{ projectName, region }],
+  ]);
+  expect(provider).toHaveBeenCalledTimes(2);
+  list.mockResolvedValueOnce({
+    items: ["“किला API” · ap-south-1 · INACTIVE"],
+    more: false,
+  });
+  const mismatch = await (await chat(question, conversationId)).text();
+  expect(mismatch).toContain("couldn’t verify");
+  expect(mismatch).not.toMatch(/किला|INACTIVE/);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/क़िला|क़िला|किला|ACTIVE_HEALTHY|INACTIVE/);
+});
+
 it("Cloud · Supabase project status by name distinguishes no match from duplicates and respects a narrower request", async () => {
   const { list, noFallback } = await readerFixture("supabase");
   list

@@ -33,7 +33,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or [check one name](#supabase-project-status-by-name). No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
@@ -252,7 +252,7 @@ The probe used the chat POST and real reader with a mocked binding and the same 
 
 ### Supabase project status by name
 
-On 27 December 2026 the self-hosted Corsair reader gained an exact lookup in personal web and Expo chat. Try `Check my Supabase project "Orchid API" status` or `Mumbai wale Supabase project "Orchid API" ka status dikhao`. Use the full quoted name, 2–48 ASCII characters. The reader ignores case and allows letters and digits with internal single spaces, hyphens and underscores between alphanumerics. It rejects credential markers, mixed actions and paging. A quoted app name such as “OneDrive API” stays inside the Supabase request.
+On 27 December 2026 the self-hosted Corsair reader gained an exact lookup in personal web and Expo chat. Try `Check my Supabase project "Orchid API" status` or `Mumbai wale Supabase project "Orchid API" ka status dikhao`. Quote the full name, 2–48 characters after Unicode normalization. The reader ignores ASCII case and allows internal single spaces, hyphens and intraword underscores. It rejects credential markers, mixed actions and paging. A quoted app name such as “OneDrive API” stays inside the Supabase request.
 
 Firecrawl checked the [Supabase list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects), [single-project endpoint](https://supabase.com/docs/reference/api/v1-get-project), [regions](https://supabase.com/docs/guides/platform/regions) and public [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) and [Dots](https://openai.com/index/introducing-dots/) app access guidance. The list already includes name, region and status with `projects_read`. Fetching by reference would require `project_admin_read`. The existing connector uses one fixed GET. Neither the name nor the region goes in the URL. The reader checks the complete bounded list before selecting the project. Only a unique match shows its name, region and status. Duplicates prompt for a region or a narrower connection. No match stays empty.
 
@@ -265,7 +265,22 @@ Firecrawl checked the [Supabase list endpoint](https://supabase.com/docs/referen
 
 The local probe used the chat POST, `readerFixture`, the real reader and an identical synthetic 20-project response per GET. Each target was requested in English and Hinglish. After one warm-up per mode, paired tasks alternated the starting mode in balanced blocks. Each started a new conversation and summed POST-to-text time until the exact name, region and status appeared. Checks required one GET per turn, no private fields and zero model calls. Each GET still downloads the full visible list. Fewer chat turns explain the difference.
 
-**Remaining gaps.** Names outside this alphabet still need the list view. Test safe selection for same-region duplicates and localization of non-ASCII names. Live latency, native-device speed and comparative model performance remain unmeasured.
+#### Supabase projects with Devanagari names
+
+In personal web or Expo chat, try `Mumbai wale Supabase project "मुंबई ऐप" ka status dikhao` or `Check my Supabase project "क़िला API" status`. Each word can use ASCII letters or Devanagari. Separate scripts with a space, hyphen or underscore. The [parser](../src/lib/cloud-request.ts) checks the original alphabet, requires marks to follow a letter and limits a letter to three marks. Invisible joiners, directional controls, mixed-script words and credential markers fail before a read. Neon search stays ASCII-only.
+
+Firecrawl checked the [Supabase project list](https://supabase.com/docs/reference/api/v1-list-all-projects), [Grok Bot app permissions](https://docs.grok.com/grok-bot/computer-and-apps), [Unicode normalization](https://www.unicode.org/reports/tr15/) and [Devanagari modifier marks](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-12/). The [reader](../src/server/plugins/cloud-read.ts) and [reply check](../src/server/agent/cloud-reader.ts) use NFC for comparison. For example, `क़िला` and `क़िला` match. Removing the nukta produces a different name, `किला`. The reply preserves the provider's spelling. Equivalent duplicates still require a region or a narrower connection.
+
+**28 December 2026 verification.** Five unit cases and the web-to-Expo regression failed before the change. Afterward, 704 parser and reader tests passed, plus 108 focused [chat](../tests/assistant.integration.ts) and [encrypted binding](../tests/cloud-keys.integration.ts) cases and a timing probe. These include regional duplicates, mismatched replies, mixed actions and exclusion from later model context.
+
+| Exact project lookup in Mumbai | Correct single result | Mock GETs | Model calls | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ASCII | 40/40 | 40 | 0 | 12.43 ms | 17.88 ms |
+| Devanagari with ASCII suffix | 40/40 | 40 | 0 | 12.63 ms | 21.54 ms |
+
+The local probe used `readerFixture`, the real adapter and one identical ten-project response with near matches. After a warm-up per name, 40 pairs balanced English and Hinglish prompts and request order in fresh chats. Each POST was timed through final text and checked for one fixed GET, the expected original label, region and status, and absence of unrelated fields.
+
+**Remaining gaps.** Test safe selection for same-region duplicates. Other scripts and unsupported names still need the list view. Live latency, physical devices and comparative Grok Bot performance remain unmeasured.
 
 ### Supabase region filter
 

@@ -10,6 +10,7 @@ import {
   supabaseRegions,
   validCloudflareZoneName,
   validNeonSearch,
+  supabaseNameKey,
   validSupabaseProjectName,
   type CloudFailure,
   type CloudInput,
@@ -376,7 +377,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         projectName,
         projectStatus,
       }: CloudInput = projectRequest.parse(input);
-      const term = projectName?.toLowerCase();
+      const term = projectName && supabaseNameKey(projectName);
       if (term?.includes(token.toLowerCase())) throw Error("Invalid project");
       const { data, next } = await get("https://api.supabase.com/v1/projects");
       const matches = (p: { region: string }) =>
@@ -417,7 +418,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             (p) =>
               matches(p) &&
               validSupabaseProjectName(p.name) &&
-              p.name.toLowerCase() === term,
+              supabaseNameKey(p.name) === term,
           );
         if (found.length > 1) return { failure: "ambiguous_project" } as const;
         const [p] = found;

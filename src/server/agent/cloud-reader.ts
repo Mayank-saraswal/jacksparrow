@@ -12,6 +12,7 @@ import {
   pagerDutyStatuses,
   supabaseRegions,
   supabaseStatuses,
+  supabaseNameKey,
   validSupabaseProjectName,
   maxCloudPage,
   type CloudFailure,
@@ -505,7 +506,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         (projectName !== undefined &&
           (!supabaseRegions.some((code) => code === location) ||
             !validSupabaseProjectName(name.slice(1, -1)) ||
-            name.toLowerCase() !== label(projectName, false).toLowerCase())) ||
+            supabaseNameKey(name) !==
+              supabaseNameKey(label(projectName, false)))) ||
         extra !== undefined ||
         (statuses || projectName !== undefined || projectStatus
           ? !supabaseProjectStatus.safeParse(status).success

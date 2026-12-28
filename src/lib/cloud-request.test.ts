@@ -259,6 +259,7 @@ it.each([
   "line\nbreak",
   "zero\u200bwidth",
   "Café",
+  "मुंबई ऐप",
   "https://example.test",
   "db*",
   "db&org_id=other",
@@ -352,14 +353,29 @@ it.each([
   },
 );
 
-it.each(["A1", "DB-2_Test", "a".repeat(48)])(
-  "retains the spelling of a Supabase project named %s",
-  (projectName) => {
-    expect(
-      cloudTurn(`Check my Supabase project "${projectName}" status`),
-    ).toStrictEqual({ plugin: "supabase", projectName, hinglish: false });
-  },
-);
+it("keeps a quoted Devanagari name and the Mumbai region together", () => {
+  expect(
+    cloudTurn("Mumbai wale Supabase project “क़िला API” ka status dikhao"),
+  ).toStrictEqual({
+    plugin: "supabase",
+    projectName: "क़िला API",
+    region: "ap-south-1",
+    hinglish: true,
+  });
+});
+
+it.each([
+  "A1",
+  "DB-2_Test",
+  "a".repeat(48),
+  "मुंबई ऐप",
+  "क़िला-API_२",
+  "क़".repeat(24), // Each precomposed qa expands to two code points in NFC.
+])("retains the spelling of a Supabase project named %s", (projectName) => {
+  expect(
+    cloudTurn(`Check my Supabase project "${projectName}" status`),
+  ).toStrictEqual({ plugin: "supabase", projectName, hinglish: false });
+});
 
 it.each([
   "",
@@ -373,6 +389,22 @@ it.each([
   "Orchid\nAPI",
   "Orchid\u200bAPI",
   "Orchid*",
+  "क",
+  "Key", // NFC would convert the Kelvin sign to an ASCII K.
+  "मुंबई।ऐप",
+  "मुंबई_-ऐप",
+  "मुंबई secret-key",
+  "क़".repeat(25),
+  "मुंबईAPI",
+  "APIमुंबई",
+  "A\u093f",
+  "२\u093e",
+  "\u093fनाम",
+  "मुंबई_\u093fऐप",
+  "मुंबई\u200dऐप",
+  "मुंबई\u202eऐप",
+  "मुंबई sbp_example",
+  "मुंबई sb_publishable_example",
   "sbp_example",
   "sb_publishable_example",
   "Test sb_secret_example",
@@ -393,6 +425,7 @@ it.each([
   'Check Supabase project "Orchid" status in Europe',
   'Check Supabase project "Orchid" status in Mumbai and Singapore',
   'Check Supabase project "Orchid" status and email it',
+  'Supabase project "मुंबई ऐप" ka status dikhao aur email karo',
   'Mere Supabase project "Orchid" ka status mat batao',
   'APAC wale Supabase project "Orchid" ka status dikhao',
   'Supabase project "Orchid" ka status batao aur delete karo',

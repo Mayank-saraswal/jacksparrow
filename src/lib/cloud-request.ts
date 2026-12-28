@@ -184,9 +184,8 @@ export function validCloudflareZoneName(value: string): boolean {
 
 // Keep quoted project terms narrow in chat and at the provider boundary.
 // Only Neon sends the term to its provider.
-function validProjectTerm(value: string): boolean {
+function safeProjectTerm(value: string): boolean {
   return (
-    /^[a-z0-9][a-z0-9 _-]{0,46}[a-z0-9]$/i.test(value) &&
     !value.includes("  ") &&
     !/(?:bearer|password|passwd|secret|token|credential|(?:api|access|private)[ _-]?key)/i.test(
       value,
@@ -197,14 +196,34 @@ function validProjectTerm(value: string): boolean {
   );
 }
 
-export const validNeonSearch = validProjectTerm;
+export function validNeonSearch(value: string): boolean {
+  return (
+    /^[a-z0-9][a-z0-9 _-]{0,46}[a-z0-9]$/i.test(value) && safeProjectTerm(value)
+  );
+}
+
+// Preserve the provider's spelling for display. Canonical equivalents such
+// as क़ and क़ match, but a missing nukta still means a different project.
+export function supabaseNameKey(value: string): string {
+  return value.normalize("NFC").toLowerCase();
+}
 
 export function validSupabaseProjectName(value: string): boolean {
-  // Match the reader's Markdown-safe labels. Only allow intraword underscores.
+  // Check the original alphabet first. NFC can turn other symbols into ASCII.
+  if (!/^[a-zA-Z0-9 _\u0900-\u097f-]{1,48}$/.test(value)) return false;
+  const name = value.normalize("NFC");
+  // One script per word. Vowel signs and other marks need a letter base.
+  for (const word of name.split(/[ _-]/)) {
+    if (/^[a-zA-Z0-9]*$/.test(word)) continue;
+    if (/[a-zA-Z]/.test(word) || !/^(?:\p{L}\p{M}{0,3}|\p{Nd})+$/u.test(word))
+      return false;
+  }
   return (
-    validProjectTerm(value) &&
-    !/[^a-z0-9]_|_[^a-z0-9]/i.test(value) &&
-    !/(?:^|[ _-])sb_publishable_/i.test(value)
+    name.length >= 2 &&
+    name.length <= 48 &&
+    !/^[ _-]|[ _-]$|[ _-]_|_[ _-]/.test(name) &&
+    safeProjectTerm(name) &&
+    !/(?:^|[ _-])sb_publishable_/i.test(name)
   );
 }
 

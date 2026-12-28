@@ -826,6 +826,46 @@ it("checks exact Supabase names across all rows and narrows duplicates only by r
   }
 });
 
+it("matches equivalent Devanagari spellings locally and keeps the Supabase label", async () => {
+  const mumbai = {
+    ...project,
+    name: "\u0958िला API", // Precomposed QA. The query uses KA plus nukta.
+    organization_id: "hidden-a",
+    region: "ap-south-1",
+    status: "ACTIVE_HEALTHY",
+  };
+  const query = { projectName: "क़िला api" };
+  const other = {
+    ...mumbai,
+    name: query.projectName,
+    organization_id: "hidden-b",
+    region: "us-east-1",
+    status: "INACTIVE",
+  };
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json([mumbai, other]));
+  vi.stubGlobal("fetch", request);
+  expect(await read("supabase", query)).toStrictEqual({
+    failure: "ambiguous_project",
+  });
+  expect(
+    await read("supabase", { ...query, region: mumbai.region }),
+  ).toStrictEqual({
+    items: [`“${mumbai.name}” · ap-south-1 · ACTIVE_HEALTHY`],
+    more: false,
+  });
+  expect(await read("supabase", { projectName: "किला api" })).toStrictEqual({
+    items: [],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
 it("withholds Supabase name checks on padded, invalid or incomplete lists", async () => {
   const row = { ...project, status: "ACTIVE_HEALTHY" };
   const request = vi.fn<typeof fetch>();
@@ -1075,6 +1115,7 @@ it("rejects malformed or unsupported searches before fetching", async () => {
     " Orchid",
     "../invalid",
     "x&org_id=other",
+    "मुंबई ऐप",
     "prefix-" + token,
     token.toUpperCase(),
   ])
@@ -1515,6 +1556,10 @@ it("restricts page numbers, Supabase regions and status requests before fetching
     "",
     " Orchid",
     "A/B",
+    "मुंबई\u200b ऐप",
+    "मुंबई\u202e API",
+    "मुंबई sbp_example",
+    "मुंबई " + token,
     token.toUpperCase(),
   ])
     await expect(
