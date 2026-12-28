@@ -91,10 +91,10 @@ const noteWindow = z
     const duration = Date.parse(end) - Date.parse(start);
     return duration > 0 && duration <= 26 * 3600_000;
   });
-const granolaRequest = z.union([
-  z.strictObject({ granolaAnchor: pageAnchor }),
-  z.strictObject({ granolaWindow: noteWindow }),
-]);
+const granolaRequest = z.strictObject({
+  granolaAnchor: pageAnchor,
+  granolaWindow: noteWindow.exactOptional(),
+});
 const createdAt = z.iso.datetime({ offset: true }).regex(/T\d\d:\d\d:\d\d/);
 const incidentNumber = z.int().positive();
 const incidentRequest = z.union([
@@ -256,20 +256,23 @@ const products = z.object({
   has_more: z.boolean(),
 });
 const organizations = z.array(named).max(6);
+// Include room for both query edges and one more match beyond the page.
+const notePadding = 3;
 const granolaNotes = z.object({
   notes: z
     .array(
       z.object({
         id: z.string().regex(/^not_[a-z0-9]{14}$/i),
         object: z.literal("note"),
-        title: name.nullable(),
+        // Keep the raw title for dated comparisons. Validate before display.
+        title: z.string().nullable(),
         // Only dated requests require a timestamp.
         created_at: z.unknown().optional(),
         // A workspace-wide key can include deleted notes. Withhold the page.
         deleted_at: z.null(),
       }),
     )
-    .max(pageSize * 2),
+    .max(pageSize * 2 + notePadding),
   hasMore: z.boolean(),
   cursor: z.string().trim().min(1).nullable(),
 });
@@ -662,8 +665,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const { granolaAnchor, granolaWindow }: CloudInput =
         granolaRequest.parse(input);
       const offset = granolaAnchor ? pageSize : 0;
-      // Allow both boundary rows and one extra result to detect a partial list.
-      const limit = granolaWindow ? pageSize + 3 : offset + pageSize;
+      const limit = offset + pageSize + (granolaWindow ? notePadding : 0);
       const query = new URLSearchParams({ page_size: String(limit) });
       if (granolaWindow) {
         // Granola doesn't specify inclusivity. Include midnight even for strict "after".
@@ -685,16 +687,21 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         new Set(notes.map((note) => note.id)).size !== notes.length
       )
         throw Error("Inconsistent note page");
-      const items = notes.map(({ title }) => {
+      let matches = notes.map(({ id, title, created_at }) => {
+        const trimmed = title === null ? null : name.parse(title);
         if (title && /grn_|not_[a-z0-9]{14}/i.test(title))
           throw Error("Invalid note title");
-        return display(title ?? "Untitled note");
+        return {
+          item: display(trimmed ?? "Untitled note"),
+          created_at,
+          identity: granolaWindow ? [id, title, created_at] : [id, trimmed],
+        };
       });
       if (granolaWindow) {
         const start = Date.parse(granolaWindow.start);
         const end = Date.parse(granolaWindow.end);
-        const matches = items.filter((_, i) => {
-          const stamp = createdAt.parse(notes[i]!.created_at);
+        matches = matches.filter(({ created_at }) => {
+          const stamp = createdAt.parse(created_at);
           const time = Date.parse(stamp);
           // Date.parse truncates fractional seconds beyond milliseconds.
           if (
@@ -705,17 +712,28 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             throw Error("Note outside requested window");
           return time >= start && time < end;
         });
-        if (hasMore && !matches.length) throw Error("Incomplete note window");
-        return { ...page(matches, hasMore), granolaWindow };
+        if (
+          (hasMore && !matches.length) ||
+          (granolaAnchor &&
+            (matches.length <= offset ||
+              (hasMore && matches.length < offset + pageSize)))
+        )
+          throw Error("Incomplete note window");
       }
-      const result = page(items.slice(offset), hasMore);
-      // Compare the original ordered titles and IDs, even if their display labels match.
-      if (granolaAnchor || (hasMore && notes.length === pageSize)) {
-        const prefix = notes
-          .slice(0, pageSize)
-          .map(({ id, title }) => [id, title]);
+      const result = page(
+        matches.slice(offset).map(({ item }) => item),
+        hasMore,
+      );
+      if (granolaWindow) result.granolaWindow = granolaWindow;
+      // Apply the offset and compare the prefix only after dropping boundary
+      // rows. Undated offers retain their original ordered ID/title digest.
+      if (granolaAnchor || (result.more && result.items.length === pageSize)) {
+        const prefix = matches.slice(0, pageSize).map((row) => row.identity);
+        const scope = granolaWindow
+          ? [granolaWindow.start, granolaWindow.end, prefix]
+          : prefix;
         const anchor = createHash("sha256")
-          .update(JSON.stringify(prefix))
+          .update(JSON.stringify(scope))
           .digest("hex");
         if (granolaAnchor && anchor !== granolaAnchor)
           throw Error("Note list changed");

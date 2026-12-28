@@ -612,6 +612,31 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         headers: { Authorization: "Bearer " + credentials.granola.token },
       },
     ]);
+    fetch.mockClear();
+    const dated = notes.map((row) => ({
+      ...row,
+      created_at: granolaWindow.start,
+    }));
+    fetch.mockImplementation(async () =>
+      Response.json({ notes: dated, hasMore: false, cursor: null }),
+    );
+    const partial = await granola.api.items.list({ granolaWindow });
+    if (!("granolaAnchor" in partial) || !partial.granolaAnchor)
+      throw Error("Missing dated Granola continuation");
+    expect(
+      await granola.api.items.list({
+        granolaWindow,
+        granolaAnchor: partial.granolaAnchor,
+      }),
+    ).toStrictEqual({ items: ["“Meeting 6”"], more: false, granolaWindow });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1]).toMatchObject([
+      "https://public-api.granola.ai/v1/notes?page_size=13&created_after=2027-03-14T04%3A59%3A59.999Z&created_before=2027-03-15T04%3A00%3A00.000Z",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer " + credentials.granola.token },
+      },
+    ]);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

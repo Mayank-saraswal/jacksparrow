@@ -392,23 +392,34 @@ it("includes local midnight but drops both Granola query edges", async () => {
   ]);
 });
 
-it("limits dated results to five without offering an unfiltered Granola page", async () => {
+it("offers a dated Granola continuation only with five matches and more", async () => {
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
       Response.json({ ...notesPage, notes: granolaRows.slice(0, 6) }),
     )
     .mockResolvedValueOnce(Response.json(firstNotes))
+    .mockResolvedValueOnce(
+      Response.json({ ...notesPage, notes: firstNotes.notes }),
+    )
     .mockResolvedValueOnce(Response.json({ ...notesPage, notes: [] }));
   vi.stubGlobal("fetch", request);
+  const anchor: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
+  const titles = firstNotes.notes.map(({ title }) => `“${title}”`);
   for (const more of [true, true, false]) {
     expect(await read("granola", { granolaWindow })).toStrictEqual({
-      items: more ? firstNotes.notes.map(({ title }) => `“${title}”`) : [],
+      items: titles,
       more,
       granolaWindow,
+      ...(more && { granolaAnchor: anchor }),
     });
   }
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(await read("granola", { granolaWindow })).toStrictEqual({
+    items: [],
+    more: false,
+    granolaWindow,
+  });
+  expect(request).toHaveBeenCalledTimes(4);
 });
 
 it("withholds dated Granola results if any row cannot be verified", async () => {
@@ -451,12 +462,87 @@ it("rejects malformed, oversized and misplaced note windows before fetching", as
       read("granola", { granolaWindow: { ...granolaWindow, ...patch } }),
     ).rejects.toThrow();
   await expect(
-    read("granola", { granolaWindow, granolaAnchor: "a".repeat(64) }),
+    read("granola", { granolaWindow, granolaAnchor: "a".repeat(63) }),
   ).rejects.toThrow();
   for (const [id] of fixtures)
     if (id !== "granola")
       await expect(read(id, { granolaWindow })).rejects.toThrow();
   expect(request).not.toHaveBeenCalled();
+});
+
+it.each([6, 10, 11])(
+  "continues within the original Granola day at match six of %i",
+  async (count) => {
+    const matches = [
+      ...granolaRows,
+      { ...note, id: "not_123456789ABC10", title: "Meeting 11" },
+    ].slice(0, count);
+    const notes = [
+      { ...note, id: "not_123456789ABC11", created_at: granolaWindow.end },
+      ...matches,
+      { ...note, id: "not_123456789ABC12", created_at: beforeWindow },
+    ];
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(firstNotes))
+      .mockResolvedValueOnce(Response.json({ ...notesPage, notes }));
+    vi.stubGlobal("fetch", request);
+    const first = requirePage(await read("granola", { granolaWindow }));
+    const input = { granolaWindow, granolaAnchor: first.granolaAnchor };
+    expect(await read("granola", input)).toStrictEqual({
+      items: matches.slice(5, 10).map(({ title }) => `“${title}”`),
+      granolaWindow,
+      more: count > 10,
+    });
+    expect(request.mock.calls.map(([url]) => url)).toEqual(
+      [8, 13].map(
+        (size) =>
+          `https://public-api.granola.ai/v1/notes?page_size=${size}&created_after=2026-01-26T23%3A59%3A59.999Z&created_before=2026-01-28T00%3A00%3A00.000Z`,
+      ),
+    );
+  },
+);
+
+it("rejects changes to the Granola day, its ordered prefix or its continuation", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(firstNotes));
+  vi.stubGlobal("fetch", request);
+  const first = requirePage(await read("granola", { granolaWindow }));
+  const input = { granolaWindow, granolaAnchor: first.granolaAnchor };
+  const change = (patch: object) => [
+    { ...granolaRows[0], ...patch },
+    ...granolaRows.slice(1),
+  ];
+  for (const notes of [
+    change({ title: "Meeting 1 " }),
+    change({ id: "not_123456789ABC10" }),
+    change({ created_at: "2026-01-27T15:30:01Z" }),
+    [...granolaRows].reverse(),
+    [...firstNotes.notes, { ...granolaRows[5], created_at: beforeWindow }],
+    [...granolaRows, { ...note, id: "not_123456789ABC10", created_at: null }],
+  ]) {
+    request.mockResolvedValueOnce(Response.json({ ...notesPage, notes }));
+    await expect(read("granola", input)).rejects.toThrow();
+  }
+  const padding = Array.from({ length: 4 }, (_, i) => ({
+    ...note,
+    id: `not_123456789ABC1${i}`,
+    created_at: granolaWindow.end,
+  }));
+  for (const notes of [granolaRows, [...padding, ...granolaRows.slice(0, 9)]]) {
+    request.mockResolvedValueOnce(Response.json({ ...firstNotes, notes }));
+    await expect(read("granola", input)).rejects.toThrow();
+  }
+  request.mockResolvedValueOnce(
+    Response.json({ ...notesPage, notes: granolaRows }),
+  );
+  await expect(
+    read("granola", {
+      ...input,
+      granolaWindow: { ...granolaWindow, end: "2026-01-27T23:59:00.000Z" },
+    }),
+  ).rejects.toThrow();
 });
 
 it.each([6, 10, 11])(

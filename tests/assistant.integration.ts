@@ -3256,12 +3256,60 @@ it("Cloud · Granola rejects ambiguous kal and withholds unscoped or wrong-day r
   noFallback();
 });
 
+it.each(["missing window", "wrong cutoff", "edited period", "edited receipt"])(
+  "Cloud · dated Granola continuation rejects %s",
+  async (mode) => {
+    const { list, noFallback } = await readerFixture("granola");
+    vi.setSystemTime(new Date("2027-03-15T12:00Z"));
+    const granolaWindow = {
+      start: "2027-03-14T05:00:00.000Z",
+      end: "2027-03-15T04:00:00.000Z",
+    };
+    list.mockResolvedValueOnce({ ...granolaFirst, granolaWindow });
+    const first = await chat(
+      "Show my Granola notes from yesterday",
+      undefined,
+      "America/New_York",
+    );
+    const conversationId = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(granolaNext);
+    if (mode === "edited period")
+      await db.chatMessage.updateMany({
+        where: { conversationId, role: "user" },
+        data: { content: "Show my Granola notes from today" },
+      });
+    if (mode === "edited receipt")
+      await db.$executeRaw`
+        UPDATE chat_messages SET summary_after_id = summary_after_id || '0'
+        WHERE conversation_id = ${conversationId} AND role = 'assistant'
+      `;
+    list.mockResolvedValueOnce({
+      items: ["“Private”"],
+      more: false,
+      ...(mode === "wrong cutoff" && {
+        granolaWindow: { ...granolaWindow, end: "2027-03-15T04:00:00.001Z" },
+      }),
+    });
+    const reply = await (await chat(granolaNext, conversationId)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toContain("Private");
+    expect(list.mock.calls).toEqual([
+      [{ granolaWindow }],
+      ...(mode.startsWith("edited")
+        ? []
+        : [[{ granolaWindow, granolaAnchor }]]),
+    ]);
+    noFallback();
+  },
+);
+
 it.each([
-  ["Show my Granola notes", granolaNext, granolaNextHi, 10],
-  ["Granola ke notes dikhao", granolaNextHi, granolaNext, 6],
+  ["Show my Granola notes", granolaNext, granolaNextHi, 10, false],
+  ["Granola ke notes dikhao", granolaNextHi, granolaNext, 6, false],
+  ["Aaj ke Granola notes dikhao", granolaNextHi, granolaNext, 11, true],
 ] as const)(
   "Cloud · Granola continues %s from web to Expo with one bounded reread",
-  async (question, hint, next, count) => {
+  async (question, hint, next, count, dated) => {
     const { owner, list, noFallback } = await readerFixture("granola");
     const items = cloudReader("granola").endpoints.items;
     const key = encodeCloudKey("granola", { token: "grn_synthetic_key" });
@@ -3269,15 +3317,29 @@ it.each([
       items.list({ key }, input),
     );
     const provider = vi.fn<typeof fetch>();
-    for (const size of [5, count]) {
+    const scope = dated
+      ? {
+          granolaWindow: {
+            start: "2028-02-28T18:30:00.000Z",
+            end: "2028-02-29T18:29:00.001Z",
+          },
+        }
+      : {};
+    const limit = dated ? 8 : 5;
+    for (const size of [limit, count]) {
       const notes = Array.from({ length: size }, (_, i) => ({
         id: "not_" + String(i).padStart(14, "0"),
         object: "note",
         deleted_at: null,
         title: `Orchid ${i + 1}`,
+        ...(dated && {
+          created_at: new Date(
+            Date.parse("2028-02-29T12:00Z") - i * 1000,
+          ).toISOString(),
+        }),
         summary: "private summary",
       }));
-      const hasMore = size === 5 || size === 10;
+      const hasMore = size === limit || size === 10;
       provider.mockResolvedValueOnce(
         Response.json({ notes, hasMore, cursor: hasMore ? "private" : null }),
       );
@@ -3286,30 +3348,47 @@ it.each([
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
+    // 23:59 in Kolkata on leap day. The next message comes from the phone
+    // across midnight, with its own device time zone.
+    if (dated) vi.setSystemTime(new Date("2028-02-29T18:29Z"));
     const first = await chat(question);
     const conversationId = first.headers.get("x-conversation-id")!;
     const web = await first.text();
     expect(web).toContain(hint);
     expect(web.match(/“Orchid \d+”/g)).toEqual(granolaFirst.items);
     const phone = await personalClient(owner);
+    if (dated) vi.setSystemTime(new Date("2028-02-29T18:31Z"));
     let mobile = "";
     await phone.chat({ text: next, conversationId }, (text) => {
       mobile = text;
     });
-    expect(mobile).toContain("Cloud · Granola notes · Page 2");
+    const heading =
+      "Cloud · Granola notes" + (dated ? " · 2028-02-29 · Asia/Kolkata" : "");
+    expect(web).toContain(heading);
+    expect(mobile).toContain(heading + " · Page 2");
     expect(mobile.match(/“Orchid \d+”/g)).toEqual(
-      Array.from({ length: count - 5 }, (_, i) => `“Orchid ${i + 6}”`),
+      Array.from(
+        { length: Math.min(count - 5, 5) },
+        (_, i) => `“Orchid ${i + 6}”`,
+      ),
     );
-    expect(mobile).not.toContain(next);
+    if (dated) expect(mobile).toContain("Partial list");
+    expect(mobile).not.toMatch(/next 5|Agle 5/);
     expect(web + mobile).not.toMatch(/private|not_|grn_|[a-f0-9]{64}/);
     expect(await (await chat(granolaNext, conversationId)).text()).toContain(
       "couldn’t verify the next page",
     );
     const digest: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
-    expect(list.mock.calls).toEqual([[{}], [{ granolaAnchor: digest }]]);
+    expect(list.mock.calls).toEqual([
+      [scope],
+      [{ ...scope, granolaAnchor: digest }],
+    ]);
+    const dates = dated
+      ? "&created_after=2028-02-28T18%3A29%3A59.999Z&created_before=2028-02-29T18%3A29%3A00.001Z"
+      : "";
     expect(provider.mock.calls.map(([url]) => url)).toEqual([
-      "https://public-api.granola.ai/v1/notes?page_size=5",
-      "https://public-api.granola.ai/v1/notes?page_size=10",
+      `https://public-api.granola.ai/v1/notes?page_size=${limit}${dates}`,
+      `https://public-api.granola.ai/v1/notes?page_size=${limit + 5}${dates}`,
     ]);
     noFallback();
     await chat("Tell me something", conversationId);
@@ -3443,16 +3522,28 @@ it.each([
   noFallback();
 });
 
+const granolaYesterday = {
+  start: "2027-03-14T05:00:00.000Z",
+  end: "2027-03-15T04:00:00.000Z",
+};
 it.each([
   ["neon", "Neon projects", neonNext, neonFirst, { neonAnchor }],
   ["granola", "Granola notes", granolaNext, granolaFirst, { granolaAnchor }],
+  [
+    "granola",
+    "Granola notes from yesterday",
+    granolaNext,
+    { ...granolaFirst, granolaWindow: granolaYesterday },
+    { granolaAnchor, granolaWindow: granolaYesterday },
+  ],
 ] as const)(
-  "Cloud · %s next consumes a shared attempt even on provider failure",
+  "Cloud · %s next consumes a shared attempt even on provider failure for %s",
   async (plugin, subject, next, page, input) => {
     const { readCloud } = await import("@/server/agent/cloud-reader");
     const { owner, list, noFallback } = await readerFixture(plugin);
     list.mockResolvedValueOnce(page).mockRejectedValue(Error("private"));
-    const first = await chat("Show my " + subject);
+    vi.setSystemTime(new Date("2027-03-15T12:00Z"));
+    const first = await chat("Show my " + subject, undefined, "America/New_York");
     const conversationId = first.headers.get("x-conversation-id")!;
     expect(await first.text()).toContain(next);
     const incoming = await db.chatMessage.create({
@@ -3466,7 +3557,8 @@ it.each([
     const replies = await Promise.all([run(), run()]);
     expect(JSON.stringify(replies)).not.toContain("private");
     expect(await run()).toContain("couldn’t verify the next page");
-    expect(list.mock.calls).toEqual([[{}], [input]]);
+    const initial = "granolaWindow" in page ? { granolaWindow: granolaYesterday } : {};
+    expect(list.mock.calls).toEqual([[initial], [input]]);
     noFallback();
   },
 );

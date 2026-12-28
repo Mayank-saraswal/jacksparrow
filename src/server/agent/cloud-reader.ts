@@ -19,6 +19,7 @@ import {
   type CloudInput,
   type CloudTurn,
 } from "@/lib/cloud-request";
+import { zone } from "@/lib/goal";
 import { recapWindow } from "@/lib/reminder-recap";
 import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
@@ -156,7 +157,14 @@ type Chat = {
   incomingId: string;
   timeZone?: string;
 };
-type Continuation = { plugin: "neon" | "granola"; anchor: string };
+type NoteDay = {
+  period: "today" | "yesterday";
+  at: string;
+  timeZone: string;
+};
+type Continuation =
+  | { plugin: "neon"; anchor: string }
+  | { plugin: "granola"; anchor: string; day?: NoteDay };
 const pendingTags = {
   higgsfield: "higgsfield-pending:v1:",
   neon: "neon-next:v1:",
@@ -164,8 +172,8 @@ const pendingTags = {
 };
 
 // Bind the pending reply to the original question and current connection.
-// The cursor contains only digests. Recover the UUID or search from the
-// original message, never from the text of a continuation command.
+// Dated pages also retain the original clock and zone. Neither a provider
+// cursor nor note text belongs in the continuation.
 function pendingCursor(
   chat: Chat,
   messageId: string,
@@ -183,9 +191,14 @@ function pendingCursor(
     account,
   ];
   if (continuation) fields.push(continuation.anchor);
-  const tag = continuation
+  let tag = continuation
     ? pendingTags[continuation.plugin] + continuation.anchor + ":"
     : pendingTags.higgsfield;
+  if (continuation?.plugin === "granola" && continuation.day) {
+    const { period, at, timeZone } = continuation.day;
+    fields.push(period, at, timeZone);
+    tag += at + "|" + timeZone + "|";
+  }
   return (
     tag + createHash("sha256").update(JSON.stringify(fields)).digest("hex")
   );
@@ -195,7 +208,7 @@ async function claimPendingRequest(
   chat: Chat,
   account: string,
   plugin: keyof typeof pendingTags,
-): Promise<CloudInput | undefined> {
+): Promise<{ input: CloudInput; day?: NoteDay } | undefined> {
   const { userId, conversationId, incomingId } = chat;
   const tag = pendingTags[plugin];
   const last = await previousReply(db, userId, conversationId, incomingId);
@@ -211,16 +224,27 @@ async function claimPendingRequest(
     return;
   const input: CloudInput = {};
   let continuation: Continuation | undefined;
+  let day: NoteDay | undefined;
   if (
-    (original.plugin === "neon" ||
-      (original.plugin === "granola" && !original.period)) &&
+    (original.plugin === "neon" || original.plugin === "granola") &&
     !original.next
   ) {
     const anchor = last.cursor.slice(tag.length, tag.length + 64);
     if (!digest.safeParse(anchor).success) return;
-    continuation = { plugin: original.plugin, anchor };
-    if (original.plugin === "granola") input.granolaAnchor = anchor;
-    else {
+    if (original.plugin === "granola") {
+      if (original.period) {
+        const [stamp, name] = last.cursor
+          .slice(tag.length + anchor.length + 1)
+          .split("|");
+        const at = z.iso.datetime({ precision: 3 }).safeParse(stamp).data;
+        const timeZone = zone.safeParse(name).data;
+        if (!at || !timeZone) return;
+        day = { period: original.period, at, timeZone };
+      }
+      continuation = { plugin: "granola", anchor, day };
+      input.granolaAnchor = anchor;
+    } else {
+      continuation = { plugin: "neon", anchor };
       input.neonAnchor = anchor;
       if (original.search) input.search = original.search;
     }
@@ -249,7 +273,7 @@ async function claimPendingRequest(
     },
     data: { summaryAfterId: null },
   });
-  if (claimed.count === 1) return input;
+  if (claimed.count === 1) return { input, day };
 }
 
 export async function readCloud(chat: Chat, request: CloudTurn) {
@@ -283,24 +307,51 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : hi
         ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
         : "I couldn’t verify the next page. Ask for the Neon list or search again.";
-  let search = plugin === "neon" ? request.search : undefined;
-  const period = plugin === "granola" ? request.period : undefined;
-  const { timeZone = "UTC" } = chat;
-  const now = new Date();
-  const day = period && recapWindow(period, now, timeZone);
+  // Capture the request clock before checking the connection. Even that
+  // first lookup could finish on the other side of local midnight.
+  const requestedDay =
+    plugin === "granola" && request.period
+      ? {
+          period: request.period,
+          at: new Date().toISOString(),
+          timeZone: chat.timeZone ?? "UTC",
+        }
+      : undefined;
+  const personal = userId && userId !== "default" && !userId.startsWith("org:");
+  const needsAccount =
+    plugin === "higgsfield" || plugin === "neon" || plugin === "granola";
+  const account =
+    personal && needsAccount
+      ? await accountKey(userId, plugin).catch(() => undefined)
+      : undefined;
+  const prior =
+    nextPage && account
+      ? await claimPendingRequest(chat, account, plugin)
+      : undefined;
+  if (nextPage && !prior) return restart;
+  const input: CloudInput = prior?.input ?? {};
+  const search =
+    plugin === "neon" ? (input.search ?? request.search) : undefined;
+  // A follow-up can arrive after midnight or from a different device.
+  const noteDay = prior?.day ?? requestedDay;
+  const day =
+    noteDay &&
+    recapWindow(noteDay.period, new Date(noteDay.at), noteDay.timeZone);
   // Reuse local calendar boundaries. Today's inclusive cutoff becomes an
   // exclusive instant so the adapter can check both dates the same way.
   const granolaWindow = day && {
     start: day.gte.toISOString(),
-    end: (day.lt ?? new Date(+now + 1)).toISOString(),
+    end: (day.lt ?? new Date(+day.lte + 1)).toISOString(),
   };
   let subject: string = cloudSubjects[plugin];
-  if (day)
+  if (day && noteDay)
     subject +=
       " · " +
-      new Intl.DateTimeFormat("en-CA", { timeZone }).format(day.gte) +
+      new Intl.DateTimeFormat("en-CA", { timeZone: noteDay.timeZone }).format(
+        day.gte,
+      ) +
       " · " +
-      timeZone;
+      noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
@@ -327,28 +378,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         : "I couldn’t verify " +
           heading +
           ". Check the connection and read access under Connectors on the web.";
-  if (!userId || userId === "default" || userId.startsWith("org:"))
-    return unavailable;
+  if (!personal || (needsAccount && !account)) return unavailable;
 
   // No model-selected tools or arguments. gateTools checks the binding before
   // and after the fetch, including disconnects while the response is in flight.
-  let input: CloudInput = {};
-  let account: string | undefined;
-  if (plugin === "higgsfield" || plugin === "neon" || plugin === "granola") {
-    account = await accountKey(userId, plugin).catch(() => undefined);
-    if (!account) return nextPage ? restart : unavailable;
-    if (nextPage) {
-      const prior = await claimPendingRequest(chat, account, plugin);
-      if (!prior) return restart;
-      input = prior;
-      search = prior.search;
-    }
-  }
   if (plugin === "higgsfield" && account) {
     const requestId =
       "requestId" in request
         ? request.requestId
-        : (await claimPendingRequest(chat, account, plugin))?.requestId;
+        : (await claimPendingRequest(chat, account, plugin))?.input.requestId;
     if (!requestId)
       return hi
         ? "Higgsfield check nahi kiya. Request ki UUID ke saath status dobara poochho."
@@ -370,15 +408,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectRef !== undefined) input.projectRef = projectRef;
   if (search !== undefined) input.search = search;
   if (granolaWindow) input.granolaWindow = granolaWindow;
-  // A dated request must never display an unfiltered list or offer paging.
-  const expectedPage = granolaWindow
-    ? page.extend({
-        granolaWindow: z.strictObject({
-          start: z.literal(granolaWindow.start),
-          end: z.literal(granolaWindow.end),
-        }),
+  // Both pages must echo the same date bounds, including the exact cutoff.
+  const bounds = granolaWindow
+    ? z.strictObject({
+        start: z.literal(granolaWindow.start),
+        end: z.literal(granolaWindow.end),
       })
-    : page;
+    : undefined;
+  const expectedPage = bounds ? page.extend({ granolaWindow: bounds }) : page;
+  const firstNotes = bounds
+    ? granolaPage.extend({ granolaWindow: bounds })
+    : granolaPage;
   const reader = tool({
     inputSchema: z.strictObject({}),
     execute: async () => getCloudTenant(userId, plugin).api.items.list(input),
@@ -397,8 +437,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const first =
     !nextPage && plugin === "neon"
       ? neonPage.safeParse(result).data
-      : !nextPage && !granolaWindow && plugin === "granola"
-        ? granolaPage.safeParse(result).data
+      : !nextPage && plugin === "granola"
+        ? firstNotes.safeParse(result).data
         : undefined;
   const noZone = () =>
     heading +
@@ -623,7 +663,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const continuation: Continuation =
       "neonAnchor" in first
         ? { plugin: "neon", anchor: first.neonAnchor }
-        : { plugin: "granola", anchor: first.granolaAnchor };
+        : { plugin: "granola", anchor: first.granolaAnchor, day: noteDay };
     const subject = cloudSubjects[continuation.plugin];
     lines.push(
       hi

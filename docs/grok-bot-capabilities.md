@@ -40,7 +40,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
-| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once for the next batch or [ask for a local day](#granola-titles-by-local-day) directly. No transcripts or note bodies. |
+| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) or [one local day](#granola-titles-by-local-day) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once to [continue the original date range](#continuing-a-dated-granola-list). No transcripts or note bodies. |
 
 **Research and limits.** Firecrawl checked the provider references and [Grok Bot apps](https://docs.grok.com/grok-bot/computer-and-apps) and [routine triggers](https://docs.grok.com/grok-bot/routine-triggers). Stripe, Sentry, PagerDuty and Granola are relevant examples. The other four came from the user request. [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal access boundary. The [design review](https://x.com/Sujay__Raj/status/2136447337807429837) informed keyboard, failure and pending states in the existing connector grid. No new dependencies.
 
@@ -135,7 +135,22 @@ The [Corsair reader](../src/server/plugins/cloud-read.ts) makes one GET with `pa
 
 The local probe timed each chat POST through final text using `readerFixture`, a fixed clock in Asia/Kolkata, ten synthetic notes, the real adapter and a mock that filtered by the supplied timestamps. After one warm-up per day, 40 pairs alternated English and Hinglish with balanced request order and fresh conversations. Live provider latency, device rendering and comparative Grok Bot performance remain unmeasured.
 
-**Next test.** Continue a partial dated list once while preserving its original time zone and exact cutoff across midnight. Summaries, action extraction and Slack drafts remain out of scope for this reader.
+#### Continuing a dated Granola list
+
+In a personal web or Expo chat, ask **“Aaj ke Granola notes dikhao”** or **“Show my Granola notes from yesterday”**. When the reply offers more, send **“Agle 5 Granola notes dikhao”** or **“Show the next 5 Granola notes”** as the next message within 15 minutes. The second page keeps the original date, time zone and cutoff even after midnight or a device change. Titles 6–10 appear at most once. Start again if verification fails.
+
+Firecrawl rechecked [Granola List Notes](https://docs.granola.ai/api-reference/list-notes) and [Grok Bot’s daily meeting example](https://docs.grok.com/grok-bot/use-cases). The self-hosted Corsair [reader](../src/server/plugins/cloud-read.ts) requests up to 8 rows, then 13 on explicit follow-up, with identical creation filters. Each read allows for boundary padding and one extra match. After filtering, the first five ordered note IDs, full titles and creation timestamps must still match the digest for that window. The [handler](../src/server/agent/cloud-reader.ts) binds the original period, clock and time zone to the existing one-use offer. No provider cursor is saved. The offer is consumed before the second read, including on failure.
+
+**28 December 2026 verification.** Four [adapter cases](../src/server/plugins/cloud-read.test.ts) and five [chat cases](../tests/assistant.integration.ts) failed before their respective changes. Afterward 780 parser, reader and local-day unit tests passed. A fresh loopback database passed 122 focused cases, including [encrypted key use](../tests/cloud-keys.integration.ts) and a timing probe. Tests cover leap day, daylight saving, web to Expo, edited receipts, changed filters, concurrent attempts, reordered notes and model history.
+
+| Original request | Correct second page | Median | p95 | Max | Mock GETs per follow-up | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Today | 40/40 | 16.61 ms | 26.93 ms | 128.48 ms | 1 | 0 |
+| Yesterday | 40/40 | 17.39 ms | 26.20 ms | 83.98 ms | 1 | 0 |
+
+Both groups used the same ten synthetic notes from 29 February 2028, fresh conversations, the real chat POST and reader, a mock binding and mocked HTTP. The first message arrived at 23:59 in Kolkata. Two minutes later, the second supplied New York time. Each mode had one excluded warm-up and 20 English and 20 Hinglish tasks with balanced order. The probe checked both GETs, date bounds, heading and ordered titles. Timing covers the second POST through response text only. The slowest samples remain unexplained. Live provider latency, device rendering and comparative assistant performance are unmeasured.
+
+**Next test.** Check whether a requested title was added or removed beyond the verified first five. There is no snapshot guarantee for later rows. Summaries, action extraction, Slack drafts and automatic paging remain out of scope.
 
 ### Cloud reader recovery
 
