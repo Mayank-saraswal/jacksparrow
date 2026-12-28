@@ -1898,6 +1898,18 @@ const openIncidents = {
   visible: ["#1763 · triggered", "#1762 · acknowledged"],
   args: { incidentStatus: "open" },
 } as const;
+const urgentIncidents = {
+  ...openIncidents,
+  en: "Show my high-urgency open PagerDuty incidents",
+  hi: "Mere PagerDuty ke high urgency open incidents dikhao",
+  label: openIncidents.label + " · high urgency",
+  args: { incidentStatus: "open", incidentUrgency: "high" },
+  payload: {
+    ...openIncidents.payload,
+    incidentStatus: "open",
+    incidentUrgency: "high",
+  },
+} as const;
 const numberedIncident = {
   plugin: "pagerduty",
   en: "Check PagerDuty incident #1763",
@@ -1952,6 +1964,7 @@ it.each([
   ...cloudReads,
   stripeLookup,
   openIncidents,
+  urgentIncidents,
   numberedIncident,
   exactZone,
   hindiZone,
@@ -2483,6 +2496,9 @@ it.each([
     plugin: "pagerduty",
     requests: [
       openIncidents.en + " and acknowledge them",
+      urgentIncidents.en + " and resolve them",
+      "Show my high priority open PagerDuty incidents",
+      "Show my critical urgency open PagerDuty incidents",
       "Show my PagerDuty open incident titles",
       numberedIncident.en + " and resolve it",
       numberedIncident.en + " and #1764",
@@ -2632,43 +2648,86 @@ it("Cloud · PagerDuty rejects partial, empty or unrelated pages for a single in
   noFallback();
 });
 
-it("Cloud · PagerDuty finds open incidents behind a full page of resolved incidents in one read", async () => {
-  const { list, noFallback } = await readerFixture("pagerduty");
-  const items = cloudReader("pagerduty").endpoints.items;
-  const key = encodeCloudKey("pagerduty", { token: "synthetic-key" });
-  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
-    items.list({ key }, input),
-  );
-  const rows = [
-    ...Array<string>(6).fill("resolved"),
-    "triggered",
-    "acknowledged",
-  ].map((status, i) => ({
-    incident_number: 1769 - i,
-    status,
-    title: "private",
-  }));
-  const provider = vi.fn<typeof fetch>(async (url) => {
-    const target = url instanceof Request ? url.url : url;
-    const statuses = new URL(target).searchParams.getAll("statuses[]");
-    const matches = rows.filter(
-      (row) => !statuses.length || statuses.includes(row.status),
+it.each([openIncidents, urgentIncidents])(
+  "Cloud · PagerDuty filters before pagination for $en",
+  async ({ hi, label, visible, args }) => {
+    const { list, noFallback } = await readerFixture("pagerduty");
+    const items = cloudReader("pagerduty").endpoints.items;
+    const key = encodeCloudKey("pagerduty", { token: "synthetic-key" });
+    list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+      items.list({ key }, input),
     );
-    return Response.json({
-      incidents: matches.slice(0, 6),
-      more: matches.length > 6,
+    const newerStatus = "incidentUrgency" in args ? "triggered" : "resolved";
+    const rows = [
+      "resolved",
+      ...Array<string>(6).fill(newerStatus),
+      "triggered",
+      "acknowledged",
+    ].map((status, i) => ({
+      incident_number: 1770 - i,
+      status,
+      urgency: i === 0 || i >= 7 ? "high" : "low",
+      title: "private",
+    }));
+    const provider = vi.fn<typeof fetch>(async (url) => {
+      const target = url instanceof Request ? url.url : url;
+      const params = new URL(target).searchParams;
+      const statuses = params.getAll("statuses[]");
+      const urgencies = params.getAll("urgencies[]");
+      const matches = rows.filter(
+        (row) =>
+          (!statuses.length || statuses.includes(row.status)) &&
+          (!urgencies.length || urgencies.includes(row.urgency)),
+      );
+      return Response.json({
+        incidents: matches.slice(0, 6),
+        more: matches.length > 6,
+      });
     });
+    vi.stubGlobal("fetch", provider);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const answer = await (await chat(hi)).text();
+    expect(answer).toContain(label);
+    for (const row of visible) expect(answer).toContain("• " + row);
+    expect(answer).not.toMatch(/resolved|private|synthetic-key|Adhuri list/);
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(provider.mock.calls[0]?.[1]?.method).toBe("GET");
+    noFallback();
+  },
+);
+
+it("Cloud · PagerDuty checks urgency and status on every page, even empty ones", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const { en, hi, payload, args } = urgentIncidents;
+  for (const invalid of [
+    openIncidents.payload,
+    { ...payload, incidentUrgency: "low" },
+    { ...payload, items: [], incidentStatus: null },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/#176|No matching/);
+  }
+  list.mockResolvedValueOnce({ ...payload, items: [] });
+  expect(await (await chat(hi)).text()).toContain(
+    "PagerDuty ke default time window mein koi matching incident nahi mila.",
+  );
+  expect(list.mock.calls).toEqual(Array.from({ length: 4 }, () => [args]));
+  list.mockResolvedValueOnce({
+    incidentStatus: null,
+    incidentUrgency: "low",
+    more: false,
+    items: ["#1760 · resolved"],
   });
-  vi.stubGlobal("fetch", provider);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
-  const answer = await (await chat(openIncidents.hi)).text();
-  expect(answer).toContain(openIncidents.label);
-  for (const row of openIncidents.visible) expect(answer).toContain("• " + row);
-  expect(answer).not.toMatch(/resolved|private|synthetic-key|Adhuri list/);
-  expect(provider).toHaveBeenCalledTimes(1);
-  expect(provider.mock.calls[0]?.[1]?.method).toBe("GET");
+  const low = await (
+    await chat("Show my low urgency PagerDuty incidents")
+  ).text();
+  expect(low).toContain("Cloud · PagerDuty incidents · low urgency");
+  expect(low).toContain("• #1760 · resolved");
+  expect(list).toHaveBeenLastCalledWith({ incidentUrgency: "low" });
   noFallback();
 });
 
@@ -8113,6 +8172,7 @@ it.each([
     namedProject,
     regionalProjects,
     openIncidents,
+    urgentIncidents,
     numberedIncident,
   ].map(({ plugin, label, en, hi }) => ({
     plugin,

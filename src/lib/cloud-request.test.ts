@@ -107,6 +107,45 @@ it.each([
 );
 
 it.each([
+  ["Show my high-urgency open PagerDuty incidents", "high", "open", false],
+  [
+    "Mere PagerDuty ke open high urgency incidents dikhao",
+    "high",
+    "open",
+    true,
+  ],
+  ["List low urgency Pager Duty incidents", "low", undefined, false],
+  [
+    "PagerDuty ke low-urgency resolved incidents batao",
+    "low",
+    "resolved",
+    true,
+  ],
+] as const)(
+  "binds an explicit PagerDuty urgency for %s",
+  (text, incidentUrgency, incidentStatus, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "pagerduty",
+      incidentUrgency,
+      ...(incidentStatus && { incidentStatus }),
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Show my high priority PagerDuty incidents",
+  "Show my high urgency\nPagerDuty incidents",
+  "List high urgency pending PagerDuty incidents",
+  "Show open low urgency resolved PagerDuty incidents",
+  "Show my PagerDuty high urgency low urgency incidents",
+  "PagerDuty ke high urgency incidents resolve karo",
+  "Show my high urgency PagerDuty incident #1763",
+])("does not broaden ambiguous PagerDuty commands for %s", (text) => {
+  expect(cloudTurn(text)).toHaveProperty("clarification");
+});
+
+it.each([
   ["Check PagerDuty incident #1763", 1763, false],
   ["Show my PagerDuty incident #1763 status", 1763, false],
   ["Check the status of PagerDuty incident #1763", 1763, false],

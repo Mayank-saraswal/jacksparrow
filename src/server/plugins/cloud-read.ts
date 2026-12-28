@@ -7,6 +7,7 @@ import {
   matchesSupabaseStatus,
   maxCloudPage,
   pagerDutyStatuses,
+  pagerDutyUrgencies,
   supabaseIssueFilter,
   supabaseProjectStates,
   supabaseRegions,
@@ -115,6 +116,7 @@ const incidentRequest = z.union([
     incidentStatus: z
       .enum([...pagerDutyStatuses, "open"] as const)
       .exactOptional(),
+    incidentUrgency: z.enum(pagerDutyUrgencies).exactOptional(),
   }),
 ]);
 const noErrors = z.object({
@@ -309,7 +311,9 @@ const incident = z.object({
 });
 const singleIncident = z.object({ incident });
 const incidents = z.object({
-  incidents: z.array(incident).max(6),
+  incidents: z
+    .array(incident.extend({ urgency: z.unknown().optional() }))
+    .max(6),
   more: z.boolean(),
 });
 const stripeId = z.string().refine(validStripeProductId);
@@ -750,23 +754,28 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           throw Error("Different incident");
         return page([displayIncident(row)]);
       }
-      const { incidentStatus } = lookup;
+      const { incidentStatus, incidentUrgency } = lookup;
       const selected = incidentStatus && incidentStatuses(incidentStatus);
       // Repeat statuses[] so the provider filters before limiting the page.
       const query = new URLSearchParams();
       for (const status of selected ?? []) query.append("statuses[]", status);
+      if (incidentUrgency) query.append("urgencies[]", incidentUrgency);
       const { data } = await get(
         "https://api.pagerduty.com/incidents?limit=6&sort_by=created_at:desc" +
-          (selected ? "&" + query.toString() : ""),
+          (query.size ? "&" + query.toString() : ""),
       );
       const { incidents: rows, more } = incidents.parse(data);
       if (
         (more && !rows.length) ||
         new Set(rows.map((row) => row.incident_number)).size !== rows.length ||
-        (selected && rows.some((row) => !selected.includes(row.status)))
+        (selected && rows.some((row) => !selected.includes(row.status))) ||
+        (incidentUrgency && rows.some((row) => row.urgency !== incidentUrgency))
       )
         throw Error("Inconsistent incident page");
-      return page(rows.map(displayIncident), more);
+      const result = page(rows.map(displayIncident), more);
+      return incidentUrgency
+        ? { ...result, incidentUrgency, incidentStatus: incidentStatus ?? null }
+        : result;
     }
     case "stripe": {
       const { stripeProductId } = stripeRequest.parse(input);

@@ -28,6 +28,8 @@ export const pagerDutyStatuses = [
   "resolved",
 ] as const;
 export type PagerDutyFilter = (typeof pagerDutyStatuses)[number] | "open";
+export const pagerDutyUrgencies = ["high", "low"] as const;
+export type PagerDutyUrgency = (typeof pagerDutyUrgencies)[number];
 export function incidentStatuses(
   filter: PagerDutyFilter,
 ): readonly (typeof pagerDutyStatuses)[number][] {
@@ -81,6 +83,7 @@ export type CloudInput = {
   zoneCount?: true;
   zoneSummary?: true;
   incidentStatus?: PagerDutyFilter;
+  incidentUrgency?: PagerDutyUrgency;
   incidentNumber?: number;
   zoneName?: string;
   zoneAccountId?: string;
@@ -145,6 +148,7 @@ export type CloudTurn = { hinglish: boolean } & (
   | {
       plugin: "pagerduty";
       incidentStatus?: PagerDutyFilter;
+      incidentUrgency?: PagerDutyUrgency;
       incidentNumber?: number;
     }
   | { plugin: "sentry" }
@@ -767,13 +771,36 @@ function read(text: string): CloudTurn | undefined {
     if (!Number.isSafeInteger(incidentNumber)) return;
     return { plugin: "pagerduty", incidentNumber, hinglish };
   }
-  const filter =
-    /^([a-z]+) pagerduty incidents$/.exec(incidents)?.[1] ??
-    /^pagerduty ([a-z]+) incidents$/.exec(incidents)?.[1];
+  const modifiers =
+    /^(.+) pagerduty incidents$/.exec(incidents)?.[1] ??
+    /^pagerduty (.+) incidents$/.exec(incidents)?.[1];
+  // Require "urgency" explicitly. Priority is a separate PagerDuty field.
+  const urgency = /^(?:([a-z]+) )?([a-z]+)[ -]urgency(?: ([a-z]+))?$/.exec(
+    modifiers ?? "",
+  );
+  const incidentUrgency = pagerDutyUrgencies.find(
+    (value) => value === urgency?.[2],
+  );
+  if (
+    urgency &&
+    (!incidentUrgency ||
+      (urgency[1] && urgency[3]) ||
+      /[\r\n\u2028\u2029]/.test(text))
+  )
+    return;
+  const filter = urgency ? (urgency[1] ?? urgency[3]) : modifiers;
   const incidentStatus =
     filter === "open" || filter === "unresolved"
       ? "open"
       : pagerDutyStatuses.find((value) => value === filter);
+  if (filter && !incidentStatus) return;
+  if (incidentUrgency)
+    return {
+      plugin: "pagerduty",
+      incidentUrgency,
+      ...(incidentStatus && { incidentStatus }),
+      hinglish,
+    };
   if (incidentStatus) return { plugin: "pagerduty", incidentStatus, hinglish };
   for (const plugin of cloudPlugins) {
     if (plugin === "higgsfield" || plugin === "granola") continue;
@@ -883,8 +910,8 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     return {
       hinglish,
       clarification: hinglish
-        ? "Koi app access nahi ki. Sirf incident number aur status dekh sakte ho. Triggered aur acknowledged dono ke liye “PagerDuty ke open incidents dikhao” likho."
-        : "No apps accessed. I can show incident numbers and states only. For both triggered and acknowledged incidents, ask “Show my open PagerDuty incidents”.",
+        ? "Koi app access nahi ki. Triggered aur acknowledged dono ke liye “PagerDuty ke open incidents dikhao” likho. Urgency filter ke liye “PagerDuty ke high urgency open incidents dikhao” likho."
+        : "No apps accessed. For triggered and acknowledged incidents, ask “Show my open PagerDuty incidents”. To filter by urgency, try “Show my high-urgency open PagerDuty incidents”.",
     };
   if (provider === "neon" && /\b(?:next|agl[ei])\b/i.test(words))
     return {

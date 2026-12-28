@@ -365,9 +365,66 @@ it.each([
   },
 );
 
+it("keeps urgency-only reads scoped even on empty pages or permission errors", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ incidents: [], more: false }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  vi.stubGlobal("fetch", request);
+  const input = { incidentUrgency: "low" } as const;
+  expect(await read("pagerduty", input)).toStrictEqual({
+    ...input,
+    incidentStatus: null,
+    items: [],
+    more: false,
+  });
+  expect(await read("pagerduty", input)).toStrictEqual({
+    failure: "forbidden",
+  });
+  expect(request.mock.calls.map(([url]) => url)).toEqual(
+    Array<string>(2).fill(
+      "https://api.pagerduty.com/incidents?limit=6&sort_by=created_at:desc&urgencies%5B%5D=low",
+    ),
+  );
+});
+
+it.each([undefined, "low", "HIGH", null])(
+  "withholds all rows when the sixth PagerDuty urgency is %s",
+  async (urgency) => {
+    const incidents = openIncidents.map((row, i) => ({
+      ...row,
+      urgency: i === 5 ? urgency : "high",
+    }));
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ incidents, more: false }));
+    vi.stubGlobal("fetch", request);
+    await expect(
+      read("pagerduty", { incidentStatus: "open", incidentUrgency: "high" }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("rejects malformed or misplaced PagerDuty filters before fetching", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
+  for (const incidentUrgency of [
+    undefined,
+    null,
+    "critical",
+    ["high"],
+    "low&limit=90",
+  ])
+    await expect(
+      read("pagerduty", { incidentUrgency } as CloudInput),
+    ).rejects.toThrow();
+  await expect(
+    read("pagerduty", { incidentNumber: 7, incidentUrgency: "high" }),
+  ).rejects.toThrow();
+  for (const [id] of fixtures)
+    if (id !== "pagerduty")
+      await expect(read(id, { incidentUrgency: "high" })).rejects.toThrow();
   for (const incidentStatus of [
     undefined,
     null,

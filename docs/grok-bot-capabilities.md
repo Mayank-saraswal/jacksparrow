@@ -38,7 +38,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
-| “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
+| “Show my high-urgency open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or filter by [urgency](#pagerduty-incident-urgency) and [status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” or “Stripe product prod_Orchid7x ka status batao” | [Active product](https://docs.stripe.com/api/products/list) names or [one product’s status and mode](#stripe-product-status-by-id). No payments or customer records. |
 | “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) or [one local day](#granola-titles-by-local-day) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once to [continue the original date range](#continuing-a-dated-granola-list). No transcripts or note bodies. |
 
@@ -66,6 +66,23 @@ Firecrawl checked [Grok Bot’s Stripe example](https://docs.grok.com/grok-bot/c
 The local probe timed the actual chat POST through response text with a mocked account, the real reader, synthetic test key and mocked Stripe. After two warm-up pairs, each of ten products (five active) was checked in both languages and both command orders. No model calls. Each row measures its own task. Live latency and comparative assistant performance remain unmeasured.
 
 **Limits.** Chat accepts `prod_` followed by 1–64 ASCII letters or digits. Custom formats, prices, checkout readiness and background monitoring remain out of scope.
+
+### PagerDuty incident urgency
+
+In personal web or Expo chat, ask **“Mere PagerDuty ke high urgency open incidents dikhao”** or **“Show my high-urgency open PagerDuty incidents”**. Use `high` or `low` urgency with an optional status. Without a status, resolved incidents can appear too. Priority requests get a clarification. The reply shows up to five incident numbers and states within PagerDuty’s default time window.
+
+Firecrawl confirmed that [List Incidents](https://docs.pagerduty.com/developer/api/reference/rest/incidents/list-incidents) supports `urgencies[]` alongside `statuses[]` and requires the account’s `urgencies` ability. The existing [Corsair reader](../src/server/plugins/cloud-read.ts) sends both filters before pagination and checks every returned row, including the sixth. The [chat handler](../src/server/agent/cloud-reader.ts) checks both filters even on empty pages. Permission failures never trigger a broader read.
+
+**28 December 2026 verification.** Nine unit and three integration tests failed before implementation. Afterward, 926 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests and 161 selected [chat](../tests/assistant.integration.ts) and [encrypted key](../tests/cloud-keys.integration.ts) tests passed. They cover mixed actions, account changes, invalid urgency, missing fields and discarded pages.
+
+For 40 paired requests, success meant seeing the one high-urgency open incident in the first reply. Each synthetic list had a newer high-urgency resolved incident followed by ten open incidents. The target took each open position four times, balancing language and request order. After two warm-up pairs, timings covered the chat POST through body consumption with fresh conversations, local PostgreSQL and mocked HTTP.
+
+| Request | Target visible | Median | p95 | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open | 20/40 | 17.1 ms | 22.5 ms | 40 | 0 |
+| High urgency and open | 40/40 | 17.2 ms | 30.7 ms | 40 | 0 |
+
+The filtered request had higher p95 in this local sample. Live latency and cross-assistant performance remain unmeasured. [Grok Bot documents incident triggers](https://docs.grok.com/grok-bot/routine-triggers). Hedwigs still needs an explicit request and cannot page past five matches or subscribe to changes.
 
 ### PagerDuty incident by number
 

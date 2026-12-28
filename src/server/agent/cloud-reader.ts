@@ -321,6 +321,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneSummary = plugin === "cloudflare" && request.zoneSummary;
   const incidentStatus =
     plugin === "pagerduty" ? request.incidentStatus : undefined;
+  const incidentUrgency =
+    plugin === "pagerduty" ? request.incidentUrgency : undefined;
   const incidentNumber =
     plugin === "pagerduty" ? request.incidentNumber : undefined;
   const stripeProductId =
@@ -406,6 +408,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
     (incidentStatus ? " · " + incidentStatus : "") +
+    (incidentUrgency ? " · " + incidentUrgency + " urgency" : "") +
     (projectStatus ? " · " + projectStatus : "") +
     (region ? " · " + region : "") +
     (requestedPage ? " · Page " + requestedPage : "");
@@ -442,6 +445,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneCount) input.zoneCount = true;
   if (zoneSummary) input.zoneSummary = true;
   if (incidentStatus) input.incidentStatus = incidentStatus;
+  if (incidentUrgency) input.incidentUrgency = incidentUrgency;
   if (incidentNumber !== undefined) input.incidentNumber = incidentNumber;
   if (stripeProductId !== undefined) input.stripeProductId = stripeProductId;
   if (region !== undefined) input.region = region;
@@ -461,7 +465,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         end: z.literal(granolaWindow.end),
       })
     : undefined;
-  const expectedPage = bounds ? page.extend({ granolaWindow: bounds }) : page;
+  const expectedPage = incidentUrgency
+    ? page.extend({
+        incidentUrgency: z.literal(incidentUrgency),
+        incidentStatus: z.literal(incidentStatus ?? null),
+      })
+    : bounds
+      ? page.extend({ granolaWindow: bounds })
+      : page;
   const firstNotes = bounds
     ? granolaPage.extend({ granolaWindow: bounds })
     : granolaPage;
@@ -844,7 +855,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     lines.push(
       hi ? "Koi matching project nahi mila." : "No matching projects found.",
     );
-  } else if (!data.items.length && incidentStatus) {
+  } else if (!data.items.length && (incidentStatus || incidentUrgency)) {
     lines.push(
       hi
         ? "PagerDuty ke default time window mein koi matching incident nahi mila."
