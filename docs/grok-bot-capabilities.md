@@ -35,7 +35,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Count by region without names](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
+| “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
@@ -430,7 +430,24 @@ Firecrawl verified [List Zones](https://developers.cloudflare.com/api/resources/
 
 The local probe ran the real chat POST and adapter with mocked HTTP and a synthetic binding. Two accounts held the same domain with different statuses. Each mode used 20 English and 20 Hinglish tasks, balanced account choice and run order, fresh conversations and one excluded warm-up. Timings sum POST to response text for each task, excluding typing. Both paths checked every request and the exact answer. An earlier paired run during lint also passed 80/80, with p95 of 40.93 ms and 15.84 ms respectively. These measurements exclude live network and device latency and provide no cross-assistant comparison.
 
-**Remaining gaps.** Test safe internationalized domain entry and account selection without an identifier in the transcript. Current input accepts ASCII including Punycode. Zone status alone cannot establish website health.
+**Remaining gaps.** Test account selection without an identifier in the transcript. Zone status alone cannot establish website health.
+
+### Cloudflare zones in Devanagari
+
+On 28 December 2026 the existing personal Cloudflare reader gained direct Devanagari input on web and Expo. Try `Cloudflare zone मुंबई.test ka status batao` or `Check my Cloudflare zone दिल्ली.भारत`. The [parser](../src/lib/cloud-request.ts) checks each label before conversion. The reader sends one exact ASCII name filter, such as `xn--i1bm1ig9g.test`, through self-hosted Corsair. After verifying a match, chat uses the normalized spelling from the question. An explicit account lookup keeps the account ID filter and returns only the status. No DNS records or named sites are queried.
+
+Firecrawl checked [List Zones and Zone Read](https://developers.cloudflare.com/api/resources/zones/methods/list/), [Cloudflare’s Punycode representation](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/list/), [WHATWG domain conversion](https://url.spec.whatwg.org/#concept-domain-to-ascii) and [Unicode IDNA processing](https://www.unicode.org/reports/tr46/). The personal scope follows the existing [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps), [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) references. The server uses the built-in URL parser and rechecks the encoded DNS lengths.
+
+**Local evidence.** Five [parser](../src/lib/cloud-request.test.ts) and three [chat](../tests/assistant.integration.ts) cases failed before implementation. Then 822 parser and reader checks passed. A fresh local database passed 135 selected chat and encrypted account checks plus the paired probe. The real adapter accepted equivalent `क़िला` and `क़िला` spellings and withheld a mismatched `किला` result. Tests also covered mixed scripts in one label, invisible characters, invalid lengths, extra actions, account rotation, workspace and linked-channel refusal.
+
+| Input for the same zone | Correct | Mock GETs | Median | p95 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Punycode | 40/40 | 40 | 12.53 ms | 21.39 ms | 22.91 ms |
+| Devanagari | 40/40 | 40 | 12.14 ms | 17.02 ms | 30.03 ms |
+
+After two warm-ups per mode, the probe timed the local chat POST through response text in fresh conversations. It balanced English, Hinglish and execution order across ten synthetic `.test` zones. Both modes used identical mock responses in each pair, the real reader, mocked account binding and zero model calls. Each trial checked the exact GET and reply. The sample measures local handling only.
+
+**Limits.** Each non-ASCII label accepts Devanagari letters with up to three marks per letter. Use ASCII dots between labels. Other scripts, joiners and digits within Devanagari labels remain outside this input path. Live provider behaviour and physical device timing remain unverified.
 
 ### Cloudflare zone status filters
 

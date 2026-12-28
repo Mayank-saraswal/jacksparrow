@@ -96,6 +96,7 @@ export type CloudTurn = { hinglish: boolean } & (
       status?: CloudflareStatus;
       zoneCount?: true;
       zoneName?: string;
+      zoneLabel?: string;
       zoneAccountId?: string;
     }
   | {
@@ -180,8 +181,8 @@ export function validCloudflareAccountId(value: string): boolean {
   return /^[a-f0-9]{32}$/i.test(value);
 }
 
-// Only bare ASCII zone names. A letter-led suffix excludes numeric IP forms,
-// and LDH labels rule out URLs, wildcards and Cloudflare filter operators.
+// Only bare ASCII names reach the adapter. A letter-led suffix excludes
+// numeric IP forms. LDH labels exclude URLs, wildcards and filter operators.
 export function validCloudflareZoneName(value: string): boolean {
   return (
     value.length <= 253 &&
@@ -189,6 +190,29 @@ export function validCloudflareZoneName(value: string): boolean {
       value,
     )
   );
+}
+
+// Check the original alphabet before IDNA can fold lookalikes or separators.
+// Each non-ASCII label must consist entirely of Devanagari letters and marks.
+function devanagariZone(value: string) {
+  if (
+    value.length > 253 ||
+    !/[\u0900-\u097f]/.test(value) ||
+    !/^[A-Za-z0-9.\u0900-\u097f-]+$/.test(value)
+  )
+    return;
+  const zoneLabel = value.normalize("NFC").toLowerCase();
+  for (const part of zoneLabel.split(".")) {
+    if (/^[a-z0-9-]+$/.test(part)) continue;
+    if (/[a-z]/.test(part) || !/^(?:\p{L}\p{M}{0,3})+$/u.test(part)) return;
+  }
+  try {
+    // URL only performs local conversion. Enforce DNS lengths after encoding.
+    const zoneName = new URL("https://" + zoneLabel).hostname;
+    if (validCloudflareZoneName(zoneName)) return { zoneName, zoneLabel };
+  } catch {
+    return;
+  }
 }
 
 // Keep quoted project terms narrow in chat and at the provider boundary.
@@ -380,22 +404,34 @@ function read(text: string): CloudTurn | undefined {
         text,
       );
     const scope = (en ?? hi)?.groups;
-    if (
-      !scope?.zone ||
-      !scope.id ||
-      !validCloudflareZoneName(scope.zone) ||
-      !validCloudflareAccountId(scope.id)
-    )
+    if (!scope?.zone || !scope.id || !validCloudflareAccountId(scope.id))
       return;
+    const zoneName = validCloudflareZoneName(scope.zone)
+      ? scope.zone.toLowerCase()
+      : devanagariZone(scope.zone)?.zoneName;
+    if (!zoneName) return;
     return {
       plugin: "cloudflare",
-      zoneName: scope.zone.toLowerCase(),
+      zoneName,
       zoneAccountId: scope.id.toLowerCase(),
       hinglish: !!hi,
     };
   }
   const input = command.replace(/[ \t]+/g, " ");
-  if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
+  if (input.length > 320) return;
+  if (!/^[ -~]+$/.test(input)) {
+    if (/[\r\n\u2028\u2029]/.test(text)) return;
+    const en =
+      /^(?:check|show) (?:my )?cloudflare zone (\S+)(?: status)?$/i.exec(input);
+    const hi =
+      /^(?:mujhe )?(?:mere )?cloudflare (?:ke )?zone (\S+)(?: ka status)? (?:batao|dikhao|check k(?:a)?ro)$/i.exec(
+        input,
+      );
+    const name = (en ?? hi)?.[1];
+    const zone = name && devanagariZone(name);
+    if (zone) return { plugin: "cloudflare", ...zone, hinglish: !!hi };
+    return;
+  }
   const words = input.toLowerCase();
   if (words.includes("cloudflare") && /\b(?:count|many|kitne)\b/.test(words)) {
     const count = zoneCountRequest(words);

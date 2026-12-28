@@ -854,6 +854,85 @@ it.each([
 });
 
 it.each([
+  [
+    "Check my Cloudflare zone मुंबई.TEST",
+    "मुंबई.test",
+    "xn--i1bm1ig9g.test",
+    false,
+  ],
+  [
+    "Cloudflare zone दिल्ली.भारत ka status batao",
+    "दिल्ली.भारत",
+    "xn--j2bya4ch0f.xn--h2brj9c",
+    true,
+  ],
+  [
+    "Mere Cloudflare zone क़िला.test ka status dikhao",
+    "क़िला.test",
+    "xn--11b2d3ajd.test",
+    true,
+  ],
+  [
+    "Show my Cloudflare zone किला.test",
+    "किला.test",
+    "xn--11b2drbc.test",
+    false,
+  ],
+] as const)(
+  "binds the Devanagari zone in %s",
+  (text, zoneLabel, zoneName, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneName,
+      zoneLabel,
+      hinglish,
+    });
+    expect(validCloudflareZoneName(zoneLabel)).toBe(false);
+  },
+);
+
+it("keeps the Cloudflare account filter when converting a zone to Punycode", () => {
+  expect(
+    cloudTurn(
+      `Cloudflare account ${zoneAccountId} mein zone मुंबई.test ka status batao`,
+    ),
+  ).toStrictEqual({
+    plugin: "cloudflare",
+    zoneAccountId,
+    zoneName: "xn--i1bm1ig9g.test",
+    hinglish: true,
+  });
+});
+
+it.each([
+  "मुंbई.test",
+  "मुंबई.K.test",
+  "मुंबई。test",
+  "मुंबई.ｔｅｓｔ",
+  "मुं\u200dबई.test",
+  "मुं\u200cबई.test",
+  "मुंबई\u202e.test",
+  "िक.test",
+  "क।.test",
+  "मुंबई..test",
+  "मुंबई.test:443",
+  "मुंबई.test/path",
+  "https://मुंबई.test",
+  "*.मुंबई.test",
+  "मुंबई.test&name=other.test",
+  "मुंबई.123",
+  "क".repeat(58) + ".test",
+  ("क".repeat(56) + ".").repeat(4) + "test",
+])("rejects ambiguous or invalid IDN %j with or without an account", (name) => {
+  for (const suffix of ["", " in account " + zoneAccountId]) {
+    const turn = cloudTurn("Check my Cloudflare zone " + name + suffix);
+    expect(turn).toHaveProperty("clarification");
+    expect(turn).not.toHaveProperty("plugin");
+    expect(JSON.stringify(turn)).not.toContain(name);
+  }
+});
+
+it.each([
   "localhost",
   "127.0.0.1",
   "0x7f.0x01",

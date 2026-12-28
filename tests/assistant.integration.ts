@@ -1807,6 +1807,14 @@ const exactZone = {
   args: { zoneName: "orchid.test" },
 } as const;
 const zoneAccountId = "0123456789abcdef0123456789abcdef";
+const hindiZone = {
+  ...exactZone,
+  en: "Check my Cloudflare zone मुंबई.test",
+  hi: "Cloudflare zone मुंबई.test ka status batao",
+  payload: { items: ["“xn--i1bm1ig9g.test” · active"], more: false },
+  visible: ["“मुंबई.test” · active"],
+  args: { zoneName: "xn--i1bm1ig9g.test" },
+} as const;
 const accountZone = {
   plugin: "cloudflare",
   en: `Check my Cloudflare zone orchid.test in account ${zoneAccountId}`,
@@ -1882,6 +1890,7 @@ it.each([
   openIncidents,
   numberedIncident,
   exactZone,
+  hindiZone,
   accountZone,
   pendingZoneCount,
   neonRegions,
@@ -2101,6 +2110,7 @@ it.each([
     expect(prompt).not.toMatch(/Orchid|Microsoft · /);
     expect(prompt).not.toMatch(/Developer · |orbit\/tools|sample-web/);
     expect(prompt).not.toMatch(/Cloud · |orchid\.test|#1763|in_progress/);
+    expect(prompt).not.toMatch(/मुंबई\.test|xn--i1bm1ig9g/);
     expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
@@ -3062,6 +3072,51 @@ it.each(["github.test", "onedrive.test", "vercel.test"])(
   },
 );
 
+it("Cloud · Devanagari zones send one exact ASCII filter and reject a different nukta", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+  const items = cloudReader("cloudflare").endpoints.items;
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const zoneName = "xn--11b2d3ajd.test";
+  for (const name of [zoneName, zoneName, "xn--11b2drbc.test"]) {
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [{ name, status: "pending", account: { id: zoneAccountId } }],
+        result_info: { page: 1, per_page: 5, count: 1, total_count: 1 },
+      }),
+    );
+  }
+  const scoped = await chat(
+    `Check my Cloudflare zone क़िला.test in account ${zoneAccountId}`,
+  );
+  expect(await scoped.text()).toBe("Cloud · Cloudflare zone status · pending");
+  const direct = await chat("Cloudflare zone क़िला.test ka status batao");
+  expect(await direct.text()).toBe(
+    "Cloud · Cloudflare zone status\n\n• “क़िला.test” · pending",
+  );
+  const different = await chat("Check my Cloudflare zone क़िला.test");
+  const reply = await different.text();
+  expect(reply).toContain("couldn’t verify");
+  expect(reply).not.toMatch(/pending|xn--|किला|क़िला/);
+  const url =
+    "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=" +
+    zoneName;
+  expect(fetch.mock.calls).toMatchObject([
+    [url + "&account.id=" + zoneAccountId, { method: "GET" }],
+    [url, { method: "GET" }],
+    [url, { method: "GET" }],
+  ]);
+  noFallback();
+});
+
 it("Cloud · an exact Cloudflare lookup withholds mismatched, ambiguous or incomplete results", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   const other = "“other.test” · pending";
@@ -3183,6 +3238,9 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Check my Cloudflare zone *.orchid.test",
     exactZone.en + " page 2",
     exactZone.en + " and email the status",
+    hindiZone.en + " and email the status",
+    "Check my Cloudflare zone मुंbई.test",
+    "Check my Cloudflare zone मुंबई.test page 2",
     accountZone.en + " and email the status",
     accountZone.en + " page 2",
     text + " and email them",
@@ -7691,6 +7749,7 @@ it.each([
   ...[
     ...cloudReads,
     exactZone,
+    hindiZone,
     namedProject,
     regionalProjects,
     openIncidents,

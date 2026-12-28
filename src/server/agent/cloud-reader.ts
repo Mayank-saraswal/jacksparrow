@@ -638,12 +638,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     if (!data.items.length) return noZone();
     // The adapter checks the full name before shortening it for display.
     const expected = label(zoneName, false);
-    if (
-      !cloudflareStatuses.some(
-        (status) => data.items[0] === expected + " · " + status,
-      )
-    )
-      return unavailable;
+    const verified = cloudflareStatuses.find(
+      (status) => data.items[0] === expected + " · " + status,
+    );
+    if (!verified) return unavailable;
+    // Only echo the local spelling after verifying the ASCII result.
+    if (plugin === "cloudflare" && request.zoneLabel)
+      return (
+        heading + "\n\n• " + label(request.zoneLabel, hi) + " · " + verified
+      );
   }
   if (plugin === "higgsfield") {
     if (data.more || data.items.length !== 1) return unavailable;
