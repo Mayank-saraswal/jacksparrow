@@ -23,6 +23,7 @@ import { recapWindow } from "@/lib/reminder-recap";
 import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import {
+  cloudflareAccountZone,
   cloudflareZoneCount,
   supabaseProjectByRef,
   supabaseProjectStatus,
@@ -60,7 +61,7 @@ const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 // Only accept the reader's closed set of recovery hints after the account
 // check. Never display provider messages or arbitrary Retry-After strings.
 const failure: z.ZodType<CloudFailure> = z.union([
-  z.strictObject({ failure: z.literal("ambiguous_project") }),
+  z.strictObject({ failure: z.enum(["ambiguous_project", "ambiguous_zone"]) }),
   z.strictObject({ failure: z.enum(["unauthorized", "forbidden"]) }),
   z.strictObject({
     failure: z.enum(["rate_limited", "unavailable"]),
@@ -70,6 +71,10 @@ const failure: z.ZodType<CloudFailure> = z.union([
 
 function recoveryHint(problem: CloudFailure, hi: boolean, region?: string) {
   switch (problem.failure) {
+    case "ambiguous_zone":
+      return hi
+        ? "Ye domain ek se zyada accounts mein hai. Dashboard ki account ID se poochho “Cloudflare account <ID> mein zone <domain> ka status batao”. Key mat bhejo."
+        : "This domain appears in multiple accounts. Use the account ID from your dashboard in “Check my Cloudflare zone <domain> in account <ID>”. Never paste a key.";
     case "ambiguous_project":
       if (region)
         return hi
@@ -254,6 +259,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const numbered = plugin === "cloudflare" || plugin === "supabase";
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
+  const zoneAccountId =
+    plugin === "cloudflare" ? request.zoneAccountId : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const incidentStatus =
@@ -350,6 +357,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
+  if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
   if (incidentStatus) input.incidentStatus = incidentStatus;
@@ -392,6 +400,22 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : !nextPage && !granolaWindow && plugin === "granola"
         ? granolaPage.safeParse(result).data
         : undefined;
+  const noZone = () =>
+    heading +
+    (hi
+      ? " · Is connection se koi matching zone nahi mila."
+      : " · No matching zone visible to this connection.");
+  if (zoneAccountId !== undefined) {
+    const report = cloudflareAccountZone.safeParse(result).data;
+    if (report) {
+      if (
+        report.zoneAccountId !== zoneAccountId ||
+        report.zoneName !== zoneName
+      )
+        return unavailable;
+      return report.status ? heading + " · " + report.status : noZone();
+    }
+  }
   const noProject = () =>
     heading +
     (hi
@@ -435,16 +459,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     }
   }
-  // Never substitute a page of names for a count or reference lookup.
+  // Named pages cannot verify a count, project ref or Cloudflare account.
   const data =
-    summary || zoneCount || projectRef !== undefined
+    summary ||
+    zoneCount ||
+    projectRef !== undefined ||
+    zoneAccountId !== undefined
       ? undefined
       : (first ?? expectedPage.safeParse(result).data);
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (
       !problem ||
-      (problem.failure === "ambiguous_project" && projectName === undefined)
+      (problem.failure === "ambiguous_project" && projectName === undefined) ||
+      (problem.failure === "ambiguous_zone" &&
+        (zoneName === undefined || zoneAccountId !== undefined))
     )
       return nextPage ? restart : unavailable;
     const hint = heading + " · " + recoveryHint(problem, hi, region);
@@ -531,13 +560,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (zoneName !== undefined) {
     if (data.more || data.items.length > 1) return unavailable;
-    if (!data.items.length)
-      return (
-        heading +
-        (hi
-          ? " · Is connection se koi matching zone nahi mila."
-          : " · No matching zone visible to this connection.")
-      );
+    if (!data.items.length) return noZone();
     // The adapter checks the full name before shortening it for display.
     const expected = label(zoneName, false);
     if (

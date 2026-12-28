@@ -62,6 +62,7 @@ export type CloudInput = {
   incidentStatus?: PagerDutyFilter;
   incidentNumber?: number;
   zoneName?: string;
+  zoneAccountId?: string;
   projectName?: string;
   projectRef?: string;
   projectStatus?: SupabaseProjectState;
@@ -81,7 +82,7 @@ export type CloudPage = {
   granolaWindow?: GranolaWindow;
 };
 export type CloudFailure =
-  | { failure: "ambiguous_project" }
+  | { failure: "ambiguous_project" | "ambiguous_zone" }
   | { failure: "unauthorized" | "forbidden" }
   | { failure: "rate_limited" | "unavailable"; retryMinutes?: number };
 export type CloudTurn = { hinglish: boolean } & (
@@ -94,6 +95,7 @@ export type CloudTurn = { hinglish: boolean } & (
       status?: CloudflareStatus;
       zoneCount?: true;
       zoneName?: string;
+      zoneAccountId?: string;
     }
   | {
       plugin: "supabase";
@@ -171,6 +173,10 @@ function supabaseRegion(location: string) {
   return (
     supabaseCities.get(value) ?? supabaseRegions.find((code) => code === value)
   );
+}
+
+export function validCloudflareAccountId(value: string): boolean {
+  return /^[a-f0-9]{32}$/i.test(value);
 }
 
 // Only bare ASCII zone names. A letter-led suffix excludes numeric IP forms,
@@ -357,6 +363,35 @@ function read(text: string): CloudTurn | undefined {
     const projectRef = (en ?? hi)?.[1];
     if (!projectRef || !validSupabaseProjectRef(projectRef)) return;
     return { plugin: "supabase", projectRef, hinglish: !!hi };
+  }
+  // Bind both selectors before trimming or folding case. The full domain and
+  // account ID together can exceed the ordinary command length limit.
+  if (/\bcloudflare (?:zone \S+ (?:in|ka status) )?account\b/i.test(text)) {
+    const en =
+      /^(?:check|show) (?:my )?cloudflare zone (?<zone>\S+) in account (?:id )?(?<id>[a-f0-9]+)[.!?]?$/i.exec(
+        text,
+      );
+    const hi =
+      /^cloudflare account (?:id )?(?<id>\S+) mein zone (?<zone>\S+) ka status (?:batao|dikhao)[.!?]?$/i.exec(
+        text,
+      ) ??
+      /^cloudflare zone (?<zone>\S+) ka status account (?:id )?(?<id>\S+) mein (?:batao|dikhao)[.!?]?$/i.exec(
+        text,
+      );
+    const scope = (en ?? hi)?.groups;
+    if (
+      !scope?.zone ||
+      !scope.id ||
+      !validCloudflareZoneName(scope.zone) ||
+      !validCloudflareAccountId(scope.id)
+    )
+      return;
+    return {
+      plugin: "cloudflare",
+      zoneName: scope.zone.toLowerCase(),
+      zoneAccountId: scope.id.toLowerCase(),
+      hinglish: !!hi,
+    };
   }
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
@@ -738,6 +773,17 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? `Koi app access nahi ki. Ek exact Supabase region code likho, jaise ap-south-1. Page 1 se ${maxCloudPage} tak ho sakta hai.`
         : `No apps accessed. Specify one exact Supabase region code, such as ap-south-1. Pages range from 1 to ${maxCloudPage}.`,
+    };
+  if (
+    provider === "cloudflare" &&
+    /\bzones?\b/i.test(words) &&
+    /\baccount\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek domain aur 32 hex characters wali Cloudflare account ID likho. Key mat bhejo."
+        : "No apps accessed. Specify one bare domain and a 32-character hexadecimal Cloudflare account ID. Never paste a key.",
     };
   if (provider === "cloudflare" && /\bzone\b/i.test(words))
     return {

@@ -8,6 +8,7 @@ import {
   pagerDutyStatuses,
   supabaseProjectStates,
   supabaseRegions,
+  validCloudflareAccountId,
   validCloudflareZoneName,
   validNeonSearch,
   supabaseNameKey,
@@ -29,6 +30,13 @@ const request = z.strictObject({ requestId: z.guid() });
 const pageSize = 5;
 const pageNumber = z.int().positive().max(maxCloudPage).default(1);
 const zoneStatus = z.enum(cloudflareStatuses);
+const exactZoneName = z.string().refine(validCloudflareZoneName).toLowerCase();
+const accountId = z.string().refine(validCloudflareAccountId).toLowerCase();
+export const cloudflareAccountZone = z.strictObject({
+  zoneName: exactZoneName,
+  zoneAccountId: accountId,
+  status: zoneStatus.nullable(),
+});
 const zoneRequest = z.union([
   z.strictObject({ page: pageNumber, status: zoneStatus.exactOptional() }),
   z.strictObject({
@@ -36,7 +44,8 @@ const zoneRequest = z.union([
     status: zoneStatus.exactOptional(),
   }),
   z.strictObject({
-    zoneName: z.string().refine(validCloudflareZoneName).toLowerCase(),
+    zoneName: exactZoneName,
+    zoneAccountId: accountId.exactOptional(),
   }),
 ]);
 const specificRegion = z.enum(supabaseRegions);
@@ -177,6 +186,13 @@ const zones = z.object({
     })
     .optional(),
 });
+const accountZones = zones.extend({
+  result: z
+    .array(
+      zone.extend({ account: z.object({ id: accountId }), status: zoneStatus }),
+    )
+    .max(pageSize),
+});
 const countLimit = 50;
 const countedZones = zones
   .extend({
@@ -293,7 +309,7 @@ function hasMoreZones(
     return total > offset + count;
   }
   // Cloudflare documents total_count without search parameters. It only
-  // bounds a status-filtered set, even when the whole account has many zones.
+  // bounds a filtered set, even when the whole account has many zones.
   if (
     total !== undefined &&
     ((count > 0 && offset + count > total) ||
@@ -509,16 +525,48 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         status,
         zoneCount,
         zoneName,
+        zoneAccountId,
       }: CloudInput = zoneRequest.parse(input);
-      if (zoneName?.includes(token.toLowerCase()))
-        throw Error("Invalid zone name");
+      if (
+        zoneName?.includes(token.toLowerCase()) ||
+        zoneAccountId?.includes(token.toLowerCase())
+      )
+        throw Error("Invalid zone filter");
       const limit = zoneCount ? countLimit : pageSize;
-      const { data } = await get(
+      const { data, next } = await get(
         `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${limit}&order=name&direction=asc` +
           (status ? "&status=" + status : "") +
-          (zoneName ? "&name=" + encodeURIComponent(zoneName) : ""),
+          (zoneName ? "&name=" + encodeURIComponent(zoneName) : "") +
+          (zoneAccountId ? "&account.id=" + zoneAccountId : ""),
       );
       const parsed = (zoneCount ? countedZones : zones).parse(data);
+      if (zoneName && (zoneAccountId || parsed.result.length > 1)) {
+        // Only verified, distinct accounts justify asking for an ID. Never
+        // disclose the account list or choose a status based on row order.
+        const scoped = accountZones.parse(data);
+        if (
+          next !== null ||
+          hasMoreZones(1, scoped, true) ||
+          scoped.result.some((row) => row.name.toLowerCase() !== zoneName)
+        )
+          throw Error("Unverified account zone");
+        if (!zoneAccountId) {
+          const ids = new Set(scoped.result.map((row) => row.account.id));
+          if (ids.size !== scoped.result.length) throw Error("Repeated zone");
+          return { failure: "ambiguous_zone" } as const;
+        }
+        const [match] = scoped.result;
+        if (
+          scoped.result.length > 1 ||
+          (match && match.account.id !== zoneAccountId)
+        )
+          throw Error("Unexpected zone account");
+        return cloudflareAccountZone.parse({
+          zoneName,
+          zoneAccountId,
+          status: match?.status ?? null,
+        });
+      }
       if (status && parsed.result.some((row) => row.status !== status))
         throw Error("Unexpected zone status");
       const more = hasMoreZones(requested, parsed, !!status);
@@ -531,9 +579,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         });
       }
       if (zoneName) {
-        // The same name may appear in different accounts. Never pick a winner.
         const [match] = parsed.result;
-        if (more || parsed.result.length > 1) throw Error("Ambiguous zone");
+        if (more) throw Error("Ambiguous zone");
         if (!match) return page([]);
         if (match.name.toLowerCase() !== zoneName || !match.status)
           throw Error("Unverified zone");
@@ -722,6 +769,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | CloudPage
           | z.infer<typeof supabaseProjectByRef>
           | SupabaseStatusSummary
+          | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareZoneCount>
           | CloudFailure
         > {

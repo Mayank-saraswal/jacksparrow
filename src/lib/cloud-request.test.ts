@@ -6,6 +6,7 @@ import {
   isCloudPlugin,
   supabaseProjectStates,
   supabaseRegions,
+  validCloudflareAccountId,
   validCloudflareZoneName,
   validNeonSearch,
   validSupabaseProjectName,
@@ -720,6 +721,73 @@ it.each([
 });
 
 const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
+const zoneAccountId = "0123456789abcdef".repeat(2);
+
+it.each([
+  [`Check my Cloudflare zone Orchid.test in account ${zoneAccountId}`, false],
+  [
+    `Show Cloudflare zone orchid.test in account ID ${zoneAccountId.toUpperCase()}?`,
+    false,
+  ],
+  [
+    `Cloudflare account ${zoneAccountId} mein zone Orchid.test ka status batao`,
+    true,
+  ],
+  [
+    `Cloudflare zone orchid.test ka status account ${zoneAccountId} mein batao`,
+    true,
+  ],
+] as const)("binds a zone and its account for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName: "orchid.test",
+    zoneAccountId,
+    hinglish,
+  });
+});
+
+it("supports the longest zone with an explicit account", () => {
+  expect(
+    cloudTurn(
+      `Check my Cloudflare zone ${longestZone} in account ${zoneAccountId}`,
+    ),
+  ).toMatchObject({ zoneName: longestZone, zoneAccountId });
+});
+
+it.each([
+  "",
+  zoneAccountId.slice(1),
+  zoneAccountId + "0",
+  zoneAccountId.slice(1) + "g",
+  zoneAccountId.slice(1) + "０",
+  "Bearer secret",
+  zoneAccountId + "&match=any",
+  zoneAccountId + " page 2",
+  zoneAccountId + " and email it",
+  zoneAccountId + "\n",
+])("never drops a malformed account filter %j", (account) => {
+  expect(validCloudflareAccountId(account)).toBe(false);
+  const turn = cloudTurn(
+    "Check my Cloudflare zone orchid.test in account " + account,
+  );
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("account ID"),
+  );
+  expect(JSON.stringify(turn)).not.toMatch(/orchid|secret|0123456789/);
+});
+
+it.each([
+  `Cloudflare account ${zoneAccountId} mein zone orchid.test ka status mat batao`,
+  `Show my Cloudflare zones in account ${zoneAccountId}`,
+  `Check Cloudflare zone https://orchid.test in account ${zoneAccountId}`,
+  `Check Cloudflare zone K.test in account ${zoneAccountId}`,
+  `Check Cloudflare zone orchid.test in account ${zoneAccountId} or ${zoneAccountId}`,
+])("refuses broader account reads for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).toHaveProperty("clarification");
+  expect(JSON.stringify(turn)).not.toContain(zoneAccountId);
+});
 
 it.each([
   ["Check my Cloudflare zone Orchid.test", "orchid.test", false],

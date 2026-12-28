@@ -1264,6 +1264,98 @@ it("rejects malformed or misplaced zone count arguments before fetching", async 
   expect(request).not.toHaveBeenCalled();
 });
 
+const zoneAccountId = "0123456789abcdef".repeat(2);
+const scopedLookup = { zoneName: zone.name, zoneAccountId };
+const scopedZone = {
+  ...zone,
+  name: "ORCHID.test",
+  account: { name: "hidden", id: zoneAccountId.toUpperCase() },
+};
+
+it.each([true, false])(
+  "binds the exact Cloudflare zone result to the requested account (match %s)",
+  async (found) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: found ? [scopedZone] : [],
+        result_info: { page: 1, count: found ? 1 : 0, total_count: 91 },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(
+      await read("cloudflare", {
+        zoneName: "Orchid.Test",
+        zoneAccountId: zoneAccountId.toUpperCase(),
+      }),
+    ).toStrictEqual({ ...scopedLookup, status: found ? "active" : null });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=orchid.test&account.id=" +
+        zoneAccountId,
+      expect.objectContaining({ method: "GET", redirect: "error" }),
+    );
+  },
+);
+
+it.each([
+  { result: [zone] },
+  { result: [{ ...scopedZone, account: { id: "a".repeat(32) } }] },
+  { result: [{ ...scopedZone, name: "sub.orchid.test" }] },
+  { result: [{ ...scopedZone, status: undefined }] },
+  { result: [scopedZone, scopedZone] },
+  { result_info: { page: 2 } },
+  { result_info: { count: 0 } },
+  { result_info: { total_count: 0 } },
+  { result_info: { total_pages: 2 } },
+])("withholds unverified account-specific zones (case %#)", async (body) => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({ success: true, result: [scopedZone], ...body }),
+  );
+  vi.stubGlobal("fetch", request);
+  await expect(read("cloudflare", scopedLookup)).rejects.toThrow(
+    /^Could not verify cloud reader results$/,
+  );
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("never follows a continuation on an account-specific zone check", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json(
+      { success: true, result: [] },
+      { headers: { Link: '<https://hidden.test/>; rel="next"' } },
+    ),
+  );
+  vi.stubGlobal("fetch", request);
+  await expect(read("cloudflare", scopedLookup)).rejects.toThrow(
+    /^Could not verify cloud reader results$/,
+  );
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("requires a valid account ID with one zone and no extra filters", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const input of [
+    { zoneAccountId },
+    { ...scopedLookup, page: 1 },
+    { ...scopedLookup, status: "pending" },
+    { ...scopedLookup, zoneCount: true },
+    { ...scopedLookup, zoneAccountId: undefined },
+    { ...scopedLookup, zoneAccountId: "g".repeat(32) },
+    { ...scopedLookup, zoneAccountId: zoneAccountId.slice(1) },
+    { ...scopedLookup, zoneAccountId: zoneAccountId + "&match=any" },
+  ])
+    await expect(read("cloudflare", input as CloudInput)).rejects.toThrow();
+  const key = encodeCloudKey("cloudflare", {
+    token: zoneAccountId.toUpperCase(),
+  });
+  await expect(
+    cloudReader("cloudflare").endpoints.items.list({ key }, scopedLookup),
+  ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("checks one exact Cloudflare name and never widens an empty result", async () => {
   const request = vi
     .fn<typeof fetch>()
@@ -1308,6 +1400,13 @@ it.each([
   { result: [{ ...zone, status: "unknown" }] },
   { result: [zone, { ...zone, status: "pending" }] },
   { result: [zone, zone] },
+  { result: [scopedZone, scopedZone] },
+  {
+    result: [
+      scopedZone,
+      { ...scopedZone, name: "other.test", account: { id: "b".repeat(32) } },
+    ],
+  },
   { result: [zone], result_info: { total_count: 2 } },
   { result: [zone], result_info: { total_pages: 2 } },
   { result: [], result_info: { page: 2 } },

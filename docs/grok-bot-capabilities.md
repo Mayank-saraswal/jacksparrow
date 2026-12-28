@@ -35,7 +35,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
+| “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
@@ -366,7 +366,22 @@ Firecrawl checked [Cloudflare List Zones](https://developers.cloudflare.com/api/
 
 The local probe used `readerFixture`, the real chat POST and Cloudflare adapter, mock account binding and mocked fetch. Both modes searched the same 20 sorted synthetic zones once in each language after one warm-up per mode. Paired runs balanced order and started fresh conversations. The list used five rows per page. The probe summed POST-to-text time per task and checked each GET, target name and status. Both modes made zero model calls. This measures local handling with a fixed distribution of target positions. It excludes user think time, live Cloudflare latency and device rendering.
 
-**Remaining gaps.** Test an explicit account choice for duplicate names and safe internationalized domain entry. Current input accepts ASCII including Punycode. Zone status alone cannot establish website health.
+### Cloudflare zone status by account
+
+When the same domain appears under distinct verified accounts, personal web and Expo chat now ask for an account ID. The reply lists neither account. Ask `Check my Cloudflare zone orchid.test in account <ID>` or `Cloudflare account <ID> mein zone orchid.test ka status batao`. Use the 32 hexadecimal characters from [Copy account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). Never paste an API key. Include the domain and ID together on each check.
+
+Firecrawl verified [List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) and [Grok Bot app access](https://docs.grok.com/grok-bot/computer-and-apps). The existing self-hosted Corsair [reader](../src/server/plugins/cloud-read.ts) uses Zone Read and one GET per turn with `name` and `account.id` together under the default `match=all`. Cloudflare receives both filters in the query string. The original text can appear in history and the chat title. The [chat handler](../src/server/agent/cloud-reader.ts) verifies both filters again before displaying the status or a no-match message. Neither selector appears in the scoped answer or later model prompts. Missing evidence, a wrong account, repeated rows, incomplete pages or changed access withhold the result. There is no automatic retry.
+
+**28 December 2026 verification.** Before wiring the handler, two [chat tests](../tests/assistant.integration.ts) failed. A third reproduced the missing duplicate-account prompt. After the changes, 759 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) cases passed. A fresh loopback database passed 116 focused cases including [encrypted bindings](../tests/cloud-keys.integration.ts) and the timing probe. Checks cover account changes, malformed IDs, mixed actions, web to Expo, model history and linked-channel refusals.
+
+| Find one account’s zone status | Correct | Mock GETs | Model calls | Median | p95 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Domain first, then domain with account ID | 40/40 | 80 | 0 | 20.01 ms | 34.60 ms | 53.74 ms |
+| Domain with account ID immediately | 40/40 | 40 | 0 | 10.62 ms | 12.70 ms | 40.66 ms |
+
+The local probe ran the real chat POST and adapter with mocked HTTP and a synthetic binding. Two accounts held the same domain with different statuses. Each mode used 20 English and 20 Hinglish tasks, balanced account choice and run order, fresh conversations and one excluded warm-up. Timings sum POST to response text for each task, excluding typing. Both paths checked every request and the exact answer. An earlier paired run during lint also passed 80/80, with p95 of 40.93 ms and 15.84 ms respectively. These measurements exclude live network and device latency and provide no cross-assistant comparison.
+
+**Remaining gaps.** Test safe internationalized domain entry and account selection without an identifier in the transcript. Current input accepts ASCII including Punycode. Zone status alone cannot establish website health.
 
 ### Cloudflare zone status filters
 

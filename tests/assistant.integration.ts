@@ -1788,6 +1788,16 @@ const exactZone = {
   visible: ["“orchid.test” · active"],
   args: { zoneName: "orchid.test" },
 } as const;
+const zoneAccountId = "0123456789abcdef0123456789abcdef";
+const accountZone = {
+  plugin: "cloudflare",
+  en: `Check my Cloudflare zone orchid.test in account ${zoneAccountId}`,
+  hi: `Cloudflare account ${zoneAccountId} mein zone orchid.test ka status batao`,
+  label: "Cloud · Cloudflare zone status · active",
+  payload: { ...exactZone.args, zoneAccountId, status: "active" },
+  visible: ["active"],
+  args: { ...exactZone.args, zoneAccountId },
+} as const;
 const pendingZoneCount = {
   plugin: "cloudflare",
   en: "How many of my Cloudflare zones are pending?",
@@ -1854,6 +1864,7 @@ it.each([
   openIncidents,
   numberedIncident,
   exactZone,
+  accountZone,
   pendingZoneCount,
   projectSummary,
   mumbaiSummary,
@@ -2013,6 +2024,7 @@ it.each([
     });
     for (const reply of [web, mobile]) {
       expect(reply.startsWith(label)).toBe(true);
+      if ("zoneAccountId" in args) expect(reply).toBe(label);
       for (const field of visible) expect(reply).toContain(field);
       if ("summary" in args)
         expect(reply.indexOf("ACTIVE_UNHEALTHY")).toBeLessThan(
@@ -2070,6 +2082,7 @@ it.each([
     expect(prompt).not.toMatch(/Cloud · |orchid\.test|#1763|in_progress/);
     expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
+    if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
   },
@@ -2992,6 +3005,73 @@ it("Cloud · an exact Cloudflare lookup withholds mismatched, ambiguous or incom
   noFallback();
 });
 
+it("Cloud · duplicate Cloudflare zones ask for an explicit account without exposing either one", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { items } = cloudReader("cloudflare").endpoints;
+  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const zones = [
+    { name: "orchid.test", status: "pending", account: { id: "f".repeat(32) } },
+    { name: "orchid.test", status: "active", account: { id: zoneAccountId } },
+  ];
+  const provider = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+    const request = new URL(url instanceof Request ? url.url : url);
+    const id = request.searchParams.get("account.id");
+    const result = zones.filter((zone) => !id || zone.account.id === id);
+    return Response.json({
+      success: true,
+      result,
+      result_info: { page: 1, count: result.length, total_count: 91 },
+    });
+  });
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  for (const language of ["en", "hi"] as const) {
+    const first = await chat(exactZone[language]);
+    const id = first.headers.get("x-conversation-id")!;
+    const hint = await first.text();
+    expect(hint).toContain("account ID");
+    expect(hint).not.toMatch(/orchid|[a-f0-9]{32}|pending|active/i);
+    expect(await (await chat(accountZone[language], id)).text()).toBe(
+      accountZone.label,
+    );
+  }
+  expect(provider).toHaveBeenCalledTimes(4);
+  noFallback();
+});
+
+it("Cloud · Cloudflare account lookup distinguishes no match from wrong or missing scope", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const empty = { ...accountZone.args, status: null };
+  list.mockResolvedValueOnce(empty);
+  expect(await (await chat(accountZone.en)).text()).toBe(
+    "Cloud · Cloudflare zone status · No matching zone visible to this connection.",
+  );
+  const invalid = [
+    { ...accountZone.payload, zoneAccountId: "f".repeat(32) },
+    { ...empty, zoneName: "other.test" },
+    { ...accountZone.payload, status: "private" },
+    { ...accountZone.payload, account: "private" },
+    { failure: "ambiguous_zone" },
+    exactZone.payload,
+    { items: [], more: false },
+  ];
+  for (const result of invalid) {
+    list.mockResolvedValueOnce(result);
+    const reply = await (await chat(accountZone.en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/\.test|[a-f0-9]{32}|active|private|No matching/i);
+  }
+  expect(list.mock.calls).toEqual(
+    [empty, ...invalid].map(() => [accountZone.args]),
+  );
+  noFallback();
+});
+
 it("Cloud · an empty exact Cloudflare lookup never broadens to a list on its own", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   list
@@ -3027,6 +3107,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Check my Cloudflare zone *.orchid.test",
     exactZone.en + " page 2",
     exactZone.en + " and email the status",
+    accountZone.en + " and email the status",
+    accountZone.en + " page 2",
     text + " and email them",
   ])
     expect(await (await chat(input)).text()).toContain("No apps accessed.");
@@ -7413,6 +7495,7 @@ it.each([
       project: { region: "ap-south-1", status: "ACTIVE_HEALTHY" },
     },
   },
+  { ...accountZone, text: accountZone.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   {
     ...unhealthyProjects,

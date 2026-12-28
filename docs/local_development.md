@@ -65,7 +65,9 @@ For [one Supabase project](grok-bot-capabilities.md#supabase-project-status-by-n
 
 To [count Cloudflare zones](grok-bot-capabilities.md#cloudflare-zone-counts) without displaying names, ask `Count my Cloudflare zones` or `Mere kitne Cloudflare zones pending hain?`. Use the existing Zone Read connection. The count accepts one optional status and no page number. “Kam se kam 50” means the read verified 50 matches and more may exist.
 
-For one Cloudflare zone, ask `Check my Cloudflare zone orchid.test` or `Cloudflare zone orchid.test ka status batao`. Use the bare ASCII domain with no URL, wildcard, page or status filter. The existing Zone Read token should cover just the intended zones. Shared names across accounts are ambiguous. The reader reports the Cloudflare zone status only.
+For one Cloudflare zone, ask `Check my Cloudflare zone orchid.test` or `Cloudflare zone orchid.test ka status batao`. Use the bare ASCII domain with no URL, wildcard, page or status filter. The existing Zone Read token should cover just the intended zones. The reader reports the Cloudflare zone status only.
+
+For the same domain in multiple accounts, [copy the account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) from Cloudflare. Ask `Check my Cloudflare zone orchid.test in account <ID>` or `Cloudflare account <ID> mein zone orchid.test ka status batao`. Replace `<ID>` with the 32 hexadecimal characters. Never paste a key or token. The [account-specific lookup](grok-bot-capabilities.md#cloudflare-zone-status-by-account) sends both filters to Cloudflare and the original message can remain in chat history.
 
 To request more Cloudflare zones, ask “Show my Cloudflare zones page 2” or “Cloudflare ke zones ka page 2 dikhao”. Pages contain up to five names in ascending order. Each page uses the currently connected personal account. For one status, try “Show my pending Cloudflare zones” or “Cloudflare ke pending zones ka page 2 dikhao”. The [status filter](grok-bot-capabilities.md#cloudflare-zone-status-filters) accepts `initializing`, `pending`, `active` or `moved` with the same Zone Read permission.
 
