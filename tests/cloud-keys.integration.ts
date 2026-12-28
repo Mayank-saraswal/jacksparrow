@@ -154,6 +154,29 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     expect(after[0]?.revision).not.toBe(before[0]?.revision);
     expect(fetch).not.toHaveBeenCalled();
 
+    const sentry = getCloudTenant(owner, "sentry");
+    fetch.mockResolvedValueOnce(
+      Response.json([
+        {
+          name: "Orchid",
+          slug: "private",
+          links: { regionUrl: "https://de.sentry.io" },
+        },
+      ]),
+    );
+    expect(await sentry.api.items.list({ sentryRegion: "EU" })).toStrictEqual({
+      items: ["“Orchid”"],
+      more: false,
+      sentryRegion: "EU",
+    });
+    expect(fetch.mock.calls).toMatchObject([
+      [
+        "https://de.sentry.io/api/0/organizations/?per_page=6",
+        { method: "GET", headers: { Authorization: "Bearer " + first.token } },
+      ],
+    ]);
+    fetch.mockClear();
+
     fetch.mockResolvedValueOnce(
       Response.json({
         success: true,

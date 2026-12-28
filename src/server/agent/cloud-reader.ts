@@ -347,6 +347,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const zoneSummary = plugin === "cloudflare" && request.zoneSummary;
+  const sentryRegion = plugin === "sentry" ? request.sentryRegion : undefined;
   const incidentStatus =
     plugin === "pagerduty" ? request.incidentStatus : undefined;
   const incidentUrgency =
@@ -444,6 +445,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
+    (sentryRegion ? " · " + sentryRegion : "") +
     (incidentStatus ? " · " + incidentStatus : "") +
     (incidentUrgency ? " · " + incidentUrgency + " urgency" : "") +
     (projectStatus ? " · " + projectStatus : "") +
@@ -481,6 +483,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
   if (zoneSummary) input.zoneSummary = true;
+  if (sentryRegion) input.sentryRegion = sentryRegion;
   if (incidentStatus) input.incidentStatus = incidentStatus;
   if (incidentUrgency) input.incidentUrgency = incidentUrgency;
   if (incidentNumber !== undefined) input.incidentNumber = incidentNumber;
@@ -510,7 +513,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       })
     : bounds
       ? page.extend({ granolaWindow: bounds })
-      : page;
+      : sentryRegion
+        ? page.extend({ sentryRegion: z.literal(sentryRegion) })
+        : page;
   const firstNotes = bounds
     ? granolaPage.extend({ granolaWindow: bounds })
     : granolaPage;
@@ -929,6 +934,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       hi
         ? "PagerDuty ke default time window mein koi matching incident nahi mila."
         : "No matching incidents in PagerDuty’s default time window.",
+    );
+  } else if (!data.items.length && sentryRegion) {
+    lines.push(
+      hi
+        ? "Is region mein koi organization nahi dikhi."
+        : "No organizations visible in this region.",
     );
   } else if (!data.items.length && region && !requestedPage) {
     lines.push(

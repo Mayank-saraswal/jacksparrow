@@ -8,6 +8,7 @@ import {
   maxCloudPage,
   pagerDutyStatuses,
   pagerDutyUrgencies,
+  sentryRegions,
   supabaseIssueFilter,
   supabaseProjectStates,
   supabaseRegions,
@@ -28,7 +29,13 @@ import { parseRetryAfter } from "../rate-limit";
 import { decodeCloudKey } from "./cloud-key";
 import { readPage } from "./reader-page";
 
-const empty = z.strictObject({});
+const sentryRequest = z.strictObject({
+  sentryRegion: z.enum(sentryRegions).exactOptional(),
+});
+const sentryOrigins = {
+  US: "https://us.sentry.io",
+  EU: "https://de.sentry.io",
+};
 const request = z.strictObject({ requestId: z.guid() });
 // Cloudflare's fetch size and Supabase's local offsets must match the display limit.
 const pageSize = 5;
@@ -367,7 +374,6 @@ const products = z.object({
     .max(6),
   has_more: z.boolean(),
 });
-const organizations = z.array(named).max(6);
 // Include room for both query edges and one more match beyond the page.
 const notePadding = 3;
 const granolaNotes = z.object({
@@ -780,10 +786,22 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page([result.status]);
     }
     case "sentry": {
-      empty.parse(input);
+      const { sentryRegion } = sentryRequest.parse(input);
+      const origin = sentryRegion
+        ? sentryOrigins[sentryRegion]
+        : "https://sentry.io";
       const { data, next } = await get(
-        "https://sentry.io/api/0/organizations/?per_page=6",
+        origin + "/api/0/organizations/?per_page=6",
       );
+      // Check the entire page, including the sixth row used to signal more.
+      // Returned links are evidence only and never select a destination.
+      const organization = sentryRegion
+        ? named.extend({ links: z.object({ regionUrl: z.literal(origin) }) })
+        : named;
+      const rows = z
+        .array(organization)
+        .max(pageSize + 1)
+        .parse(data);
       // Sentry supplies a next URL even on the final page. Never follow it.
       const more = next
         ?.split(",")
@@ -791,10 +809,11 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           (part) =>
             part.includes('rel="next"') && part.includes('results="true"'),
         );
-      return page(
-        organizations.parse(data).map((o) => display(o.name)),
+      const result = page(
+        rows.map((o) => display(o.name)),
         more,
       );
+      return sentryRegion ? { ...result, sentryRegion } : result;
     }
     case "pagerduty": {
       const lookup = incidentRequest.parse(input);

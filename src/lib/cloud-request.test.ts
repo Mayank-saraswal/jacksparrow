@@ -48,6 +48,25 @@ it.each([
 });
 
 it.each([
+  ["Show my Sentry organizations in the EU", "EU", false],
+  ["List Sentry orgs in US", "US", false],
+  ["Could you please list my Sentry DE organisations?", "EU", false],
+  ["Show Sentry US organizations", "US", false],
+  ["Meri EU wali Sentry organizations dikhao", "EU", true],
+  ["Mujhe Sentry ki US wali orgs batao", "US", true],
+  ["Sentry organizations EU mein dikhao", "EU", true],
+] as const)(
+  "binds a single Sentry region for %s",
+  (text, sentryRegion, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "sentry",
+      sentryRegion,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["Check my Stripe product prod_Orchid7x status", false],
   ["Is my Stripe product prod_Orchid7x active?", false],
   ["Show Stripe product prod_Orchid7x", false],
@@ -1572,6 +1591,15 @@ it.each([
   "Show my Neon projects page 2",
   "Create a Cloudflare zone",
   "Show my Sentry organizations https://example.test",
+  "List Sentry organizations in EU and US",
+  "List Sentry organizations in APAC",
+  "Show my Sentry organizations in https://de.sentry.io",
+  "Show Sentry US organizations page 2",
+  "List Sentry organizations in US\n",
+  "Show my Sentry organizations in EU and email them",
+  "Meri EU wali Sentry organizations mat dikhao",
+  "Meri EU wali Sentry organizations dikhao aur bhejo",
+  "Sentry organizations US mein delete karo",
   "Show my Sentry issues",
   "PagerDuty incidents resolve karo",
   "Show my PagerDuty incident titles",

@@ -1962,6 +1962,15 @@ const stripeLookup = {
   visible: ["inactive", "test mode"],
   args: { stripeProductId },
 } as const;
+const sentryEU = {
+  plugin: "sentry",
+  en: "Show my Sentry organizations in the EU",
+  hi: "Meri EU wali Sentry organizations dikhao",
+  label: "Cloud · Sentry organizations · EU",
+  args: { sentryRegion: "EU" },
+  payload: { items: ["“Orchid”"], more: true, sentryRegion: "EU" },
+  visible: ["“Orchid”"],
+} as const;
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1995,6 +2004,7 @@ const cloudReads = (
 
 it.each([
   ...cloudReads,
+  sentryEU,
   stripeLookup,
   openIncidents,
   urgentIncidents,
@@ -3392,6 +3402,69 @@ it("Cloud · Granola qualifies empty results and keeps pasted keys out of the re
   expect(clarification).toContain("rotate");
   expect(clarification).not.toContain("grn_syntheticKey");
   expect(list.mock.calls).toEqual([[{}], [{}]]);
+  noFallback();
+});
+
+it("Cloud · Sentry region queries keep an empty result and a denied read in the chosen region", async () => {
+  const { list, noFallback } = await readerFixture("sentry");
+  const items = cloudReader("sentry").endpoints.items;
+  const key = encodeCloudKey("sentry", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(
+      Response.json({ detail: "private" }, { status: 403 }),
+    )
+    .mockResolvedValueOnce(Response.json([{ name: "Orchid" }]));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat("Sentry organizations US mein dikhao");
+  const id = first.headers.get("x-conversation-id")!;
+  const empty = await first.text();
+  expect(empty).toContain("Sentry organizations · US");
+  expect(empty).toContain("Is region mein koi organization nahi dikhi.");
+  const denied = await (await chat(sentryEU.en, id)).text();
+  expect(denied).toContain(sentryEU.label);
+  expect(denied).toContain("read access");
+  expect(denied).not.toMatch(/private|Orchid|No entries/);
+  const plain = await (await chat("List Sentry organizations", id)).text();
+  expect(plain).toContain("“Orchid”");
+  expect(plain).not.toMatch(/· EU|· US/);
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    ["us.sentry.io", "de.sentry.io", "sentry.io"].map(
+      (host) => "https://" + host + "/api/0/organizations/?per_page=6",
+    ),
+  );
+  noFallback();
+});
+
+it("Cloud · Sentry region mismatches withhold names and ambiguous requests never read", async () => {
+  const { list, noFallback } = await readerFixture("sentry");
+  for (const text of [
+    "List Sentry orgs in US and EU",
+    "Show Sentry orgs in APAC",
+    sentryEU.en + " and email them",
+  ]) {
+    expect(await (await chat(text)).text()).toContain("No apps accessed");
+  }
+  expect(list).not.toHaveBeenCalled();
+  const plain = { items: ["“Private”"], more: false };
+  for (const [text, payload] of [
+    [sentryEU.en, plain],
+    [sentryEU.en, { ...plain, sentryRegion: "US" }],
+    ["List Sentry organizations", sentryEU.payload],
+  ] as const) {
+    list.mockResolvedValueOnce(payload);
+    const reply = await (await chat(text)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Orchid|Private/);
+  }
+  expect(list.mock.calls).toEqual([[sentryEU.args], [sentryEU.args], [{}]]);
   noFallback();
 });
 
@@ -8510,6 +8583,7 @@ it.each([
   },
   { ...accountZone, text: accountZone.en },
   { ...stripeLookup, text: stripeLookup.en },
+  { ...sentryEU, text: sentryEU.en },
   { ...neonRegions, text: neonRegions.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },

@@ -81,8 +81,11 @@ export function matchesSupabaseStatus(
     : filter === status;
 }
 
+export const sentryRegions = ["US", "EU"] as const;
+type SentryRegion = (typeof sentryRegions)[number];
 export type GranolaWindow = { start: string; end: string };
 export type CloudInput = {
+  sentryRegion?: SentryRegion;
   requestId?: string;
   stripeProductId?: string;
   page?: number;
@@ -111,6 +114,7 @@ export type CloudInput = {
 export type CloudPage = {
   items: string[];
   more: boolean;
+  sentryRegion?: SentryRegion;
   neonAnchor?: string;
   granolaAnchor?: string;
   granolaWindow?: GranolaWindow;
@@ -160,7 +164,7 @@ export type CloudTurn = { hinglish: boolean } & (
       incidentUrgency?: PagerDutyUrgency;
       incidentNumber?: number;
     }
-  | { plugin: "sentry" }
+  | { plugin: "sentry"; sentryRegion?: SentryRegion }
 );
 
 export const cloudSubjects = {
@@ -729,6 +733,24 @@ function read(text: string): CloudTurn | undefined {
   if (zoneName && validCloudflareZoneName(zoneName))
     return { plugin: "cloudflare", zoneName, hinglish };
   if (input.length > 180) return;
+  if (subject.includes("sentry") && !/[\r\n\u2028\u2029]/.test(text)) {
+    const orgs = subject.replace(
+      /\b(?:orgs|organisations)\b/g,
+      "organizations",
+    );
+    const selected = hinglish
+      ? (/^(us|eu|de) wali sentry organizations$/.exec(orgs) ??
+        /^sentry (?:ki )?(us|eu|de) wali organizations$/.exec(orgs) ??
+        /^sentry (?:ki )?organizations (us|eu|de) mein$/.exec(orgs))
+      : (/^sentry organizations in (?:the )?(us|eu|de)$/.exec(orgs) ??
+        /^sentry (us|eu|de) organizations$/.exec(orgs));
+    if (selected)
+      return {
+        plugin: "sentry",
+        sentryRegion: selected[1] === "us" ? "US" : "EU",
+        hinglish,
+      };
+  }
   // Match the whole dated subject. Bare "kal" could also mean tomorrow.
   if (subject.includes("granola")) {
     const titles = hinglish
@@ -992,6 +1014,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     )
   )
     return;
+  if (provider === "sentry" && /\b(?:orgs|organi[sz]ations)\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. US ya EU mein se ek region chuno, jaise “Meri EU wali Sentry organizations dikhao”."
+        : "No apps accessed. Choose one region, US or EU, as in “Show my Sentry organizations in the EU”.",
+    };
   if (provider === "stripe" && /\bproduct\b/i.test(words))
     return {
       hinglish,

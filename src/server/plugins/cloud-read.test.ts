@@ -787,6 +787,88 @@ it.each([
   },
 );
 
+it.each([
+  ["EU", "https://de.sentry.io"],
+  ["US", "https://us.sentry.io"],
+] as const)(
+  "reads Sentry organizations only from the %s endpoint",
+  async (sentryRegion, regionUrl) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json(
+          [
+            {
+              name: "Orchid",
+              slug: "private",
+              links: { regionUrl, organizationUrl: "https://private.test" },
+            },
+          ],
+          {
+            headers: {
+              link: '<https://private.test>; rel="next"; results="true"',
+            },
+          },
+        ),
+      );
+    vi.stubGlobal("fetch", request);
+    expect(await read("sentry", { sentryRegion })).toStrictEqual({
+      items: ["“Orchid”"],
+      more: true,
+      sentryRegion,
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        regionUrl + "/api/0/organizations/?per_page=6",
+        {
+          method: "GET",
+          redirect: "error",
+          cache: "no-store",
+          headers: { Authorization: "Bearer " + token },
+        },
+      ],
+    ]);
+  },
+);
+
+it.each([
+  undefined,
+  "https://us.sentry.io",
+  "https://de.sentry.io.private.test",
+  "https://de.sentry.io/other",
+])(
+  "withholds even the first five Sentry organizations if the sixth region is %s",
+  async (regionUrl) => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      name: "Orchid " + i,
+      links: { regionUrl: i === 5 ? regionUrl : "https://de.sentry.io" },
+    }));
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(rows));
+    vi.stubGlobal("fetch", request);
+    await expect(read("sentry", { sentryRegion: "EU" })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("rejects other Sentry hosts and misplaced region arguments before reading", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const input of [
+    { sentryRegion: undefined },
+    { sentryRegion: "https://de.sentry.io" },
+    { sentryRegion: "DE" },
+    { sentryRegion: "US", page: 2 },
+    { region: "EU" },
+  ])
+    await expect(read("sentry", input as CloudInput)).rejects.toThrow();
+  await expect(read("neon", { sentryRegion: "US" })).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("limits the first page to five and never follows provider links", async () => {
   const request = vi
     .fn<typeof fetch>()
