@@ -1858,6 +1858,25 @@ const accountZone = {
   visible: ["active"],
   args: { ...exactZone.args, zoneAccountId },
 } as const;
+const zoneBreakdown = {
+  plugin: "cloudflare",
+  en: "Count my Cloudflare zones by status",
+  hi: "Mere Cloudflare zones ka status wise count batao",
+  label: "Cloud · Cloudflare zones by status",
+  payload: {
+    checked: 7,
+    partial: false,
+    counts: { pending: 2, initializing: 1, moved: 0, active: 4 },
+  },
+  visible: [
+    "Total · 7",
+    "pending · 2",
+    "initializing · 1",
+    "moved · 0",
+    "active · 4",
+  ],
+  args: { zoneSummary: true },
+} as const;
 const pendingZoneCount = {
   plugin: "cloudflare",
   en: "How many of my Cloudflare zones are pending?",
@@ -1938,6 +1957,7 @@ it.each([
   hindiZone,
   accountZone,
   pendingZoneCount,
+  zoneBreakdown,
   neonRegions,
   neonTotal,
   neonFiltered,
@@ -3119,6 +3139,65 @@ it("Cloud · Granola qualifies empty results and keeps pasted keys out of the re
   expect(clarification).toContain("rotate");
   expect(clarification).not.toContain("grn_syntheticKey");
   expect(list.mock.calls).toEqual([[{}], [{}]]);
+  noFallback();
+});
+
+it("Cloud · Cloudflare zones by status mark a partial page without disclosing names or implying global counts", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const items = cloudReader("cloudflare").endpoints.items;
+  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const result = Array.from({ length: 50 }, (_, i) => ({
+    id: i.toString(16).padStart(32, "0"),
+    name: i + ".private.test",
+    status: i === 49 ? "pending" : "active",
+  }));
+  const provider = vi.fn<typeof fetch>().mockImplementation(async () =>
+    Response.json({
+      success: true,
+      result,
+      result_info: { page: 1, per_page: 50, count: 50, total_count: 91 },
+    }),
+  );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  for (const [text, scope, hint] of [
+    [zoneBreakdown.en, "first 50", pendingZoneCount.en],
+    [zoneBreakdown.hi, "pehle 50", pendingZoneCount.hi],
+  ] as const) {
+    const answer = await (await chat(text)).text();
+    expect(answer).toContain(scope);
+    expect(answer).toContain(hint);
+    expect(answer).toContain("pending · 1");
+    expect(answer).toContain("active · 49");
+    expect(answer).not.toMatch(/Total ·|91|private|\.test|000000|moved · 0/);
+  }
+  expect(provider).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
+it("Cloud · Cloudflare zones by status reject lists, totals and inconsistent groups", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { en, payload } = zoneBreakdown;
+  const invalid = [
+    exactZone.payload,
+    pendingZoneCount.payload,
+    { ...payload, checked: 8 },
+    { ...payload, partial: true },
+    { ...payload, counts: { ...payload.counts, moved: undefined } },
+    { ...payload, counts: { ...payload.counts, "private.test": 0 } },
+  ];
+  for (const result of invalid) {
+    list.mockResolvedValueOnce(result);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Total ·|pending ·|\.test/);
+  }
+  expect(list).toHaveBeenCalledTimes(invalid.length);
   noFallback();
 });
 
@@ -8059,6 +8138,7 @@ it.each([
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
+  { ...zoneBreakdown, text: zoneBreakdown.en },
   { ...projectIssues, text: projectIssues.en },
   {
     ...unhealthyProjects,

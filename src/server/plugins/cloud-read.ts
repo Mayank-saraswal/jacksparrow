@@ -41,6 +41,7 @@ export const cloudflareAccountZone = z.strictObject({
   status: zoneStatus.nullable(),
 });
 const zoneRequest = z.union([
+  z.strictObject({ zoneSummary: z.literal(true) }),
   z.strictObject({ page: pageNumber, status: zoneStatus.exactOptional() }),
   z.strictObject({
     zoneCount: z.literal(true),
@@ -268,6 +269,17 @@ const countedZones = zones
   })
   .refine(
     ({ result }) => new Set(result.map((row) => row.id)).size === result.length,
+  );
+export const cloudflareZoneSummary = z
+  .strictObject({
+    checked: z.int().min(0).max(countLimit),
+    partial: z.boolean(),
+    counts: z.record(zoneStatus, z.int().nonnegative()),
+  })
+  .refine(
+    ({ checked, partial, counts }) =>
+      (!partial || checked === countLimit) &&
+      Object.values(counts).reduce((sum, value) => sum + value, 0) === checked,
   );
 export const cloudflareZoneCount = z
   .strictObject({
@@ -615,6 +627,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         page: requested = 1,
         status,
         zoneCount,
+        zoneSummary,
         zoneName,
         zoneAccountId,
       }: CloudInput = zoneRequest.parse(input);
@@ -623,14 +636,15 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         zoneAccountId?.includes(token.toLowerCase())
       )
         throw Error("Invalid zone filter");
-      const limit = zoneCount ? countLimit : pageSize;
+      const counting = zoneCount ?? zoneSummary;
+      const limit = counting ? countLimit : pageSize;
       const { data, next } = await get(
         `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${limit}&order=name&direction=asc` +
           (status ? "&status=" + status : "") +
           (zoneName ? "&name=" + encodeURIComponent(zoneName) : "") +
           (zoneAccountId ? "&account.id=" + zoneAccountId : ""),
       );
-      const parsed = (zoneCount ? countedZones : zones).parse(data);
+      const parsed = (counting ? countedZones : zones).parse(data);
       if (zoneName && (zoneAccountId || parsed.result.length > 1)) {
         // Only verified, distinct accounts justify asking for an ID. Never
         // disclose the account list or choose a status based on row order.
@@ -661,6 +675,20 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       if (status && parsed.result.some((row) => row.status !== status))
         throw Error("Unexpected zone status");
       const more = hasMoreZones(requested, parsed, !!status);
+      if (zoneSummary) {
+        // The overall total cannot tell us the status of unseen zones.
+        if (next !== null) throw Error("Unexpected zone continuation");
+        const counts = { initializing: 0, pending: 0, active: 0, moved: 0 };
+        for (const row of parsed.result) {
+          if (!row.status) throw Error("Missing zone status");
+          counts[row.status]++;
+        }
+        return cloudflareZoneSummary.parse({
+          checked: parsed.result.length,
+          partial: more,
+          counts,
+        });
+      }
       if (zoneCount) {
         const total = status ? undefined : parsed.result_info?.total_count;
         return cloudflareZoneCount.parse({
@@ -895,6 +923,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareZoneCount>
+          | z.infer<typeof cloudflareZoneSummary>
           | CloudFailure
         > {
           try {

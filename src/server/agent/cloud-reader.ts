@@ -29,6 +29,7 @@ import { db } from "@/server/db";
 import {
   cloudflareAccountZone,
   cloudflareZoneCount,
+  cloudflareZoneSummary,
   higgsfieldStatus,
   neonMatchCount,
   neonProjectCount,
@@ -317,6 +318,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "cloudflare" ? request.zoneAccountId : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
+  const zoneSummary = plugin === "cloudflare" && request.zoneSummary;
   const incidentStatus =
     plugin === "pagerduty" ? request.incidentStatus : undefined;
   const incidentNumber =
@@ -397,6 +399,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
+  if (zoneSummary) subject = "Cloudflare zones by status";
   if (incidentNumber !== undefined) subject = "PagerDuty incident status";
   if (stripeProductId !== undefined) subject = "Stripe product status";
   const heading =
@@ -437,6 +440,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
+  if (zoneSummary) input.zoneSummary = true;
   if (incidentStatus) input.incidentStatus = incidentStatus;
   if (incidentNumber !== undefined) input.incidentNumber = incidentNumber;
   if (stripeProductId !== undefined) input.stripeProductId = stripeProductId;
@@ -537,6 +541,29 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? formatProjectSummary(heading, report, hi)
         : unavailable;
   }
+  if (zoneSummary) {
+    const report = cloudflareZoneSummary.safeParse(result).data;
+    if (report) {
+      const { checked, partial, counts } = report;
+      const intro = partial
+        ? hi
+          ? `Sirf pehle ${checked} zones ka count hai.`
+          : `Counts cover only the first ${checked} zones.`
+        : `Total · ${checked}`;
+      const rows = cloudflareStatuses
+        .filter((state) => !partial || counts[state] > 0)
+        .map((state) => state + " · " + counts[state]);
+      const answer = heading + "\n\n" + [intro, ...rows].join("\n");
+      if (!partial) return answer;
+      return (
+        answer +
+        "\n\n" +
+        (hi
+          ? "Ek status alag se poochho, jaise “Mere kitne Cloudflare zones pending hain?”"
+          : "To check one status separately, ask “How many of my Cloudflare zones are pending?”")
+      );
+    }
+  }
   if (zoneCount || neonCount) {
     const schema = zoneCount
       ? cloudflareZoneCount
@@ -585,6 +612,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     byRegion ||
     neonCount ||
     zoneCount ||
+    zoneSummary ||
     stripeProductId !== undefined ||
     projectRef !== undefined ||
     zoneAccountId !== undefined

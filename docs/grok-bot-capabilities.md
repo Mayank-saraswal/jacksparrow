@@ -464,6 +464,21 @@ The local probe used the same 91-zone account size with 0, 1, 5, 6, 8, 10, 12, 1
 
 **Limits.** Counts require page metadata and distinct 32-hex zone IDs within the 128 KiB response cap. Exact filtered counts beyond 50, network and device latency and cross-assistant comparisons remain unverified.
 
+### Cloudflare zones by status
+
+In personal web or Expo chat, ask **“Count my Cloudflare zones by status”** or **“Mere Cloudflare zones ka status wise count batao”**. One read through the existing self-hosted Corsair connection groups visible zones into `initializing`, `pending`, `active` and `moved`. A complete reply includes the total and zero counts. When more zones may exist, the reply covers only the first 50 in name order, omits empty groups and suggests [checking a single status](#cloudflare-zone-counts). The response contains no domain names, account details or zone IDs.
+
+On 28 December 2026 Firecrawl verified [Cloudflare List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) and [zone status meanings](https://developers.cloudflare.com/dns/zone-setups/reference/domain-status/). The endpoint supports Zone Read and up to 50 rows per page. The [reader](../src/server/plugins/cloud-read.ts) checks page metadata, distinct IDs and each status. It never infers unseen statuses from the overall total. The [chat handler](../src/server/agent/cloud-reader.ts) requires all four counts to sum to the checked rows. The personal scope follows the same boundaries as other cloud readers. References include [Grok Bot connected apps](https://docs.grok.com/grok-bot/computer-and-apps), [Dots permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups).
+
+**Local verification.** Before implementation, 12 unit and five integration cases failed. Then 910 focused [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) checks and 157 selected [application](../tests/assistant.integration.ts) and [encrypted connection](../tests/cloud-keys.integration.ts) cases passed. Coverage includes an empty account, exactly 50 zones, 50 of 91 visible on page one, missing totals, unexpected continuations, inconsistent results, revoked access, workspace and linked-chat refusal, and exclusion from model history.
+
+| Get counts for all four statuses | Correct | Mock GETs | Median | p95 | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four separate status questions | 40/40 | 160 | 51.14 ms | 71.20 ms | 0 |
+| One breakdown | 40/40 | 40 | 14.02 ms | 22.40 ms | 0 |
+
+A temporary probe timed the chat POST through response text, summing the four sequential turns for the first method. It used fresh local PostgreSQL, the real reader, mocked account access and synthetic provider responses. After two warm-up pairs, both languages and both command orders covered 0, 1, 2, 3, 4, 5, 11, 23, 49 and 50 zones. Each answer, GET and absence of private fields was checked. These timings exclude live network latency, device rendering and user input. Exact breakdowns above 50 need verified pagination. The 128 KiB response limit still applies.
+
 ### Cloudflare exact zone lookup
 
 On 27 December 2026 the existing self-hosted Corsair reader gained a direct status check in personal web and Expo chat. Ask **“Check my Cloudflare zone orchid.test”** or **“Cloudflare zone orchid.test ka status batao”**. No new registration or permission is required.

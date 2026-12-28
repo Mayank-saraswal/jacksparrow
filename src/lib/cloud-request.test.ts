@@ -1141,6 +1141,32 @@ it.each([
 );
 
 it.each([
+  ["Count my Cloudflare zones by status", false],
+  ["Show my Cloudflare zone status summary", false],
+  ["How many Cloudflare zones do I have in each status?", false],
+  ["Mere Cloudflare zones ka status wise count batao", true],
+  ["Cloudflare ke zones ka status-wise count dikhao!", true],
+  ["Har status mein mere kitne Cloudflare zones hain?", true],
+] as const)(
+  "requests a Cloudflare status breakdown for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneSummary: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Count my Cloudflare zones by status page 2",
+  "Count my pending Cloudflare zones by status",
+  "Count my Cloudflare zones by status in account abc",
+  "Count my Cloudflare zones by status and send the names",
+  "Count my Cloudflare zones by status\n",
+  "Don't count my Cloudflare zones by status",
+  "Mere Cloudflare zones ka status wise count mat batao",
+  "Cloudflare ke zones ka status-wise count dikhao aur DNS badlo",
   "Count my Cloudflare zones page 2",
   "How many of my Cloudflare zones are paused?",
   "Count my active and pending Cloudflare zones",

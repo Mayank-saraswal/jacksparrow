@@ -79,6 +79,7 @@ export type CloudInput = {
   page?: number;
   status?: CloudflareStatus;
   zoneCount?: true;
+  zoneSummary?: true;
   incidentStatus?: PagerDutyFilter;
   incidentNumber?: number;
   zoneName?: string;
@@ -117,6 +118,7 @@ export type CloudTurn = { hinglish: boolean } & (
       page?: number;
       status?: CloudflareStatus;
       zoneCount?: true;
+      zoneSummary?: true;
       zoneName?: string;
       zoneLabel?: string;
       zoneAccountId?: string;
@@ -498,6 +500,19 @@ function read(text: string): CloudTurn | undefined {
     if (count) return count;
   }
   if (!/[\r\n\u2028\u2029]/.test(text)) {
+    if (
+      /^(?:count (?:my )?cloudflare zones by status|show (?:my )?cloudflare zone status summary|how many cloudflare zones do i have in each status)$/.test(
+        words,
+      )
+    )
+      return { plugin: "cloudflare", zoneSummary: true, hinglish: false };
+    if (
+      /^(?:mere )?cloudflare (?:ke )?zones ka status[ -]wise count (?:batao|dikhao)$/.test(
+        words,
+      ) ||
+      /^har status mein (?:mere )?kitne cloudflare zones hain?$/.test(words)
+    )
+      return { plugin: "cloudflare", zoneSummary: true, hinglish: true };
     // A comparison spends the same single check as an explicit recheck.
     if (
       /^has (?:(?:my|the) )?higgsfield (?:request )?status changed$/.test(
@@ -972,8 +987,8 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     return {
       hinglish,
       clarification: hinglish
-        ? "Koi app access nahi ki. Bina page ke ek status poochho, jaise “Mere kitne Cloudflare zones pending hain?”"
-        : "No apps accessed. Ask for one status without a page, like “How many of my Cloudflare zones are pending?”",
+        ? "Koi app access nahi ki. Bina page ke poochho “Mere kitne Cloudflare zones pending hain?” ya “Mere Cloudflare zones ka status wise count batao”."
+        : "No apps accessed. Ask without a page, like “How many of my Cloudflare zones are pending?” or “Count my Cloudflare zones by status”.",
     };
   if (
     /\bpages?\b/i.test(words) &&

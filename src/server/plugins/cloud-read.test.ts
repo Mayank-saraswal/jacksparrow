@@ -1523,6 +1523,83 @@ const countRows = Array.from({ length: 50 }, (_, i) => ({
   status: "pending",
 }));
 const countInfo = { page: 1, per_page: 50, count: 1 };
+const zoneSummary = { zoneSummary: true } as const;
+it.each([
+  [0, { total_count: 0, total_pages: 0 }, false],
+  [4, { total_count: 4 }, false],
+  [50, { total_count: 50, total_pages: 1 }, false],
+  [50, {}, true],
+  [50, { total_count: 90, total_pages: 2 }, true],
+] as const)(
+  "summarizes %i Cloudflare zones with %j in one read",
+  async (checked, meta, partial) => {
+    const result = countRows.slice(0, checked).map((row, i) => ({
+      ...row,
+      status: ["active", "moved", "initializing"][i] ?? "pending",
+    }));
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result,
+        result_info: { ...countInfo, count: checked, ...meta },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("cloudflare", zoneSummary)).toStrictEqual({
+      checked,
+      partial,
+      counts: checked
+        ? { active: 1, moved: 1, initializing: 1, pending: checked - 3 }
+        : { active: 0, moved: 0, initializing: 0, pending: 0 },
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc",
+        { method: "GET", redirect: "error", cache: "no-store" },
+      ],
+    ]);
+  },
+);
+
+it("withholds a Cloudflare status breakdown on incomplete or inconsistent evidence", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const bodies = [
+    { result_info: undefined },
+    { result_info: { ...countInfo, total_count: 90 } },
+    { result_info: { ...countInfo, count: 2 } },
+    { result: [{ ...countRows[0], status: "paused" }] },
+    { result: [{ ...countRows[0], status: undefined }] },
+    {
+      result: [countRows[0], countRows[0]],
+      result_info: { ...countInfo, count: 2 },
+    },
+  ];
+  for (const body of bodies) {
+    request.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [countRows[0]],
+        result_info: countInfo,
+        ...body,
+      }),
+    );
+    await expect(read("cloudflare", zoneSummary)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  request.mockResolvedValueOnce(
+    Response.json(
+      { success: true, result: [countRows[0]], result_info: countInfo },
+      { headers: { Link: '<https://hidden.test/>; rel="next"' } },
+    ),
+  );
+  await expect(read("cloudflare", zoneSummary)).rejects.toThrow(
+    /^Could not verify cloud reader results$/,
+  );
+  expect(request).toHaveBeenCalledTimes(bodies.length + 1);
+});
+
 it.each([
   [0, { total_count: 90, total_pages: 0 }, "pending", 0, false],
   [8, { total_count: 90, total_pages: 1 }, "pending", 8, false],
@@ -1593,6 +1670,15 @@ it("rejects malformed or misplaced zone count arguments before fetching", async 
   vi.stubGlobal("fetch", request);
   for (const extra of [
     { page: 1 },
+    { status: "pending" },
+    { zoneCount: true },
+    { zoneName: zone.name },
+  ])
+    await expect(
+      read("cloudflare", { ...zoneSummary, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  for (const extra of [
+    { page: 1 },
     { zoneName: zone.name },
     { status: "unknown" },
     { zoneCount: false },
@@ -1601,8 +1687,10 @@ it("rejects malformed or misplaced zone count arguments before fetching", async 
       read("cloudflare", { zoneCount: true, ...extra } as CloudInput),
     ).rejects.toThrow();
   for (const [id] of fixtures)
-    if (id !== "cloudflare")
+    if (id !== "cloudflare") {
       await expect(read(id, { zoneCount: true })).rejects.toThrow();
+      await expect(read(id, zoneSummary)).rejects.toThrow();
+    }
   expect(request).not.toHaveBeenCalled();
 });
 
