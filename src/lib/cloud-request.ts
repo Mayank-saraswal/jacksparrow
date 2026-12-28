@@ -402,6 +402,20 @@ function read(text: string): CloudTurn | undefined {
     if (count) return count;
   }
   if (!/[\r\n\u2028\u2029]/.test(text)) {
+    // A comparison spends the same single check as an explicit recheck.
+    if (
+      /^has (?:(?:my|the) )?higgsfield (?:request )?status changed$/.test(
+        words,
+      ) ||
+      /^did (?:(?:my|the) )?higgsfield (?:request )?status change$/.test(words)
+    )
+      return { plugin: "higgsfield", recheck: true, hinglish: false };
+    if (
+      /^(?:kya )?higgsfield (?:request )?(?:ka )?status (?:badla|change hua)(?: hai)?(?: kya)?$/.test(
+        words,
+      )
+    )
+      return { plugin: "higgsfield", recheck: true, hinglish: true };
     // A count alone does not request locations.
     if (
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects by region$/.test(

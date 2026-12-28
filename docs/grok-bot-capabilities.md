@@ -36,7 +36,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Count by region without names](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
-| “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
+| “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
@@ -192,6 +192,23 @@ Each mode started with an identical queued lookup in a fresh conversation. The p
 | Short recheck | 100/100 | 22.83 ms | 32.81 ms | 47.74 ms | 100 | 0 |
 
 An earlier 20-pair sample passed 40/40 with p95 of 34.48 ms for repeating the UUID and 61.66 ms for rechecking. The shorter command saves typing and adds database checks. Both local runs measured higher p95 for the recheck. Live latency, device timing and a matched comparison with other assistants remain unmeasured.
+
+### Higgsfield status comparison
+
+On 28 December 2026 the existing self-hosted Corsair reader gained a comparison in personal web and Expo chat. After a `queued` or `in_progress` reply, ask `Has my Higgsfield status changed?` or `Higgsfield ka status badla kya?` as the next message within 15 minutes. The original recheck commands also compare both observations. If the second status is still pending, the reply explains that another check needs the UUID.
+
+Firecrawl confirmed the [Higgsfield GET and six states](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status). [Grok Bot app permissions](https://docs.grok.com/grok-bot/computer-and-apps), [Dots read-only access](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the scope. The [chat handler](../src/server/agent/cloud-reader.ts) checks the prior reply against the existing account-bound receipt and consumes its one allowed attempt before the GET. Only the UUID goes to the status endpoint. Both the adapter and chat reject unknown states. The comparison never fetches media or requests generation.
+
+**Local evidence.** Before the change four [parser cases](../src/lib/cloud-request.test.ts) and 15 [chat cases](../tests/assistant.integration.ts) failed. After the change 799 parser and reader checks passed. A fresh local database passed 132 selected chat and encrypted account checks plus a paired probe. Coverage includes web to Expo, all six states, a pending label changed after the original reply, account rotation, expiry, duplicate attempts and unexpected response text.
+
+| Second turn | Correct current state | Explicit comparison | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repeat the UUID | 48/48 | 0/48 | 48 | 10.91 ms | 17.49 ms |
+| Ask whether the status changed | 48/48 | 48/48 | 48 | 12.62 ms | 15.91 ms |
+
+The local probe timed the second chat POST through response text with the real reader, synthetic IDs, mocked account binding and fetch, and zero model calls. After two warm-ups per mode each pair used fresh conversations with the same initial and returned states. The sample crossed two pending states, six possible results, English and Hinglish, and both execution orders. Repeating the UUID requests the current state alone. The comparison saved retyping and had a higher median here.
+
+**Limits.** Two observations cannot establish intermediate transitions or their timing. There is no background polling. Live latency, physical device timing and comparisons with other assistants remain unmeasured.
 
 ### Neon project counts by region
 

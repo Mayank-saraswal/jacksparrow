@@ -26,6 +26,7 @@ import { db } from "@/server/db";
 import {
   cloudflareAccountZone,
   cloudflareZoneCount,
+  higgsfieldStatus,
   neonRegionCounts,
   supabaseProjectByRef,
   supabaseProjectStatus,
@@ -59,6 +60,8 @@ const anchoredPage = page.extend({
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const neonPage = anchoredPage.extend({ neonAnchor: digest });
 const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
+const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
+type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
 
 // Only accept the reader's closed set of recovery hints after the account
 // check. Never display provider messages or arbitrary Retry-After strings.
@@ -209,7 +212,10 @@ async function claimPendingRequest(
   chat: Chat,
   account: string,
   plugin: keyof typeof pendingTags,
-): Promise<{ input: CloudInput; day?: NoteDay } | undefined> {
+): Promise<
+  | { input: CloudInput; day?: NoteDay; previousStatus?: PendingHiggsfield }
+  | undefined
+> {
   const { userId, conversationId, incomingId } = chat;
   const tag = pendingTags[plugin];
   const last = await previousReply(db, userId, conversationId, incomingId);
@@ -226,6 +232,7 @@ async function claimPendingRequest(
   const input: CloudInput = {};
   let continuation: Continuation | undefined;
   let day: NoteDay | undefined;
+  let previousStatus: PendingHiggsfield | undefined;
   if (
     ((original.plugin === "neon" && !original.neonRegionCounts) ||
       original.plugin === "granola") &&
@@ -250,8 +257,17 @@ async function claimPendingRequest(
       input.neonAnchor = anchor;
       if (original.search) input.search = original.search;
     }
-  } else if ("requestId" in original) input.requestId = original.requestId;
-  else return;
+  } else if ("requestId" in original) {
+    // The existing cursor binds the entire reply, including this first line.
+    // Keep the previous status local. Only the UUID belongs in the GET.
+    previousStatus = pendingHiggsfield.options.find((state) =>
+      last.content.startsWith(
+        cloudPrefix + cloudSubjects.higgsfield + " · " + state + "\n\n",
+      ),
+    );
+    if (!previousStatus) return;
+    input.requestId = original.requestId;
+  } else return;
   if (
     last.cursor !==
     pendingCursor(
@@ -275,7 +291,7 @@ async function claimPendingRequest(
     },
     data: { summaryAfterId: null },
   });
-  if (claimed.count === 1) return { input, day };
+  if (claimed.count === 1) return { input, day, previousStatus };
 }
 
 export async function readCloud(chat: Chat, request: CloudTurn) {
@@ -328,7 +344,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ? await accountKey(userId, plugin).catch(() => undefined)
       : undefined;
   const prior =
-    nextPage && account
+    account && (nextPage || (plugin === "higgsfield" && "recheck" in request))
       ? await claimPendingRequest(chat, account, plugin)
       : undefined;
   if (nextPage && !prior) return restart;
@@ -387,15 +403,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   // No model-selected tools or arguments. gateTools checks the binding before
   // and after the fetch, including disconnects while the response is in flight.
   if (plugin === "higgsfield" && account) {
-    const requestId =
-      "requestId" in request
-        ? request.requestId
-        : (await claimPendingRequest(chat, account, plugin))?.input.requestId;
-    if (!requestId)
+    if ("requestId" in request) input.requestId = request.requestId;
+    else if (!input.requestId || !prior?.previousStatus)
       return hi
         ? "Higgsfield check nahi kiya. Request ki UUID ke saath status dobara poochho."
         : "I didn’t check Higgsfield. Ask for the status again with the request UUID.";
-    input.requestId = requestId;
   }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
@@ -635,14 +647,26 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (plugin === "higgsfield") {
     if (data.more || data.items.length !== 1) return unavailable;
-    const state = data.items[0];
+    const state = higgsfieldStatus.safeParse(data.items[0]).data;
+    if (!state) return unavailable;
     const status = heading + " · " + state;
-    if (
-      !account ||
-      !("requestId" in request) ||
-      (state !== "queued" && state !== "in_progress")
-    )
-      return status;
+    const pending = pendingHiggsfield.safeParse(state).success;
+    const previous = prior?.previousStatus;
+    if (previous) {
+      const comparison =
+        previous === state
+          ? hi
+            ? "Pichhli baar bhi yahi status tha."
+            : "Same status as the last check."
+          : hi
+            ? `Pichhli baar ${previous} tha.`
+            : `Changed from ${previous}.`;
+      const next = hi
+        ? " Agli baar request ki UUID bhi likho."
+        : " Include the request UUID next time.";
+      return status + "\n\n" + comparison + (pending ? next : "");
+    }
+    if (!account || !("requestId" in request) || !pending) return status;
     const text =
       status +
       "\n\n" +

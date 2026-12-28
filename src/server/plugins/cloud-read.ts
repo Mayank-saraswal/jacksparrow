@@ -261,16 +261,17 @@ export const cloudflareZoneCount = z
     ({ total, status, atLeast }) =>
       (!atLeast || total === countLimit) && (!status || total <= countLimit),
   );
+export const higgsfieldStatus = z.enum([
+  "queued",
+  "in_progress",
+  "completed",
+  "failed",
+  "nsfw",
+  "canceled",
+]);
 const generation = z.object({
   request_id: z.guid(),
-  status: z.enum([
-    "queued",
-    "in_progress",
-    "completed",
-    "failed",
-    "nsfw",
-    "canceled",
-  ]),
+  status: higgsfieldStatus,
 });
 const incident = z.object({
   incident_number: incidentNumber,
