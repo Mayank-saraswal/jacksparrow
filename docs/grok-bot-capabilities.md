@@ -1135,6 +1135,25 @@ Reply **“Wahi reminder shaam 6 baje kar do”** or **“Move that reminder to 
 
 **Limits.** These tests use synthetic accounts and mocked providers. See [canceling a confirmed reminder](#canceling-a-confirmed-reminder) for the next turn. Recurring edits and arbitrary natural language dates remain outside this shortcut.
 
+### Shifting a one-time reminder earlier or later
+
+On 28 December 2026, a personal web or Expo reply such as **“Wahi reminder 15 minute pehle kar do”** or **“Move that reminder 30 minutes later”** shifts the last confirmed wake. For a 9 AM reminder, these produce 8:45 AM and 9:30 AM even if the reply arrives at 8:35 AM. Use whole minutes or hours from 1 minute through 24 hours. The new time must still be in the future and strictly before expiry. The original 15-minute edit window applies. A replay cannot shift it twice.
+
+The [parser](../src/lib/move-reminder.ts) requires a direction and a complete command. The [server](../src/server/agent/change-reminder.ts) keeps the saved zone and includes the UTC offset in the shift receipt. Both clock and relative edits now require zero delivery attempts and no worker lease at the conditional write. Linked Telegram and WhatsApp replies direct the user to personal chat.
+
+Firecrawl checked [Grok Bot chat edits](https://docs.grok.com/grok-bot/skills-routines-and-automations), [Dots permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) as product references. [MDN on elapsed time](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/setMinutes#description) and [PostgreSQL on rechecking update conditions](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED) informed the calculation and worker checks.
+
+**Regression evidence.** Before the fix, 11 [unit cases](../src/lib/move-reminder.test.ts) and four [app cases](../tests/assistant.integration.ts) failed. The focused suites then passed 39 unit and 83 integration cases with fresh local PostgreSQL and mocked providers. Expo replay left one task, the old wake skipped and two competing workers recorded a single in-app event. A worker attempt or lease between read and write blocked the edit. Tests also covered an invalid shift followed by a Hinglish correction, exact expiry and both New York clock changes, including the second 1:30 AM at GMT-5.
+
+**Local measurements.** A temporary probe timed the chat POST through response text with a fresh synthetic 9 AM Kolkata reminder per request. It alternated order across pairs, split evenly between English 9:30 AM and Hinglish 8:45 AM targets, and excluded four warm-ups per method. Success required the correct receipt and one updated task with the original ID, goal and expiry, version 1 and matching wake and scope. All model stream, answer and notification mocks recorded zero calls.
+
+| Method | First run success | p50 / p95 (ms) | Larger repeat success | p50 / p95 (ms) |
+|---|---|---|---|---|
+| Clock time | 40/40 | 12.6 / 21.0 | 160/160 | 13.7 / 23.0 |
+| Relative shift | 40/40 | 11.6 / 35.0 | 160/160 | 12.4 / 20.0 |
+
+The p95 ordering changed across runs. These measurements cover local routing and persistence only. The next evaluation should distinguish moving a single occurrence from changing a recurring schedule. Neither is authorized by this shortcut.
+
 ## Canceling a confirmed reminder
 
 Say **“Wahi reminder cancel kar do”** or **“Cancel that reminder”** directly after a one-time reminder confirmation or a successful time change in personal web or Expo chat. Hedwigs confirms the scheduled date, time and zone it canceled. The 15-minute window starts at the original confirmation. A time change or a repeated request keeps that deadline. A replay after a cancellation receipt checks the saved status and makes no further change.

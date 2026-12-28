@@ -117,6 +117,8 @@ export async function changeConfirmedReminder(
     ...target,
     state: "waiting_for_event" as const,
     paused: false,
+    attempts: 0,
+    leaseUntil: null,
     wakeAt: { gt: now },
     expiresAt: { gt: now },
   };
@@ -177,8 +179,6 @@ export async function changeConfirmedReminder(
     const { count } = await db.assistantTask.updateMany({
       where: {
         ...where,
-        attempts: 0,
-        leaseUntil: null,
         wakeAt: { equals: task.wakeAt, gt: checkedAt },
         expiresAt: { gt: checkedAt },
       },
@@ -211,8 +211,11 @@ export async function changeConfirmedReminder(
       { ...result.options, hinglish: !!hi },
     );
   }
-  if (result && "question" in result && !hi)
-    return retry("Time unchanged. " + result.question);
+  if (result && "question" in result) {
+    if (!hi) return retry("Time unchanged. " + result.question);
+    if (request?.shiftMinutes !== undefined)
+      return retry("Time nahi badla. " + result.question);
+  }
   if (
     !result ||
     !("at" in result) ||
@@ -247,9 +250,25 @@ export async function changeConfirmedReminder(
     },
   });
   if (!count) return stale;
+  // A relative shift can land in either occurrence of a repeated local hour.
+  const when =
+    request?.shiftMinutes === undefined
+      ? format(at)
+      : at.toLocaleString("en-US", {
+          timeZone: zone,
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZoneName: "shortOffset",
+        }) +
+        " (" +
+        zone +
+        ")";
   const moved = hi
-    ? "Reminder ka naya time " + format(at) + " hai."
-    : "Reminder moved to " + format(at) + ".";
+    ? "Reminder ka naya time " + when + " hai."
+    : "Reminder moved to " + when + ".";
   return receipt(
     moved +
       (privateTask

@@ -17509,46 +17509,107 @@ async function confirmedReminderPage(
   };
 }
 
-it("moves a confirmed reminder from Expo across restart in its original zone and fires once at the new time", async () => {
-  const before = [fake.stream, fake.notify, fake.answer].map(
-    (m) => m.mock.calls.length,
+it.each([
+  [moveHindi, "6:00 PM", "2026-12-31T12:30:00Z"],
+  ["Move that reminder 30 minutes later", "9:30 AM", "2026-12-31T04:00:00Z"],
+])(
+  "moves a confirmed reminder from Expo across restart and fires once for %s",
+  async (text, clock, iso) => {
+    const before = [fake.stream, fake.notify, fake.answer].map(
+      (m) => m.mock.calls.length,
+    );
+    const { owner, thread, original, tasks } = await confirmedReminderPage();
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    await db.$disconnect();
+    const phone = await personalClient(owner);
+    let moved = "";
+    await phone.chat({ conversationId: thread, text }, (s) => {
+      moved = s;
+    });
+    expect(moved).toContain(clock);
+    expect(moved).toContain("Asia/Kolkata");
+    const target = new Date(iso);
+    expect(await tasks()).toMatchObject([
+      {
+        id: original.id,
+        version: 1,
+        goal: "call Kavi",
+        wakeAt: target,
+        expiresAt: original.expiresAt,
+        scope: { at: target.toISOString() },
+      },
+    ]);
+    expect(await (await chat(text, thread)).text()).toContain("Activity");
+    expect(await tasks()).toHaveLength(1);
+    expect((await get(original.id)).version).toBe(1);
+    vi.setSystemTime(original.wakeAt!);
+    expect(await runDue(original.id, owner)).toBe("skipped");
+    await db.$disconnect();
+    vi.setSystemTime(target);
+    await Promise.all([runDue(original.id, owner), runDue(original.id, owner)]);
+    const done = await get(original.id);
+    expect(done.events).toMatchObject([
+      { message: "Reminder · call Kavi", delivery: "in_app" },
+    ]);
+    expect(done.state).toBe("completed");
+    expect(
+      [fake.stream, fake.notify, fake.answer].map((m) => m.mock.calls.length),
+    ).toEqual(before);
+  },
+);
+
+it("distinguishes the second 1:30 AM after a relative reminder shift across the fall clock change", async () => {
+  const { owner } = await recapOwner();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-01T05:00Z"));
+  const created = await chat(
+    "Remind me in 30 minutes to read",
+    undefined,
+    "America/New_York",
   );
-  const { owner, thread, original, tasks } = await confirmedReminderPage();
-  await db.$disconnect();
-  const phone = await personalClient(owner);
-  let moved = "";
-  await phone.chat({ conversationId: thread, text: moveHindi }, (s) => {
-    moved = s;
-  });
-  expect(moved).toContain("6:00 PM");
-  expect(moved).toContain("Asia/Kolkata");
-  const target = new Date("2026-12-31T12:30:00Z");
-  expect(await tasks()).toMatchObject([
-    {
-      id: original.id,
-      version: 1,
-      goal: "call Kavi",
-      wakeAt: target,
-      expiresAt: original.expiresAt,
-      scope: { at: target.toISOString() },
-    },
-  ]);
-  await chat(moveHindi, thread);
-  expect(await tasks()).toHaveLength(1);
-  expect((await get(original.id)).version).toBe(1);
-  vi.setSystemTime(original.wakeAt!);
-  expect(await runDue(original.id, owner)).toBe("skipped");
-  await db.$disconnect();
-  vi.setSystemTime(target);
-  await Promise.all([runDue(original.id, owner), runDue(original.id, owner)]);
-  const done = await get(original.id);
-  expect(done.events).toMatchObject([
-    { message: "Reminder · call Kavi", delivery: "in_app" },
-  ]);
-  expect(done.state).toBe("completed");
+  const thread = created.headers.get("x-conversation-id")!;
+  const reply = await (
+    await chat("Move this reminder an hour later", thread)
+  ).text();
+  expect(reply).toContain("1:30 AM GMT-5 (America/New_York)");
   expect(
-    [fake.stream, fake.notify, fake.answer].map((m) => m.mock.calls.length),
-  ).toEqual(before);
+    await db.assistantTask.findMany({ where: { userId: owner } }),
+  ).toMatchObject([{ version: 1, wakeAt: new Date("2026-11-01T06:30Z") }]);
+});
+
+it("leaves a reminder unchanged when the shift would land exactly at expiry", async () => {
+  const { thread, tasks, original } = await confirmedReminderPage();
+  const before = await db.assistantTask.update({
+    where: { id: original.id },
+    data: { expiresAt: new Date("2026-12-31T04:00Z") },
+  });
+  const reply = await (
+    await chat("Move that reminder 30 minutes later", thread)
+  ).text();
+  expect(reply).toContain("expiry");
+  expect(await tasks()).toEqual([before]);
+});
+
+it("keeps the original reminder live for invalid shifts and accepts a Hinglish correction", async () => {
+  const { owner, thread, tasks, original } = await confirmedReminderPage();
+  const text = "Wahi reminder 15 minute pehle kar do";
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, text)).text).toContain(
+      "personal chat",
+    );
+  expect(
+    await (await chat("Move that reminder 30 minutes earlier", thread)).text(),
+  ).toContain("future");
+  expect(
+    await (await chat("Wahi reminder 25 ghante late kar do", thread)).text(),
+  ).toContain("24");
+  expect(await tasks()).toEqual([original]);
+  const reply = await (await chat(text, thread)).text();
+  expect(reply).toContain("Reminder ka naya time");
+  expect(reply).toContain("8:45 AM");
+  expect(await tasks()).toMatchObject([
+    { id: original.id, version: 1, wakeAt: new Date("2026-12-31T03:15Z") },
+  ]);
 });
 
 it("moves a confirmed reminder on its original date and resolves an ambiguous new hour without a second task", async () => {
@@ -17706,6 +17767,29 @@ function beforeTaskWrite(interleave: () => Promise<void>) {
   });
   return race;
 }
+
+it.each(["attempt", "lease"])(
+  "blocks a reminder move when a worker %s appears between read and write",
+  async (claim) => {
+    const { thread, original, tasks } = await confirmedReminderPage();
+    const race = beforeTaskWrite(async () => {
+      await db.assistantTask.update({
+        where: { id: original.id },
+        data:
+          claim === "attempt"
+            ? { attempts: 1 }
+            : { leaseUntil: new Date(future()) },
+      });
+    });
+    const text =
+      claim === "attempt" ? moveEnglish : "Move that reminder 1 hour later";
+    expect(await (await chat(text, thread)).text()).toContain("Activity");
+    expect(race).toHaveBeenCalledOnce();
+    expect(await tasks()).toMatchObject([
+      { id: original.id, version: 0, wakeAt: original.wakeAt },
+    ]);
+  },
+);
 
 it("blocks a confirmed reminder move when a competing edit wins between read and write", async () => {
   const { thread, original, account, tasks } = await confirmedReminderPage();
