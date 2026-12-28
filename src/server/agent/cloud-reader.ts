@@ -26,6 +26,7 @@ import { db } from "@/server/db";
 import {
   cloudflareAccountZone,
   cloudflareZoneCount,
+  neonRegionCounts,
   supabaseProjectByRef,
   supabaseProjectStatus,
   supabaseStatusSummary,
@@ -226,7 +227,8 @@ async function claimPendingRequest(
   let continuation: Continuation | undefined;
   let day: NoteDay | undefined;
   if (
-    (original.plugin === "neon" || original.plugin === "granola") &&
+    ((original.plugin === "neon" && !original.neonRegionCounts) ||
+      original.plugin === "granola") &&
     !original.next
   ) {
     const anchor = last.cursor.slice(tag.length, tag.length + 64);
@@ -298,6 +300,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const summary = plugin === "supabase" && request.summary;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
   const projectRef = plugin === "supabase" ? request.projectRef : undefined;
+  const byRegion = plugin === "neon" && request.neonRegionCounts;
   const nextPage = (plugin === "neon" || plugin === "granola") && request.next;
   const restart =
     plugin === "granola"
@@ -353,6 +356,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       " · " +
       noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
+  if (byRegion) subject = "Neon projects by region";
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
   if (projectName !== undefined || projectRef !== undefined)
@@ -406,6 +410,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (summary) input.summary = true;
   if (projectName !== undefined) input.projectName = projectName;
   if (projectRef !== undefined) input.projectRef = projectRef;
+  if (byRegion) input.neonRegionCounts = true;
   if (search !== undefined) input.search = search;
   if (granolaWindow) input.granolaWindow = granolaWindow;
   // Both pages must echo the same date bounds, including the exact cutoff.
@@ -435,7 +440,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     { toolCallId: plugin, messages: [] },
   );
   const first =
-    !nextPage && plugin === "neon"
+    !nextPage && !byRegion && plugin === "neon"
       ? neonPage.safeParse(result).data
       : !nextPage && plugin === "granola"
         ? firstNotes.safeParse(result).data
@@ -471,6 +476,23 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         : noProject();
     }
   }
+  if (byRegion) {
+    const report = neonRegionCounts.safeParse(result).data;
+    if (report) {
+      const { counts, total, atLeast } = report;
+      const intro = atLeast
+        ? hi
+          ? `Kam se kam ${total} projects hain. Neeche sirf pehle ${total} ka count hai.`
+          : `At least ${total} projects. Counts below cover only the first ${total}.`
+        : `Total · ${total}`;
+      const rows = Object.entries(counts)
+        .sort(
+          ([a, left], [b, right]) => right - left || a.localeCompare(b, "en"),
+        )
+        .map(([code, count]) => code + " · " + count);
+      return heading + "\n\n" + [intro, ...rows].join("\n");
+    }
+  }
   if (summary) {
     const report = supabaseStatusSummary.safeParse(result).data;
     if (report)
@@ -502,6 +524,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   // Named pages cannot verify a count, project ref or Cloudflare account.
   const data =
     summary ||
+    byRegion ||
     zoneCount ||
     projectRef !== undefined ||
     zoneAccountId !== undefined

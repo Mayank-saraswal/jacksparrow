@@ -1779,6 +1779,24 @@ const regionalProjects = {
 } as const;
 const neonSearch = 'Find my Neon projects matching "Orchid API"';
 const neonMatch = "“Orchid API” · aws-us-east-1";
+const neonRegions = {
+  plugin: "neon",
+  en: "Count my Neon projects by region",
+  hi: "Mere Neon projects ka region wise count batao",
+  label: "Cloud · Neon projects by region",
+  payload: {
+    total: 4,
+    counts: { "aws-us-east-1": 1, "aws-eu-central-1": 1, "aws-us-west-2": 2 },
+    atLeast: false,
+  },
+  visible: [
+    "Total · 4",
+    "aws-us-west-2 · 2",
+    "aws-eu-central-1 · 1",
+    "aws-us-east-1 · 1",
+  ],
+  args: { neonRegionCounts: true },
+} as const;
 const exactZone = {
   plugin: "cloudflare",
   en: "Check my Cloudflare zone Orchid.test",
@@ -1866,6 +1884,7 @@ it.each([
   exactZone,
   accountZone,
   pendingZoneCount,
+  neonRegions,
   projectSummary,
   mumbaiSummary,
   unhealthyProjects,
@@ -2025,6 +2044,8 @@ it.each([
     for (const reply of [web, mobile]) {
       expect(reply.startsWith(label)).toBe(true);
       if ("zoneAccountId" in args) expect(reply).toBe(label);
+      if ("neonRegionCounts" in args)
+        expect(reply).toBe(label + "\n\n" + visible.join("\n"));
       for (const field of visible) expect(reply).toContain(field);
       if ("summary" in args)
         expect(reply.indexOf("ACTIVE_UNHEALTHY")).toBeLessThan(
@@ -2083,6 +2104,7 @@ it.each([
     expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
+    if ("neonRegionCounts" in args) expect(prompt).not.toContain("aws-us-west-2");
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
   },
@@ -3159,6 +3181,54 @@ it("Cloud · Neon distinguishes an empty search from an empty project list", asy
 });
 
 const neonNext = "Show the next 5 Neon projects";
+it("Cloud · Neon region counts label a full read and never show names or offer a next page", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const full = { total: 25, counts: { "aws-us-east-1": 25 }, atLeast: true };
+  list
+    .mockResolvedValueOnce({ total: 0, counts: {}, atLeast: false })
+    .mockResolvedValueOnce(full)
+    .mockResolvedValueOnce(full);
+  expect(await (await chat(neonRegions.en)).text()).toBe(
+    neonRegions.label + "\n\nTotal · 0",
+  );
+  const first = await chat(neonRegions.en);
+  const id = first.headers.get("x-conversation-id")!;
+  const en = await first.text();
+  expect(en).toContain("At least 25");
+  expect(en).toContain("first 25");
+  expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
+  const hi = await (await chat(neonRegions.hi)).text();
+  expect(hi).toContain("Kam se kam 25");
+  expect(hi).toContain("pehle 25");
+  for (const answer of [en, hi]) {
+    expect(answer).toContain("aws-us-east-1 · 25");
+    expect(answer).not.toMatch(/Total ·|next 5|Agle 5/);
+  }
+  expect(list.mock.calls).toEqual(Array(3).fill([neonRegions.args]));
+  noFallback();
+});
+
+it("Cloud · Neon region counts reject inconsistent totals, private labels and ordinary project lists", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const valid = neonRegions.payload;
+  const invalid = [
+    { ...valid, total: 5 },
+    { ...valid, counts: { "private-project": 4 } },
+    { ...valid, atLeast: true },
+    { ...valid, total: 25, counts: { "aws-us-east-1": 25 } },
+    { ...valid, org_id: "private-org" },
+    { items: [neonMatch], more: false },
+    { items: Array(5).fill(neonMatch), more: true, neonAnchor: "a".repeat(64) },
+  ];
+  for (const payload of invalid) {
+    list.mockResolvedValueOnce(payload);
+    const answer = await (await chat(neonRegions.en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Orchid|private|Total ·|aws-|next 5/);
+  }
+  expect(list).toHaveBeenCalledTimes(invalid.length);
+  noFallback();
+});
 const neonNextHi = "Agle 5 Neon projects dikhao";
 const granolaNext = "Show the next 5 Granola notes";
 const granolaNextHi = "Agle 5 Granola notes dikhao";
@@ -3569,9 +3639,10 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   const first = await chat(text + " and email them");
   const id = first.headers.get("x-conversation-id")!;
   expect(await first.text()).toContain("No apps accessed.");
-  expect(await (await chat(neonSearch + " and email them")).text()).toContain(
-    "No apps accessed.",
-  );
+  for (const prompt of [neonSearch, neonRegions.en])
+    expect(await (await chat(prompt + " and email them")).text()).toContain(
+      "No apps accessed.",
+    );
   fake.org = randomUUID();
   await db.organization.create({
     data: { id: fake.org, name: "Cloud fixture" },
@@ -3580,6 +3651,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   expect(await (await chat(text, id)).text()).toContain("personal chat");
   expect(await (await chat(text)).text()).toContain("personal chat");
   expect(await (await chat(neonSearch)).text()).toContain("personal chat");
+  expect(await (await chat(neonRegions.en)).text()).toContain("personal chat");
   expect(await (await chat(neonNext, id)).text()).toContain("personal chat");
   fake.org = null;
   expect(list).not.toHaveBeenCalled();
@@ -7588,6 +7660,7 @@ it.each([
     },
   },
   { ...accountZone, text: accountZone.en },
+  { ...neonRegions, text: neonRegions.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   {
     ...unhealthyProjects,

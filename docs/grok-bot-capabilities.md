@@ -34,7 +34,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
-| “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
+| “Show my Neon projects” | Project names and regions in the configured organization. [Count by region without names](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
@@ -192,6 +192,23 @@ Each mode started with an identical queued lookup in a fresh conversation. The p
 | Short recheck | 100/100 | 22.83 ms | 32.81 ms | 47.74 ms | 100 | 0 |
 
 An earlier 20-pair sample passed 40/40 with p95 of 34.48 ms for repeating the UUID and 61.66 ms for rechecking. The shorter command saves typing and adds database checks. Both local runs measured higher p95 for the recheck. Live latency, device timing and a matched comparison with other assistants remain unmeasured.
+
+### Neon project counts by region
+
+On 28 December 2026 the existing Neon reader gained a private breakdown for personal web and Expo chat. Ask `Count my Neon projects by region` or `Mere Neon projects ka region wise count batao`. The reply shows the visible total and region codes ordered by count, then by code. It omits names, IDs and provider cursors. A request for a count alone prompts for clarification before looking up locations.
+
+Firecrawl checked [organization scope](https://neon.com/docs/manage/orgs-api), [list projects](https://api-docs.neon.tech/reference/listprojects), [pagination](https://neon.com/docs/reference/api/key-concepts#pagination) and [region codes](https://neon.com/docs/introduction/regions). As with [Grok Bot connections](https://docs.grok.com/grok-bot/computer-and-apps), access depends on the connected account. Self-hosted Corsair makes one GET with the saved organization and a limit of 25. Neon can return a cursor even on the last page. A short page gives an exact total. A full page yields “at least 25” and a breakdown of just those 25. Unknown regions, missing or duplicate IDs, wrong organizations and unavailable projects invalidate the breakdown.
+
+**Local verification.** Three chat regressions failed before the handler change. Then 784 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests passed. A fresh loopback database passed 125 selected [chat](../tests/assistant.integration.ts) and [encrypted account](../tests/cloud-keys.integration.ts) checks plus the paired probe. Cases include zero, 24 and 25 projects, mixed requests, workspace refusal, inconsistent totals and a named list returned in place of counts.
+
+| Recover the regional distribution | Correct | GETs | Names displayed | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| List and request the next five if needed | 40/40 | 60 | 220 | 22.86 ms | 39.68 ms |
+| Ask for counts by region | 40/40 | 40 | 0 | 15.01 ms | 24.90 ms |
+
+The probe timed the local chat POST through response text, including any second turn. It used the real reader with mocked account binding and fetch, with zero model calls. After two warm-ups per mode, 40 pairs balanced order and language in fresh chats over the same 1–10 synthetic projects across three regions. The list check required all expected names and regions in order. The count check required the exact totals and sorted rows.
+
+**Remaining gaps.** Larger organizations need verified pagination for exact counts. The existing response size limit can also prevent a read. These timings exclude live provider and device latency. They do not measure model quality.
 
 ### Next five Neon projects
 

@@ -80,10 +80,13 @@ const pageAnchor = z
   .string()
   .regex(/^[a-f0-9]{64}$/)
   .exactOptional();
-const neonRequest = z.strictObject({
-  search: z.string().refine(validNeonSearch).exactOptional(),
-  neonAnchor: pageAnchor,
-});
+const neonRequest = z.union([
+  z.strictObject({ neonRegionCounts: z.literal(true) }),
+  z.strictObject({
+    search: z.string().refine(validNeonSearch).exactOptional(),
+    neonAnchor: pageAnchor,
+  }),
+]);
 const boundary = z.iso.datetime({ precision: 3 });
 const noteWindow = z
   .strictObject({ start: boundary, end: boundary })
@@ -166,6 +169,38 @@ const neon = z.object({
   unavailable_project_ids: z.array(z.never()).optional(),
   pagination: z.object({ cursor: z.string().min(1).nullish() }).optional(),
 });
+const neonCountLimit = 25;
+const countedNeon = neon.extend({
+  projects: z.array(neon.shape.projects.element.required()).max(neonCountLimit),
+  unavailable: z.array(z.never()).optional(),
+});
+// These are the only provider labels a counts-only reply may display,
+// including the deprecated Azure regions where existing projects may remain.
+const neonRegion = z.enum([
+  "aws-us-east-1",
+  "aws-us-east-2",
+  "aws-us-west-2",
+  "aws-eu-central-1",
+  "aws-eu-west-2",
+  "aws-ap-southeast-1",
+  "aws-ap-southeast-2",
+  "aws-sa-east-1",
+  "azure-eastus2",
+  "azure-westus3",
+  "azure-gwc",
+]);
+export const neonRegionCounts = z
+  .strictObject({
+    total: z.int().min(0).max(neonCountLimit),
+    counts: z.partialRecord(neonRegion, z.int().positive()),
+    atLeast: z.boolean(),
+  })
+  .refine(
+    ({ counts, total, atLeast }) =>
+      atLeast === (total === neonCountLimit) &&
+      Object.values(counts).reduce((sum, count) => sum + count, 0) === total,
+  );
+type NeonRegionCounts = z.infer<typeof neonRegionCounts>;
 const zone = z.object({
   name: z
     .string()
@@ -474,17 +509,21 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
     }
     case "neon": {
       if (!orgId) throw Error("Missing organization");
-      const { search, neonAnchor } = neonRequest.parse(input);
+      const {
+        search,
+        neonAnchor,
+        neonRegionCounts: countByRegion,
+      }: CloudInput = neonRequest.parse(input);
       const term = search?.toLowerCase();
       if (term?.includes(token.toLowerCase())) throw Error("Invalid search");
       const offset = neonAnchor ? pageSize : 0;
-      const limit = offset + pageSize + 1;
-      const { data } = await get(
+      const limit = countByRegion ? neonCountLimit : offset + pageSize + 1;
+      const { data, next } = await get(
         `https://console.neon.tech/api/v2/projects?limit=${limit}&org_id=` +
           encodeURIComponent(orgId) +
           (search ? "&search=" + encodeURIComponent(search) : ""),
       );
-      const { projects } = neon.parse(data);
+      const { projects } = (countByRegion ? countedNeon : neon).parse(data);
       if (projects.length > limit) throw Error("Unexpected project count");
       const ids = new Set<string>();
       for (const p of projects) {
@@ -500,6 +539,21 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           !p.id?.toLowerCase().includes(term)
         )
           throw Error("Different project");
+      }
+      if (countByRegion) {
+        if (next !== null) throw Error("Incomplete project list");
+        const counts: NeonRegionCounts["counts"] = {};
+        for (const project of projects) {
+          const code = neonRegion.parse(project.region_id);
+          counts[code] = (counts[code] ?? 0) + 1;
+        }
+        // Neon returns a cursor even on the last page. Only a short page
+        // establishes an exact total without a second request.
+        return neonRegionCounts.parse({
+          total: projects.length,
+          counts,
+          atLeast: projects.length === neonCountLimit,
+        });
       }
       // Following the provider cursor would skip the sixth (undisplayed)
       // project. Re-read one bounded prefix and check it before advancing.
@@ -787,6 +841,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | CloudPage
           | z.infer<typeof supabaseProjectByRef>
           | SupabaseStatusSummary
+          | NeonRegionCounts
           | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareZoneCount>
           | CloudFailure

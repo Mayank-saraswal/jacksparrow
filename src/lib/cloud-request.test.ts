@@ -195,6 +195,42 @@ it.each([
 });
 
 it.each([
+  ["Count my Neon projects by region", false],
+  ["How many Neon projects do I have in each region?", false],
+  ["Could you please count NEON projects by region?", false],
+  ["Mere Neon projects ka region wise count batao", true],
+  ["Mujhe Neon ke projects ka region-wise count dikhao", true],
+  ["Har region mein mere kitne Neon projects hain?", true],
+] as const)("counts Neon projects by region for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "neon",
+    neonRegionCounts: true,
+    hinglish,
+  });
+});
+
+it.each([
+  "Count my Neon projects",
+  "How many Neon projects do I have?",
+  "Mere kitne Neon projects hain?",
+  "Count my Neon projects by region in Singapore",
+  'Count my Neon projects by region matching "Orchid"',
+  "Count my Neon projects by region page 2",
+  "Count my Neon projects by region and email them",
+  "Count my Neon projects by region\n",
+  "Mere Neon projects ka region wise count mat batao",
+  "Har region mein mere kitne Neon projects hain aur names bhi dikhao",
+])("does not widen an unsupported Neon count for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("region"),
+  );
+  expect(JSON.stringify(turn)).not.toMatch(/Orchid|Singapore/);
+});
+
+it.each([
   ["Show the next 5 Neon projects", false],
   ["Show my next Neon projects", false],
   ["Next five Neon projects", false],

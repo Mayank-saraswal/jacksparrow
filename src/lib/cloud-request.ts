@@ -70,6 +70,7 @@ export type CloudInput = {
   summary?: true;
   region?: string;
   search?: string;
+  neonRegionCounts?: true;
   neonAnchor?: string;
   granolaAnchor?: string;
   granolaWindow?: GranolaWindow;
@@ -107,7 +108,7 @@ export type CloudTurn = { hinglish: boolean } & (
       summary?: true;
       region?: string;
     }
-  | { plugin: "neon"; search?: string; next?: true }
+  | { plugin: "neon"; search?: string; next?: true; neonRegionCounts?: true }
   | { plugin: "granola"; next?: true; period?: never }
   | { plugin: "granola"; period: "today" | "yesterday"; next?: never }
   | {
@@ -400,9 +401,24 @@ function read(text: string): CloudTurn | undefined {
     const count = zoneCountRequest(words);
     if (count) return count;
   }
-  // The previous verified reply supplies any search and the anchor. A follow-up
-  // cannot change the filter, choose a page or provide its own cursor.
   if (!/[\r\n\u2028\u2029]/.test(text)) {
+    // A count alone does not request locations.
+    if (
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects by region$/.test(
+        words,
+      ) ||
+      words === "how many neon projects do i have in each region"
+    )
+      return { plugin: "neon", neonRegionCounts: true, hinglish: false };
+    if (
+      /^(?:mujhe )?(?:mere )?neon (?:ke )?projects ka region[ -]wise count (?:batao|dikhao)$/.test(
+        words,
+      ) ||
+      /^har region mein (?:mere )?kitne neon projects hain?$/.test(words)
+    )
+      return { plugin: "neon", neonRegionCounts: true, hinglish: true };
+    // The previous verified reply supplies any search and the anchor. A follow-up
+    // cannot change the filter, choose a page or provide its own cursor.
     const hiNext =
       /^(?:mujhe )?(?:mere )?(?:(neon|granola) ke )?(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?(.+) (?:dikhao|dikha do|batao)$/.exec(
         words,
@@ -720,6 +736,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? "Koi app access nahi ki. Neon ki list ke baad “Agle 5 Neon projects dikhao” likho."
         : "No apps accessed. After a Neon list, ask “Show the next 5 Neon projects”.",
+    };
+  if (provider === "neon" && /\b(?:count|how many|kitne)\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Bina filter ya page ke poochho, jaise “Mere Neon projects ka region wise count batao”."
+        : "No apps accessed. For a regional breakdown, ask “Count my Neon projects by region” without a filter or page.",
     };
   if (
     provider === "neon" &&

@@ -1096,6 +1096,85 @@ const neonRows = Array.from({ length: 11 }, (_, i) => ({
   name: `Orchid API ${i + 1}`,
 }));
 
+const regionQuery = { neonRegionCounts: true } as const;
+const regionalProjects = Array.from({ length: 25 }, (_, i) => ({
+  ...neonProject,
+  id: `private-id-${i}`,
+  region_id: i === 0 ? "azure-gwc" : "aws-us-east-1",
+}));
+
+it.each([0, 24, 25])(
+  "counts %i Neon projects by region without exposing names or following cursors",
+  async (total) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        projects: regionalProjects.slice(0, total),
+        pagination: { cursor: "private-cursor" },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("neon", regionQuery)).toStrictEqual({
+      total,
+      counts: total ? { "azure-gwc": 1, "aws-us-east-1": total - 1 } : {},
+      atLeast: total === 25,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]).toMatchObject([
+      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test",
+      {
+        method: "GET",
+        redirect: "error",
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + token },
+      },
+    ]);
+  },
+);
+
+it("withholds Neon region counts on partial data or an unverified final row", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const projects = regionalProjects.slice(0, 24);
+  const last = (patch: object) => ({
+    projects: [...projects, { ...regionalProjects[24], ...patch }],
+  });
+  const cases = [
+    last({ id: undefined }),
+    last({ id: " " }),
+    last({ id: "private-id-0" }),
+    last({ name: " " }),
+    last({ org_id: undefined }),
+    last({ org_id: "org-other" }),
+    last({ region_id: "aws-private-name-1" }),
+    last({ region_id: undefined }),
+    { projects, unavailable_project_ids: ["hidden"] },
+    { projects, unavailable: ["hidden"] },
+    { projects: [...regionalProjects, { ...neonProject, id: "extra" }] },
+  ];
+  for (const body of cases) {
+    request.mockResolvedValueOnce(Response.json(body));
+    await expect(read("neon", regionQuery)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(cases.length);
+});
+
+it("refuses mixed or misplaced Neon region counts before fetching", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const input of [
+    { ...regionQuery, search: "Orchid" },
+    { ...regionQuery, neonAnchor: "a".repeat(64) },
+    { ...regionQuery, page: 2 },
+    { neonRegionCounts: false },
+  ])
+    await expect(read("neon", input as CloudInput)).rejects.toThrow();
+  for (const [id] of fixtures)
+    if (id !== "neon") await expect(read(id, regionQuery)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it.each([6, 10, 11])(
   "continues Neon at the sixth project out of %i",
   async (count) => {
