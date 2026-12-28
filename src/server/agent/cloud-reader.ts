@@ -28,6 +28,7 @@ import {
   cloudflareZoneCount,
   higgsfieldStatus,
   neonRegionCounts,
+  stripeProductStatus,
   supabaseProjectByRef,
   supabaseProjectStatus,
   supabaseStatusSummary,
@@ -309,6 +310,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "pagerduty" ? request.incidentStatus : undefined;
   const incidentNumber =
     plugin === "pagerduty" ? request.incidentNumber : undefined;
+  const stripeProductId =
+    plugin === "stripe" ? request.stripeProductId : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
   const projectStatus =
     plugin === "supabase" ? request.projectStatus : undefined;
@@ -380,6 +383,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
   if (incidentNumber !== undefined) subject = "PagerDuty incident status";
+  if (stripeProductId !== undefined) subject = "Stripe product status";
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
@@ -387,7 +391,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     (projectStatus ? " · " + projectStatus : "") +
     (region ? " · " + region : "") +
     (requestedPage ? " · Page " + requestedPage : "");
-  const unavailable =
+  let unavailable =
     incidentNumber !== undefined
       ? hi
         ? "PagerDuty incident status verify nahi hua. Incident number aur web par Connectors mein read access check karo."
@@ -398,6 +402,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         : "I couldn’t verify " +
           heading +
           ". Check the connection and read access under Connectors on the web.";
+  if (stripeProductId !== undefined)
+    unavailable = hi
+      ? "Stripe product status verify nahi hua. Stripe Dashboard mein product ID, account mode aur Products Read permission check karo. Web par Connectors mein connection bhi dekho."
+      : "I couldn’t verify the Stripe product status. Check the product ID, account mode and Products Read permission in the Stripe Dashboard, then check the connection in web Connectors.";
   if (!personal || (needsAccount && !account)) return unavailable;
 
   // No model-selected tools or arguments. gateTools checks the binding before
@@ -416,6 +424,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneCount) input.zoneCount = true;
   if (incidentStatus) input.incidentStatus = incidentStatus;
   if (incidentNumber !== undefined) input.incidentNumber = incidentNumber;
+  if (stripeProductId !== undefined) input.stripeProductId = stripeProductId;
   if (region !== undefined) input.region = region;
   if (projectStatus) input.projectStatus = projectStatus;
   if (statuses) input.statuses = true;
@@ -533,11 +542,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     }
   }
-  // Named pages cannot verify a count, project ref or Cloudflare account.
+  if (stripeProductId !== undefined) {
+    const report = stripeProductStatus.safeParse(result).data;
+    if (report) {
+      if (report.stripeProductId !== stripeProductId) return unavailable;
+      const state = report.active ? "active" : "inactive";
+      const mode = report.livemode ? "live mode" : "test mode";
+      return heading + " · " + state + " · " + mode;
+    }
+  }
+  // A list of names cannot verify counts or a specific account or ID.
   const data =
     summary ||
     byRegion ||
     zoneCount ||
+    stripeProductId !== undefined ||
     projectRef !== undefined ||
     zoneAccountId !== undefined
       ? undefined
@@ -748,6 +767,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       hint = hi
         ? " Number pata hai toh “PagerDuty incident #<number> ka status batao” likho."
         : " If you know the number, ask “Check PagerDuty incident #<number>”.";
+    } else if (plugin === "stripe") {
+      hint = hi
+        ? " ID pata hai toh “Stripe product prod_Example ka status batao” likho."
+        : " If you know the ID, ask “Is my Stripe product prod_Example active?”";
     } else if (numbered && next <= maxCloudPage) {
       const prompt = cloudPageExample(plugin, next, hi, input);
       hint = hi ? ` “${prompt}” likho.` : ` Ask “${prompt}”.`;

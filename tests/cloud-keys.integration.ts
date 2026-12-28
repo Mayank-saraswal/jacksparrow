@@ -422,6 +422,34 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     expect(fetch).toHaveBeenCalledTimes(16);
 
     fetch.mockClear();
+    const stripeProductId = "prod_Orchid7x";
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        object: "product",
+        id: stripeProductId,
+        active: false,
+        livemode: false,
+        name: "private",
+        metadata: { private: "hidden" },
+      }),
+    );
+    const stripe = getCloudTenant(owner, "stripe");
+    expect(await stripe.api.items.list({ stripeProductId })).toStrictEqual({
+      stripeProductId,
+      active: false,
+      livemode: false,
+    });
+    expect(fetch.mock.calls).toMatchObject([
+      [
+        "https://api.stripe.com/v1/products/" + stripeProductId,
+        {
+          method: "GET",
+          headers: { Authorization: "Bearer rk_test_synthetic" },
+        },
+      ],
+    ]);
+
+    fetch.mockClear();
     fetch.mockResolvedValueOnce(
       Response.json({
         projects: six,

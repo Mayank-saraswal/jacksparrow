@@ -14,6 +14,7 @@ import {
   supabaseNameKey,
   validSupabaseProjectName,
   validSupabaseProjectRef,
+  validStripeProductId,
   type CloudFailure,
   type CloudInput,
   type CloudPage,
@@ -282,6 +283,22 @@ const incidents = z.object({
   incidents: z.array(incident).max(6),
   more: z.boolean(),
 });
+const stripeId = z.string().refine(validStripeProductId);
+const stripeRequest = z.strictObject({
+  stripeProductId: stripeId.exactOptional(),
+});
+const product = z.object({
+  object: z.literal("product"),
+  id: stripeId,
+  active: z.boolean(),
+  livemode: z.boolean(),
+  deleted: z.literal(false).optional(),
+});
+export const stripeProductStatus = z.strictObject({
+  stripeProductId: stripeId,
+  active: z.boolean(),
+  livemode: z.boolean(),
+});
 const products = z.object({
   object: z.literal("list"),
   data: z
@@ -392,15 +409,6 @@ function rejectResponse({ status, headers, body }: Response): never {
 
 async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const { token, orgId } = decodeCloudKey(id, key);
-  if (
-    id !== "higgsfield" &&
-    id !== "cloudflare" &&
-    id !== "supabase" &&
-    id !== "neon" &&
-    id !== "granola" &&
-    id !== "pagerduty"
-  )
-    empty.parse(input);
   const get = async (url: string) => {
     const response = await fetch(url, {
       method: "GET",
@@ -660,6 +668,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page([result.status]);
     }
     case "sentry": {
+      empty.parse(input);
       const { data, next } = await get(
         "https://sentry.io/api/0/organizations/?per_page=6",
       );
@@ -707,6 +716,19 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return page(rows.map(displayIncident), more);
     }
     case "stripe": {
+      const { stripeProductId } = stripeRequest.parse(input);
+      if (stripeProductId) {
+        const { data } = await get(
+          "https://api.stripe.com/v1/products/" + stripeProductId,
+        );
+        const row = product.parse(data);
+        if (
+          row.id !== stripeProductId ||
+          row.livemode !== token.startsWith("rk_live_")
+        )
+          throw Error("Unexpected Stripe product or mode");
+        return { stripeProductId, active: row.active, livemode: row.livemode };
+      }
       const { data } = await get(
         "https://api.stripe.com/v1/products?active=true&limit=6",
       );
@@ -841,6 +863,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
         ): Promise<
           | CloudPage
           | z.infer<typeof supabaseProjectByRef>
+          | z.infer<typeof stripeProductStatus>
           | SupabaseStatusSummary
           | NeonRegionCounts
           | z.infer<typeof cloudflareAccountZone>

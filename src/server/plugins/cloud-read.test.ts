@@ -160,6 +160,80 @@ it.each(fixtures)(
   },
 );
 
+const stripeProductId = "prod_Orchid7x";
+it.each([false, true])(
+  "checks one Stripe product with livemode %s and omits private fields",
+  async (livemode) => {
+    const token = livemode ? "rk_live_synthetic" : "rk_test_synthetic";
+    const key = encodeCloudKey("stripe", { token });
+    const row = { ...product, id: stripeProductId, active: false, livemode };
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(row));
+    vi.stubGlobal("fetch", request);
+    expect(
+      await cloudReader("stripe").endpoints.items.list(
+        { key },
+        { stripeProductId },
+      ),
+    ).toStrictEqual({
+      stripeProductId,
+      active: false,
+      livemode,
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://api.stripe.com/v1/products/prod_Orchid7x",
+        {
+          method: "GET",
+          cache: "no-store",
+          redirect: "error",
+          headers: { Authorization: "Bearer " + token },
+        },
+      ],
+    ]);
+  },
+);
+
+it("rejects unrelated, deleted or inconsistent Stripe responses without a broader retry", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const row = { ...product, id: stripeProductId, livemode: false };
+  const cases = [
+    { id: stripeProductId.toLowerCase() },
+    { id: undefined },
+    { object: "price" },
+    { active: 1 },
+    { livemode: true },
+    { livemode: undefined },
+    { deleted: true },
+    { error: { message: "private" } },
+  ];
+  for (const patch of cases) {
+    request.mockResolvedValueOnce(Response.json({ ...row, ...patch }));
+    await expect(read("stripe", { stripeProductId })).rejects.toThrow(
+      "Could not verify cloud reader results",
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(cases.length);
+});
+
+it("refuses mixed and misplaced Stripe product selectors before any GET", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const input of [
+    { stripeProductId: "prod_a/b" },
+    { stripeProductId: "price_7" },
+    { stripeProductId, page: 1 },
+    { stripeProductId: undefined },
+  ])
+    await expect(read("stripe", input as CloudInput)).rejects.toThrow();
+  for (const [id] of fixtures)
+    if (id !== "stripe")
+      await expect(read(id, { stripeProductId })).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it("reads one PagerDuty incident by number without returning private details", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
     Response.json({

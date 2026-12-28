@@ -1854,6 +1854,16 @@ const numberedIncident = {
   visible: ["#1763 · resolved"],
   args: { incidentNumber: 1763 },
 } as const;
+const stripeProductId = "prod_Orchid7x";
+const stripeLookup = {
+  plugin: "stripe",
+  en: `Is my Stripe product ${stripeProductId} active?`,
+  hi: `Stripe product ${stripeProductId} ka status batao`,
+  label: "Cloud · Stripe product status · inactive · test mode",
+  payload: { stripeProductId, active: false, livemode: false },
+  visible: ["inactive", "test mode"],
+  args: { stripeProductId },
+} as const;
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1887,6 +1897,7 @@ const cloudReads = (
 
 it.each([
   ...cloudReads,
+  stripeLookup,
   openIncidents,
   numberedIncident,
   exactZone,
@@ -2053,6 +2064,7 @@ it.each([
     for (const reply of [web, mobile]) {
       expect(reply.startsWith(label)).toBe(true);
       if ("zoneAccountId" in args) expect(reply).toBe(label);
+      if ("stripeProductId" in args) expect(reply).toBe(label);
       if ("neonRegionCounts" in args)
         expect(reply).toBe(label + "\n\n" + visible.join("\n"));
       for (const field of visible) expect(reply).toContain(field);
@@ -2113,6 +2125,7 @@ it.each([
     expect(prompt).not.toMatch(/मुंबई\.test|xn--i1bm1ig9g/);
     expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
+    expect(prompt).not.toContain(stripeProductId);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
     if ("neonRegionCounts" in args) expect(prompt).not.toContain("aws-us-west-2");
     expect(prompt).not.toContain(en);
@@ -2418,6 +2431,15 @@ it.each([
     ],
   },
   {
+    plugin: "stripe",
+    requests: [
+      stripeLookup.en + " and refund the payment",
+      "Check Stripe product prod_Orchid7x and prod_Other",
+      "Check Stripe product prod_Orchid7x?expand[]=default_price",
+      "Activate my Stripe product prod_Orchid7x",
+    ],
+  },
+  {
     plugin: "granola",
     requests: [
       "Show my Granola transcripts",
@@ -2438,6 +2460,68 @@ it.each([
     noFallback();
   },
 );
+
+it("Cloud · Stripe verifies the ID and mode without returning names or accepting a list", async () => {
+  const { list, noFallback } = await readerFixture("stripe");
+  const live = { stripeProductId, active: true, livemode: true };
+  list.mockResolvedValueOnce(live);
+  expect(await (await chat(stripeLookup.hi)).text()).toBe(
+    "Cloud · Stripe product status · active · live mode",
+  );
+  const invalid = [
+    { ...live, stripeProductId: stripeProductId.toLowerCase() },
+    { ...live, name: "private" },
+    { ...live, livemode: "false" },
+    { items: ["“private”"], more: false },
+  ];
+  for (const payload of invalid) {
+    list.mockResolvedValueOnce(payload);
+    const answer = await (await chat(stripeLookup.en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/private|prod_|active|live mode/);
+  }
+  expect(list.mock.calls).toEqual(
+    Array(invalid.length + 1).fill([stripeLookup.args]),
+  );
+  noFallback();
+});
+
+it("Cloud · Stripe suggests an exact check on a partial list and never infers inactivity from 404", async () => {
+  const { list, noFallback } = await readerFixture("stripe");
+  const reader = cloudReader("stripe").endpoints.items;
+  const key = encodeCloudKey("stripe", { token: "rk_test_synthetic" });
+  list.mockImplementation((input: Parameters<typeof reader.list>[1]) =>
+    reader.list({ key }, input),
+  );
+  const data = Array.from({ length: 6 }, (_, i) => ({
+    object: "product",
+    name: "Sample " + i,
+    active: true,
+  }));
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ object: "list", data, has_more: false }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: { message: "private" } }, { status: 404 }),
+    );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const partial = await (await chat("Show my active Stripe products")).text();
+  expect(partial).toContain("Is my Stripe product prod_Example active?");
+  const answer = await (await chat(stripeLookup.hi)).text();
+  expect(answer).toContain("verify nahi hua");
+  expect(answer).toContain("Stripe Dashboard mein product ID");
+  expect(answer).not.toMatch(/active|private|prod_|Sample/);
+  expect(provider.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.stripe.com/v1/products?active=true&limit=6",
+    "https://api.stripe.com/v1/products/" + stripeProductId,
+  ]);
+  noFallback();
+});
 
 it("Cloud · PagerDuty checks only the requested number, even when the provider returns another incident", async () => {
   const { list, noFallback } = await readerFixture("pagerduty");
@@ -7773,6 +7857,7 @@ it.each([
     },
   },
   { ...accountZone, text: accountZone.en },
+  { ...stripeLookup, text: stripeLookup.en },
   { ...neonRegions, text: neonRegions.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   {

@@ -48,6 +48,46 @@ it.each([
 });
 
 it.each([
+  ["Check my Stripe product prod_Orchid7x status", false],
+  ["Is my Stripe product prod_Orchid7x active?", false],
+  ["Show Stripe product prod_Orchid7x", false],
+  ["Stripe product prod_Orchid7x ka status batao", true],
+  ["Mera Stripe product prod_Orchid7x active hai kya?", true],
+  ["Mujhe Stripe ke product prod_Orchid7x ka status dikhao", true],
+] as const)("keeps the exact Stripe product ID for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "stripe",
+    stripeProductId: "prod_Orchid7x",
+    hinglish,
+  });
+});
+
+it.each([
+  "PROD_Orchid7x",
+  "prod_",
+  "prod_अ",
+  "prod_Orchid７x",
+  "prod_" + "A".repeat(65),
+  "prod_Orchid7x\n",
+  "prod_Orchid7x?expand[]=default_price",
+  "prod_Orchid7x/price",
+  "https://example.test/prod_Orchid7x",
+  "price_Orchid7x",
+  "rk_test_synthetic",
+  "prod_Orchid7x and prod_Other",
+  "prod_Orchid7x and activate it",
+  "prod_Orchid7x page 2",
+])("never turns invalid Stripe product input %j into a list", (term) => {
+  const turn = cloudTurn("Check my Stripe product " + term);
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("product ID"),
+  );
+  expect(turn).not.toHaveProperty("plugin");
+  expect(JSON.stringify(turn)).not.toMatch(/Orchid|synthetic|example\.test/);
+});
+
+it.each([
   ["Show my open PagerDuty incidents", "open", false],
   ["Show my PagerDuty open incidents", "open", false],
   ["Mere PagerDuty ke open incidents dikhao", "open", true],

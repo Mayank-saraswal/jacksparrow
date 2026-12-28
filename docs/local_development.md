@@ -47,6 +47,8 @@ The [eight personal readers](grok-bot-capabilities.md#personal-cloud-readers) us
 
 If a personal cloud read fails, [chat guidance](grok-bot-capabilities.md#cloud-reader-recovery) distinguishes rejected authentication, denied access, rate limits and temporary unavailability. For a rate limit or outage, wait for the suggested time if shown, then ask again. Keep provider keys out of chat.
 
+For Stripe, use a key restricted to **Products Read** in the Stripe Dashboard and save it in Connectors. In personal web or Expo chat, try `Is my Stripe product prod_Orchid7x active?` or `Stripe product prod_Orchid7x ka status batao`. Use the exact product ID from the same account and mode. The [status check](grok-bot-capabilities.md#stripe-product-status-by-id) reports active or inactive and test or live mode. A missing product leaves the status unknown. Keep keys out of chat.
+
 For Higgsfield, ask `Check Higgsfield status <UUID>` for an existing request. If it is queued or in progress, send “Higgsfield status dobara check karo” or “Recheck Higgsfield status” as your next message in the same personal chat within 15 minutes. You can also ask `Higgsfield ka status badla kya?` or `Has my Higgsfield status changed?` for the same [one-time comparison](grok-bot-capabilities.md#higgsfield-status-comparison). It never generates media.
 
 For Neon, try `Mere Neon projects mein "demo" dhoondo` or `Find my Neon projects matching "demo"` in personal web or Expo chat. Use a non-sensitive part of a name or ID. The reader sends it to Neon as a query parameter and limits the [search](grok-bot-capabilities.md#neon-project-search) to the organization in the saved connection.

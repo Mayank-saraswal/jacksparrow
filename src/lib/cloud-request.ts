@@ -56,6 +56,7 @@ export type SupabaseProjectState = (typeof supabaseProjectStates)[number];
 export type GranolaWindow = { start: string; end: string };
 export type CloudInput = {
   requestId?: string;
+  stripeProductId?: string;
   page?: number;
   status?: CloudflareStatus;
   zoneCount?: true;
@@ -90,6 +91,7 @@ export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
   | { plugin: "higgsfield"; recheck: true }
+  | { plugin: "stripe"; stripeProductId?: string }
   | {
       plugin: "cloudflare";
       page?: number;
@@ -117,17 +119,7 @@ export type CloudTurn = { hinglish: boolean } & (
       incidentStatus?: PagerDutyFilter;
       incidentNumber?: number;
     }
-  | {
-      plugin: Exclude<
-        CloudPlugin,
-        | "higgsfield"
-        | "cloudflare"
-        | "supabase"
-        | "neon"
-        | "granola"
-        | "pagerduty"
-      >;
-    }
+  | { plugin: "sentry" }
 );
 
 export const cloudSubjects = {
@@ -264,6 +256,11 @@ export function validSupabaseProjectRef(value: string): boolean {
   return /^[a-z]{20}$/.test(value);
 }
 
+// Only accept the conventional, case-sensitive product form in chat.
+export function validStripeProductId(value: string): boolean {
+  return /^prod_[A-Za-z0-9]{1,64}$/.test(value);
+}
+
 function quotedSupabaseStatus(command: string): CloudTurn | undefined {
   const en =
     /^(?:check|show) (?:my )?supabase project (".+"|“.+”) status(?: in ([a-z0-9-]+))?$/i.exec(
@@ -370,6 +367,20 @@ function read(text: string): CloudTurn | undefined {
     if (search && validNeonSearch(search))
       return { plugin: "neon", search, hinglish: !!hi };
     return quotedSupabaseStatus(command);
+  }
+  // Preserve the ID verbatim. Never fall back to listing active products.
+  if (/\bstripe (?:ke )?product\b/i.test(text)) {
+    const en =
+      /^(?:check|show) (?:my )?stripe product (\w+)(?: status)?[.!?]?$/i.exec(
+        text,
+      ) ?? /^is (?:my )?stripe product (\w+) active[.!?]?$/i.exec(text);
+    const hi =
+      /^(?:mujhe )?(?:mera |mere )?stripe (?:ke )?product (\w+) (?:ka status (?:batao|dikhao)|active hai(?: kya)?)[.!?]?$/i.exec(
+        text,
+      );
+    const stripeProductId = (en ?? hi)?.[1];
+    if (!stripeProductId || !validStripeProductId(stripeProductId)) return;
+    return { plugin: "stripe", stripeProductId, hinglish: !!hi };
   }
   // Match before folding case or spaces. A pasted URL or malformed ref must
   // never turn into a list request or select a different project.
@@ -766,6 +777,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     )
   )
     return;
+  if (provider === "stripe" && /\bproduct\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf ek product ID se poochho, jaise “Stripe product prod_Example ka status batao”. API key mat bhejo."
+        : "No apps accessed. Use one product ID, like “Is my Stripe product prod_Example active?” Never paste an API key.",
+    };
   if (provider === "pagerduty" && /\bincident\b/i.test(words))
     return {
       hinglish,
