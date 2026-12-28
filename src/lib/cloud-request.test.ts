@@ -1461,6 +1461,23 @@ it.each([
 );
 
 it.each([
+  ["Is my Higgsfield request done yet?", false],
+  ["IS THE Higgsfield request complete?", false],
+  ["Has my Higgsfield request finished?", false],
+  ["Did the Higgsfield request finish?", false],
+  ["Meri Higgsfield request complete hui kya?", true],
+  ["Kya meri Higgsfield request poori ho gayi", true],
+  ["Higgsfield request complete ho gayi?", true],
+] as const)("asks about Higgsfield completion for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "higgsfield",
+    recheck: true,
+    completion: true,
+    hinglish,
+  });
+});
+
+it.each([
   "Supabase projects",
   "Show Supabase projects except private ones",
   "Show my Supabase and Neon projects",
@@ -1572,6 +1589,15 @@ it.each([
   "Higgsfield ka status badla kya aur video bhejo",
   "Higgsfield status change hua kya 5 min baad check karo",
   "Higgsfield ka status mat check karo",
+  "Is my Higgsfield request done yet? Download it",
+  "Is my Higgsfield request done yet?\n",
+  "Is my Higgsfield request " + id + " done?",
+  "Is her Higgsfield request complete?",
+  "Is my Higgsfield request done in five minutes?",
+  "Meri Higgsfield request complete hui.",
+  "Meri Higgsfield request complete hui kya aur video bhejo",
+  "Higgsfield request complete mat karo",
+  "Finish my Higgsfield request",
   "Show my Higgsfield request " + id.slice(1) + " status",
   "Check Higgsfield status https://example.test/" + id,
   "Check Higgsfield status " + id + "/cancel",
@@ -1592,6 +1618,8 @@ it.each([
   "Check again",
   "Recheck status",
   "Has the status changed?",
+  "Is it done yet?",
+  "Request complete hui kya?",
   "Status badla kya?",
   "Dobara check karo",
   "Remind me to recheck Higgsfield status",

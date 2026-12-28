@@ -73,6 +73,30 @@ const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
 type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
 
+const completionAnswers = {
+  queued: {
+    en: "Not yet. It’s still in the queue.",
+    hi: "Abhi nahi. Request queue mein hai.",
+  },
+  in_progress: {
+    en: "Not yet. It’s processing.",
+    hi: "Abhi nahi. Processing chal rahi hai.",
+  },
+  completed: {
+    en: "Yes, it’s complete.",
+    hi: "Haan, request complete ho gayi.",
+  },
+  failed: { en: "No, the request failed.", hi: "Nahi, request fail ho gayi." },
+  canceled: {
+    en: "No, the request was canceled.",
+    hi: "Nahi, request cancel ho gayi.",
+  },
+  nsfw: {
+    en: "No, Higgsfield marked it NSFW.",
+    hi: "Nahi, Higgsfield ne NSFW mark kiya.",
+  },
+};
+
 // Only accept the reader's closed set of recovery hints after the account
 // check. Never display provider messages or arbitrary Retry-After strings.
 const failure: z.ZodType<CloudFailure> = z.union([
@@ -789,7 +813,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       const next = hi
         ? " Agli baar request ki UUID bhi likho."
         : " Include the request UUID next time.";
-      return status + "\n\n" + comparison + (pending ? next : "");
+      const answer =
+        "recheck" in request && request.completion
+          ? completionAnswers[state][hi ? "hi" : "en"] + " "
+          : "";
+      return status + "\n\n" + answer + comparison + (pending ? next : "");
     }
     if (!account || !("requestId" in request) || !pending) return status;
     const text =

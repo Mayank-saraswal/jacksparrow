@@ -122,7 +122,7 @@ export type CloudFailure =
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
-  | { plugin: "higgsfield"; recheck: true }
+  | { plugin: "higgsfield"; recheck: true; completion?: true }
   | { plugin: "stripe"; stripeProductId?: string }
   | {
       plugin: "cloudflare";
@@ -543,7 +543,35 @@ function read(text: string): CloudTurn | undefined {
       /^har status mein (?:mere )?kitne cloudflare zones hain?$/.test(words)
     )
       return { plugin: "cloudflare", zoneSummary: true, hinglish: true };
-    // A comparison spends the same single check as an explicit recheck.
+    // Both questions spend the same single check as an explicit recheck.
+    if (
+      /^is (?:(?:my|the) )?higgsfield request (?:done|complete|finished)(?: yet)?$/.test(
+        words,
+      ) ||
+      /^has (?:(?:my|the) )?higgsfield request (?:finished|completed)(?: yet)?$/.test(
+        words,
+      ) ||
+      /^did (?:(?:my|the) )?higgsfield request finish$/.test(words)
+    )
+      return {
+        plugin: "higgsfield",
+        recheck: true,
+        completion: true,
+        hinglish: false,
+      };
+    // A statement like “Meri Higgsfield request complete hui” isn't a question.
+    if (
+      (text.trimEnd().endsWith("?") || /\bkya\b/.test(words)) &&
+      /^(?:kya )?(?:meri )?higgsfield request (?:complete|poori) (?:hui|ho gayi)(?: hai)?(?: kya)?$/.test(
+        words,
+      )
+    )
+      return {
+        plugin: "higgsfield",
+        recheck: true,
+        completion: true,
+        hinglish: true,
+      };
     if (
       /^has (?:(?:my|the) )?higgsfield (?:request )?status changed$/.test(
         words,

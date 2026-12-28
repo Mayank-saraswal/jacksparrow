@@ -36,7 +36,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by region](#supabase-project-counts-by-region), [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [group search matches by region](#matching-neon-projects-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
-| “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
+| “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request. While pending, use [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) or [ask if it finished](#higgsfield-completion-questions). No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my high-urgency open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or filter by [urgency](#pagerduty-incident-urgency) and [status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” or “Stripe product prod_Orchid7x ka status batao” | [Active product](https://docs.stripe.com/api/products/list) names or [one product’s status and mode](#stripe-product-status-by-id). No payments or customer records. |
@@ -243,6 +243,21 @@ Firecrawl confirmed the [Higgsfield GET and six states](https://docs.higgsfield.
 The local probe timed the second chat POST through response text with the real reader, synthetic IDs, mocked account binding and fetch, and zero model calls. After two warm-ups per mode each pair used fresh conversations with the same initial and returned states. The sample crossed two pending states, six possible results, English and Hinglish, and both execution orders. Repeating the UUID requests the current state alone. The comparison saved retyping and had a higher median here.
 
 **Limits.** Two observations cannot establish intermediate transitions or their timing. There is no background polling. Live latency, physical device timing and comparisons with other assistants remain unmeasured.
+
+### Higgsfield completion questions
+
+After a pending lookup in personal web or Expo chat, ask **“Is my Higgsfield request done yet?”** or **“Meri Higgsfield request complete hui kya?”** as the next message within 15 minutes. The [chat handler](../src/server/agent/cloud-reader.ts) uses the same one-time recheck tied to the original request, conversation and connected account. Only `completed` earns a yes. The reply distinguishes waiting in the queue from processing and explains `failed`, `canceled` and `nsfw` separately. It also compares the previous state. An unverifiable result gives no verdict.
+
+On 28 December 2026 Firecrawl confirmed the [Higgsfield status GET and six values](https://docs.higgsfield.ai/docs/api-reference/requests/get-request-status). [Grok Bot app access](https://docs.grok.com/grok-bot/computer-and-apps), [Dots read permissions](https://openai.com/index/introducing-dots/) and [OpenBot personal follow-ups](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the scope. The existing Corsair reader needs no new permission. The question must name the Higgsfield request. “Is it done yet?” alone cannot select a job.
+
+**Local evidence.** Seven [parser](../src/lib/cloud-request.test.ts) and seven [chat](../tests/assistant.integration.ts) cases failed before the change. Afterward 978 focused unit and 176 selected integration checks passed. Coverage includes both languages, web to Expo, missing and spent follow-ups, mixed instructions, malformed statuses and keeping request IDs, provider errors and media links out of replies.
+
+| Second message | Correct status and comparison | Direct completion answer | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Explicit status recheck | 48/48 | 0/48 | 48 | 21.54 ms | 35.47 ms |
+| Completion question | 48/48 | 48/48 | 48 | 22.11 ms | 32.40 ms |
+
+A temporary probe timed the second chat POST through response text, with fresh local PostgreSQL, synthetic IDs, the real adapter, mocked account access and fetch, and zero model calls. After two warm-up pairs it crossed both pending states, six results, two languages and both command orders in separate conversations. The explicit recheck only asks for a comparison. An earlier run alongside typecheck had p95 of 36.85 and 38.14 ms respectively. These runs establish no speed advantage. Live service latency, physical device timing and comparable assistant evaluations remain open. No automatic polling or media retrieval occurs.
 
 ### Neon project count
 

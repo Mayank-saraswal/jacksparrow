@@ -2404,6 +2404,107 @@ it.each([
   },
 );
 
+const higgsfieldDone = "Is my Higgsfield request done yet?";
+const higgsfieldDoneHi = "Meri Higgsfield request complete hui kya?";
+
+it.each([
+  [
+    "queued",
+    "Not yet. It’s still in the queue.",
+    "Abhi nahi. Request queue mein hai.",
+  ],
+  [
+    "in_progress",
+    "Not yet. It’s processing.",
+    "Abhi nahi. Processing chal rahi hai.",
+  ],
+  ["completed", "Yes, it’s complete.", "Haan, request complete ho gayi."],
+  ["failed", "No, the request failed.", "Nahi, request fail ho gayi."],
+  [
+    "canceled",
+    "No, the request was canceled.",
+    "Nahi, request cancel ho gayi.",
+  ],
+  [
+    "nsfw",
+    "No, Higgsfield marked it NSFW.",
+    "Nahi, Higgsfield ne NSFW mark kiya.",
+  ],
+])(
+  "Cloud · Higgsfield completion answers for %s use one scoped GET from Expo",
+  async (status, en, hi) => {
+    const { owner, list, noFallback } = await readerFixture("higgsfield");
+    const items = cloudReader("higgsfield").endpoints.items;
+    const key = encodeCloudKey("higgsfield", {
+      token: "synthetic-key:synthetic-secret",
+    });
+    list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+      items.list({ key }, input),
+    );
+    const provider = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", provider);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const phone = await personalClient(owner);
+    for (const [text, expected] of [
+      [higgsfieldDone, en],
+      [higgsfieldDoneHi, hi],
+    ] as const) {
+      for (const state of ["queued", status])
+        provider.mockResolvedValueOnce(
+          Response.json({
+            request_id: cloudRequestId,
+            status: state,
+            error: "private detail",
+            video: { url: "https://private.test/media" },
+          }),
+        );
+      const first = await chat(higgsfieldCheck);
+      const conversationId = first.headers.get("x-conversation-id")!;
+      expect(await first.text()).toContain(higgsfieldAgain);
+      let reply = "";
+      await phone.chat({ text, conversationId }, (value) => {
+        reply = value;
+      });
+      expect(reply).toContain("Cloud · Higgsfield request status · " + status);
+      expect(reply).toContain(expected);
+      expect(reply.includes("UUID")).toBe(
+        status === "queued" || status === "in_progress",
+      );
+      expect(reply).not.toMatch(/private|synthetic/);
+      expect(reply).not.toContain(cloudRequestId);
+      expect(await (await chat(text, conversationId)).text()).toContain("UUID");
+    }
+    expect(provider).toHaveBeenCalledTimes(4);
+    for (const [url, init] of provider.mock.calls) {
+      expect(url).toBe(
+        `https://api.higgsfield.ai/requests/${cloudRequestId}/status`,
+      );
+      expect(init?.method).toBe("GET");
+    }
+    noFallback();
+  },
+);
+
+it("Cloud · Higgsfield completion needs a pending request and a verified reply", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  expect(await (await chat(higgsfieldDoneHi)).text()).toContain("UUID");
+  expect(list).not.toHaveBeenCalled();
+  list
+    .mockResolvedValueOnce({ items: ["in_progress"], more: false })
+    .mockResolvedValueOnce({ items: ["completed private"], more: false });
+  const first = await chat(higgsfieldCheck);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(higgsfieldAgain);
+  const reply = await (await chat(higgsfieldDone, id)).text();
+  expect(reply).toContain("couldn’t verify");
+  expect(reply).not.toMatch(/private|completed|Yes|Not yet|No,/);
+  expect(await (await chat(higgsfieldAgain, id)).text()).toContain("UUID");
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
 it("Cloud · Higgsfield refuses unrecognized states before displaying a comparison", async () => {
   const { list, noFallback } = await readerFixture("higgsfield");
   const invalid = { items: ["completed private text"], more: false };
