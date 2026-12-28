@@ -533,6 +533,34 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         headers: { Authorization: "Bearer " + credentials.granola.token },
       },
     ]);
+    const granolaWindow = {
+      start: "2027-03-14T05:00:00.000Z",
+      end: "2027-03-15T04:00:00.000Z",
+    };
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        notes: [
+          { ...notes[0], created_at: granolaWindow.end },
+          { ...notes[1], created_at: granolaWindow.start },
+        ],
+        hasMore: false,
+        cursor: null,
+      }),
+    );
+    expect(await granola.api.items.list({ granolaWindow })).toStrictEqual({
+      items: ["“Meeting 2”"],
+      more: false,
+      granolaWindow,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]).toMatchObject([
+      "https://public-api.granola.ai/v1/notes?page_size=8&created_after=2027-03-14T04%3A59%3A59.999Z&created_before=2027-03-15T04%3A00%3A00.000Z",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer " + credentials.granola.token },
+      },
+    ]);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

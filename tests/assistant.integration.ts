@@ -2945,6 +2945,93 @@ const granolaFirst = {
 };
 
 it.each([
+  [
+    "Show my Granola notes from yesterday",
+    "America/New_York",
+    "2027-03-15T12:00Z",
+    "2027-03-14",
+    "2027-03-14T05:00:00.000Z",
+    "2027-03-15T04:00:00.000Z",
+  ],
+  [
+    "Beete kal ke Granola notes dikhao",
+    "America/New_York",
+    "2027-11-08T12:00Z",
+    "2027-11-07",
+    "2027-11-07T04:00:00.000Z",
+    "2027-11-08T05:00:00.000Z",
+  ],
+  [
+    "Aaj ke Granola notes dikhao",
+    "Asia/Kolkata",
+    "2028-02-28T18:31Z",
+    "2028-02-29",
+    "2028-02-28T18:30:00.000Z",
+    "2028-02-28T18:31:00.001Z",
+  ],
+] as const)(
+  "Cloud · Granola scopes %s to the local day",
+  async (question, zone, now, day, start, end) => {
+    const { list, noFallback } = await readerFixture("granola");
+    vi.setSystemTime(new Date(now));
+    const granolaWindow = { start, end };
+    list.mockResolvedValueOnce({
+      items: granolaFirst.items,
+      more: true,
+      granolaWindow,
+    });
+    const web = await chat(question, undefined, zone);
+    const text = await web.text();
+    expect(text).toContain(`Cloud · Granola notes · ${day} · ${zone}`);
+    expect(text.match(/“Orchid \d+”/g)).toEqual(granolaFirst.items);
+    expect(text).toMatch(/Partial list|Adhuri list/);
+    expect(text).not.toMatch(/next 5|Agle 5|T\d\d:\d\d:/);
+    await chat(granolaNext, web.headers.get("x-conversation-id")!, zone);
+    expect(list.mock.calls).toEqual([[{ granolaWindow }]]);
+    noFallback();
+  },
+);
+
+it("Cloud · Granola uses the Expo device day and never widens an empty read", async () => {
+  const { owner, list, noFallback } = await readerFixture("granola");
+  const phone = await personalClient(owner);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const start = new Date(2027, 5, 2).toISOString();
+  const end = new Date(2027, 5, 3).toISOString();
+  vi.setSystemTime(new Date(2027, 5, 3, 12));
+  const granolaWindow = { start, end };
+  list.mockResolvedValueOnce({ items: [], more: false, granolaWindow });
+  let answer = "";
+  await phone.chat({ text: "Show my Granola notes from yesterday" }, (text) => {
+    answer = text;
+  });
+  expect(answer).toContain("Cloud · Granola notes · 2027-06-02 · " + zone);
+  expect(answer).toContain("no notes");
+  expect(list.mock.calls).toEqual([[{ granolaWindow }]]);
+  noFallback();
+});
+
+it("Cloud · Granola rejects ambiguous kal and withholds unscoped or wrong-day results", async () => {
+  const { list, noFallback } = await readerFixture("granola");
+  await chat("Kal ke Granola notes dikhao");
+  expect(list).not.toHaveBeenCalled();
+  const wrongDay = {
+    start: "2027-03-01T00:00:00.000Z",
+    end: "2027-03-02T00:00:00.000Z",
+  };
+  for (const scope of [{}, { granolaWindow: wrongDay }]) {
+    list.mockResolvedValueOnce({ items: ["“Private”"], more: false, ...scope });
+    const reply = await (
+      await chat("Show my Granola notes from yesterday")
+    ).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toContain("Private");
+  }
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
+it.each([
   ["Show my Granola notes", granolaNext, granolaNextHi, 10],
   ["Granola ke notes dikhao", granolaNextHi, granolaNext, 6],
 ] as const)(

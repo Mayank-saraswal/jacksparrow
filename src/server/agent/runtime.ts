@@ -635,7 +635,7 @@ export async function turn(args: {
         cloudPrefix,
       );
     const result = await readCloud(
-      { userId, conversationId, incomingId: incoming.id },
+      { userId, conversationId, incomingId: incoming.id, timeZone },
       cloud,
     );
     return reply(result, cloudPrefix, {

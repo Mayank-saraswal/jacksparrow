@@ -53,6 +53,7 @@ export const supabaseProjectStates = [
   "RIGHTSIZING",
 ] as const;
 export type SupabaseProjectState = (typeof supabaseProjectStates)[number];
+export type GranolaWindow = { start: string; end: string };
 export type CloudInput = {
   requestId?: string;
   page?: number;
@@ -69,12 +70,14 @@ export type CloudInput = {
   search?: string;
   neonAnchor?: string;
   granolaAnchor?: string;
+  granolaWindow?: GranolaWindow;
 };
 export type CloudPage = {
   items: string[];
   more: boolean;
   neonAnchor?: string;
   granolaAnchor?: string;
+  granolaWindow?: GranolaWindow;
 };
 export type CloudFailure =
   | { failure: "ambiguous_project" }
@@ -101,7 +104,8 @@ export type CloudTurn = { hinglish: boolean } & (
       region?: string;
     }
   | { plugin: "neon"; search?: string; next?: true }
-  | { plugin: "granola"; next?: true }
+  | { plugin: "granola"; next?: true; period?: never }
+  | { plugin: "granola"; period: "today" | "yesterday"; next?: never }
   | {
       plugin: "pagerduty";
       incidentStatus?: PagerDutyFilter;
@@ -382,6 +386,40 @@ function read(text: string): CloudTurn | undefined {
   if (zoneName && validCloudflareZoneName(zoneName))
     return { plugin: "cloudflare", zoneName, hinglish };
   if (input.length > 180) return;
+  // Match the whole dated subject. Bare "kal" could also mean tomorrow.
+  if (subject.includes("granola")) {
+    const titles = hinglish
+      ? subject.replace(/^granola k[ei] /, "granola ")
+      : subject;
+    if (titles === "granola notes" || titles === "granola note titles")
+      return { plugin: "granola", hinglish };
+    if (/[\r\n\u2028\u2029]/.test(text)) return;
+    const day = hinglish
+      ? (/^(aaj|beete kal|kal) ke granola (?:notes|note titles)$/.exec(
+          subject,
+        )?.[1] ??
+        /^granola ke (aaj|beete kal|kal) ke (?:notes|note titles)$/.exec(
+          subject,
+        )?.[1])
+      : (/^granola (?:notes|note titles) (?:from |for )?(today|yesterday)$/.exec(
+          subject,
+        )?.[1] ??
+        /^(today|yesterday)'s granola (?:notes|note titles)$/.exec(
+          subject,
+        )?.[1]);
+    if (day === "kal")
+      return {
+        hinglish,
+        clarification:
+          "Koi app access nahi ki. Agar beete kal ki baat hai, “Beete kal ke Granola notes dikhao” likho.",
+      };
+    if (day)
+      return {
+        plugin: "granola",
+        period: day === "today" || day === "aaj" ? "today" : "yesterday",
+        hinglish,
+      };
+  }
   // Only these two readers accept numbered pages. Keep the original subject intact
   // for every other reader so an unsupported page cannot become a full list.
   const paged = hinglish
@@ -467,7 +505,6 @@ function read(text: string): CloudTurn | undefined {
   const list = subject
     .replace(/\bpager duty /, "pagerduty ")
     .replace(/^(sentry )(?:orgs|organisations)$/, "$1organizations")
-    .replace(/^(granola (?:ke )?)note titles$/, "$1notes")
     .replace(/^active stripe products$/, "stripe active products");
   const incidents = hinglish
     ? list.replace(/^pagerduty ke /, "pagerduty ")
@@ -496,7 +533,7 @@ function read(text: string): CloudTurn | undefined {
       : pagerDutyStatuses.find((value) => value === filter);
   if (incidentStatus) return { plugin: "pagerduty", incidentStatus, hinglish };
   for (const plugin of cloudPlugins) {
-    if (plugin === "higgsfield") continue;
+    if (plugin === "higgsfield" || plugin === "granola") continue;
     const expected = cloudSubjects[plugin].toLowerCase();
     if (
       list === expected ||

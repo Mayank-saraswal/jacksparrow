@@ -18,6 +18,7 @@ import {
   type CloudInput,
   type CloudTurn,
 } from "@/lib/cloud-request";
+import { recapWindow } from "@/lib/reminder-recap";
 import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import {
@@ -142,7 +143,12 @@ function formatProjectSummary(
   return lines.join("\n\n");
 }
 
-type Chat = { userId: string; conversationId: string; incomingId: string };
+type Chat = {
+  userId: string;
+  conversationId: string;
+  incomingId: string;
+  timeZone?: string;
+};
 type Continuation = { plugin: "neon" | "granola"; anchor: string };
 const pendingTags = {
   higgsfield: "higgsfield-pending:v1:",
@@ -199,7 +205,8 @@ async function claimPendingRequest(
   const input: CloudInput = {};
   let continuation: Continuation | undefined;
   if (
-    (original.plugin === "neon" || original.plugin === "granola") &&
+    (original.plugin === "neon" ||
+      (original.plugin === "granola" && !original.period)) &&
     !original.next
   ) {
     const anchor = last.cursor.slice(tag.length, tag.length + 64);
@@ -267,7 +274,23 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
         : "I couldn’t verify the next page. Ask for the Neon list or search again.";
   let search = plugin === "neon" ? request.search : undefined;
+  const period = plugin === "granola" ? request.period : undefined;
+  const { timeZone = "UTC" } = chat;
+  const now = new Date();
+  const day = period && recapWindow(period, now, timeZone);
+  // Reuse local calendar boundaries. Today's inclusive cutoff becomes an
+  // exclusive instant so the adapter can check both dates the same way.
+  const granolaWindow = day && {
+    start: day.gte.toISOString(),
+    end: (day.lt ?? new Date(+now + 1)).toISOString(),
+  };
   let subject: string = cloudSubjects[plugin];
+  if (day)
+    subject +=
+      " · " +
+      new Intl.DateTimeFormat("en-CA", { timeZone }).format(day.gte) +
+      " · " +
+      timeZone;
   if (search !== undefined) subject = "Neon project matches";
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
@@ -333,6 +356,16 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (summary) input.summary = true;
   if (projectName !== undefined) input.projectName = projectName;
   if (search !== undefined) input.search = search;
+  if (granolaWindow) input.granolaWindow = granolaWindow;
+  // A dated request must never display an unfiltered list or offer paging.
+  const expectedPage = granolaWindow
+    ? page.extend({
+        granolaWindow: z.strictObject({
+          start: z.literal(granolaWindow.start),
+          end: z.literal(granolaWindow.end),
+        }),
+      })
+    : page;
   const reader = tool({
     inputSchema: z.strictObject({}),
     execute: async () => getCloudTenant(userId, plugin).api.items.list(input),
@@ -351,7 +384,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const first =
     !nextPage && plugin === "neon"
       ? neonPage.safeParse(result).data
-      : !nextPage && plugin === "granola"
+      : !nextPage && !granolaWindow && plugin === "granola"
         ? granolaPage.safeParse(result).data
         : undefined;
   if (summary) {
@@ -384,7 +417,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   // Never substitute a page of names for a counts-only request.
   const data =
-    summary || zoneCount ? undefined : (first ?? page.safeParse(result).data);
+    summary || zoneCount
+      ? undefined
+      : (first ?? expectedPage.safeParse(result).data);
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (
@@ -537,9 +572,13 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
           : " · This key returned no notes with generated summaries.")
       );
     lines.push(
-      hi
-        ? "Sirf un notes ke titles dikh rahe hain jinki summary Granola ne banayi hai."
-        : "Only titles of notes with generated summaries are shown.",
+      day
+        ? hi
+          ? "Sirf is din bane notes ke titles dikh rahe hain jinki summary Granola ne banayi hai."
+          : "Only titles of notes created on this date with generated summaries are shown."
+        : hi
+          ? "Sirf un notes ke titles dikh rahe hain jinki summary Granola ne banayi hai."
+          : "Only titles of notes with generated summaries are shown.",
     );
   }
   if (first && account) {

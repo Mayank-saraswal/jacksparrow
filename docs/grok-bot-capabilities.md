@@ -40,7 +40,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
-| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once for the next batch. No transcripts or note bodies. |
+| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once for the next batch or [ask for a local day](#granola-titles-by-local-day) directly. No transcripts or note bodies. |
 
 **Research and limits.** Firecrawl checked the provider references and [Grok Bot apps](https://docs.grok.com/grok-bot/computer-and-apps) and [routine triggers](https://docs.grok.com/grok-bot/routine-triggers). Stripe, Sentry, PagerDuty and Granola are relevant examples. The other four came from the user request. [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal access boundary. The [design review](https://x.com/Sujay__Raj/status/2136447337807429837) informed keyboard, failure and pending states in the existing connector grid. No new dependencies.
 
@@ -118,7 +118,24 @@ Firecrawl rechecked [List Notes](https://docs.granola.ai/api-reference/list-note
 
 The probe used fresh conversations, the same ten synthetic notes, `readerFixture`, the real Granola adapter and mocked fetch. After one warm-up per request type, 40 paired rounds balanced English, Hinglish and request order. Timing covers the second POST through final text. Live network, key decryption, device rendering and Grok Bot performance remain unmeasured.
 
-**Next test.** Check an explicit, bounded date filter for meeting titles with local time zone boundaries. Summaries, action extraction and Slack drafts remain out of scope for this reader.
+#### Granola titles by local day
+
+In personal web or Expo chat, ask **“Aaj ke Granola notes dikhao”** or **“Show my Granola notes from yesterday”**. The reply shows the local date, time zone and up to five titles of notes with generated summaries. The date refers to note creation. “Kal” alone asks for clarification without reading. Use **“Beete kal ke Granola notes dikhao”** for yesterday.
+
+Firecrawl checked [Grok Bot’s day-end Granola example](https://docs.grok.com/grok-bot/use-cases) and the date-time fields in [List Notes](https://docs.granola.ai/api-reference/list-notes). The [handler](../src/server/agent/cloud-reader.ts) reuses [local reminder boundaries](../src/lib/reminder-recap.ts) in the chat’s time zone. Today runs from local midnight through the request instant. Yesterday ends just before today began.
+
+The [Corsair reader](../src/server/plugins/cloud-read.ts) makes one GET with `page_size=8`. Granola does not specify boundary inclusivity, so `created_after` is one millisecond before the start and `created_before` is the exclusive end. The reader checks every `created_at`, discards boundary padding and rejects inconsistent pages. A mismatched or missing time range cannot fall back to recent titles. Partial results carry a warning. Dated results cannot start an unfiltered “next five” read.
+
+**28 December 2026 verification.** Five new [chat regressions](../tests/assistant.integration.ts) failed before the handler change. Afterward, 698 parser, reader and local day unit tests passed, along with 107 focused chat and [encrypted key](../tests/cloud-keys.integration.ts) cases plus a timing probe. Coverage includes 23- and 25-hour days in New York, a Kolkata leap day, Expo device time, empty lists, missing timestamps and ambiguous requests.
+
+| Local day requested | Correct date, zone and five ordered titles | Median | p95 | Mock GETs | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Today | 40/40 | 24.71 ms | 45.74 ms | 40 | 0 |
+| Yesterday | 40/40 | 26.23 ms | 43.56 ms | 40 | 0 |
+
+The local probe timed each chat POST through final text using `readerFixture`, a fixed clock in Asia/Kolkata, ten synthetic notes, the real adapter and a mock that filtered by the supplied timestamps. After one warm-up per day, 40 pairs alternated English and Hinglish with balanced request order and fresh conversations. Live provider latency, device rendering and comparative Grok Bot performance remain unmeasured.
+
+**Next test.** Continue a partial dated list once while preserving its original time zone and exact cutoff across midnight. Summaries, action extraction and Slack drafts remain out of scope for this reader.
 
 ### Cloud reader recovery
 

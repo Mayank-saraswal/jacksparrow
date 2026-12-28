@@ -129,6 +129,7 @@ it.each([
 
 it.each([
   ["Show my Granola notes using grn_synthetic", false],
+  ["Show my Granola notes from today using grn_synthetic", false],
   ["Show the next 5 Granola notes using grn_synthetic", false],
   ["How do I use my Granola key grn_synthetic?", false],
   ["Granola ke notes grn_synthetic se dikhao", true],
@@ -145,6 +146,36 @@ it.each([
     expect(JSON.stringify(turn)).not.toContain("grn_synthetic");
   },
 );
+
+it.each([
+  ["Show my Granola notes from today", "today", false],
+  ["Show my Granola notes from yesterday", "yesterday", false],
+  ["List my Granola notes for yesterday", "yesterday", false],
+  ["Could you please show me today's Granola note titles?", "today", false],
+  ["Show my Granola note titles yesterday", "yesterday", false],
+  ["Aaj ke Granola notes dikhao", "today", true],
+  ["Mujhe Granola ke aaj ke note titles batao", "today", true],
+  ["Beete kal ke Granola notes dikhao", "yesterday", true],
+  ["Mere Granola ke beete kal ke notes dikha do", "yesterday", true],
+] as const)(
+  "requests one local day of Granola titles for %s",
+  (text, period, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "granola",
+      period,
+      hinglish,
+    });
+  },
+);
+
+it("asks for an explicit past day before reading Granola for kal", () => {
+  const turn = cloudTurn("Kal ke Granola notes dikhao");
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("Beete kal"),
+  );
+});
 
 it.each([
   ["Show the next 5 Granola notes", false],
@@ -960,7 +991,17 @@ it.each([
   "Agle 5 Granola notes dikhao aur share karo",
   "Neon ke agle 5 Granola notes dikhao",
   "Show my Granola notes page 2",
-  "List my Granola notes for yesterday",
+  "List my Granola notes for tomorrow",
+  "Show my Granola notes from 2026-12-27",
+  "Show my Granola notes from today and yesterday",
+  "Show my Granola notes from today page 2",
+  "Show the next 5 Granola notes from yesterday",
+  "Show my Granola notes from today and email them",
+  "Show my Granola notes from today\n",
+  "Granola ke kal ke notes dikhao",
+  "Aaj ke Granola notes mat dikhao",
+  "Aaj ke Granola notes dikhao aur share karo",
+  "Beete kal ke Granola notes ka summary dikhao",
   "Show my Granola transcripts",
   "Summarize my Granola meeting",
   "Show my Granola note details",
