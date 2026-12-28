@@ -107,6 +107,7 @@ export type CloudInput = {
   search?: string;
   neonCount?: true;
   neonRegionCounts?: true;
+  neonVersions?: true;
   neonAnchor?: string;
   granolaAnchor?: string;
   granolaWindow?: GranolaWindow;
@@ -116,6 +117,7 @@ export type CloudPage = {
   more: boolean;
   sentryRegion?: SentryRegion;
   neonAnchor?: string;
+  pgVersions?: number[];
   granolaAnchor?: string;
   granolaWindow?: GranolaWindow;
 };
@@ -155,6 +157,7 @@ export type CloudTurn = { hinglish: boolean } & (
       next?: true;
       neonCount?: true;
       neonRegionCounts?: true;
+      neonVersions?: true;
     }
   | { plugin: "granola"; next?: true; period?: never }
   | { plugin: "granola"; period: "today" | "yesterday"; next?: never }
@@ -640,6 +643,24 @@ function read(text: string): CloudTurn | undefined {
         hinglish: !!regionalHi,
       };
     }
+    if (
+      /^(?:show|list) (?:my )?neon projects with postgres(?:ql)? versions?$/.test(
+        words,
+      ) ||
+      /^(?:show|list) postgres(?:ql)? versions? for (?:my )?neon projects$/.test(
+        words,
+      ) ||
+      /^(?:which|what) postgres(?:ql)? versions? are my neon projects using$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", neonVersions: true, hinglish: false };
+    if (
+      /^(?:mujhe )?(?:mere )?neon (?:ke )?projects (?:ka|ke) postgres(?:ql)? versions? (?:dikhao|batao)$/.test(
+        words,
+      )
+    )
+      return { plugin: "neon", neonVersions: true, hinglish: true };
     // A count alone does not request locations.
     if (
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects$/.test(
@@ -1059,6 +1080,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? "Koi app access nahi ki. Neon ki list ke baad “Agle 5 Neon projects dikhao” likho."
         : "No apps accessed. After a Neon list, ask “Show the next 5 Neon projects”.",
+    };
+  if (provider === "neon" && /\bpostgres(?:ql)?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. “Mere Neon projects ke Postgres versions batao” poochho."
+        : "No apps accessed. Ask “Show my Neon projects with Postgres versions”.",
     };
   if (provider === "neon" && /\b(?:count|how many|kitne)\b/i.test(words)) {
     if (/\bregion\b/i.test(words) && /["“”]/.test(words))

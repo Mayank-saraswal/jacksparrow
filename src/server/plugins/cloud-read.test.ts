@@ -1408,6 +1408,92 @@ const neonRows = Array.from({ length: 11 }, (_, i) => ({
   name: `Orchid API ${i + 1}`,
 }));
 
+const versionQuery = { neonVersions: true } as const;
+const versionRows = neonRows.map((p, i) => ({
+  ...p,
+  pg_version: 14 + (i % 6),
+}));
+
+it("keeps Postgres versions aligned on the second Neon page and rejects a changed boundary", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const six = versionRows.slice(0, 6);
+  const changed = versionRows.map((p, i) =>
+    i === 5 ? { ...p, pg_version: 14 } : p,
+  );
+  for (const projects of [six, versionRows, changed, versionRows])
+    request.mockResolvedValueOnce(Response.json({ projects }));
+  const first = requirePage(await read("neon", versionQuery));
+  expect(first.pgVersions).toEqual([14, 15, 16, 17, 18]);
+  expect(first.neonAnchor).toMatch(/^[a-f0-9]{64}$/);
+  const next = { ...versionQuery, neonAnchor: first.neonAnchor };
+  const second = requirePage(await read("neon", next));
+  expect(second.pgVersions).toEqual([19, 14, 15, 16, 17]);
+  expect(second.items[0]).toBe("“Orchid API 6” · aws-us-east-1");
+  expect(second.more).toBe(true);
+  await expect(read("neon", next)).rejects.toThrow();
+  await expect(
+    read("neon", { neonAnchor: first.neonAnchor }),
+  ).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  { pg_version: undefined },
+  { pg_version: "17" },
+  { pg_version: 17.1 },
+  { pg_version: 13 },
+  { pg_version: 20 },
+  { org_id: undefined },
+  { org_id: "org-other" },
+  { id: undefined },
+  { id: versionRows[0]!.id },
+])(
+  "withholds Neon versions if the sixth project is unverified (%#)",
+  async (patch) => {
+    const projects = versionRows
+      .slice(0, 6)
+      .map((p, i) => (i === 5 ? { ...p, ...patch } : p));
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ projects }));
+    vi.stubGlobal("fetch", request);
+    await expect(read("neon", versionQuery)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("never widens an incomplete Neon version request or combines unsupported filters", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const extra of [
+    { search: "Orchid" },
+    { neonCount: true },
+    { neonRegionCounts: true },
+    { neonVersions: false },
+  ])
+    await expect(
+      read("neon", { ...versionQuery, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  for (const key of ["unavailable", "unavailable_project_ids"]) {
+    request.mockResolvedValueOnce(
+      Response.json({ projects: [], [key]: ["private"] }),
+    );
+    await expect(read("neon", versionQuery)).rejects.toThrow();
+  }
+  request.mockResolvedValueOnce(
+    Response.json(
+      { projects: [] },
+      { headers: { Link: '<https://example.test>; rel="next"' } },
+    ),
+  );
+  await expect(read("neon", versionQuery)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 const regionQuery = { neonRegionCounts: true } as const;
 const totalQuery = { neonCount: true } as const;
 const matchQuery = { ...totalQuery, search: "OrchID" };

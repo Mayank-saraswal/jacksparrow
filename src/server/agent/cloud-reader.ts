@@ -20,6 +20,7 @@ import {
   maxCloudPage,
   type CloudFailure,
   type CloudInput,
+  type CloudPage,
   type CloudTurn,
 } from "@/lib/cloud-request";
 import { zone } from "@/lib/goal";
@@ -33,6 +34,7 @@ import {
   higgsfieldStatus,
   neonMatchCount,
   neonMatchRegionCounts,
+  neonPgVersion,
   neonProjectCount,
   neonRegionCounts,
   neonSearchDigest,
@@ -69,6 +71,11 @@ const anchoredPage = page.extend({
 });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const neonPage = anchoredPage.extend({ neonAnchor: digest });
+const pgVersions = z.array(neonPgVersion).max(5);
+const firstVersions = neonPage.extend({ pgVersions: pgVersions.length(5) });
+const versionPage = page
+  .extend({ pgVersions })
+  .refine((data) => data.items.length === data.pgVersions.length);
 const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
 type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
@@ -206,7 +213,7 @@ type NoteDay = {
   timeZone: string;
 };
 type Continuation =
-  | { plugin: "neon"; anchor: string }
+  | { plugin: "neon"; anchor: string; versions?: true }
   | { plugin: "granola"; anchor: string; day?: NoteDay };
 const pendingTags = {
   higgsfield: "higgsfield-pending:v1:",
@@ -234,6 +241,8 @@ function pendingCursor(
     account,
   ];
   if (continuation) fields.push(continuation.anchor);
+  if (continuation?.plugin === "neon" && continuation.versions)
+    fields.push("pg_version");
   let tag = continuation
     ? pendingTags[continuation.plugin] + continuation.anchor + ":"
     : pendingTags.higgsfield;
@@ -294,9 +303,14 @@ async function claimPendingRequest(
       continuation = { plugin: "granola", anchor, day };
       input.granolaAnchor = anchor;
     } else {
-      continuation = { plugin: "neon", anchor };
+      continuation = {
+        plugin: "neon",
+        anchor,
+        versions: original.neonVersions,
+      };
       input.neonAnchor = anchor;
       if (original.search) input.search = original.search;
+      if (original.neonVersions) input.neonVersions = true;
     }
   } else if ("requestId" in original) {
     // The existing cursor binds the entire reply, including this first line.
@@ -398,6 +412,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : undefined;
   if (nextPage && !prior) return restart;
   const input: CloudInput = prior?.input ?? {};
+  const neonVersions =
+    plugin === "neon"
+      ? (input.neonVersions ?? request.neonVersions)
+      : undefined;
   const search =
     plugin === "neon" ? (input.search ?? request.search) : undefined;
   // A follow-up can arrive after midnight or from a different device.
@@ -421,6 +439,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       " · " +
       noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
+  if (neonVersions) subject = "Neon projects · PostgreSQL versions";
   if (neonByRegion)
     subject =
       search === undefined
@@ -497,6 +516,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectRef !== undefined) input.projectRef = projectRef;
   if (neonByRegion) input.neonRegionCounts = true;
   if (neonCount) input.neonCount = true;
+  if (neonVersions) input.neonVersions = true;
   if (search !== undefined) input.search = search;
   if (granolaWindow) input.granolaWindow = granolaWindow;
   // Both pages must echo the same date bounds, including the exact cutoff.
@@ -536,7 +556,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   );
   const first =
     !nextPage && !neonByRegion && !neonCount && plugin === "neon"
-      ? neonPage.safeParse(result).data
+      ? (neonVersions ? firstVersions : neonPage).safeParse(result).data
       : !nextPage && plugin === "granola"
         ? firstNotes.safeParse(result).data
         : undefined;
@@ -687,7 +707,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     }
   }
   // A list of names cannot verify counts or a specific account or ID.
-  const data =
+  const data: CloudPage | undefined =
     summary ||
     supabaseByRegion ||
     neonByRegion ||
@@ -698,7 +718,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     projectRef !== undefined ||
     zoneAccountId !== undefined
       ? undefined
-      : (first ?? expectedPage.safeParse(result).data);
+      : (first ??
+        (neonVersions ? versionPage : expectedPage).safeParse(result).data);
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (
@@ -851,7 +872,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const title = nextPage
     ? (search ? "Neon project matches" : heading) + " · Page 2"
     : heading;
-  const lines = [title, ...data.items.map((item) => "• " + item)];
+  const versions = data.pgVersions;
+  const lines = [
+    title,
+    ...data.items.map(
+      (item, index) =>
+        "• " + item + (versions ? " · PostgreSQL " + versions[index] : ""),
+    ),
+  ];
   if (plugin === "granola") {
     if (!data.items.length)
       return (
@@ -873,7 +901,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (first && account) {
     const continuation: Continuation =
       "neonAnchor" in first
-        ? { plugin: "neon", anchor: first.neonAnchor }
+        ? { plugin: "neon", anchor: first.neonAnchor, versions: neonVersions }
         : { plugin: "granola", anchor: first.granolaAnchor, day: noteDay };
     const subject = cloudSubjects[continuation.plugin];
     lines.push(
@@ -901,7 +929,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       hint = hi
         ? " Project ke naam ya ID ka thoda aur hissa likho."
         : " Try a more specific part of the project name or ID.";
-    } else if (plugin === "neon") {
+    } else if (plugin === "neon" && !neonVersions) {
       hint = hi
         ? ' Naam ya ID se dhoondo, jaise “Mere Neon projects mein "demo" dhoondo”.'
         : ' Search by name or ID, e.g. “Find my Neon projects matching "demo"”.';

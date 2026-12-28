@@ -105,6 +105,7 @@ const pageAnchor = z
   .exactOptional();
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRequest = z.union([
+  z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
   z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
   z.strictObject({ neonRegionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({
@@ -213,6 +214,15 @@ const neonCountLimit = 25;
 const countedNeon = neon.extend({
   projects: z.array(neon.shape.projects.element.required()).max(neonCountLimit),
   unavailable: z.array(z.never()).optional(),
+});
+// Neon v2 ProjectListItem.pg_version is the server major version.
+export const neonPgVersion = z.int().min(14).max(19);
+const versionedNeon = countedNeon.extend({
+  projects: z
+    .array(
+      countedNeon.shape.projects.element.extend({ pg_version: neonPgVersion }),
+    )
+    .max(2 * pageSize + 1),
 });
 // These are the only provider labels a counts-only reply may display,
 // including the deprecated Azure regions where existing projects may remain.
@@ -601,6 +611,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const {
         search,
         neonAnchor,
+        neonVersions,
         neonCount,
         neonRegionCounts: countByRegion,
       }: CloudInput = neonRequest.parse(input);
@@ -614,7 +625,11 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           encodeURIComponent(orgId) +
           (search ? "&search=" + encodeURIComponent(search) : ""),
       );
-      const { projects } = (counting ? countedNeon : neon).parse(data);
+      const versionRows = neonVersions
+        ? versionedNeon.parse(data).projects
+        : undefined;
+      const projects =
+        versionRows ?? (counting ? countedNeon : neon).parse(data).projects;
       if (projects.length > limit) throw Error("Unexpected project count");
       const ids = new Set<string>();
       for (const p of projects) {
@@ -631,8 +646,9 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         )
           throw Error("Different project");
       }
+      if ((counting || neonVersions) && next !== null)
+        throw Error("Incomplete project list");
       if (counting) {
-        if (next !== null) throw Error("Incomplete project list");
         const counts: NeonRegionCounts["counts"] = {};
         for (const project of projects) {
           const code = neonRegion.parse(project.region_id);
@@ -660,6 +676,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           });
         return neonProjectCount.parse(report);
       }
+      const versions = versionRows?.map((p) => p.pg_version);
       // Following the provider cursor would skip the sixth (undisplayed)
       // project. Re-read one bounded prefix and check it before advancing.
       let anchor: string | undefined;
@@ -669,7 +686,11 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       ) {
         const prefix = projects
           .slice(0, pageSize + 1)
-          .map((p) => [p.id, p.name, p.region_id]);
+          .map((p, i) =>
+            versions
+              ? [p.id, p.name, p.region_id, versions[i]]
+              : [p.id, p.name, p.region_id],
+          );
         anchor = createHash("sha256")
           .update(JSON.stringify([orgId, search ?? null, prefix]))
           .digest("hex");
@@ -678,6 +699,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         throw Error("Project list changed");
       const items = projects.map((p) => display(p.name, p.region_id));
       const result = page(items.slice(offset));
+      if (versions)
+        result.pgVersions = versions.slice(offset, offset + pageSize);
       if (anchor && !neonAnchor) result.neonAnchor = anchor;
       return result;
     }

@@ -48,6 +48,23 @@ it.each([
 });
 
 it.each([
+  ["Show my Neon projects with Postgres versions", false],
+  ["List PostgreSQL versions for my Neon projects", false],
+  ["Which Postgres versions are my Neon projects using?", false],
+  ["Mere Neon projects ke Postgres versions batao", true],
+  ["Neon ke projects ka PostgreSQL version dikhao", true],
+] as const)(
+  "requests the Postgres version for each Neon project in %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonVersions: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["Show my Sentry organizations in the EU", "EU", false],
   ["List Sentry orgs in US", "US", false],
   ["Could you please list my Sentry DE organisations?", "EU", false],
@@ -1589,6 +1606,12 @@ it.each([
   "Mere Cloudflare zones page 2 mat dikhao",
   "Cloudflare ke zones ka page 2 dikhao aur email karo",
   "Show my Neon projects page 2",
+  "List PostgreSQL versions for my Neon projects in Mumbai",
+  "Show my Neon projects with Postgres versions and upgrade them",
+  "Show my Neon projects with Postgres versions\n",
+  "Mere Neon projects ke Postgres versions mat dikhao",
+  "Upgrade my Neon projects to Postgres 18",
+  'List Postgres versions for my Neon projects matching "Orchid"',
   "Create a Cloudflare zone",
   "Show my Sentry organizations https://example.test",
   "List Sentry organizations in EU and US",

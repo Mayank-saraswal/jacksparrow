@@ -34,7 +34,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by region](#supabase-project-counts-by-region), [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
-| “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [group search matches by region](#matching-neon-projects-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
+| “Show my Neon projects” | Project names and regions in the configured organization. Ask for [Postgres versions](#neon-postgres-versions), [a count without names or regions](#neon-project-count), [counts by region](#neon-project-counts-by-region), [matching counts by region](#matching-neon-projects-by-region), [a partial name or ID search](#neon-project-search) or [the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones](#cloudflare-zone-counts), group them [by status](#cloudflare-zones-by-status) or [within one account](#cloudflare-status-counts-for-one-account), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request. While pending, use [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) or [ask if it finished](#higgsfield-completion-questions). No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | Organization names from the default endpoint or [one selected region](#sentry-organizations-by-region). Ask “Meri EU wali Sentry organizations dikhao” to check the EU. |
@@ -273,6 +273,21 @@ On 28 December 2026 Firecrawl confirmed the [Higgsfield status GET and six value
 | Completion question | 48/48 | 48/48 | 48 | 22.11 ms | 32.40 ms |
 
 A temporary probe timed the second chat POST through response text, with fresh local PostgreSQL, synthetic IDs, the real adapter, mocked account access and fetch, and zero model calls. After two warm-up pairs it crossed both pending states, six results, two languages and both command orders in separate conversations. The explicit recheck only asks for a comparison. An earlier run alongside typecheck had p95 of 36.85 and 38.14 ms respectively. These runs establish no speed advantage. Live service latency, physical device timing and comparable assistant evaluations remain open. No automatic polling or media retrieval occurs.
+
+### Neon Postgres versions
+
+In personal web or Expo chat, ask **“Mere Neon projects ke Postgres versions batao”** or **“Show my Neon projects with Postgres versions”**. Each row shows the project, region and PostgreSQL major version. When offered, use **“Agle 5 Neon projects dikhao”** as the next message within 15 minutes, even after switching devices. This covers up to ten projects. Name filters, patch versions and upgrades are outside this read.
+
+Firecrawl checked Neon’s [list endpoint](https://api-docs.neon.tech/reference/listprojects), [organization scope](https://neon.com/docs/manage/orgs-api) and [project examples](https://neon.com/docs/manage/projects/). The [v2 schema](https://neon.com/api_spec/release/v2.json) defines `ProjectListItem.pg_version` as an integer from 14 through 19. The existing [Corsair reader](../src/server/plugins/cloud-read.ts) checks every row, including the undisplayed sixth project. The [chat handler](../src/server/agent/cloud-reader.ts) keeps the version request bound to the original reply. A changed version anywhere in the first six invalidates page two.
+
+**28 December 2026 verification.** Before implementation, 16 unit and three integration checks failed. Afterward, 1,039 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) checks and 187 selected [chat](../tests/assistant.integration.ts) and [encrypted account](../tests/cloud-keys.integration.ts) cases passed. Cases include missing or duplicate IDs, malformed versions, edited questions, replay and non-personal chats.
+
+| Local chat task | Correct lists | Correct major versions displayed | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Names and regions | 40/40 | 0 requested | 60 | 37.0 ms | 68.7 ms |
+| Names, regions and versions | 40/40 | 220/220 | 60 | 32.8 ms | 59.6 ms |
+
+After two warm-up pairs, a local probe crossed 1–10 projects with both languages and both request orders. It compared every displayed line with its fixture and summed chat POST through response text across one or two pages per conversation. Each arm used fresh conversations on local PostgreSQL, identical mock HTTP records and zero model calls. The extra field cost no additional reads. Timing variation cannot establish a speed advantage. Live Neon latency and comparisons with other assistants remain unmeasured.
 
 ### Neon project count
 

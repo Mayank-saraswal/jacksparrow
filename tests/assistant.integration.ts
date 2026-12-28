@@ -1807,6 +1807,15 @@ const regionalProjects = {
 } as const;
 const neonSearch = 'Find my Neon projects matching "Orchid API"';
 const neonMatch = "“Orchid API” · aws-us-east-1";
+const neonVersions = {
+  plugin: "neon",
+  en: "Show my Neon projects with Postgres versions",
+  hi: "Mere Neon projects ke Postgres versions batao",
+  label: "Cloud · Neon projects · PostgreSQL versions",
+  args: { neonVersions: true },
+  payload: { items: [neonMatch], pgVersions: [17], more: false },
+  visible: [neonMatch + " · PostgreSQL 17"],
+} as const;
 const neonTotal = {
   plugin: "neon",
   en: "How many Neon projects do I have?",
@@ -2005,6 +2014,7 @@ const cloudReads = (
 it.each([
   ...cloudReads,
   sentryEU,
+  neonVersions,
   stripeLookup,
   openIncidents,
   urgentIncidents,
@@ -4415,6 +4425,93 @@ const neonFirst = {
   more: true,
   neonAnchor,
 };
+
+it("Cloud · Neon versions continue from web to Expo with one organization read per page", async () => {
+  const { owner, list, noFallback } = await readerFixture("neon");
+  const items = cloudReader("neon").endpoints.items;
+  const key = encodeCloudKey("neon", {
+    token: "synthetic-key",
+    orgId: "org-test",
+  });
+  list.mockImplementation((args: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, args),
+  );
+  const provider = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const projects = Array.from({ length: 7 }, (_, i) => ({
+    id: "private-id-" + i,
+    name: "Orchid " + (i + 1),
+    org_id: "org-test",
+    region_id: "aws-us-east-1",
+    pg_version: 14 + (i % 6),
+  }));
+  for (const n of [6, 7])
+    provider.mockResolvedValueOnce(
+      Response.json({ projects: projects.slice(0, n) }),
+    );
+  const first = await chat(neonVersions.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const web = await first.text();
+  expect(web).toContain("“Orchid 5” · aws-us-east-1 · PostgreSQL 18");
+  expect(web).toContain(neonNext);
+  expect(web).not.toMatch(/Orchid 6|private-id|org-test/);
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat({ text: neonNextHi, conversationId }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toContain(neonVersions.label + " · Page 2");
+  expect(mobile).toContain("“Orchid 6” · aws-us-east-1 · PostgreSQL 19");
+  expect(mobile).toContain("“Orchid 7” · aws-us-east-1 · PostgreSQL 14");
+  expect(mobile).not.toMatch(/Orchid 5|private-id|org-test/);
+  expect(await (await chat(neonNext, conversationId)).text()).toContain(
+    "again",
+  );
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    [6, 11].map(
+      (limit) =>
+        "https://console.neon.tech/api/v2/projects?limit=" +
+        limit +
+        "&org_id=org-test",
+    ),
+  );
+  noFallback();
+});
+
+it("Cloud · Neon versions require matching results and an unchanged request", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const plain = { items: [neonMatch], more: false };
+  for (const [text, payload] of [
+    [neonVersions.en, plain],
+    [neonVersions.en, { ...plain, pgVersions: [] }],
+    [neonVersions.en, { ...plain, pgVersions: [21] }],
+    ["Show my Neon projects", neonVersions.payload],
+  ] as const) {
+    list.mockResolvedValueOnce(payload);
+    const reply = await (await chat(text)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toContain("Orchid");
+  }
+  list.mockResolvedValueOnce({
+    ...neonFirst,
+    pgVersions: [14, 15, 16, 17, 18],
+  });
+  const first = await chat(neonVersions.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(neonNext);
+  await db.chatMessage.updateMany({
+    where: { conversationId, role: "user" },
+    data: { content: "Show my Neon projects" },
+  });
+  expect(await (await chat(neonNext, conversationId)).text()).toContain(
+    "again",
+  );
+  expect(list).toHaveBeenCalledTimes(5);
+  noFallback();
+});
 
 it.each([
   ["Show my Neon projects", {}, "Neon projects", neonNextHi],
@@ -8584,6 +8681,7 @@ it.each([
   { ...accountZone, text: accountZone.en },
   { ...stripeLookup, text: stripeLookup.en },
   { ...sentryEU, text: sentryEU.en },
+  { ...neonVersions, text: neonVersions.en },
   { ...neonRegions, text: neonRegions.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
