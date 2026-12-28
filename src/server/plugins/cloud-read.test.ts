@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   maxCloudPage,
+  supabaseProjectStates,
   type CloudInput,
   type CloudPlugin,
 } from "@/lib/cloud-request";
@@ -819,6 +820,34 @@ it("filters Supabase regions locally before paging, without broadening empty res
   }
 });
 
+it("selects only unhealthy or failed Supabase states and preserves their exact codes", async () => {
+  const rows = supabaseProjectStates.map((status, i) => ({
+    name: "Project " + i,
+    ref: String.fromCharCode(97 + i).repeat(20),
+    region: "ap-south-1",
+    status,
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  const report = await read("supabase", {
+    projectStatus: "unhealthy or failed",
+  });
+  expect(report).toStrictEqual({
+    items: [
+      "“Project 2” · ap-south-1 · ACTIVE_UNHEALTHY",
+      "“Project 6” · ap-south-1 · INIT_FAILED",
+      "“Project 11” · ap-south-1 · RESTORE_FAILED",
+      "“Project 13” · ap-south-1 · PAUSE_FAILED",
+    ],
+    more: false,
+  });
+  expect(request.mock.calls).toMatchObject([
+    ["https://api.supabase.com/v1/projects", { method: "GET" }],
+  ]);
+});
+
 it("filters Supabase by state and optional region before paging verified projects", async () => {
   const projectStatus = "ACTIVE_UNHEALTHY";
   const region = "ap-south-1";
@@ -943,11 +972,13 @@ it("withholds Supabase summaries, state and ref matches for incomplete or invali
       { ref: undefined },
       { ref: "B".repeat(20) },
       { status: "NEW" },
+      { status: "unhealthy or failed" },
       { region: "unknown" },
       { name: "" },
     ].map((patch) => Response.json([first, { ...other, ...patch }])),
   ]) {
     request
+      .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response);
@@ -956,6 +987,12 @@ it("withholds Supabase summaries, state and ref matches for incomplete or invali
     );
     await expect(
       read("supabase", { projectStatus: "INACTIVE", region: first.region }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
+    await expect(
+      read("supabase", {
+        projectStatus: "unhealthy or failed",
+        region: first.region,
+      }),
     ).rejects.toThrow(/^Could not verify cloud reader results$/);
     await expect(
       read("supabase", { summary: true, region: first.region }),

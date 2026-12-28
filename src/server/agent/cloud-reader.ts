@@ -9,7 +9,10 @@ import {
   cloudTurn,
   cloudSubjects,
   incidentStatuses,
+  matchesSupabaseStatus,
   pagerDutyStatuses,
+  supabaseFailureStates,
+  supabaseIssueFilter,
   supabaseRegions,
   supabaseStatuses,
   supabaseNameKey,
@@ -142,10 +145,13 @@ function formatProjectSummary(
     );
     for (const [state, count] of states)
       lines.push("• " + state + " · " + count);
+    const filter = supabaseFailureStates.some((state) => counts[state])
+      ? supabaseIssueFilter
+      : counts.ACTIVE_UNHEALTHY
+        ? "ACTIVE_UNHEALTHY"
+        : undefined;
     const prompt = cloudPageExample("supabase", 1, hi, {
-      ...(counts.ACTIVE_UNHEALTHY
-        ? { projectStatus: "ACTIVE_UNHEALTHY" as const }
-        : { statuses: true as const }),
+      ...(filter ? { projectStatus: filter } : { statuses: true as const }),
       region: region ?? undefined,
     });
     lines.push(
@@ -646,7 +652,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         !name ||
         (region !== undefined && location !== region) ||
         (projectStatus &&
-          (status !== projectStatus ||
+          (!matchesSupabaseStatus(status, projectStatus) ||
             !supabaseRegions.some((code) => code === location) ||
             (name !== "Name hidden" && !/^“[^“”]+”$/.test(name)))) ||
         (projectName !== undefined &&

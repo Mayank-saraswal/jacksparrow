@@ -63,6 +63,8 @@ For [counts by status](grok-bot-capabilities.md#supabase-status-summary), ask `S
 
 For [one exact status](grok-bot-capabilities.md#supabase-status-filter), ask `Show my unhealthy Supabase projects in Mumbai` or `Mere Mumbai wale unhealthy Supabase projects dikhao`. The shortcuts `healthy` and `unhealthy` select only `ACTIVE_HEALTHY` and `ACTIVE_UNHEALTHY`. For another state use its full code, for example `Show my Supabase projects with status RESTORING`. The next-page suggestion keeps both filters.
 
+To include failed initialization, restore and pause operations, ask `Show my unhealthy or failed Supabase projects` or `Mere Mumbai wale unhealthy ya failed Supabase projects dikhao`. The [combined filter](grok-bot-capabilities.md#unhealthy-or-failed-supabase-projects) uses the same Projects Read permission and preserves each project's exact state.
+
 To filter Supabase projects, ask `Show my Supabase projects in ap-south-1` or `Mere Mumbai wale Supabase projects ka status page 2 dikhao`. Use one [specific region code](https://supabase.com/docs/guides/platform/regions#specific-regions), Mumbai, Singapore or Frankfurt. Filtering happens on the server before pagination. Keep the token scoped to the intended projects because the provider sends the full visible list on each request.
 
 For [one Supabase project](grok-bot-capabilities.md#supabase-project-status-by-name), ask `Mere Supabase project "Orchid API" ka status batao`. If several projects share the name, include the region in the full question, e.g. `Check my Supabase project "Orchid API" status in Mumbai`. A duplicate within one region still hides the status. Use a connection scoped to the intended project. Keep keys out of chat.

@@ -53,6 +53,25 @@ export const supabaseProjectStates = [
   "RIGHTSIZING",
 ] as const;
 export type SupabaseProjectState = (typeof supabaseProjectStates)[number];
+// A local filter, never a status accepted from the provider.
+export const supabaseIssueFilter = "unhealthy or failed";
+export const supabaseFailureStates = [
+  "INIT_FAILED",
+  "RESTORE_FAILED",
+  "PAUSE_FAILED",
+] as const satisfies readonly SupabaseProjectState[];
+type SupabaseProjectFilter = SupabaseProjectState | typeof supabaseIssueFilter;
+
+export function matchesSupabaseStatus(
+  status: string | undefined,
+  filter: SupabaseProjectFilter,
+): boolean {
+  return filter === supabaseIssueFilter
+    ? status === "ACTIVE_UNHEALTHY" ||
+        supabaseFailureStates.some((state) => state === status)
+    : filter === status;
+}
+
 export type GranolaWindow = { start: string; end: string };
 export type CloudInput = {
   requestId?: string;
@@ -66,7 +85,7 @@ export type CloudInput = {
   zoneAccountId?: string;
   projectName?: string;
   projectRef?: string;
-  projectStatus?: SupabaseProjectState;
+  projectStatus?: SupabaseProjectFilter;
   statuses?: true;
   summary?: true;
   region?: string;
@@ -107,7 +126,7 @@ export type CloudTurn = { hinglish: boolean } & (
       projectName?: string;
       projectRef?: string;
       page?: number;
-      projectStatus?: SupabaseProjectState;
+      projectStatus?: SupabaseProjectFilter;
       statuses?: true;
       summary?: true;
       region?: string;
@@ -310,6 +329,10 @@ export function cloudPageExample(
       ? `Cloudflare ke ${filter}zones ka page ${page} dikhao`
       : `Show my ${filter}Cloudflare zones page ${page}`;
   }
+  if (projectStatus === supabaseIssueFilter)
+    return hinglish
+      ? `${region ? region + " wale " : ""}Supabase projects mein unhealthy ya failed page ${page} dikhao`
+      : `Show my unhealthy or failed Supabase projects${region ? " in " + region : ""} page ${page}`;
   if (projectStatus)
     return hinglish
       ? `${region ? region + " wale " : ""}Supabase projects mein ${projectStatus} page ${page} dikhao`
@@ -623,12 +646,15 @@ function read(text: string): CloudTurn | undefined {
   const projects = hinglish
     ? resource
         .replace(
-          /^(\S+ wale )?((?:un)?healthy) supabase projects$/,
+          /^(\S+ wale )?((?:un)?healthy|unhealthy ya failed) supabase projects$/,
           "$1supabase $2 projects",
         )
         .replace(/^(\S+) wale supabase (?:ke )?(.+)$/, "supabase $2 in $1")
     : resource;
-  const filtered = /^((?:[a-z_]+ )?supabase .+) in (\S+)$/.exec(projects);
+  const filtered =
+    /^((?:(?:[a-z_]+|unhealthy or failed) )?supabase .+) in (\S+)$/.exec(
+      projects,
+    );
   const topic = filtered?.[1] ?? projects;
   const summary =
     !!summarize ||
@@ -649,7 +675,13 @@ function read(text: string): CloudTurn | undefined {
   const code = (
     state === "healthy" || state === "unhealthy" ? "active_" + state : state
   )?.toUpperCase();
-  const projectStatus = supabaseProjectStates.find((value) => value === code);
+  const issues = hinglish
+    ? topic === "supabase projects mein unhealthy ya failed" ||
+      topic === "supabase unhealthy ya failed projects"
+    : topic === "unhealthy or failed supabase projects";
+  const projectStatus = issues
+    ? supabaseIssueFilter
+    : supabaseProjectStates.find((value) => value === code);
   if (topic === "supabase projects" || statuses || summary || projectStatus) {
     const location = filtered?.[2];
     const region = location && supabaseRegion(location);

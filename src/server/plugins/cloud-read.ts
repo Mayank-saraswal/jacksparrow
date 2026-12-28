@@ -4,8 +4,10 @@ import { z } from "zod";
 import {
   cloudflareStatuses,
   incidentStatuses,
+  matchesSupabaseStatus,
   maxCloudPage,
   pagerDutyStatuses,
+  supabaseIssueFilter,
   supabaseProjectStates,
   supabaseRegions,
   validCloudflareAccountId,
@@ -62,7 +64,10 @@ export const supabaseProjectByRef = z.strictObject({
 const projectRequest = z.union([
   z.strictObject({ projectRef: supabaseRef }),
   z.strictObject({
-    projectStatus: supabaseProjectStatus,
+    projectStatus: z.union([
+      supabaseProjectStatus,
+      z.literal(supabaseIssueFilter),
+    ]),
     region: projectRegion,
     page: pageNumber,
   }),
@@ -482,7 +487,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         if (projectStatus)
           return page(
             visible
-              .filter((p) => p.status === projectStatus)
+              .filter((p) => matchesSupabaseStatus(p.status, projectStatus))
               // Separate page requests can return the same projects in a new order.
               .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0))
               .slice((requested - 1) * pageSize, requested * pageSize + 1)

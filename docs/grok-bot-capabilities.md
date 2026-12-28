@@ -33,7 +33,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
@@ -295,9 +295,24 @@ The reader checks every returned project, including the sixth, for the saved org
 
 The sample measures local routing. Real network and device latency, provider matching semantics, names outside the supported alphabet, cursor paging and a comparable Grok Bot evaluation remain open.
 
+### Unhealthy or failed Supabase projects
+
+In personal web or Expo chat, ask **“Show my unhealthy or failed Supabase projects in Mumbai”** or **“Mere Mumbai wale unhealthy ya failed Supabase projects dikhao”**. Omit the region to check all visible projects. When a summary includes a failed operation, it suggests this combined filter. Names remain private until the user asks for them. Each explicit page preserves the filter, language and selected region.
+
+Firecrawl verified the [project list](https://supabase.com/docs/reference/api/v1-list-all-projects) and [service health endpoint](https://supabase.com/docs/reference/api/v1-get-services-health). The [Corsair reader](../src/server/plugins/cloud-read.ts) uses only Projects Read. It checks the full response, then selects `ACTIVE_UNHEALTHY`, `INIT_FAILED`, `RESTORE_FAILED` and `PAUSE_FAILED`. The [chat handler](../src/server/agent/cloud-reader.ts) checks each returned row again. Inactive, unknown and transitioning projects stay out. Project states alone cannot establish an outage. [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps), [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal permission boundary.
+
+**28 December 2026 verification.** Five unit checks and four selected integration cases failed before implementation. The updated code passed 873 focused [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests and 149 [chat](../tests/assistant.integration.ts) and [encrypted account](../tests/cloud-keys.integration.ts) checks. Cases include all 17 provider states, a failure on page two after reversed provider order, mixed actions, malformed lists and permission changes.
+
+| Find all matching rows starting with a summary | Correct | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Ask for each affected state separately | 40/40 | 176 | 89.1 ms | 141.9 ms |
+| Follow the combined prompt | 40/40 | 104 | 51.4 ms | 88.7 ms |
+
+Both paths returned the same 216 rows with no extras and zero model calls. After two warm-up pairs, the probe crossed five Mumbai match counts (1, 2, 4, 6, 9) with two scope choices (Mumbai or all regions), two languages and both execution orders. Each 20-project fixture had two additional matches outside Mumbai. Each task used a fresh conversation and summed chat POST through response text for the summary and all required pages. The isolated run used local PostgreSQL, the real reader and mocked account and HTTP. Live latency and changes between page requests remain unmeasured.
+
 ### Supabase status filter
 
-Ask `Show my unhealthy Supabase projects in Mumbai` or `Mere Mumbai wale unhealthy Supabase projects dikhao` in personal web or Expo chat. For another state use the exact code, such as `Show my Supabase projects with status RESTORING`. When a summary counts `ACTIVE_UNHEALTHY` projects, it suggests a separate request for those names. Only an explicit follow-up triggers the read. Next-page prompts keep the selected status, region and language. An empty first page reports no matches, even if the earlier summary counted some.
+Ask `Show my unhealthy Supabase projects in Mumbai` or `Mere Mumbai wale unhealthy Supabase projects dikhao` in personal web or Expo chat. For another state use the exact code, such as `Show my Supabase projects with status RESTORING`. A summary with `ACTIVE_UNHEALTHY` and no failed operations suggests a separate request for those names. Only an explicit follow-up triggers the read. Next-page prompts keep the selected status, region and language. An empty first page reports no matches, even if the earlier summary counted some.
 
 Firecrawl checked Supabase’s [list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects) and [specific regions](https://supabase.com/docs/guides/platform/regions). The existing self-hosted Corsair [reader](../src/server/plugins/cloud-read.ts) uses one GET with `projects_read` per page. It validates the full list and unique project references, filters by region and one of 17 exact states, then sorts by reference before taking five entries. References stay private. An invalid row or a pagination link withholds the result. `UNKNOWN` remains distinct. Project state alone cannot establish a service outage.
 
@@ -329,7 +344,7 @@ The [reader](../src/server/plugins/cloud-read.ts) validates the entire bounded l
 
 The probe used the chat POST and real reader with a mocked binding and the same 20 synthetic projects per GET. Half the tasks covered both regions and half selected Mumbai with ten matches. After one warm-up per mode, 32 pairs balanced English, Hinglish, region scope and order. Each task began in a new conversation and summed POST-to-response-text time across all its turns. Checks required exact counts, no model calls, one GET per turn and no provider-private fields. Fewer turns explain the local saving. Every GET still downloads the full visible list.
 
-**Remaining gaps.** The [status filter](#supabase-status-filter) covers a single state in the same region. The 128 KiB response limit still applies. Live network latency, device timing and comparative assistant performance remain unmeasured.
+**Remaining gaps.** Arbitrary state combinations remain unsupported. The 128 KiB response limit still applies. Live network latency, device timing and comparative assistant performance remain unmeasured.
 
 ### Supabase project status by name
 

@@ -656,6 +656,21 @@ it.each([
     { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1", page: 2 },
   ],
   [
+    "Show my unhealthy or failed Supabase projects in Mumbai page 2",
+    false,
+    { projectStatus: "unhealthy or failed", region: "ap-south-1", page: 2 },
+  ],
+  [
+    "Mere Mumbai wale unhealthy ya failed Supabase projects dikhao",
+    true,
+    { projectStatus: "unhealthy or failed", region: "ap-south-1" },
+  ],
+  [
+    "Supabase projects mein unhealthy ya failed dikhao",
+    true,
+    { projectStatus: "unhealthy or failed" },
+  ],
+  [
     "Show my Supabase projects with status active_unhealthy in Mumbai page 2",
     false,
     { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1", page: 2 },
@@ -740,7 +755,7 @@ it.each([
   },
 );
 
-it.each(supabaseProjectStates)(
+it.each([...supabaseProjectStates, "unhealthy or failed"] as const)(
   "preserves %s in Supabase page prompts",
   (projectStatus) => {
     for (const hinglish of [true, false]) {
@@ -766,6 +781,12 @@ it.each([
   "Show my Supabase projects with status UNKNOWN in Europe",
   "Show my Supabase projects with status healthy page 0",
   "Show my unhealthy Supabase projects with status ACTIVE_HEALTHY",
+  "Show my unhealthy or failed Supabase projects in Europe",
+  "Show my unhealthy or failed Supabase projects page 0",
+  "Show my unhealthy or failed Supabase projects and restart them",
+  "Show my unhealthy or failed or inactive Supabase projects",
+  "Mere unhealthy ya failed Supabase projects mat dikhao",
+  "Mere Mumbai wale Supabase projects mein unhealthy ya failed aur inactive dikhao",
   "Show my Supabase projects with status ACTIVE_UNHEALTHY and restart them",
   "Mere Supabase projects mein unhealthy aur inactive dikhao",
   "Mere Mumbai wale Supabase ke unhealthy projects mat dikhao",
