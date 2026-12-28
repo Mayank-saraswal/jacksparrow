@@ -2305,6 +2305,8 @@ it.each([
       "Show my Supabase projects with status ACTIVE_UNHEALTHY and INACTIVE",
       'Check my Supabase project "Orchid API" status and email it',
       'Check my Supabase project "Orchid API" status page 2',
+      "Check my Supabase project ref abcdefghijklmnopqrst status and email it",
+      "Check my Supabase project ref abcdefghijklmnopqrst status page 2",
     ],
   },
   {
@@ -2593,13 +2595,99 @@ it("Cloud · Supabase withholds mismatched status or region and never widens emp
   noFallback();
 });
 
-it("Cloud · Supabase matches Devanagari names across web and Expo without dropping the nukta", async () => {
-  const { owner, list, noFallback } = await readerFixture("supabase");
+async function supabaseListFixture(rows: unknown[]) {
+  const fixture = await readerFixture("supabase");
   const items = cloudReader("supabase").endpoints.items;
   const key = encodeCloudKey("supabase", { token: "synthetic-key" });
-  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+  fixture.list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
     items.list({ key }, input),
   );
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return { ...fixture, provider };
+}
+
+const projectRef = "abcdefghijklmnopqrst";
+const refQuestion = `Check my Supabase project ref ${projectRef} status`;
+const refQuestionHi = `Supabase project ref ${projectRef} ka status batao`;
+
+it("Cloud · Supabase project ref resolves a same-region duplicate across web and Expo", async () => {
+  const common = { name: "Orchid", region: "ap-south-1" };
+  const { owner, list, provider, noFallback } = await supabaseListFixture([
+    { ...common, ref: "z".repeat(20), status: "INACTIVE" },
+    { ...common, ref: projectRef, status: "ACTIVE_HEALTHY" },
+  ]);
+  const first = await chat(
+    'Check my Supabase project "Orchid" status in Mumbai',
+  );
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const hint = await first.text();
+  expect(hint).toContain("project ref");
+  expect(hint).not.toMatch(
+    /Orchid|ACTIVE_HEALTHY|INACTIVE|abcdefghijklmnopqrst/,
+  );
+  const web = await (await chat(refQuestion, conversationId)).text();
+  const phone = await personalClient(owner);
+  let mobile = "";
+  await phone.chat(
+    {
+      text: refQuestionHi,
+      conversationId,
+    },
+    (text) => {
+      mobile = text;
+    },
+  );
+  for (const reply of [web, mobile])
+    expect(reply).toBe(
+      "Cloud · Supabase project status · ap-south-1 · ACTIVE_HEALTHY",
+    );
+  expect(list.mock.calls).toEqual([
+    [{ projectName: common.name, region: common.region }],
+    [{ projectRef }],
+    [{ projectRef }],
+  ]);
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    Array(3).fill("https://api.supabase.com/v1/projects"),
+  );
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(
+    /Orchid|abcdefghijklmnopqrst|ACTIVE_HEALTHY|INACTIVE/,
+  );
+});
+
+it("Cloud · Supabase project ref distinguishes no match from a mismatched or unscoped result", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  const project = { region: "ap-south-1", status: "ACTIVE_HEALTHY" };
+  list.mockResolvedValueOnce({ projectRef, project: null });
+  expect(await (await chat(refQuestion)).text()).toContain(
+    "No matching project visible to this connection.",
+  );
+  for (const result of [
+    { projectRef: "z".repeat(20), project },
+    { projectRef, project: { ...project, status: "PRIVATE" } },
+    { projectRef, project: { ...project, name: "Orchid" } },
+    { items: [mumbaiStatus], more: false },
+  ]) {
+    list.mockResolvedValueOnce(result);
+    const reply = await (await chat(refQuestion)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(
+      /Orchid|abcdefghijklmnopqrst|ACTIVE_HEALTHY|PRIVATE|ap-south-1/,
+    );
+  }
+  expect(list).toHaveBeenCalledTimes(5);
+  noFallback();
+});
+
+it("Cloud · Supabase matches Devanagari names across web and Expo without dropping the nukta", async () => {
   const region = "ap-south-1";
   const projectName = "क़िला api";
   const rows = [
@@ -2611,13 +2699,7 @@ it("Cloud · Supabase matches Devanagari names across web and Expo without dropp
       organization_id: "private",
     },
   ];
-  const provider = vi
-    .fn<typeof fetch>()
-    .mockImplementation(async () => Response.json(rows));
-  vi.stubGlobal("fetch", provider);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
+  const { owner, list, provider, noFallback } = await supabaseListFixture(rows);
   const question = `Check my Supabase project "${projectName}" status`;
   const first = await chat(question);
   const conversationId = first.headers.get("x-conversation-id")!;
@@ -7321,6 +7403,16 @@ it.each([
     payload: { items: ["private"], more: false },
   })),
   { ...projectSummary, text: projectSummary.en },
+  {
+    label: "Cloud · Supabase project ref",
+    plugin: "supabase",
+    text: refQuestion,
+    hi: refQuestionHi,
+    payload: {
+      projectRef,
+      project: { region: "ap-south-1", status: "ACTIVE_HEALTHY" },
+    },
+  },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   {
     ...unhealthyProjects,

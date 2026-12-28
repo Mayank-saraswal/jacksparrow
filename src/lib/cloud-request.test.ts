@@ -9,6 +9,7 @@ import {
   validCloudflareZoneName,
   validNeonSearch,
   validSupabaseProjectName,
+  validSupabaseProjectRef,
 } from "./cloud-request";
 
 const id = "89d6c110-7c69-46ce-b5f7-30b797262ab0";
@@ -352,6 +353,59 @@ it.each([
     });
   },
 );
+
+const projectRef = "abcdefghijklmnopqrst";
+it.each([
+  ["Check my Supabase project ref " + projectRef + " status", false],
+  [
+    "Show the status of my Supabase project reference " + projectRef + "?",
+    false,
+  ],
+  ["Supabase project ref " + projectRef + " ka status batao", true],
+  ["Mere Supabase project ref " + projectRef + " ka status dikhao", true],
+] as const)("checks one Supabase project ref for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "supabase",
+    projectRef,
+    hinglish,
+  });
+});
+
+it.each([
+  projectRef.slice(1),
+  projectRef + "u",
+  projectRef.toUpperCase(),
+  projectRef.slice(1) + "0",
+  projectRef + "\n",
+  " " + projectRef,
+  "https://" + projectRef + ".supabase.co",
+  "sbp_synthetic_key",
+])("rejects malformed project ref %j without echoing it", (ref) => {
+  expect(validSupabaseProjectRef(ref)).toBe(false);
+  const turn = cloudTurn("Check my Supabase project ref " + ref + " status");
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining("Never paste keys"),
+  );
+  expect(JSON.stringify(turn)).not.toContain(ref.trim());
+});
+
+const byRef = "Check Supabase project ref " + projectRef + " status";
+it.each([
+  byRef + " in Mumbai",
+  byRef + " page 1",
+  byRef + "es",
+  byRef + " and email it",
+  byRef + "\n",
+  byRef.replace("project ref", 'project "Orchid" ref'),
+  "Supabase project ref " + projectRef + " ka status mat dikhao",
+])("does not widen a Supabase ref request for %j", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("clarification");
+  expect(JSON.stringify(turn)).not.toContain(projectRef);
+});
 
 it("keeps a quoted Devanagari name and the Mumbai region together", () => {
   expect(

@@ -63,6 +63,7 @@ export type CloudInput = {
   incidentNumber?: number;
   zoneName?: string;
   projectName?: string;
+  projectRef?: string;
   projectStatus?: SupabaseProjectState;
   statuses?: true;
   summary?: true;
@@ -97,6 +98,7 @@ export type CloudTurn = { hinglish: boolean } & (
   | {
       plugin: "supabase";
       projectName?: string;
+      projectRef?: string;
       page?: number;
       projectStatus?: SupabaseProjectState;
       statuses?: true;
@@ -227,6 +229,10 @@ export function validSupabaseProjectName(value: string): boolean {
   );
 }
 
+export function validSupabaseProjectRef(value: string): boolean {
+  return /^[a-z]{20}$/.test(value);
+}
+
 function quotedSupabaseStatus(command: string): CloudTurn | undefined {
   const en =
     /^(?:check|show) (?:my )?supabase project (".+"|“.+”) status(?: in ([a-z0-9-]+))?$/i.exec(
@@ -333,6 +339,24 @@ function read(text: string): CloudTurn | undefined {
     if (search && validNeonSearch(search))
       return { plugin: "neon", search, hinglish: !!hi };
     return quotedSupabaseStatus(command);
+  }
+  // Match before folding case or spaces. A pasted URL or malformed ref must
+  // never turn into a list request or select a different project.
+  if (/\bsupabase (?:ke )?project ref(?:erence)?\b/i.test(text)) {
+    const en =
+      /^(?:check|show) (?:my )?supabase project ref(?:erence)? (\S+) status[.!?]?$/i.exec(
+        text,
+      ) ??
+      /^(?:check|show) (?:the )?status of (?:my )?supabase project ref(?:erence)? ([a-z]+)[.!?]?$/i.exec(
+        text,
+      );
+    const hi =
+      /^(?:mujhe )?(?:mere )?supabase (?:ke )?project ref(?:erence)? (\S+) ka status (?:batao|dikhao|check k(?:a)?ro)[.!?]?$/i.exec(
+        text,
+      );
+    const projectRef = (en ?? hi)?.[1];
+    if (!projectRef || !validSupabaseProjectRef(projectRef)) return;
+    return { plugin: "supabase", projectRef, hinglish: !!hi };
   }
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320 || !/^[ -~]+$/.test(input)) return;
@@ -615,6 +639,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         : "No apps accessed. I can list Granola note titles only. Try “Show my Granola notes”.",
     };
 
+  if (provider === "supabase" && /\bref(?:erence)?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Project ref ke 20 lowercase letters ke saath status poochho. Chat mein key mat bhejo."
+        : "No apps accessed. Ask for status with the 20 lowercase letters of the project ref. Never paste keys in chat.",
+    };
   if (
     provider === "supabase" &&
     /\b(?:projects?|status(?:es)?)\b/i.test(words) &&

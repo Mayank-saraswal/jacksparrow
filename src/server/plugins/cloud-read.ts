@@ -12,6 +12,7 @@ import {
   validNeonSearch,
   supabaseNameKey,
   validSupabaseProjectName,
+  validSupabaseProjectRef,
   type CloudFailure,
   type CloudInput,
   type CloudPage,
@@ -40,8 +41,16 @@ const zoneRequest = z.union([
 ]);
 const specificRegion = z.enum(supabaseRegions);
 const projectRegion = specificRegion.exactOptional();
+const supabaseRef = z.string().refine(validSupabaseProjectRef);
 export const supabaseProjectStatus = z.enum(supabaseProjectStates);
+export const supabaseProjectByRef = z.strictObject({
+  projectRef: supabaseRef,
+  project: z
+    .strictObject({ region: specificRegion, status: supabaseProjectStatus })
+    .nullable(),
+});
 const projectRequest = z.union([
+  z.strictObject({ projectRef: supabaseRef }),
   z.strictObject({
     projectStatus: supabaseProjectStatus,
     region: projectRegion,
@@ -100,7 +109,7 @@ const projectWithStatus = project.extend({ status: supabaseProjectStatus });
 const projectsWithStatus = z.array(projectWithStatus);
 const verifiedProjects = z.array(
   projectWithStatus.extend({
-    ref: z.string().regex(/^[a-z]{20}$/),
+    ref: supabaseRef,
     region: specificRegion,
   }),
 );
@@ -375,21 +384,33 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         summary,
         region: selected,
         projectName,
+        projectRef,
         projectStatus,
       }: CloudInput = projectRequest.parse(input);
       const term = projectName && supabaseNameKey(projectName);
-      if (term?.includes(token.toLowerCase())) throw Error("Invalid project");
+      if ((projectRef ?? term)?.includes(token.toLowerCase()))
+        throw Error("Invalid project");
       const { data, next } = await get("https://api.supabase.com/v1/projects");
       const matches = (p: { region: string }) =>
         selected === undefined || p.region === selected;
       const displayStatus = (p: z.infer<typeof projectWithStatus>) =>
         display(p.name, p.region + " · " + p.status);
-      if (summary || projectStatus) {
+      if (summary || projectStatus || projectRef) {
         if (next !== null) throw Error("Incomplete project list");
         // Check every reference before filtering. Repeated names are valid.
         const rows = verifiedProjects.parse(data);
         if (new Set(rows.map((row) => row.ref)).size !== rows.length)
           throw Error("Duplicate project");
+        if (projectRef) {
+          // Keep the ref out of the URL and reuse the token's Projects Read grant.
+          const match = rows.find((row) => row.ref === projectRef);
+          return supabaseProjectByRef.parse({
+            projectRef,
+            project: match
+              ? { region: match.region, status: match.status }
+              : null,
+          });
+        }
         const visible = rows.filter(matches);
         if (projectStatus)
           return page(
@@ -699,6 +720,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           input: CloudInput,
         ): Promise<
           | CloudPage
+          | z.infer<typeof supabaseProjectByRef>
           | SupabaseStatusSummary
           | z.infer<typeof cloudflareZoneCount>
           | CloudFailure

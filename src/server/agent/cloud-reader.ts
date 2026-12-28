@@ -24,6 +24,7 @@ import { getCloudTenant } from "@/server/corsair";
 import { db } from "@/server/db";
 import {
   cloudflareZoneCount,
+  supabaseProjectByRef,
   supabaseProjectStatus,
   supabaseStatusSummary,
 } from "@/server/plugins/cloud-read";
@@ -72,8 +73,8 @@ function recoveryHint(problem: CloudFailure, hi: boolean, region?: string) {
     case "ambiguous_project":
       if (region)
         return hi
-          ? "Is region mein is naam ke ek se zyada projects hain. Sirf ek project ka access dene wala connection use karo."
-          : "Multiple projects in this region have the same name. Use a connection limited to one project.";
+          ? "Is region mein is naam ke ek se zyada projects hain. Dashboard se project ref lekar “Supabase project ref <ref> ka status batao” likho. Key mat bhejo."
+          : "Multiple projects in this region have the same name. Use the project ref from your dashboard in “Check my Supabase project ref <ref> status”. Never paste a key.";
       return hi
         ? 'Is naam ke ek se zyada projects hain. Region bhi likho, jaise “Mumbai wale Supabase project "My App" ka status dikhao”.'
         : 'Several projects have the same name. Include a region, like “Check my Supabase project "My App" status in Mumbai”.';
@@ -265,6 +266,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const statuses = plugin === "supabase" && request.statuses;
   const summary = plugin === "supabase" && request.summary;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
+  const projectRef = plugin === "supabase" ? request.projectRef : undefined;
   const nextPage = (plugin === "neon" || plugin === "granola") && request.next;
   const restart =
     plugin === "granola"
@@ -295,7 +297,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (search !== undefined) subject = "Neon project matches";
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
-  if (projectName !== undefined) subject = "Supabase project status";
+  if (projectName !== undefined || projectRef !== undefined)
+    subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
   if (incidentNumber !== undefined) subject = "PagerDuty incident status";
@@ -356,6 +359,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (statuses) input.statuses = true;
   if (summary) input.summary = true;
   if (projectName !== undefined) input.projectName = projectName;
+  if (projectRef !== undefined) input.projectRef = projectRef;
   if (search !== undefined) input.search = search;
   if (granolaWindow) input.granolaWindow = granolaWindow;
   // A dated request must never display an unfiltered list or offer paging.
@@ -388,6 +392,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : !nextPage && !granolaWindow && plugin === "granola"
         ? granolaPage.safeParse(result).data
         : undefined;
+  const noProject = () =>
+    heading +
+    (hi
+      ? " · Is connection se koi matching project nahi mila."
+      : " · No matching project visible to this connection.");
+  if (projectRef !== undefined) {
+    const report = supabaseProjectByRef.safeParse(result).data;
+    if (report) {
+      if (report.projectRef !== projectRef) return unavailable;
+      const { project } = report;
+      return project
+        ? heading + " · " + project.region + " · " + project.status
+        : noProject();
+    }
+  }
   if (summary) {
     const report = supabaseStatusSummary.safeParse(result).data;
     if (report)
@@ -416,9 +435,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     }
   }
-  // Never substitute a page of names for a counts-only request.
+  // Never substitute a page of names for a count or reference lookup.
   const data =
-    summary || zoneCount
+    summary || zoneCount || projectRef !== undefined
       ? undefined
       : (first ?? expectedPage.safeParse(result).data);
   if (!data) {
@@ -481,13 +500,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (projectName !== undefined) {
     if (data.more || data.items.length > 1) return unavailable;
-    if (!data.items.length)
-      return (
-        heading +
-        (hi
-          ? " · Is connection se koi matching project nahi mila."
-          : " · No matching project visible to this connection.")
-      );
+    if (!data.items.length) return noProject();
   }
   if (region !== undefined || projectName !== undefined || projectStatus) {
     // Provider labels cannot contain the field separator. Verify every row

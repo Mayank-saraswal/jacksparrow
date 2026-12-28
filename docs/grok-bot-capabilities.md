@@ -33,7 +33,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
-| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). No table access. |
+| “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by status](#supabase-status-summary), [filter by state](#supabase-status-filter) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
@@ -254,7 +254,7 @@ The probe used the chat POST and real reader with a mocked binding and the same 
 
 On 27 December 2026 the self-hosted Corsair reader gained an exact lookup in personal web and Expo chat. Try `Check my Supabase project "Orchid API" status` or `Mumbai wale Supabase project "Orchid API" ka status dikhao`. Quote the full name, 2–48 characters after Unicode normalization. The reader ignores ASCII case and allows internal single spaces, hyphens and intraword underscores. It rejects credential markers, mixed actions and paging. A quoted app name such as “OneDrive API” stays inside the Supabase request.
 
-Firecrawl checked the [Supabase list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects), [single-project endpoint](https://supabase.com/docs/reference/api/v1-get-project), [regions](https://supabase.com/docs/guides/platform/regions) and public [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) and [Dots](https://openai.com/index/introducing-dots/) app access guidance. The list already includes name, region and status with `projects_read`. Fetching by reference would require `project_admin_read`. The existing connector uses one fixed GET. Neither the name nor the region goes in the URL. The reader checks the complete bounded list before selecting the project. Only a unique match shows its name, region and status. Duplicates prompt for a region or a narrower connection. No match stays empty.
+Firecrawl checked the [Supabase list endpoint](https://supabase.com/docs/reference/api/v1-list-all-projects), [single-project endpoint](https://supabase.com/docs/reference/api/v1-get-project), [regions](https://supabase.com/docs/guides/platform/regions) and public [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps) and [Dots](https://openai.com/index/introducing-dots/) app access guidance. The list already includes name, region and status with `projects_read`. Fetching by reference would require `project_admin_read`. The existing connector uses one fixed GET. Neither the name nor the region goes in the URL. The reader checks the complete bounded list before selecting the project. Only a unique match shows its name, region and status. Duplicates prompt for a region or, within one region, the exact project ref. No match stays empty.
 
 **Verification.** Two [chat regressions](../tests/assistant.integration.ts) initially failed when the handler treated a name request as a list. The corrected path checks the returned name, region, status and row count again before display. 447 focused [parser](../src/lib/cloud-request.test.ts) and [adapter](../src/server/plugins/cloud-read.test.ts) tests passed, including duplicates beyond the first five rows. 62 selected integration tests passed on a fresh local database, covering [encrypted account isolation](../tests/cloud-keys.integration.ts), same-name projects across organizations, empty and incomplete results, disconnection and refusals outside personal chat.
 
@@ -280,7 +280,27 @@ Firecrawl checked the [Supabase project list](https://supabase.com/docs/referenc
 
 The local probe used `readerFixture`, the real adapter and one identical ten-project response with near matches. After a warm-up per name, 40 pairs balanced English and Hinglish prompts and request order in fresh chats. Each POST was timed through final text and checked for one fixed GET, the expected original label, region and status, and absence of unrelated fields.
 
-**Remaining gaps.** Test safe selection for same-region duplicates. Other scripts and unsupported names still need the list view. Live latency, physical devices and comparative Grok Bot performance remain unmeasured.
+For same-region duplicates or names outside this alphabet, use the project ref below.
+
+### Supabase project status by reference
+
+In personal web or Expo chat, ask `Check my Supabase project ref abcdefghijklmnopqrst status` or `Supabase project ref abcdefghijklmnopqrst ka status batao`. Replace the example with the 20 lowercase letters of the project ref from your dashboard. Never paste an API key. The original message can retain the ref in chat history and the conversation title. Only region and project status appear in the answer. These turns stay out of subsequent model prompts.
+
+Firecrawl checked [List all projects](https://supabase.com/docs/reference/api/v1-list-all-projects), [Get a project](https://supabase.com/docs/reference/api/v1-get-project) and [Grok Bot app permissions](https://docs.grok.com/grok-bot/computer-and-apps). The existing self-hosted Corsair reader keeps the fine-grained `projects_read` grant. The single-project endpoint requires `project_admin_read` with a fine-grained token. One fixed GET retrieves the visible project list, and the [reader](../src/server/plugins/cloud-read.ts) matches the full `ref` locally. The deprecated `id` field cannot select a project.
+
+The [chat handler](../src/server/agent/cloud-reader.ts) suggests the reference command when a region leaves duplicate names. It verifies that the reader returned the requested ref before showing either a result or a no-match message. Malformed rows, duplicate refs, incomplete lists and mismatched responses withhold the result. There is no fallback to another project or a list of names.
+
+**28 December 2026 verification.** One reader test and two chat tests failed before implementation. Afterward, 724 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests passed. A fresh loopback database passed 111 focused [chat](../tests/assistant.integration.ts) and [encrypted key](../tests/cloud-keys.integration.ts) cases plus the timing probe. This includes web to Expo, revocation during a read, mixed requests and denial in workspaces, attachment turns, Telegram and WhatsApp.
+
+| Find the requested status | Correct | Mock GETs | Model calls | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unique name | 40/40 | 40 | 0 | 10.14 ms | 14.79 ms |
+| Ref with unique name | 40/40 | 40 | 0 | 10.01 ms | 12.47 ms |
+| Ref with duplicate name and region | 40/40 | 40 | 0 | 9.79 ms | 16.20 ms |
+
+The local probe timed each POST through final text using `supabaseListFixture`, the real adapter and ten synthetic Mumbai projects. After one warm-up per mode, 40 rounds rotated the target through all positions, balanced English and Hinglish and alternated the order of the first two modes in pairs. The third check then gave a different-status neighbor the target's name. Each request started a fresh conversation. These measurements exclude live network and device latency.
+
+**Remaining gap.** A user without the ref still needs the dashboard for same-region duplicates. Test a private, explicit selection method that can distinguish organizations without putting identifiers into the transcript. The 128 KiB list limit still applies. Comparative Grok Bot performance is unmeasured.
 
 ### Supabase region filter
 

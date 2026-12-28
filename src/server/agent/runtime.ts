@@ -624,7 +624,8 @@ export async function turn(args: {
     cloud &&
     "plugin" in cloud &&
     ((cloud.plugin === "neon" && cloud.search !== undefined) ||
-      (cloud.plugin === "supabase" && cloud.projectName !== undefined) ||
+      (cloud.plugin === "supabase" &&
+        (cloud.projectName !== undefined || cloud.projectRef !== undefined)) ||
       (cloud.plugin === "cloudflare" && cloud.zoneName !== undefined));
   if (cloud && (scopedLookup || (!developer && !microsoft))) {
     if (!personal || attachment)

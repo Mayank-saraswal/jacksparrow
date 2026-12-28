@@ -738,7 +738,38 @@ it("counts all visible Supabase projects by status without returning any names o
   }
 });
 
-it("withholds summaries and state matches for incomplete or invalid lists before filtering", async () => {
+it("checks a Supabase ref locally when project names and regions coincide", async () => {
+  const projectRef = "b".repeat(20);
+  const rows = [
+    { ...project, ref: "a".repeat(20), id: projectRef, status: "INACTIVE" },
+    {
+      ...project,
+      ref: projectRef,
+      organization_id: "hidden",
+      status: "ACTIVE_HEALTHY",
+    },
+  ];
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  expect(await read("supabase", { projectRef })).toStrictEqual({
+    projectRef,
+    project: { region: project.region, status: "ACTIVE_HEALTHY" },
+  });
+  const missing = "c".repeat(20);
+  expect(await read("supabase", { projectRef: missing })).toStrictEqual({
+    projectRef: missing,
+    project: null,
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+  for (const [url, init] of request.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+});
+
+it("withholds Supabase summaries, state and ref matches for incomplete or invalid lists", async () => {
   const first = { ...project, ref: "a".repeat(20), status: "INACTIVE" };
   const other = { ...first, ref: "b".repeat(20), region: "ap-south-1" };
   const request = vi.fn<typeof fetch>();
@@ -758,7 +789,11 @@ it("withholds summaries and state matches for incomplete or invalid lists before
   ]) {
     request
       .mockResolvedValueOnce(response.clone())
+      .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response);
+    await expect(read("supabase", { projectRef: first.ref })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
     await expect(
       read("supabase", { projectStatus: "INACTIVE", region: first.region }),
     ).rejects.toThrow(/^Could not verify cloud reader results$/);
@@ -1508,6 +1543,33 @@ it.each([
 it("restricts page numbers, Supabase regions and status requests before fetching", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
+  const projectRef = "a".repeat(20);
+  for (const invalid of [
+    null,
+    undefined,
+    "",
+    "a".repeat(19),
+    projectRef + "b",
+    projectRef.toUpperCase(),
+    projectRef + "?x",
+  ]) {
+    await expect(
+      read("supabase", { projectRef: invalid } as CloudInput),
+    ).rejects.toThrow();
+  }
+  for (const extra of [
+    { page: 1 },
+    { projectName: project.name },
+    { region: project.region },
+    { statuses: true },
+    { summary: true },
+    { projectStatus: "INACTIVE" },
+  ] as const)
+    await expect(read("supabase", { projectRef, ...extra })).rejects.toThrow();
+  const key = encodeCloudKey("supabase", { token: projectRef });
+  await expect(
+    cloudReader("supabase").endpoints.items.list({ key }, { projectRef }),
+  ).rejects.toThrow();
   for (const id of ["supabase", "cloudflare"] as const) {
     for (const page of [
       0,
@@ -1599,6 +1661,7 @@ it("restricts page numbers, Supabase regions and status requests before fetching
     await expect(
       read(id, { ...input, projectName: project.name }),
     ).rejects.toThrow();
+    await expect(read(id, { ...input, projectRef })).rejects.toThrow();
     if (id !== "cloudflare")
       await expect(read(id, { ...input, page: 2 })).rejects.toThrow();
   }
