@@ -2322,6 +2322,7 @@ it.each([
       "Show my Granola transcripts",
       "Delete my Granola notes",
       "Show my Granola notes and email them",
+      "Show the next 5 Granola notes and email them",
     ],
   },
 ] as const)(
@@ -2934,6 +2935,107 @@ it("Cloud · Neon distinguishes an empty search from an empty project list", asy
 
 const neonNext = "Show the next 5 Neon projects";
 const neonNextHi = "Agle 5 Neon projects dikhao";
+const granolaNext = "Show the next 5 Granola notes";
+const granolaNextHi = "Agle 5 Granola notes dikhao";
+const granolaAnchor = "b".repeat(64);
+const granolaFirst = {
+  items: Array.from({ length: 5 }, (_, i) => `“Orchid ${i + 1}”`),
+  more: true,
+  granolaAnchor,
+};
+
+it.each([
+  ["Show my Granola notes", granolaNext, granolaNextHi, 10],
+  ["Granola ke notes dikhao", granolaNextHi, granolaNext, 6],
+] as const)(
+  "Cloud · Granola continues %s from web to Expo with one bounded reread",
+  async (question, hint, next, count) => {
+    const { owner, list, noFallback } = await readerFixture("granola");
+    const items = cloudReader("granola").endpoints.items;
+    const key = encodeCloudKey("granola", { token: "grn_synthetic_key" });
+    list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+      items.list({ key }, input),
+    );
+    const provider = vi.fn<typeof fetch>();
+    for (const size of [5, count]) {
+      const notes = Array.from({ length: size }, (_, i) => ({
+        id: "not_" + String(i).padStart(14, "0"),
+        object: "note",
+        deleted_at: null,
+        title: `Orchid ${i + 1}`,
+        summary: "private summary",
+      }));
+      const hasMore = size === 5 || size === 10;
+      provider.mockResolvedValueOnce(
+        Response.json({ notes, hasMore, cursor: hasMore ? "private" : null }),
+      );
+    }
+    vi.stubGlobal("fetch", provider);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const first = await chat(question);
+    const conversationId = first.headers.get("x-conversation-id")!;
+    const web = await first.text();
+    expect(web).toContain(hint);
+    expect(web.match(/“Orchid \d+”/g)).toEqual(granolaFirst.items);
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat({ text: next, conversationId }, (text) => {
+      mobile = text;
+    });
+    expect(mobile).toContain("Cloud · Granola notes · Page 2");
+    expect(mobile.match(/“Orchid \d+”/g)).toEqual(
+      Array.from({ length: count - 5 }, (_, i) => `“Orchid ${i + 6}”`),
+    );
+    expect(mobile).not.toContain(next);
+    expect(web + mobile).not.toMatch(/private|not_|grn_|[a-f0-9]{64}/);
+    expect(await (await chat(granolaNext, conversationId)).text()).toContain(
+      "couldn’t verify the next page",
+    );
+    const digest: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
+    expect(list.mock.calls).toEqual([[{}], [{ granolaAnchor: digest }]]);
+    expect(provider.mock.calls.map(([url]) => url)).toEqual([
+      "https://public-api.granola.ai/v1/notes?page_size=5",
+      "https://public-api.granola.ai/v1/notes?page_size=10",
+    ]);
+    noFallback();
+    await chat("Tell me something", conversationId);
+    const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+    expect(prompt).not.toMatch(
+      /Orchid|Granola notes|private summary|not_|grn_|[a-f0-9]{64}/,
+    );
+  },
+);
+
+it.each(["expired", "interrupted", "rotated", "other chat", "other app"])(
+  "Cloud · Granola next refuses to read after %s",
+  async (mode) => {
+    const { owner, list, connect, noFallback } = await readerFixture("granola");
+    list.mockResolvedValueOnce(granolaFirst);
+    const first = await chat("Show my Granola notes");
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(granolaNext);
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "interrupted") await chat("Neon projects mat dikhao", id);
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "granola" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "other app") await connect("neon");
+    const reply = await chat(
+      mode === "other app" ? neonNext : granolaNext,
+      mode === "other chat" ? undefined : id,
+    );
+    expect(await reply.text()).toContain("couldn’t verify the next page");
+    expect(list.mock.calls).toEqual([[{}]]);
+    expect(fake.readers.neon).not.toHaveBeenCalled();
+    noFallback();
+  },
+);
+
 const neonAnchor = "a".repeat(64);
 const neonFirst = {
   items: Array.from(
@@ -3029,27 +3131,33 @@ it.each([
   noFallback();
 });
 
-it("Cloud · Neon next consumes a shared attempt even on provider failure", async () => {
-  const { readCloud } = await import("@/server/agent/cloud-reader");
-  const { owner, list, noFallback } = await readerFixture("neon");
-  list.mockResolvedValueOnce(neonFirst).mockRejectedValue(Error("private"));
-  const first = await chat("Show my Neon projects");
-  const conversationId = first.headers.get("x-conversation-id")!;
-  expect(await first.text()).toContain(neonNext);
-  const incoming = await db.chatMessage.create({
-    data: { role: "user", conversationId, content: neonNext },
-  });
-  const run = () =>
-    readCloud(
-      { userId: owner, conversationId, incomingId: incoming.id },
-      { plugin: "neon", next: true, hinglish: false },
-    );
-  const replies = await Promise.all([run(), run()]);
-  expect(JSON.stringify(replies)).not.toContain("private");
-  expect(await run()).toContain("again");
-  expect(list.mock.calls).toEqual([[{}], [{ neonAnchor }]]);
-  noFallback();
-});
+it.each([
+  ["neon", "Neon projects", neonNext, neonFirst, { neonAnchor }],
+  ["granola", "Granola notes", granolaNext, granolaFirst, { granolaAnchor }],
+] as const)(
+  "Cloud · %s next consumes a shared attempt even on provider failure",
+  async (plugin, subject, next, page, input) => {
+    const { readCloud } = await import("@/server/agent/cloud-reader");
+    const { owner, list, noFallback } = await readerFixture(plugin);
+    list.mockResolvedValueOnce(page).mockRejectedValue(Error("private"));
+    const first = await chat("Show my " + subject);
+    const conversationId = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(next);
+    const incoming = await db.chatMessage.create({
+      data: { role: "user", conversationId, content: next },
+    });
+    const run = () =>
+      readCloud(
+        { userId: owner, conversationId, incomingId: incoming.id },
+        { plugin, next: true, hinglish: false },
+      );
+    const replies = await Promise.all([run(), run()]);
+    expect(JSON.stringify(replies)).not.toContain("private");
+    expect(await run()).toContain("couldn’t verify the next page");
+    expect(list.mock.calls).toEqual([[{}], [input]]);
+    noFallback();
+  },
+);
 
 it("Cloud · mixed requests, rotated keys and superseded replies never publish a result", async () => {
   const { owner, list, noFallback } = await readerFixture("neon");

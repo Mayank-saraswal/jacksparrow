@@ -328,9 +328,14 @@ it("keeps Granola note order and never follows a cursor or exposes private field
     .mockResolvedValueOnce(
       Response.json({ notes, hasMore: true, cursor: "hidden" }),
     )
-    .mockResolvedValueOnce(Response.json({ ...notesPage, notes: [] }));
+    .mockResolvedValueOnce(Response.json({ ...notesPage, notes: [] }))
+    .mockResolvedValueOnce(
+      Response.json({ notes: [note], hasMore: true, cursor: "more" }),
+    );
   vi.stubGlobal("fetch", request);
-  expect(await read("granola")).toEqual({
+  const { granolaAnchor, ...first } = requirePage(await read("granola"));
+  expect(granolaAnchor).toMatch(/^[a-f0-9]{64}$/);
+  expect(first).toStrictEqual({
     items: [
       "“Daily”",
       "“Untitled note”",
@@ -342,7 +347,95 @@ it("keeps Granola note order and never follows a cursor or exposes private field
   });
   expect(request).toHaveBeenCalledTimes(1);
   expect(await read("granola")).toEqual({ items: [], more: false });
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(await read("granola")).toStrictEqual({
+    items: ["“Orchid”"],
+    more: true,
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+const granolaRows = Array.from({ length: 10 }, (_, i) => ({
+  ...note,
+  id: `not_123456789ABC0${i}`,
+  title: `Meeting ${i + 1}`,
+}));
+const firstNotes = {
+  notes: granolaRows.slice(0, 5),
+  hasMore: true,
+  cursor: "private-cursor",
+};
+
+it.each([6, 10, 11])(
+  "continues Granola once at note six of %i",
+  async (count) => {
+    const notes = granolaRows.slice(0, count);
+    const more = count > 10;
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(firstNotes))
+      .mockResolvedValueOnce(
+        Response.json({ notes, hasMore: more, cursor: more ? "next" : null }),
+      );
+    vi.stubGlobal("fetch", request);
+    const { granolaAnchor } = requirePage(await read("granola"));
+    expect(await read("granola", { granolaAnchor })).toStrictEqual({
+      items: notes.slice(5).map(({ title }) => `“${title}”`),
+      more,
+    });
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "https://public-api.granola.ai/v1/notes?page_size=5",
+      "https://public-api.granola.ai/v1/notes?page_size=10",
+    ]);
+  },
+);
+
+it("withholds changed, partial or invalid Granola continuations", async () => {
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(firstNotes));
+  vi.stubGlobal("fetch", request);
+  const { granolaAnchor } = requirePage(await read("granola"));
+  const change = (index: number, patch: object) =>
+    granolaRows.map((row, i) => (i === index ? { ...row, ...patch } : row));
+  for (const fields of [
+    { hasMore: false, cursor: null },
+    { notes: granolaRows, cursor: null },
+    { notes: granolaRows.slice(0, 9) },
+    { notes: [...firstNotes.notes.slice().reverse(), ...granolaRows.slice(5)] },
+    { notes: change(0, { title: "Renamed" }) },
+    { notes: change(0, { id: "not_123456789ABC10" }) },
+    { notes: change(9, { id: note.id }) },
+    { notes: change(5, { deleted_at: note.updated_at }) },
+    { notes: change(9, { title: credentials("granola").token }) },
+  ]) {
+    request.mockResolvedValueOnce(Response.json({ ...firstNotes, ...fields }));
+    await expect(read("granola", { granolaAnchor })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+});
+
+it("rejects malformed or misplaced Granola anchors before a read", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const granolaAnchor of [
+    undefined,
+    null,
+    "",
+    "a".repeat(63),
+    "A".repeat(64),
+  ])
+    await expect(
+      read("granola", { granolaAnchor } as CloudInput),
+    ).rejects.toThrow();
+  const granolaAnchor = "a".repeat(64);
+  await expect(read("granola", { granolaAnchor, page: 2 })).rejects.toThrow();
+  for (const [id] of fixtures) {
+    if (id === "granola") continue;
+    const input = id === "higgsfield" ? { requestId } : {};
+    await expect(read(id, { ...input, granolaAnchor })).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
 });
 
 it.each([

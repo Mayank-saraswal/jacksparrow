@@ -497,6 +497,42 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         headers: { Authorization: "Bearer " + credentials.granola.token },
       },
     ]);
+
+    const notes = Array.from({ length: 6 }, (_, i) => ({
+      id: "not_" + String(i).padStart(14, "0"),
+      object: "note",
+      title: "Meeting " + (i + 1),
+      deleted_at: null,
+    }));
+    fetch.mockClear();
+    fetch
+      .mockResolvedValueOnce(
+        Response.json({
+          notes: notes.slice(0, 5),
+          hasMore: true,
+          cursor: "private",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ notes, hasMore: false, cursor: null }),
+      );
+    const start = await granola.api.items.list({});
+    if (!("granolaAnchor" in start) || !start.granolaAnchor)
+      throw Error("Missing Granola continuation");
+    expect(
+      await granola.api.items.list({ granolaAnchor: start.granolaAnchor }),
+    ).toStrictEqual({
+      items: ["“Meeting 6”"],
+      more: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1]).toMatchObject([
+      "https://public-api.granola.ai/v1/notes?page_size=10",
+      {
+        method: "GET",
+        headers: { Authorization: "Bearer " + credentials.granola.token },
+      },
+    ]);
   } finally {
     vi.unstubAllGlobals();
     vi.doUnmock("@/env");

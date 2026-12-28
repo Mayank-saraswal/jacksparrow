@@ -68,11 +68,13 @@ export type CloudInput = {
   region?: string;
   search?: string;
   neonAnchor?: string;
+  granolaAnchor?: string;
 };
 export type CloudPage = {
   items: string[];
   more: boolean;
   neonAnchor?: string;
+  granolaAnchor?: string;
 };
 export type CloudFailure =
   | { failure: "ambiguous_project" }
@@ -99,6 +101,7 @@ export type CloudTurn = { hinglish: boolean } & (
       region?: string;
     }
   | { plugin: "neon"; search?: string; next?: true }
+  | { plugin: "granola"; next?: true }
   | {
       plugin: "pagerduty";
       incidentStatus?: PagerDutyFilter;
@@ -107,7 +110,12 @@ export type CloudTurn = { hinglish: boolean } & (
   | {
       plugin: Exclude<
         CloudPlugin,
-        "higgsfield" | "cloudflare" | "supabase" | "neon" | "pagerduty"
+        | "higgsfield"
+        | "cloudflare"
+        | "supabase"
+        | "neon"
+        | "granola"
+        | "pagerduty"
       >;
     }
 );
@@ -310,21 +318,25 @@ function read(text: string): CloudTurn | undefined {
     const count = zoneCountRequest(words);
     if (count) return count;
   }
-  // The previous verified reply supplies the search and anchor. A follow-up
+  // The previous verified reply supplies any search and the anchor. A follow-up
   // cannot change the filter, choose a page or provide its own cursor.
   if (!/[\r\n\u2028\u2029]/.test(text)) {
-    if (
-      /^(?:(?:can|could) you )?(?:please )?(?:(?:show(?: me)?|list) (?:(?:the|my) )?)?next (?:(?:5|five) )?neon projects$/.test(
+    const hiNext =
+      /^(?:mujhe )?(?:mere )?(?:(neon|granola) ke )?(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?(.+) (?:dikhao|dikha do|batao)$/.exec(
         words,
-      )
-    )
-      return { plugin: "neon", next: true, hinglish: false };
+      );
+    const nextSubject = hiNext
+      ? [hiNext[1], hiNext[2]].filter(Boolean).join(" ")
+      : /^(?:(?:can|could) you )?(?:please )?(?:(?:show(?: me)?|list) (?:(?:the|my) )?)?next (?:(?:5|five) )?(.+)$/.exec(
+          words,
+        )?.[1];
+    if (nextSubject === "neon projects")
+      return { plugin: "neon", next: true, hinglish: !!hiNext };
     if (
-      /^(?:mujhe )?(?:mere )?(?:(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?neon projects|neon ke (?:agl[ei]|next) (?:(?:5|five|paa?nch) )?projects) (?:dikhao|dikha do|batao)$/.test(
-        words,
-      )
+      nextSubject === "granola notes" ||
+      nextSubject === "granola note titles"
     )
-      return { plugin: "neon", next: true, hinglish: true };
+      return { plugin: "granola", next: true, hinglish: !!hiNext };
   }
   // Only an explicit status follow-up can ask the server to recover a prior ID.
   if (

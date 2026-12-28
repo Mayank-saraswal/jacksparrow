@@ -46,12 +46,13 @@ const page = z.strictObject({
   more: z.boolean(),
 });
 
-const anchoredPage = page
-  .extend({
-    neonAnchor: z.string().regex(/^[a-f0-9]{64}$/),
-    more: z.literal(true),
-  })
-  .refine(({ items }) => items.length === 5);
+const anchoredPage = page.extend({
+  items: page.shape.items.length(5),
+  more: z.literal(true),
+});
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const neonPage = anchoredPage.extend({ neonAnchor: digest });
+const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 
 // Only accept the reader's closed set of recovery hints after the account
 // check. Never display provider messages or arbitrary Retry-After strings.
@@ -142,8 +143,12 @@ function formatProjectSummary(
 }
 
 type Chat = { userId: string; conversationId: string; incomingId: string };
-const pendingTag = "higgsfield-pending:v1:";
-const neonTag = "neon-next:v1:";
+type Continuation = { plugin: "neon" | "granola"; anchor: string };
+const pendingTags = {
+  higgsfield: "higgsfield-pending:v1:",
+  neon: "neon-next:v1:",
+  granola: "granola-next:v1:",
+};
 
 // Bind the pending reply to the original question and current connection.
 // The cursor contains only digests. Recover the UUID or search from the
@@ -154,7 +159,7 @@ function pendingCursor(
   scope: string,
   answer: string,
   account: string,
-  anchor?: string,
+  continuation?: Continuation,
 ) {
   const fields = [
     chat.userId,
@@ -164,8 +169,10 @@ function pendingCursor(
     answer,
     account,
   ];
-  if (anchor) fields.push(anchor);
-  const tag = anchor ? neonTag + anchor + ":" : pendingTag;
+  if (continuation) fields.push(continuation.anchor);
+  const tag = continuation
+    ? pendingTags[continuation.plugin] + continuation.anchor + ":"
+    : pendingTags.higgsfield;
   return (
     tag + createHash("sha256").update(JSON.stringify(fields)).digest("hex")
   );
@@ -174,26 +181,35 @@ function pendingCursor(
 async function claimPendingRequest(
   chat: Chat,
   account: string,
-  plugin: "higgsfield" | "neon",
+  plugin: keyof typeof pendingTags,
 ): Promise<CloudInput | undefined> {
   const { userId, conversationId, incomingId } = chat;
+  const tag = pendingTags[plugin];
   const last = await previousReply(db, userId, conversationId, incomingId);
   if (
     last?.role !== "assistant" ||
     last.expired ||
     !last.requestId ||
-    !last.cursor?.startsWith(plugin === "neon" ? neonTag : pendingTag)
+    !last.cursor?.startsWith(tag)
   )
     return;
   const original = cloudTurn(last.requestContent ?? "");
   if (!original || !("plugin" in original) || original.plugin !== plugin)
     return;
   const input: CloudInput = {};
-  if (original.plugin === "neon" && !original.next) {
-    const anchor = last.cursor.slice(neonTag.length, neonTag.length + 64);
-    if (!/^[a-f0-9]{64}$/.test(anchor)) return;
-    input.neonAnchor = anchor;
-    if (original.search) input.search = original.search;
+  let continuation: Continuation | undefined;
+  if (
+    (original.plugin === "neon" || original.plugin === "granola") &&
+    !original.next
+  ) {
+    const anchor = last.cursor.slice(tag.length, tag.length + 64);
+    if (!digest.safeParse(anchor).success) return;
+    continuation = { plugin: original.plugin, anchor };
+    if (original.plugin === "granola") input.granolaAnchor = anchor;
+    else {
+      input.neonAnchor = anchor;
+      if (original.search) input.search = original.search;
+    }
   } else if ("requestId" in original) input.requestId = original.requestId;
   else return;
   if (
@@ -204,7 +220,7 @@ async function claimPendingRequest(
       input.requestId ?? input.search ?? "",
       last.content,
       account,
-      input.neonAnchor,
+      continuation,
     )
   )
     return;
@@ -241,10 +257,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const statuses = plugin === "supabase" && request.statuses;
   const summary = plugin === "supabase" && request.summary;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
-  const nextNeon = plugin === "neon" && request.next;
-  const restart = hi
-    ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
-    : "I couldn’t verify the next page. Ask for the Neon list or search again.";
+  const nextPage = (plugin === "neon" || plugin === "granola") && request.next;
+  const restart =
+    plugin === "granola"
+      ? hi
+        ? "Agla page verify nahi hua. Granola notes dobara poochho."
+        : "I couldn’t verify the next page. Ask for the Granola notes again."
+      : hi
+        ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
+        : "I couldn’t verify the next page. Ask for the Neon list or search again.";
   let search = plugin === "neon" ? request.search : undefined;
   let subject: string = cloudSubjects[plugin];
   if (search !== undefined) subject = "Neon project matches";
@@ -277,17 +298,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
 
   // No model-selected tools or arguments. gateTools checks the binding before
   // and after the fetch, including disconnects while the response is in flight.
-  const input: CloudInput = {};
+  let input: CloudInput = {};
   let account: string | undefined;
-  if (plugin === "higgsfield" || plugin === "neon") {
+  if (plugin === "higgsfield" || plugin === "neon" || plugin === "granola") {
     account = await accountKey(userId, plugin).catch(() => undefined);
-    if (!account) return nextNeon ? restart : unavailable;
-  }
-  if (nextNeon && account) {
-    const prior = await claimPendingRequest(chat, account, "neon");
-    if (!prior?.neonAnchor) return restart;
-    input.neonAnchor = prior.neonAnchor;
-    search = prior.search;
+    if (!account) return nextPage ? restart : unavailable;
+    if (nextPage) {
+      const prior = await claimPendingRequest(chat, account, plugin);
+      if (!prior) return restart;
+      input = prior;
+      search = prior.search;
+    }
   }
   if (plugin === "higgsfield" && account) {
     const requestId =
@@ -328,9 +349,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     { toolCallId: plugin, messages: [] },
   );
   const first =
-    plugin === "neon" && !nextNeon
-      ? anchoredPage.safeParse(result).data
-      : undefined;
+    !nextPage && plugin === "neon"
+      ? neonPage.safeParse(result).data
+      : !nextPage && plugin === "granola"
+        ? granolaPage.safeParse(result).data
+        : undefined;
   if (summary) {
     const report = supabaseStatusSummary.safeParse(result).data;
     if (report)
@@ -368,9 +391,16 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       !problem ||
       (problem.failure === "ambiguous_project" && projectName === undefined)
     )
-      return nextNeon ? restart : unavailable;
+      return nextPage ? restart : unavailable;
     const hint = heading + " · " + recoveryHint(problem, hi, region);
-    if (nextNeon)
+    if (nextPage && plugin === "granola")
+      return (
+        hint +
+        (hi
+          ? " Phir Granola notes dobara poochho."
+          : " Then ask for the Granola notes again.")
+      );
+    if (nextPage)
       return (
         hint +
         (hi
@@ -388,7 +418,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return hint;
   }
   if (
-    nextNeon &&
+    nextPage &&
     (!data.items.length || (data.more && data.items.length !== 5))
   )
     return restart;
@@ -494,29 +524,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ),
     };
   }
-  const title = nextNeon
-    ? (search ? "Neon project matches" : cloudSubjects.neon) + " · Page 2"
+  const title = nextPage
+    ? (search ? "Neon project matches" : heading) + " · Page 2"
     : heading;
   const lines = [title, ...data.items.map((item) => "• " + item)];
-  if (first && account) {
-    lines.push(
-      hi
-        ? "Agle 5 dekhne ke liye 15 minute ke andar agle message mein “Agle 5 Neon projects dikhao” likho."
-        : "For the next five, ask “Show the next 5 Neon projects” as your next message within 15 minutes.",
-    );
-    const text = lines.join("\n\n");
-    return {
-      text,
-      cursor: pendingCursor(
-        chat,
-        chat.incomingId,
-        search ?? "",
-        cloudPrefix + text,
-        account,
-        first.neonAnchor,
-      ),
-    };
-  }
   if (plugin === "granola") {
     if (!data.items.length)
       return (
@@ -530,6 +541,30 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? "Sirf un notes ke titles dikh rahe hain jinki summary Granola ne banayi hai."
         : "Only titles of notes with generated summaries are shown.",
     );
+  }
+  if (first && account) {
+    const continuation: Continuation =
+      "neonAnchor" in first
+        ? { plugin: "neon", anchor: first.neonAnchor }
+        : { plugin: "granola", anchor: first.granolaAnchor };
+    const subject = cloudSubjects[continuation.plugin];
+    lines.push(
+      hi
+        ? `Agle 5 dekhne ke liye 15 minute ke andar agle message mein “Agle 5 ${subject} dikhao” likho.`
+        : `For the next five, ask “Show the next 5 ${subject}” as your next message within 15 minutes.`,
+    );
+    const text = lines.join("\n\n");
+    return {
+      text,
+      cursor: pendingCursor(
+        chat,
+        chat.incomingId,
+        search ?? "",
+        cloudPrefix + text,
+        account,
+        continuation,
+      ),
+    };
   }
   if (data.more) {
     const next = (requestedPage ?? 1) + 1;

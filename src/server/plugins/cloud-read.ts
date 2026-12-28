@@ -57,13 +57,15 @@ const projectRequest = z.union([
     region: projectRegion,
   }),
 ]);
+const pageAnchor = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .exactOptional();
 const neonRequest = z.strictObject({
   search: z.string().refine(validNeonSearch).exactOptional(),
-  neonAnchor: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .exactOptional(),
+  neonAnchor: pageAnchor,
 });
+const granolaRequest = z.strictObject({ granolaAnchor: pageAnchor });
 const incidentNumber = z.int().positive();
 const incidentRequest = z.union([
   z.strictObject({ incidentNumber }),
@@ -228,7 +230,7 @@ const granolaNotes = z.object({
         deleted_at: z.null(),
       }),
     )
-    .max(pageSize),
+    .max(pageSize * 2),
   hasMore: z.boolean(),
   cursor: z.string().trim().min(1).nullable(),
 });
@@ -317,6 +319,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
     id !== "cloudflare" &&
     id !== "supabase" &&
     id !== "neon" &&
+    id !== "granola" &&
     id !== "pagerduty"
   )
     empty.parse(input);
@@ -574,23 +577,40 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       );
     }
     case "granola": {
+      const { granolaAnchor } = granolaRequest.parse(input);
+      const offset = granolaAnchor ? pageSize : 0;
+      const limit = offset + pageSize;
       const { data } = await get(
-        `https://public-api.granola.ai/v1/notes?page_size=${pageSize}`,
+        `https://public-api.granola.ai/v1/notes?page_size=${limit}`,
       );
       const { notes, hasMore, cursor } = granolaNotes.parse(data);
       if (
+        notes.length > limit ||
+        (granolaAnchor &&
+          (notes.length <= offset || (hasMore && notes.length < limit))) ||
         (hasMore && (!cursor || !notes.length)) ||
         new Set(notes.map((note) => note.id)).size !== notes.length
       )
         throw Error("Inconsistent note page");
-      return page(
-        notes.map(({ title }) => {
-          if (title && /grn_|not_[a-z0-9]{14}/i.test(title))
-            throw Error("Invalid note title");
-          return display(title ?? "Untitled note");
-        }),
-        hasMore,
-      );
+      const items = notes.map(({ title }) => {
+        if (title && /grn_|not_[a-z0-9]{14}/i.test(title))
+          throw Error("Invalid note title");
+        return display(title ?? "Untitled note");
+      });
+      const result = page(items.slice(offset), hasMore);
+      // Compare the original ordered titles and IDs, even if their display labels match.
+      if (granolaAnchor || (hasMore && notes.length === pageSize)) {
+        const prefix = notes
+          .slice(0, pageSize)
+          .map(({ id, title }) => [id, title]);
+        const anchor = createHash("sha256")
+          .update(JSON.stringify(prefix))
+          .digest("hex");
+        if (granolaAnchor && anchor !== granolaAnchor)
+          throw Error("Note list changed");
+        if (!granolaAnchor) result.granolaAnchor = anchor;
+      }
+      return result;
     }
   }
 }

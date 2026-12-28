@@ -29,7 +29,7 @@ The tests use controlled examples, a real database and synthetic providers. Meas
 
 ## Personal cloud readers
 
-As of 27 December 2026 Hedwigs registers **36 plugins**, including eight personal cloud readers through self-hosted Corsair. Granola is the eighth reader. A saved key indicates local setup. The first personal chat request checks provider access. See [key setup](local_development.md#personal-cloud-keys) and the [implementation](../src/server/plugins/cloud-read.ts).
+As of 28 December 2026 Hedwigs registers **36 plugins**, including eight personal cloud readers through self-hosted Corsair. Granola is the eighth reader. A saved key indicates local setup. The first personal chat request checks provider access. See [key setup](local_development.md#personal-cloud-keys) and the [implementation](../src/server/plugins/cloud-read.ts).
 
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
@@ -40,7 +40,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
-| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. No transcripts or note bodies. |
+| “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once for the next batch. No transcripts or note bodies. |
 
 **Research and limits.** Firecrawl checked the provider references and [Grok Bot apps](https://docs.grok.com/grok-bot/computer-and-apps) and [routine triggers](https://docs.grok.com/grok-bot/routine-triggers). Stripe, Sentry, PagerDuty and Granola are relevant examples. The other four came from the user request. [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups) informed the personal access boundary. The [design review](https://x.com/Sujay__Raj/status/2136447337807429837) informed keyboard, failure and pending states in the existing connector grid. No new dependencies.
 
@@ -88,7 +88,7 @@ These timings include reading the response body. The fixture measures first-page
 
 [Grok Bot’s use cases](https://docs.grok.com/grok-bot/use-cases) describe finding action items in Granola notes and drafting a Slack post. Hedwigs now covers the first step, finding recent meetings in a personal chat. Ask **“Show my Granola notes”** or **“Granola ke notes dikhao”** on web or Expo. No workspace, Telegram, WhatsApp or background access.
 
-Firecrawl checked [key scopes](https://docs.granola.ai/help-center/sharing/integrations/granola-api) and [List Notes](https://docs.granola.ai/api-reference/list-notes). The reader makes one GET to `/v1/notes?page_size=5`. Results are newest first by creation time, limited to summarized notes visible to the key. Personal notes include direct shares and shared private folders. The key format cannot prove its permissions. Use [personal setup](local_development.md#personal-cloud-keys) with deletion disabled.
+Firecrawl checked [key scopes](https://docs.granola.ai/help-center/sharing/integrations/granola-api) and [List Notes](https://docs.granola.ai/api-reference/list-notes). The first request makes one GET to `/v1/notes?page_size=5`. Results are newest first by creation time, limited to summarized notes visible to the key. Personal notes include direct shares and shared private folders. The key format cannot prove its permissions. Use [personal setup](local_development.md#personal-cloud-keys) with deletion disabled.
 
 The adapter drops owner data, note IDs and cursors. Null titles show “Untitled note”. The shared label filter hides unsafe or unsupported punctuation. A deleted note, duplicate ID, oversized page or malformed continuation fails the read. A partial list never triggers another request. A pasted key on an explicit Granola request prompts rotation without echoing it or calling the reader. The original user message remains in chat history. Never paste keys into chat.
 
@@ -103,7 +103,22 @@ The local probe used `readerFixture` with both accounts, routing each list throu
 
 **Connection form.** After reviewing [component consistency](https://x.com/LimestoneHQ/status/2129625428126322803) and [visual hierarchy](https://x.com/Sujay__Raj/status/2136447337807429837) on X, we reused the existing card, keyboard flow and masked input. Chromium verified desktop and 320 px layouts, submission and clearing on reopen. The named Notebook import uses the installed MIT-licensed [Phosphor React 2.1.10](https://github.com/phosphor-icons/react/releases/tag/v2.1.10) with [tree shaking](https://github.com/phosphor-icons/react#usage). A minified Vite build of just `cloudMeta` and its icons with React external grew from 7,112 to 7,734 gzip bytes over `fd1db5f`. No new dependency.
 
-**Next test.** Check an explicit request for another page with a short-lived cursor tied to the same personal account. Summaries, action extraction and Slack drafts remain out of scope for this reader.
+#### Next five Granola titles · 28 December 2026
+
+When five titles arrive with more results and a nonempty cursor, send **“Show the next 5 Granola notes”** or **“Agle 5 Granola notes dikhao”** as the next message in that personal chat within 15 minutes. The [chat handler](../src/server/agent/cloud-reader.ts) binds the offer to the user, chat, prior exchange and current connection. A different chat, intervening turn, key rotation, expiry or replay stops before the next GET. A failed read consumes the offer.
+
+Firecrawl rechecked [List Notes](https://docs.granola.ai/api-reference/list-notes) and [Grok Bot’s meeting workflow](https://docs.grok.com/grok-bot/use-cases). The [reader](../src/server/plugins/cloud-read.ts) uses one bounded GET with `page_size=10` and compares a digest of the first five ordered IDs and titles. This avoids storing a provider cursor. If those rows changed or the response is inconsistent, start again. Only titles 6–10 can appear on page two. More results are marked partial. There is no automatic paging.
+
+**Local evidence.** Seven new [chat cases](../tests/assistant.integration.ts) failed before the handler change. Afterward, 656 parser and adapter tests and 102 focused cloud chat and [encrypted key](../tests/cloud-keys.integration.ts) cases passed, plus a timing probe. Tests include web to Expo, a one-title final page, reordered notes, simultaneous attempts, privacy and rejection of mixed actions.
+
+| Second chat message | Expected ordered titles | Correct | Median | p95 | Mock GETs | Model calls |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Repeat the original list | 1–5 | 40/40 | 12.02 ms | 27.04 ms | 40 | 0 |
+| Ask for the next five | 6–10 | 40/40 | 13.96 ms | 29.24 ms | 40 | 0 |
+
+The probe used fresh conversations, the same ten synthetic notes, `readerFixture`, the real Granola adapter and mocked fetch. After one warm-up per request type, 40 paired rounds balanced English, Hinglish and request order. Timing covers the second POST through final text. Live network, key decryption, device rendering and Grok Bot performance remain unmeasured.
+
+**Next test.** Check an explicit, bounded date filter for meeting titles with local time zone boundaries. Summaries, action extraction and Slack drafts remain out of scope for this reader.
 
 ### Cloud reader recovery
 

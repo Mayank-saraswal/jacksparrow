@@ -129,6 +129,7 @@ it.each([
 
 it.each([
   ["Show my Granola notes using grn_synthetic", false],
+  ["Show the next 5 Granola notes using grn_synthetic", false],
   ["How do I use my Granola key grn_synthetic?", false],
   ["Granola ke notes grn_synthetic se dikhao", true],
 ] as const)(
@@ -144,6 +145,21 @@ it.each([
     expect(JSON.stringify(turn)).not.toContain("grn_synthetic");
   },
 );
+
+it.each([
+  ["Show the next 5 Granola notes", false],
+  ["Please list my next five Granola note titles?", false],
+  ["Next Granola notes", false],
+  ["Agle 5 Granola notes dikhao", true],
+  ["Granola ke agle paanch notes dikha do", true],
+  ["Mujhe agle panch Granola note titles batao", true],
+] as const)("requests only a Granola continuation for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "granola",
+    next: true,
+    hinglish,
+  });
+});
 
 it.each([
   ["Show the next 5 Neon projects", false],
@@ -932,6 +948,17 @@ it.each([
   "Refund my Stripe payment",
   "Show my active Stripe products and email them",
   "Granola notes",
+  "Show the next 6 Granola notes",
+  "Granola ke agle 05 notes dikhao",
+  "Agle 5 Granola notes mat dikhao",
+  "Show the next 5 Granola notes page 2",
+  "Next 5 Granola notes cursor=private",
+  "Show the next Granola notes https://example.test",
+  "Next 5 Granola notes\n",
+  "Show the next 5 Granola transcripts",
+  "Summarize the next 5 Granola notes",
+  "Agle 5 Granola notes dikhao aur share karo",
+  "Neon ke agle 5 Granola notes dikhao",
   "Show my Granola notes page 2",
   "List my Granola notes for yesterday",
   "Show my Granola transcripts",
@@ -982,6 +1009,8 @@ it.each([
   "Show my GitHub PR https://github.com/cloudflare/example/pull/5",
   "Show my Railway projects",
   "Show the next 5 projects",
+  "Next",
+  "Show the next 5 notes",
   "Remind me to check the next 5 Neon projects",
   "Add granola to my shopping list",
   "Mujhe granola ki recipe batao",
