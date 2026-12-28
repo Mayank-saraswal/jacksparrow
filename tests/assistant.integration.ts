@@ -218,7 +218,8 @@ const draft = (conversationId?: string) =>
 const get = (id: string) =>
   db.assistantTask.findUniqueOrThrow({
     where: { id },
-    include: { events: true, runs: true },
+    // A reconnect can change row order even when every attempt is unchanged.
+    include: { events: true, runs: { orderBy: { attempt: "asc" } } },
   });
 const past = () => new Date(Date.now() - 60000);
 const future = () => new Date(Date.now() + 3600000).toISOString();
@@ -23507,6 +23508,7 @@ it("release retry follow-up uses the displayed repo across Expo reconnect and ne
   await wake();
   const early = await add("early", 60);
   const waiting = await get(id);
+  expect(waiting.runs.map((run) => run.attempt)).toEqual([1, 2]);
   const calls = () =>
     [fake.answer, fake.stream, fake.notify, fake.send].map(
       (m) => m.mock.calls.length,

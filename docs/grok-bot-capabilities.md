@@ -1689,6 +1689,8 @@ In the same personal chat, follow the list with “When did the second one last 
 
 **Limits and next evaluation.** No live provider or physical device was tested. The reference lasts for one follow-up.
 
+**28 December 2026 reconnect regression.** The first full run on `ebba1b7` passed 847 of 848 tests. The Expo reconnect check read the same two attempts in opposite orders. The [test fixture](../tests/assistant.integration.ts) now orders runs by the attempt number, which is unique within a task. It asserts both attempts exist and still compares complete records before and after reconnect. All three targeted release retry follow-up tests passed on a fresh database. Worker behavior is unchanged.
+
 #### Next retry from a release list
 
 Ask “Meri pending GitHub release retries dikhao” in personal web or Expo chat. In the very next turn, ask “Doosri wali ka retry kab hoga?” or “When will the second one retry?” Positions one through five follow the displayed order. Hedwigs checks the list again and names the repository alongside its scheduled time in the requesting timezone. When the deadline arrives, the answer says the result is pending. If the worker changes the schedule or recovers, ask for a new list. Use either a position or a repository link in a question.
