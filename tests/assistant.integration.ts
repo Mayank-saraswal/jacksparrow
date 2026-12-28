@@ -1809,6 +1809,15 @@ const openIncidents = {
   visible: ["#1763 · triggered", "#1762 · acknowledged"],
   args: { incidentStatus: "open" },
 } as const;
+const numberedIncident = {
+  plugin: "pagerduty",
+  en: "Check PagerDuty incident #1763",
+  hi: "PagerDuty incident #1763 ka status batao",
+  label: "Cloud · PagerDuty incident status",
+  payload: { items: ["#1763 · resolved"], more: false },
+  visible: ["#1763 · resolved"],
+  args: { incidentNumber: 1763 },
+} as const;
 const cloudReads = (
   [
     ["supabase", "Supabase projects", "“Orchid” · us-east-1"],
@@ -1843,6 +1852,7 @@ const cloudReads = (
 it.each([
   ...cloudReads,
   openIncidents,
+  numberedIncident,
   exactZone,
   pendingZoneCount,
   projectSummary,
@@ -2020,6 +2030,12 @@ it.each([
       if (plugin === "neon") {
         expect(web).toContain('Find my Neon projects matching "demo"');
         expect(mobile).toContain('Mere Neon projects mein "demo" dhoondo');
+      }
+      if (plugin === "pagerduty") {
+        expect(web).toContain("Check PagerDuty incident #<number>");
+        expect(mobile).toContain(
+          "PagerDuty incident #<number> ka status batao",
+        );
       }
       if (plugin === "cloudflare" && "status" in args) {
         expect(web).toContain("Show my pending Cloudflare zones page 3");
@@ -2296,6 +2312,8 @@ it.each([
     requests: [
       openIncidents.en + " and acknowledge them",
       "Show my PagerDuty open incident titles",
+      numberedIncident.en + " and resolve it",
+      numberedIncident.en + " and #1764",
     ],
   },
   {
@@ -2318,6 +2336,57 @@ it.each([
     noFallback();
   },
 );
+
+it("Cloud · PagerDuty checks only the requested number, even when the provider returns another incident", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const items = cloudReader("pagerduty").endpoints.items;
+  const key = encodeCloudKey("pagerduty", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const provider = vi.fn<typeof fetch>();
+  for (const incident_number of [1763, 1764])
+    provider.mockResolvedValueOnce(
+      Response.json({
+        incident: { incident_number, status: "resolved", title: "private" },
+      }),
+    );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const answer = await (await chat(numberedIncident.hi)).text();
+  expect(answer).toContain("#1763 · resolved");
+  expect(answer).not.toMatch(/private|synthetic-key/);
+  const mismatch = await (await chat(numberedIncident.en)).text();
+  expect(mismatch).toContain("couldn’t verify");
+  expect(mismatch).not.toMatch(/176[34]|resolved|private/);
+  expect(provider).toHaveBeenCalledTimes(2);
+  for (const [url, init] of provider.mock.calls) {
+    expect(url).toBe("https://api.pagerduty.com/incidents/1763");
+    expect(init?.method).toBe("GET");
+  }
+  noFallback();
+});
+
+it("Cloud · PagerDuty rejects partial, empty or unrelated pages for a single incident", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const { en, args, payload } = numberedIncident;
+  const invalid = [
+    { ...payload, more: true },
+    { items: [], more: false },
+    { items: ["#1764 · triggered"], more: false },
+    openIncidents.payload,
+  ];
+  for (const page of invalid) {
+    list.mockResolvedValueOnce(page);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/176\d|resolved|triggered|acknowledged/);
+  }
+  expect(list.mock.calls).toEqual(invalid.map(() => [args]));
+  noFallback();
+});
 
 it("Cloud · PagerDuty finds open incidents behind a full page of resolved incidents in one read", async () => {
   const { list, noFallback } = await readerFixture("pagerduty");
@@ -6987,6 +7056,7 @@ it.each([
     namedProject,
     regionalProjects,
     openIncidents,
+    numberedIncident,
   ].map(({ plugin, label, en, hi }) => ({
     plugin,
     label,

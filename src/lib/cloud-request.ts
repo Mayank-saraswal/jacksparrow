@@ -59,6 +59,7 @@ export type CloudInput = {
   status?: CloudflareStatus;
   zoneCount?: true;
   incidentStatus?: PagerDutyFilter;
+  incidentNumber?: number;
   zoneName?: string;
   projectName?: string;
   projectStatus?: SupabaseProjectState;
@@ -98,7 +99,11 @@ export type CloudTurn = { hinglish: boolean } & (
       region?: string;
     }
   | { plugin: "neon"; search?: string; next?: true }
-  | { plugin: "pagerduty"; incidentStatus?: PagerDutyFilter }
+  | {
+      plugin: "pagerduty";
+      incidentStatus?: PagerDutyFilter;
+      incidentNumber?: number;
+    }
   | {
       plugin: Exclude<
         CloudPlugin,
@@ -340,10 +345,16 @@ function read(text: string): CloudTurn | undefined {
     )?.[1];
   const en =
     summarize ??
+    /^what(?: is|'s) ((?:the )?status of (?:my )?pager ?duty incident #?\d+)$/.exec(
+      words,
+    )?.[1] ??
     /^(?:(?:can|could) you )?(?:please )?(?:show(?: me)?|list|display|check) (?:my )?(.+)$/.exec(
       words,
     )?.[1];
   const hi =
+    /^(?:mere )?(pager ?duty (?:ke )?incident #?\d+ ka status) kya hai$/.exec(
+      words,
+    )?.[1] ??
     /^(?:mujhe )?(?:mer[iae] )?(.+) (?:dikhao|dikha do|batao|list k(?:a)?ro|check k(?:a)?ro)$/.exec(
       words,
     )?.[1];
@@ -449,6 +460,21 @@ function read(text: string): CloudTurn | undefined {
   const incidents = hinglish
     ? list.replace(/^pagerduty ke /, "pagerduty ")
     : list;
+  const number = hinglish
+    ? /^pagerduty incident #?([1-9]\d{0,15})(?: ka status)?$/.exec(
+        incidents,
+      )?.[1]
+    : (/^pagerduty incident #?([1-9]\d{0,15})(?: status)?$/.exec(
+        incidents,
+      )?.[1] ??
+      /^(?:the )?status of (?:my )?pagerduty incident #?([1-9]\d{0,15})$/.exec(
+        incidents,
+      )?.[1]);
+  if (number) {
+    const incidentNumber = Number(number);
+    if (!Number.isSafeInteger(incidentNumber)) return;
+    return { plugin: "pagerduty", incidentNumber, hinglish };
+  }
   const filter =
     /^([a-z]+) pagerduty incidents$/.exec(incidents)?.[1] ??
     /^pagerduty ([a-z]+) incidents$/.exec(incidents)?.[1];
@@ -492,7 +518,7 @@ export function cloudTurn(text: string): CloudTurn | undefined {
   const granola = /\bgranola\b/i.test(words);
   if (!provider && !granola) return;
   const hinglish =
-    /\b(?:mer[iae]|mujhe|kitne|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
+    /\b(?:mer[iae]|mujhe|kitne|kya hai|mat|dikha\w*|bata\w*|bhej\w*|dhoondo|mein|karo|kro)\b/i.test(
       words,
     );
   if (granola && /\bgrn_/i.test(text))
@@ -540,7 +566,14 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     )
   )
     return;
-  if (provider === "pagerduty" && /\bincidents?\b/i.test(words))
+  if (provider === "pagerduty" && /\bincident\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek incident ka status dekhne ke liye “PagerDuty incident #<number> ka status batao” likho."
+        : "No apps accessed. To check one incident, ask “Check PagerDuty incident #<number>”.",
+    };
+  if (provider === "pagerduty" && /\bincidents\b/i.test(words))
     return {
       hinglish,
       clarification: hinglish

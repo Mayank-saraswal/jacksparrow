@@ -71,6 +71,8 @@ To request more Cloudflare zones, ask “Show my Cloudflare zones page 2” or �
 
 For [open PagerDuty incidents](grok-bot-capabilities.md#pagerduty-incident-status), ask `Show my open PagerDuty incidents` or `Mere PagerDuty ke open incidents dikhao`. The same read-only key can also filter by one state, such as `Show my triggered PagerDuty incidents`. Only numbers and states from the default time window are shown.
 
+For [one incident by number](grok-bot-capabilities.md#pagerduty-incident-by-number), ask `Check PagerDuty incident #1763` or `PagerDuty incident #1763 ka status batao`. Use a positive number from the connected account without leading zeros. This lookup is independent of the recent list. It does not accept links, status filters or actions.
+
 Each supported request uses one fixed HTTPS GET, a six-second fetch timeout and a 128 KiB response cap. Lists show at most five safe entries and flag additional results. No retries, redirects or provider-supplied links. The personal account must still match after the read. Keys stay server-side after setup. Tests use only synthetic keys, mocked providers and a fresh loopback database.
 
 ### Self-hosted Corsair developer readers

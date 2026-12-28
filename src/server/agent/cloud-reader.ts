@@ -233,6 +233,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const incidentStatus =
     plugin === "pagerduty" ? request.incidentStatus : undefined;
+  const incidentNumber =
+    plugin === "pagerduty" ? request.incidentNumber : undefined;
   const region = plugin === "supabase" ? request.region : undefined;
   const projectStatus =
     plugin === "supabase" ? request.projectStatus : undefined;
@@ -251,6 +253,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectName !== undefined) subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
+  if (incidentNumber !== undefined) subject = "PagerDuty incident status";
   const heading =
     subject +
     (zoneStatus ? " · " + zoneStatus : "") +
@@ -258,12 +261,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     (projectStatus ? " · " + projectStatus : "") +
     (region ? " · " + region : "") +
     (requestedPage ? " · Page " + requestedPage : "");
-  const unavailable = hi
-    ? heading +
-      " verify nahi hue. Web par Connectors mein connection aur read permission check karo."
-    : "I couldn’t verify " +
-      heading +
-      ". Check the connection and read access under Connectors on the web.";
+  const unavailable =
+    incidentNumber !== undefined
+      ? hi
+        ? "PagerDuty incident status verify nahi hua. Incident number aur web par Connectors mein read access check karo."
+        : "I couldn’t verify the PagerDuty incident status. Check the incident number and read access under Connectors on the web."
+      : hi
+        ? heading +
+          " verify nahi hue. Web par Connectors mein connection aur read permission check karo."
+        : "I couldn’t verify " +
+          heading +
+          ". Check the connection and read access under Connectors on the web.";
   if (!userId || userId === "default" || userId.startsWith("org:"))
     return unavailable;
 
@@ -297,6 +305,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
   if (incidentStatus) input.incidentStatus = incidentStatus;
+  if (incidentNumber !== undefined) input.incidentNumber = incidentNumber;
   if (region !== undefined) input.region = region;
   if (projectStatus) input.projectStatus = projectStatus;
   if (statuses) input.statuses = true;
@@ -385,6 +394,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return restart;
   if (data.more && !data.items.length) return unavailable;
   if (plugin === "pagerduty") {
+    if (incidentNumber !== undefined && (data.more || data.items.length !== 1))
+      return unavailable;
     const states = incidentStatus
       ? incidentStatuses(incidentStatus)
       : pagerDutyStatuses;
@@ -394,6 +405,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       if (
         !number ||
         !Number.isSafeInteger(Number(number)) ||
+        (incidentNumber !== undefined && Number(number) !== incidentNumber) ||
         seen.has(number) ||
         !states.some((state) => state === status)
       )
@@ -530,6 +542,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       hint = hi
         ? ' Naam ya ID se dhoondo, jaise “Mere Neon projects mein "demo" dhoondo”.'
         : ' Search by name or ID, e.g. “Find my Neon projects matching "demo"”.';
+    } else if (plugin === "pagerduty") {
+      hint = hi
+        ? " Number pata hai toh “PagerDuty incident #<number> ka status batao” likho."
+        : " If you know the number, ask “Check PagerDuty incident #<number>”.";
     } else if (numbered && next <= maxCloudPage) {
       const prompt = cloudPageExample(plugin, next, hi, input);
       hint = hi ? ` “${prompt}” likho.` : ` Ask “${prompt}”.`;

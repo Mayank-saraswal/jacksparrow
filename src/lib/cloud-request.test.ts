@@ -65,6 +65,55 @@ it.each([
 );
 
 it.each([
+  ["Check PagerDuty incident #1763", 1763, false],
+  ["Show my PagerDuty incident #1763 status", 1763, false],
+  ["Check the status of PagerDuty incident #1763", 1763, false],
+  ["What is the status of PagerDuty incident #1763?", 1763, false],
+  ["What's the status of my Pager Duty incident 1763?", 1763, false],
+  ["PagerDuty incident #1763 ka status kya hai?", 1763, true],
+  ["Check PagerDuty incident 9007199254740991", Number.MAX_SAFE_INTEGER, false],
+  ["PagerDuty incident #1763 ka status batao", 1763, true],
+  ["Mere Pager Duty incident #1763 ka status dikhao", 1763, true],
+  ["PagerDuty ke incident 1 check karo", 1, true],
+] as const)(
+  "binds one exact PagerDuty incident for %s",
+  (text, incidentNumber, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "pagerduty",
+      incidentNumber,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Check PagerDuty incident #0",
+  "Check PagerDuty incident #01763",
+  "Check PagerDuty incident #-1763",
+  "Check PagerDuty incident 1.5",
+  "Check PagerDuty incident #9007199254740992",
+  "Check PagerDuty incident #1763 and #1764",
+  "Check PagerDuty incident https://example.test/1763",
+  "Show my PagerDuty incident #1763 title",
+  "Show my open PagerDuty incident #1763",
+  "Do not check PagerDuty incident #1763",
+  "PagerDuty incident #1763 ka status mat dikhao",
+  "PagerDuty incident #1763 dikhao aur resolve karo",
+  "PagerDuty incident #1763 ka status kya hai aur title dikhao",
+])(
+  "clarifies without exposing or broadening an incident lookup for %s",
+  (text) => {
+    const turn = cloudTurn(text);
+    expect(turn).not.toHaveProperty("plugin");
+    expect(turn).toHaveProperty(
+      "clarification",
+      expect.stringContaining("#<number>"),
+    );
+    expect(JSON.stringify(turn)).not.toMatch(/\d/);
+  },
+);
+
+it.each([
   ["Show my pending PagerDuty incidents", "Show my open PagerDuty incidents"],
   ["PagerDuty incidents resolve karo", "PagerDuty ke open incidents dikhao"],
 ])("offers a read-only correction for %s", (text, example) => {

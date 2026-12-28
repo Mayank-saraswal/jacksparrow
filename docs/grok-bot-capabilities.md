@@ -38,7 +38,7 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
-| “Show my open PagerDuty incidents” | Recent incident numbers and states, optionally [filtered by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
+| “Show my open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or list recent incidents [by status](#pagerduty-incident-status). No titles or acknowledgement actions. |
 | “Show my active Stripe products” | [Active product](https://docs.stripe.com/api/products/list) names. No payments or customer records. |
 | “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) from notes with generated summaries. No transcripts or note bodies. |
 
@@ -49,6 +49,23 @@ As of 27 December 2026 Hedwigs registers **36 plugins**, including eight persona
 A local timing run used `readerFixture` and the actual chat POST handler with a fresh conversation per request. After one warm-up per plugin, 10 sequential alternating Hinglish and English turns per plugin gave **70/70 correct headings**, **16.7 ms median**, **28.5 ms p95** and **40.6 ms maximum** through response text. This measures local routing with Postgres and mocked account and provider calls. Network, real key decryption, devices, live service latency and a matched Grok Bot evaluation remain unmeasured.
 
 **Next gaps.** Test a narrowly scoped read for another documented app, pagination for the other list readers, region selection and expiry warnings when a provider supplies a verifiable date. Measure correctness and p95 on comparable bilingual tasks before claiming parity. No cloud event subscriptions, background access, workspace access, Telegram or WhatsApp reads.
+
+### PagerDuty incident by number
+
+In personal web or Expo chat, ask **“Check PagerDuty incident #1763”** or **“PagerDuty incident #1763 ka status kya hai?”**. The existing self-hosted Corsair plugin can now find an incident outside the five recent results. A partial list suggests the command. Use the number for the connected PagerDuty account. The reply shows only the verified number and current state.
+
+Firecrawl confirmed that [Get an incident](https://docs.pagerduty.com/developer/api/reference/rest/incidents/get-incident) accepts an incident number. The [reader](../src/server/plugins/cloud-read.ts) makes one GET without optional details and checks the number in the returned incident. The [chat handler](../src/server/agent/cloud-reader.ts) requires a single complete match and a current account binding. A missing or mismatched incident never triggers a list read. The transcript retains the number, while model history excludes the exchange.
+
+**28 December 2026 verification.** Three [chat tests](../tests/assistant.integration.ts) failed before the handler forwarded and verified the number. The updated code passed 631 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) checks plus 94 selected chat and [encrypted key](../tests/cloud-keys.integration.ts) tests on fresh local PostgreSQL. Coverage includes English and Hinglish, unsafe or multiple numbers, mixed actions, 404s, partial pages, wrong numbers and permission changes.
+
+| Find the known number and state in one reply | Correct | Unrelated rows shown | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Recent list | 20/40 | 180 | 40 | 16.7 ms | 25.6 ms |
+| Number lookup | 40/40 | 0 | 40 | 15.3 ms | 24.6 ms |
+
+The paired probe used the same ten synthetic incidents per pair, placing the target equally often in each position. After one warm-up per mode, 20 English and 20 Hinglish pairs balanced request order in fresh conversations. Timing covered chat POST through response text with the actual reader, mocked HTTP and zero model calls. The list correctly displayed five rows, so it could answer only when the target was in those five.
+
+**Limits.** This is an on-demand check. [Grok Bot documents incident triggers](https://docs.grok.com/grok-bot/routine-triggers). Hedwigs has no PagerDuty subscription or automated status updates. Live latency and comparable cross-assistant performance remain unmeasured.
 
 ### PagerDuty incident status
 

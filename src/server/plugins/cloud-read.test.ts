@@ -160,6 +160,78 @@ it.each(fixtures)(
   },
 );
 
+it("reads one PagerDuty incident by number without returning private details", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      incident: { ...incident, status: "resolved", description: "private" },
+    }),
+  );
+  vi.stubGlobal("fetch", request);
+  expect(await read("pagerduty", { incidentNumber: 7 })).toStrictEqual({
+    items: ["#7 · resolved"],
+    more: false,
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith(
+    "https://api.pagerduty.com/incidents/7",
+    expect.objectContaining({
+      method: "GET",
+      redirect: "error",
+      headers: {
+        Authorization: "Token token=" + token,
+        Accept: "application/vnd.pagerduty+json;version=2",
+      },
+    }),
+  );
+});
+
+it.each([
+  [200, { incident: { ...incident, incident_number: 8 } }],
+  [200, { incident: { ...incident, status: "unknown" } }],
+  [200, { incidents: [incident], more: false }],
+  [404, { error: { message: "private" } }],
+] as const)(
+  "never falls back to a list for an unverified PagerDuty incident (case %#)",
+  async (status, body) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(body, { status }));
+    vi.stubGlobal("fetch", request);
+    await expect(read("pagerduty", { incidentNumber: 7 })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.[0]).toBe(
+      "https://api.pagerduty.com/incidents/7",
+    );
+  },
+);
+
+it("rejects invalid, mixed or misplaced incident numbers before fetching", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const incidentNumber of [
+    undefined,
+    null,
+    0,
+    -1,
+    1.5,
+    2 ** 53,
+    "7",
+    "7?include[]=users",
+  ])
+    await expect(
+      read("pagerduty", { incidentNumber } as CloudInput),
+    ).rejects.toThrow();
+  await expect(
+    read("pagerduty", { incidentNumber: 7, incidentStatus: "open" }),
+  ).rejects.toThrow();
+  for (const [id] of fixtures)
+    if (id !== "pagerduty")
+      await expect(read(id, { incidentNumber: 7 })).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 const openIncidents = Array.from({ length: 6 }, (_, i) => ({
   ...incident,
   incident_number: 7 - i,

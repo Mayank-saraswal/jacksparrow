@@ -64,11 +64,15 @@ const neonRequest = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .exactOptional(),
 });
-const incidentRequest = z.strictObject({
-  incidentStatus: z
-    .enum([...pagerDutyStatuses, "open"] as const)
-    .exactOptional(),
-});
+const incidentNumber = z.int().positive();
+const incidentRequest = z.union([
+  z.strictObject({ incidentNumber }),
+  z.strictObject({
+    incidentStatus: z
+      .enum([...pagerDutyStatuses, "open"] as const)
+      .exactOptional(),
+  }),
+]);
 const noErrors = z.object({
   error: z.never().optional(),
   errors: z.array(z.never()).optional(),
@@ -194,15 +198,13 @@ const generation = z.object({
     "canceled",
   ]),
 });
+const incident = z.object({
+  incident_number: incidentNumber,
+  status: z.enum(pagerDutyStatuses),
+});
+const singleIncident = z.object({ incident });
 const incidents = z.object({
-  incidents: z
-    .array(
-      z.object({
-        incident_number: z.int().positive(),
-        status: z.enum(pagerDutyStatuses),
-      }),
-    )
-    .max(6),
+  incidents: z.array(incident).max(6),
   more: z.boolean(),
 });
 const products = z.object({
@@ -531,7 +533,19 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       );
     }
     case "pagerduty": {
-      const { incidentStatus } = incidentRequest.parse(input);
+      const lookup = incidentRequest.parse(input);
+      const displayIncident = (row: z.infer<typeof incident>) =>
+        `#${row.incident_number} · ${row.status}`;
+      if ("incidentNumber" in lookup) {
+        const { data } = await get(
+          `https://api.pagerduty.com/incidents/${lookup.incidentNumber}`,
+        );
+        const row = singleIncident.parse(data).incident;
+        if (row.incident_number !== lookup.incidentNumber)
+          throw Error("Different incident");
+        return page([displayIncident(row)]);
+      }
+      const { incidentStatus } = lookup;
       const selected = incidentStatus && incidentStatuses(incidentStatus);
       // Repeat statuses[] so the provider filters before limiting the page.
       const query = new URLSearchParams();
@@ -547,10 +561,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         (selected && rows.some((row) => !selected.includes(row.status)))
       )
         throw Error("Inconsistent incident page");
-      return page(
-        rows.map((i) => `#${i.incident_number} · ${i.status}`),
-        more,
-      );
+      return page(rows.map(displayIncident), more);
     }
     case "stripe": {
       const { data } = await get(
