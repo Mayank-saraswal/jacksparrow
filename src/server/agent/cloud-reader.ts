@@ -32,6 +32,7 @@ import {
   cloudflareZoneSummary,
   higgsfieldStatus,
   neonMatchCount,
+  neonMatchRegionCounts,
   neonProjectCount,
   neonRegionCounts,
   neonSearchDigest,
@@ -395,7 +396,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       " · " +
       noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
-  if (neonByRegion) subject = "Neon projects by region";
+  if (neonByRegion)
+    subject =
+      search === undefined
+        ? "Neon projects by region"
+        : "Matching Neon projects by region";
   if (neonCount)
     subject =
       search === undefined ? "Neon project count" : "Matching Neon projects";
@@ -535,10 +540,19 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     }
   }
   if (neonByRegion || supabaseByRegion) {
-    const report = supabaseByRegion
-      ? supabaseRegionCounts.safeParse(result).data
-      : neonRegionCounts.safeParse(result).data;
+    const schema = supabaseByRegion
+      ? supabaseRegionCounts
+      : search === undefined
+        ? neonRegionCounts
+        : neonMatchRegionCounts;
+    const report = schema.safeParse(result).data;
     if (report) {
+      if (
+        search !== undefined &&
+        (!("searchDigest" in report) ||
+          report.searchDigest !== neonSearchDigest(search))
+      )
+        return unavailable;
       if (
         "projectStatus" in report &&
         report.projectStatus !== (projectStatus ?? null)

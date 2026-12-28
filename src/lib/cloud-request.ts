@@ -303,11 +303,26 @@ export function validStripeProductId(value: string): boolean {
 }
 
 function quotedNeonCount(command: string): CloudTurn | undefined {
+  const regionalEn =
+    /^count my neon projects matching (".+"|“.+”) by region$/i.exec(command) ??
+    /^count my neon projects by region matching (".+"|“.+”)$/i.exec(command) ??
+    /^how many (?:of my )?neon projects match (".+"|“.+”) in each region$/i.exec(
+      command,
+    );
+  const regionalHi =
+    /^har region mein (?:mere )?kitne neon projects (".+"|“.+”) se match karte hain?$/i.exec(
+      command,
+    ) ??
+    /^mere neon projects mein (".+"|“.+”) ka region[ -]wise count (?:batao|dikhao)$/i.exec(
+      command,
+    );
   const en =
+    regionalEn ??
     /^(?:count my neon projects matching|how many (?:of my )?neon projects match) (".+"|“.+”)$/i.exec(
       command,
     );
   const hi =
+    regionalHi ??
     /^mere kitne neon projects (".+"|“.+”) se match karte hain?$/i.exec(
       command,
     ) ??
@@ -315,8 +330,10 @@ function quotedNeonCount(command: string): CloudTurn | undefined {
       command,
     );
   const search = (en ?? hi)?.[1]?.slice(1, -1);
-  if (search && validNeonSearch(search))
-    return { plugin: "neon", neonCount: true, search, hinglish: !!hi };
+  if (!search || !validNeonSearch(search)) return;
+  return regionalEn || regionalHi
+    ? { plugin: "neon", neonRegionCounts: true, search, hinglish: !!hi }
+    : { plugin: "neon", neonCount: true, search, hinglish: !!hi };
 }
 
 function quotedSupabaseStatus(command: string): CloudTurn | undefined {
@@ -963,13 +980,21 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         ? "Koi app access nahi ki. Neon ki list ke baad “Agle 5 Neon projects dikhao” likho."
         : "No apps accessed. After a Neon list, ask “Show the next 5 Neon projects”.",
     };
-  if (provider === "neon" && /\b(?:count|how many|kitne)\b/i.test(words))
+  if (provider === "neon" && /\b(?:count|how many|kitne)\b/i.test(words)) {
+    if (/\bregion\b/i.test(words) && /["“”]/.test(words))
+      return {
+        hinglish,
+        clarification: hinglish
+          ? 'Koi app access nahi ki. Ek filter ke liye “Mere Neon projects mein "demo" ka region wise count batao” likho.'
+          : 'No apps accessed. Use one filter, like “Count my Neon projects matching "demo" by region”.',
+      };
     return {
       hinglish,
       clarification: hinglish
         ? 'Koi app access nahi ki. “Mere kitne Neon projects hain?”, “Mere kitne Neon projects "demo" se match karte hain?” ya “Mere Neon projects ka region wise count batao” poochho.'
         : 'No apps accessed. Ask “Count my Neon projects”, “Count my Neon projects matching "demo"” or “Count my Neon projects by region”.',
     };
+  }
   if (
     provider === "neon" &&
     /\b(?:matching|find|search|dhoondo|mein)\b|["“”]/i.test(words)

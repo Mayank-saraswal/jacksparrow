@@ -34,7 +34,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | Ask in personal web or Expo chat | What one request can show |
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by region](#supabase-project-counts-by-region), [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
-| “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
+| “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [group search matches by region](#matching-neon-projects-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
 | “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request and [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) while pending. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
@@ -275,6 +275,21 @@ The [chat handler](../src/server/agent/cloud-reader.ts) checks a digest of the r
 | Matching projects | 40/40 | 13.68 ms | 19.16 ms | 40 | 0 |
 
 A temporary local probe timed the chat POST through response text with fresh PostgreSQL, synthetic accounts, the real reader and mocked fetch. After two warm-up pairs, both languages and both command orders covered 0, 1, 2, 5, 6, 10, 19, 24, 25 and 36 matches plus three unrelated projects per organization. Each answer and scoped GET had to match exactly. The next test is verified pagination beyond 25 matches. Live service latency, physical devices and comparative assistant performance remain unmeasured.
+
+### Matching Neon projects by region
+
+In personal web or Expo chat, ask **Count my Neon projects matching “Orchid API” by region** or **Mere Neon projects mein “Orchid API” ka region wise count batao**. Use a non-sensitive name or ID fragment. Neon receives the search in the URL and the question remains in the transcript. The reply shows only the matching total and regional counts. It grants no list continuation.
+
+Firecrawl verified [Neon search](https://api-docs.neon.tech/reference/listprojects), [organization scope](https://neon.com/docs/manage/orgs-api), [region codes](https://neon.com/docs/introduction/regions) and [pagination](https://neon.com/docs/reference/api/key-concepts#pagination). The existing [Corsair reader](../src/server/plugins/cloud-read.ts) checks each project against the selected organization and filter. The [chat handler](../src/server/agent/cloud-reader.ts) checks that the counts sum to the total and match the original search, even for zero results. A full response means at least 25 matches, with counts for just those 25. A cursor alone cannot prove another result exists. Permission scope follows the same personal boundaries reviewed against [Grok Bot](https://docs.grok.com/grok-bot/computer-and-apps), [Dots](https://openai.com/index/introducing-dots/) and [OpenBot](https://github.com/openbot-hub/openbot/blob/main/docs/architecture/agents.md#personal-follow-ups).
+
+**28 December 2026 verification.** Ten unit and two selected integration checks failed on the previous implementation. After the change, 960 focused [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) tests and 169 selected [chat](../tests/assistant.integration.ts) and [encrypted key](../tests/cloud-keys.integration.ts) checks passed. These include a name and ID match in one request, an unrelated 25th project, mixed actions, changed permissions and suppressed model history.
+
+| Recover the full regional distribution of search matches | Correct | Mock GETs | Names shown | Median | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Search and request the next five if offered | 32/40 | 64 | 240 | 33.9 ms | 66.3 ms |
+| Ask for matching counts by region | 40/40 | 40 | 0 | 21.9 ms | 37.0 ms |
+
+After two warm-up pairs, a local probe crossed 0, 1, 3, 5, 6, 7, 8, 10, 11 and 24 matches with both languages and request orders. Each fixture included three unrelated projects and a match in another organization. Success required every matching row or the exact sorted distribution. The list stopped at ten, leaving the 11- and 24-match cases incomplete. Timings sum chat POST through response text for each task with fresh conversations, PostgreSQL, mocked HTTP and zero model calls. Exact totals from 25 onward still need verified pagination. Live latency and cross-assistant performance remain unmeasured.
 
 ### Neon project counts by region
 

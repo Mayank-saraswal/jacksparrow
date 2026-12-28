@@ -96,7 +96,7 @@ const pageAnchor = z
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRequest = z.union([
   z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
-  z.strictObject({ neonRegionCounts: z.literal(true) }),
+  z.strictObject({ neonRegionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({
     search: neonSearch,
     neonAnchor: pageAnchor,
@@ -241,6 +241,9 @@ export const neonRegionCounts = neonProjectCount
       Object.values(counts).reduce((sum, count) => sum + count, 0) === total,
   );
 type NeonRegionCounts = z.infer<typeof neonRegionCounts>;
+export const neonMatchRegionCounts = neonRegionCounts.safeExtend({
+  searchDigest: neonMatchCount.shape.searchDigest,
+});
 const zone = z.object({
   name: z
     .string()
@@ -631,7 +634,15 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           total: projects.length,
           atLeast: projects.length === neonCountLimit,
         };
-        if (countByRegion) return neonRegionCounts.parse({ ...report, counts });
+        if (countByRegion) {
+          const regional = { ...report, counts };
+          return search === undefined
+            ? neonRegionCounts.parse(regional)
+            : neonMatchRegionCounts.parse({
+                ...regional,
+                searchDigest: neonSearchDigest(search),
+              });
+        }
         if (search !== undefined)
           return neonMatchCount.parse({
             ...report,
@@ -963,6 +974,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | SupabaseStatusSummary
           | z.infer<typeof supabaseRegionCounts>
           | NeonRegionCounts
+          | z.infer<typeof neonMatchRegionCounts>
           | z.infer<typeof neonMatchCount>
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>

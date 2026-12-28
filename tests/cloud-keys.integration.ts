@@ -512,12 +512,21 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       atLeast: false,
       searchDigest: createHash("sha256").update(query.search).digest("hex"),
     });
-    expect(fetch.mock.calls).toMatchObject([
-      [
+    fetch.mockResolvedValueOnce(Response.json({ projects: six }));
+    expect(
+      await neon.api.items.list({ ...query, neonRegionCounts: true }),
+    ).toStrictEqual({
+      total: 6,
+      atLeast: false,
+      counts: { "aws-us-east-1": 6 },
+      searchDigest: createHash("sha256").update(query.search).digest("hex"),
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const call of fetch.mock.calls)
+      expect(call).toMatchObject([
         "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-private&search=Orchid%20API",
         { method: "GET", headers: { Authorization: "Bearer " + first.token } },
-      ],
-    ]);
+      ]);
 
     fetch.mockClear();
     fetch.mockResolvedValueOnce(

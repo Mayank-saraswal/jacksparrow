@@ -331,6 +331,36 @@ it.each([
 );
 
 it.each([
+  [
+    'Count my Neon projects matching "Orchid API" by region',
+    "Orchid API",
+    false,
+  ],
+  ['Count my Neon projects by region matching "Orchid"', "Orchid", false],
+  ["How many Neon projects match “prod-2” in each region?", "prod-2", false],
+  [
+    'Har region mein mere kitne Neon projects "Orchid API" se match karte hain?',
+    "Orchid API",
+    true,
+  ],
+  [
+    "Mere Neon projects mein “Orchid” ka region-wise count batao",
+    "Orchid",
+    true,
+  ],
+] as const)(
+  "counts Neon matches by region for %s",
+  (text, search, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonRegionCounts: true,
+      search,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   "Count my Neon projects in Singapore",
   "Count my Neon projects page 2",
   "Count my Neon projects matching Orchid",
@@ -344,7 +374,13 @@ it.each([
   "Mere Neon projects ka count mat batao",
   "Mere kitne Neon projects hain aur names bhi dikhao",
   "Count my Neon projects by region in Singapore",
-  'Count my Neon projects by region matching "Orchid"',
+  'Count my Neon projects by region matching "Orchid" or "Rose"',
+  'Count my Neon projects matching "Orchid" by region page 2',
+  'Count my Neon projects matching "Orchid" by region\n',
+  'Count my Neon projects matching "Orchid" by region and email them',
+  'Count my Neon projects matching "Orchid" by region in Singapore',
+  'Count my Neon projects matching "Orchid&org_id=other" by region',
+  'Mere Neon projects mein "Orchid" ka region wise count mat batao',
   "Count my Neon projects by region page 2",
   "Count my Neon projects by region and email them",
   "Count my Neon projects by region\n",
@@ -443,6 +479,9 @@ it.each([
   "client secret",
 ])("rejects invalid Neon input %j without normalizing or listing", (value) => {
   expect(validNeonSearch(value)).toBe(false);
+  expect(
+    cloudTurn(`Count my Neon projects matching "${value}" by region`),
+  ).not.toHaveProperty("plugin");
   expect(
     cloudTurn(`Count my Neon projects matching "${value}"`),
   ).not.toHaveProperty("plugin");

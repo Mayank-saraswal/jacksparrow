@@ -1845,6 +1845,17 @@ const neonRegions = {
   ],
   args: { neonRegionCounts: true },
 } as const;
+const neonMatchingRegions = {
+  ...neonRegions,
+  en: 'Count my Neon projects matching "Orchid API" by region',
+  hi: 'Har region mein mere kitne Neon projects "Orchid API" se match karte hain?',
+  label: "Cloud · Matching Neon projects by region",
+  payload: {
+    ...neonRegions.payload,
+    searchDigest: neonFiltered.payload.searchDigest,
+  },
+  args: { neonRegionCounts: true, search: "Orchid API" },
+} as const;
 const exactZone = {
   plugin: "cloudflare",
   en: "Check my Cloudflare zone Orchid.test",
@@ -1988,6 +1999,7 @@ it.each([
   neonRegions,
   neonTotal,
   neonFiltered,
+  neonMatchingRegions,
   projectSummary,
   supabaseRegionsWithIssues,
   mumbaiSummary,
@@ -3686,7 +3698,7 @@ it("Cloud · Neon totals distinguish zero and full pages without offering names 
   noFallback();
 });
 
-it("Cloud · Matching Neon projects withhold the count when the last row is unrelated", async () => {
+it("Cloud · Matching Neon projects count name or ID matches and withhold unrelated pages", async () => {
   const { list, noFallback } = await readerFixture("neon");
   const items = cloudReader("neon").endpoints.items;
   const key = encodeCloudKey("neon", {
@@ -3704,21 +3716,48 @@ it("Cloud · Matching Neon projects withhold the count when the last row is unre
   }));
   const provider = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ projects }));
+    .mockImplementation(async () => Response.json({ projects }));
   vi.stubGlobal("fetch", provider);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  const reply = await (
-    await chat('How many Neon projects match "OneDrive API"?')
+  const url =
+    "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test&search=";
+  for (const prompt of [
+    'How many Neon projects match "OneDrive API"?',
+    'Count my Neon projects matching "OneDrive API" by region',
+  ]) {
+    provider.mockClear();
+    const reply = await (await chat(prompt)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Total ·|At least|OneDrive|private|aws-/);
+    expect(provider.mock.calls).toMatchObject([
+      [url + "OneDrive%20API", { method: "GET" }],
+    ]);
+  }
+  provider.mockClear();
+  provider.mockResolvedValueOnce(
+    Response.json({
+      projects: [
+        { ...projects[0], name: "Prod-2 API" },
+        {
+          ...projects[1],
+          name: "private",
+          id: "acme-prod-2",
+          region_id: "aws-us-west-2",
+        },
+      ],
+    }),
+  );
+  const byId = await (
+    await chat('Mere Neon projects mein "prod-2" ka region wise count batao')
   ).text();
-  expect(reply).toContain("couldn’t verify");
-  expect(reply).not.toMatch(/Total ·|At least|OneDrive|private|aws-/);
+  expect(byId).toBe(
+    neonMatchingRegions.label +
+      "\n\nTotal · 2\naws-us-east-1 · 1\naws-us-west-2 · 1",
+  );
   expect(provider.mock.calls).toMatchObject([
-    [
-      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test&search=OneDrive%20API",
-      { method: "GET" },
-    ],
+    [url + "prod-2", { method: "GET" }],
   ]);
   noFallback();
 });
@@ -3749,6 +3788,43 @@ it("Cloud · Matching Neon projects require the same filter and cannot continue 
   const id = first.headers.get("x-conversation-id")!;
   expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
   expect(list.mock.calls).toEqual(Array(6).fill([args]));
+  noFallback();
+});
+
+it("Cloud · Matching Neon projects by region verify the query on empty and full pages", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const { en, hi, args, payload, label } = neonMatchingRegions;
+  const invalid = [
+    neonRegions.payload,
+    neonFiltered.payload,
+    { ...payload, searchDigest: "a".repeat(64), counts: {}, total: 0 },
+    { ...payload, total: 5 },
+    { ...payload, counts: { "private-project": 4 } },
+    { ...payload, items: [neonMatch] },
+  ];
+  for (const value of invalid) {
+    list.mockResolvedValueOnce(value);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Total ·|At least|Orchid|private|aws-/);
+  }
+  list
+    .mockResolvedValueOnce({ ...payload, total: 0, counts: {} })
+    .mockResolvedValueOnce({
+      ...payload,
+      total: 25,
+      counts: { "aws-us-east-1": 25 },
+      atLeast: true,
+    });
+  expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
+  const full = await chat(hi);
+  expect(await full.text()).toBe(
+    label +
+      "\n\nKam se kam 25 projects hain. Neeche sirf pehle 25 ka count hai.\naws-us-east-1 · 25",
+  );
+  const id = full.headers.get("x-conversation-id")!;
+  expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
+  expect(list.mock.calls).toEqual(Array(invalid.length + 2).fill([args]));
   noFallback();
 });
 
@@ -3806,6 +3882,7 @@ it("Cloud · Neon region counts reject inconsistent totals, private labels and o
   const { list, noFallback } = await readerFixture("neon");
   const valid = neonRegions.payload;
   const invalid = [
+    neonMatchingRegions.payload,
     { ...valid, total: 5 },
     { ...valid, counts: { "private-project": 4 } },
     { ...valid, atLeast: true },
@@ -4238,6 +4315,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
     neonRegions.en,
     neonTotal.en,
     neonFiltered.en,
+    neonMatchingRegions.en,
   ])
     expect(await (await chat(prompt + " and email them")).text()).toContain(
       "No apps accessed.",
@@ -4251,6 +4329,9 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   expect(await (await chat(text)).text()).toContain("personal chat");
   expect(await (await chat(neonSearch)).text()).toContain("personal chat");
   expect(await (await chat(neonRegions.en)).text()).toContain("personal chat");
+  expect(await (await chat(neonMatchingRegions.hi)).text()).toContain(
+    "personal chat",
+  );
   expect(await (await chat(neonTotal.hi)).text()).toContain("personal chat");
   expect(await (await chat(neonNext, id)).text()).toContain("personal chat");
   fake.org = null;
@@ -8267,6 +8348,7 @@ it.each([
   { ...neonRegions, text: neonRegions.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
+  { ...neonMatchingRegions, text: neonMatchingRegions.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   { ...zoneBreakdown, text: zoneBreakdown.en },
   { ...projectIssues, text: projectIssues.en },
