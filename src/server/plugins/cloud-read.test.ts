@@ -1846,6 +1846,70 @@ it("rejects malformed or misplaced zone count arguments before fetching", async 
 });
 
 const zoneAccountId = "0123456789abcdef".repeat(2);
+const accountSummary = { ...zoneSummary, zoneAccountId };
+
+it.each([
+  [0, 0, false],
+  [3, 1, false],
+  [50, 1, false],
+  [50, 2, true],
+  [50, undefined, true],
+] as const)(
+  "counts %i zones in one account with %s pages",
+  async (checked, total_pages, partial) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: countRows.slice(0, checked).map((row) => ({
+          ...row,
+          account: { id: zoneAccountId.toUpperCase(), name: "private" },
+        })),
+        result_info: {
+          ...countInfo,
+          count: checked,
+          total_count: 91,
+          total_pages,
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("cloudflare", accountSummary)).toStrictEqual({
+      checked,
+      partial,
+      zoneAccountId,
+      counts: { active: 0, moved: 0, initializing: 0, pending: checked },
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
+          zoneAccountId,
+        { method: "GET", redirect: "error", cache: "no-store" },
+      ],
+    ]);
+  },
+);
+
+it.each([undefined, {}, { id: "b".repeat(32) }, { id: "private" }])(
+  "rejects an unverified account anywhere in the breakdown (case %#)",
+  async (account) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [
+          { ...countRows[0], account: { id: zoneAccountId } },
+          { ...countRows[1], account },
+        ],
+        result_info: { ...countInfo, count: 2, total_count: 91 },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    await expect(read("cloudflare", accountSummary)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  },
+);
+
 const scopedLookup = { zoneName: zone.name, zoneAccountId };
 const scopedZone = {
   ...zone,
@@ -1919,6 +1983,11 @@ it("requires a valid account ID with one zone and no extra filters", async () =>
   vi.stubGlobal("fetch", request);
   for (const input of [
     { zoneAccountId },
+    { ...accountSummary, zoneAccountId: undefined },
+    { ...accountSummary, zoneAccountId: zoneAccountId.slice(1) },
+    { ...accountSummary, status: "pending" },
+    { ...accountSummary, page: 2 },
+    { ...accountSummary, zoneName: zone.name },
     { ...scopedLookup, page: 1 },
     { ...scopedLookup, status: "pending" },
     { ...scopedLookup, zoneCount: true },
@@ -1933,6 +2002,9 @@ it("requires a valid account ID with one zone and no extra filters", async () =>
   });
   await expect(
     cloudReader("cloudflare").endpoints.items.list({ key }, scopedLookup),
+  ).rejects.toThrow();
+  await expect(
+    cloudReader("cloudflare").endpoints.items.list({ key }, accountSummary),
   ).rejects.toThrow();
   expect(request).not.toHaveBeenCalled();
 });

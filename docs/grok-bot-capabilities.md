@@ -35,7 +35,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by region](#supabase-project-counts-by-region), [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. [Count without names or regions](#neon-project-count), [count by region](#neon-project-counts-by-region), [group search matches by region](#matching-neon-projects-by-region), [search by partial name or ID](#neon-project-search) or [ask for the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | [Count zones without showing names](#cloudflare-zone-counts), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
+| “Cloudflare ke zones batao” | [Count zones](#cloudflare-zone-counts), group them [by status](#cloudflare-zones-by-status) or [within one account](#cloudflare-status-counts-for-one-account), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request. While pending, use [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) or [ask if it finished](#higgsfield-completion-questions). No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | [Organization](https://docs.sentry.io/api/organizations/list-your-organizations/) names returned by the default Sentry endpoint. Regional routing is a separate gap. |
 | “Show my high-urgency open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or filter by [urgency](#pagerduty-incident-urgency) and [status](#pagerduty-incident-status). No titles or acknowledgement actions. |
@@ -542,6 +542,21 @@ On 28 December 2026 Firecrawl verified [Cloudflare List Zones](https://developer
 | One breakdown | 40/40 | 40 | 14.02 ms | 22.40 ms | 0 |
 
 A temporary probe timed the chat POST through response text, summing the four sequential turns for the first method. It used fresh local PostgreSQL, the real reader, mocked account access and synthetic provider responses. After two warm-up pairs, both languages and both command orders covered 0, 1, 2, 3, 4, 5, 11, 23, 49 and 50 zones. Each answer, GET and absence of private fields was checked. These timings exclude live network latency, device rendering and user input. Exact breakdowns above 50 need verified pagination. The 128 KiB response limit still applies.
+
+### Cloudflare status counts for one account
+
+In personal web or Expo chat ask `Count my Cloudflare zones by status in account <ID>` or `Cloudflare account <ID> mein zones ka status wise count batao`. Use the [32-character account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). Never paste a key. The original message and chat title may contain the ID. Replies and later model prompts omit it.
+
+On 28 December 2026 Firecrawl confirmed [List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) accepts `account.id` and Zone Read. The existing Corsair [reader](../src/server/plugins/cloud-read.ts) sends one GET. It verifies every row against the selected account, checks distinct zone IDs and counts the four statuses. Cloudflare defines `total_count` across unfiltered results. The reader uses it only to check bounds. The [chat handler](../src/server/agent/cloud-reader.ts) rechecks the account binding. A missing or different account withholds the breakdown. An empty page means no matching zone is visible. A partial page reports only the first 50 and skips the all-account follow-up suggestion.
+
+**Local verification.** Before implementation 13 unit and two integration cases failed. Afterward 994 [parser](../src/lib/cloud-request.test.ts) and [reader](../src/server/plugins/cloud-read.test.ts) checks and 179 selected [chat](../tests/assistant.integration.ts) and [encrypted connection](../tests/cloud-keys.integration.ts) cases passed. Examples include mixed accounts, invalid filters, an empty result, 50 rows with and without continuation, mixed actions and linked-channel and workspace refusals.
+
+| Count statuses in one account | Correct | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Look up each known domain and tally | 40/40 | 152 | 65.81 ms | 204.52 ms |
+| Ask for the account breakdown | 40/40 | 40 | 23.20 ms | 35.70 ms |
+
+A temporary probe timed chat POSTs through response text on fresh local PostgreSQL with the real adapter, synthetic bindings, mocked HTTP and zero model calls. After two warm-up pairs the same 1, 2, 3, 5 and 8 zone fixtures covered both account IDs, both languages and both execution orders. The baseline summed sequential checks for an already known inventory. The probe checked every URL and answer and tallied individual replies outside chat. Live latency, physical device timing, account selection without typing an ID and complete counts beyond 50 remain open.
 
 ### Cloudflare exact zone lookup
 

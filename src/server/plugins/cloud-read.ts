@@ -42,7 +42,10 @@ export const cloudflareAccountZone = z.strictObject({
   status: zoneStatus.nullable(),
 });
 const zoneRequest = z.union([
-  z.strictObject({ zoneSummary: z.literal(true) }),
+  z.strictObject({
+    zoneSummary: z.literal(true),
+    zoneAccountId: accountId.exactOptional(),
+  }),
   z.strictObject({ page: pageNumber, status: zoneStatus.exactOptional() }),
   z.strictObject({
     zoneCount: z.literal(true),
@@ -244,7 +247,9 @@ type NeonRegionCounts = z.infer<typeof neonRegionCounts>;
 export const neonMatchRegionCounts = neonRegionCounts.safeExtend({
   searchDigest: neonMatchCount.shape.searchDigest,
 });
+const zoneAccount = z.object({ id: accountId });
 const zone = z.object({
+  account: z.unknown().optional(),
   name: z
     .string()
     .max(253)
@@ -266,9 +271,7 @@ const zones = z.object({
 });
 const accountZones = zones.extend({
   result: z
-    .array(
-      zone.extend({ account: z.object({ id: accountId }), status: zoneStatus }),
-    )
+    .array(zone.extend({ account: zoneAccount, status: zoneStatus }))
     .max(pageSize),
 });
 const countLimit = 50;
@@ -296,6 +299,7 @@ const countedZones = zones
   );
 export const cloudflareZoneSummary = z
   .strictObject({
+    zoneAccountId: accountId.exactOptional(),
     checked: z.int().min(0).max(countLimit),
     partial: z.boolean(),
     counts: z.record(zoneStatus, z.int().nonnegative()),
@@ -723,16 +727,22 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       }
       if (status && parsed.result.some((row) => row.status !== status))
         throw Error("Unexpected zone status");
-      const more = hasMoreZones(requested, parsed, !!status);
+      const more = hasMoreZones(requested, parsed, !!status || !!zoneAccountId);
       if (zoneSummary) {
         // The overall total cannot tell us the status of unseen zones.
         if (next !== null) throw Error("Unexpected zone continuation");
         const counts = { initializing: 0, pending: 0, active: 0, moved: 0 };
         for (const row of parsed.result) {
+          if (
+            zoneAccountId &&
+            zoneAccount.parse(row.account).id !== zoneAccountId
+          )
+            throw Error("Unexpected zone account");
           if (!row.status) throw Error("Missing zone status");
           counts[row.status]++;
         }
         return cloudflareZoneSummary.parse({
+          ...(zoneAccountId ? { zoneAccountId } : {}),
           checked: parsed.result.length,
           partial: more,
           counts,

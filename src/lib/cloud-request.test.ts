@@ -1002,6 +1002,32 @@ const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 const zoneAccountId = "0123456789abcdef".repeat(2);
 
 it.each([
+  [`Count my Cloudflare zones by status in account ${zoneAccountId}`, false],
+  [
+    `Count Cloudflare zones by status in account ID ${zoneAccountId.toUpperCase()}?`,
+    false,
+  ],
+  [
+    `Cloudflare account ${zoneAccountId} mein zones ka status wise count batao`,
+    true,
+  ],
+  [
+    `Cloudflare account ID ${zoneAccountId} mein zones ka status-wise count dikhao`,
+    true,
+  ],
+] as const)(
+  "binds an account to a Cloudflare breakdown for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneAccountId,
+      zoneSummary: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   [`Check my Cloudflare zone Orchid.test in account ${zoneAccountId}`, false],
   [
     `Show Cloudflare zone orchid.test in account ID ${zoneAccountId.toUpperCase()}?`,
@@ -1027,6 +1053,14 @@ it.each([
 it("supports the longest zone with an explicit account", () => {
   expect(
     cloudTurn(
+      "Check my Cloudflare zone zones.test in account " + zoneAccountId,
+    ),
+  ).toMatchObject({
+    zoneName: "zones.test",
+    zoneAccountId,
+  });
+  expect(
+    cloudTurn(
       `Check my Cloudflare zone ${longestZone} in account ${zoneAccountId}`,
     ),
   ).toMatchObject({ zoneName: longestZone, zoneAccountId });
@@ -1045,6 +1079,14 @@ it.each([
   zoneAccountId + "\n",
 ])("never drops a malformed account filter %j", (account) => {
   expect(validCloudflareAccountId(account)).toBe(false);
+  const summary = cloudTurn(
+    "Count my Cloudflare zones by status in account " + account,
+  );
+  expect(summary).toHaveProperty(
+    "clarification",
+    expect.stringContaining("account ID"),
+  );
+  expect(JSON.stringify(summary)).not.toMatch(/secret|0123456789/);
   const turn = cloudTurn(
     "Check my Cloudflare zone orchid.test in account " + account,
   );
@@ -1058,6 +1100,9 @@ it.each([
 it.each([
   `Cloudflare account ${zoneAccountId} mein zone orchid.test ka status mat batao`,
   `Show my Cloudflare zones in account ${zoneAccountId}`,
+  `Count my Cloudflare zones by status in account ${zoneAccountId} or ${zoneAccountId}`,
+  `Cloudflare account ${zoneAccountId} mein zones ka status wise count mat batao`,
+  `Cloudflare account ${zoneAccountId} mein zones ka status wise count batao aur bhejo`,
   `Check Cloudflare zone https://orchid.test in account ${zoneAccountId}`,
   `Check Cloudflare zone K.test in account ${zoneAccountId}`,
   `Check Cloudflare zone orchid.test in account ${zoneAccountId} or ${zoneAccountId}`,

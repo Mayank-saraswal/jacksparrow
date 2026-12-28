@@ -435,7 +435,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject = "Supabase project status";
   if (zoneName !== undefined) subject = "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
-  if (zoneSummary) subject = "Cloudflare zones by status";
+  if (zoneSummary)
+    subject = zoneAccountId
+      ? "Cloudflare account zones by status"
+      : "Cloudflare zones by status";
   if (incidentNumber !== undefined) subject = "PagerDuty incident status";
   if (stripeProductId !== undefined) subject = "Stripe product status";
   const heading =
@@ -537,7 +540,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     (hi
       ? " · Is connection se koi matching zone nahi mila."
       : " · No matching zone visible to this connection.");
-  if (zoneAccountId !== undefined) {
+  if (zoneAccountId !== undefined && zoneName !== undefined) {
     const report = cloudflareAccountZone.safeParse(result).data;
     if (report) {
       if (
@@ -613,7 +616,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneSummary) {
     const report = cloudflareZoneSummary.safeParse(result).data;
     if (report) {
+      if (report.zoneAccountId !== zoneAccountId) return unavailable;
       const { checked, partial, counts } = report;
+      if (zoneAccountId && !checked) return noZone();
       const intro = partial
         ? hi
           ? `Sirf pehle ${checked} zones ka count hai.`
@@ -623,7 +628,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         .filter((state) => !partial || counts[state] > 0)
         .map((state) => state + " · " + counts[state]);
       const answer = heading + "\n\n" + [intro, ...rows].join("\n");
-      if (!partial) return answer;
+      // The separate status count would widen a scoped read to all accounts.
+      if (!partial || zoneAccountId) return answer;
       return (
         answer +
         "\n\n" +

@@ -1902,6 +1902,14 @@ const zoneBreakdown = {
   ],
   args: { zoneSummary: true },
 } as const;
+const accountBreakdown = {
+  ...zoneBreakdown,
+  en: `Count my Cloudflare zones by status in account ${zoneAccountId}`,
+  hi: `Cloudflare account ${zoneAccountId} mein zones ka status wise count batao`,
+  label: "Cloud · Cloudflare account zones by status",
+  args: { ...zoneBreakdown.args, zoneAccountId },
+  payload: { ...zoneBreakdown.payload, zoneAccountId },
+} as const;
 const pendingZoneCount = {
   plugin: "cloudflare",
   en: "How many of my Cloudflare zones are pending?",
@@ -1996,6 +2004,7 @@ it.each([
   accountZone,
   pendingZoneCount,
   zoneBreakdown,
+  accountBreakdown,
   neonRegions,
   neonTotal,
   neonFiltered,
@@ -2160,7 +2169,10 @@ it.each([
     });
     for (const reply of [web, mobile]) {
       expect(reply.startsWith(label)).toBe(true);
-      if ("zoneAccountId" in args) expect(reply).toBe(label);
+      if ("zoneAccountId" in args) {
+        expect(reply).not.toContain(zoneAccountId);
+        if ("zoneName" in args) expect(reply).toBe(label);
+      }
       if ("stripeProductId" in args) expect(reply).toBe(label);
       if ("neonRegionCounts" in args || "neonCount" in args)
         expect(reply).toBe(label + "\n\n" + visible.join("\n"));
@@ -3421,6 +3433,53 @@ it("Cloud · Cloudflare zones by status mark a partial page without disclosing n
   noFallback();
 });
 
+it("Cloud · Cloudflare account zones by status never use a different scope or suggest a wider count", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { en, hi, payload, args } = accountBreakdown;
+  const partial = {
+    ...payload,
+    checked: 50,
+    partial: true,
+    counts: { pending: 1, active: 49, moved: 0, initializing: 0 },
+  };
+  list
+    .mockResolvedValueOnce(partial)
+    .mockResolvedValueOnce(partial)
+    .mockResolvedValueOnce({
+      ...payload,
+      checked: 0,
+      counts: { pending: 0, active: 0, moved: 0, initializing: 0 },
+    });
+  for (const [text, scope] of [
+    [en, "first 50"],
+    [hi, "pehle 50"],
+  ] as const) {
+    const reply = await (await chat(text)).text();
+    expect(reply).toContain(scope);
+    expect(reply).toContain("active · 49");
+    expect(reply).not.toMatch(/Total ·|moved · 0|01234567|How many|Mere kitne/);
+  }
+  const empty = await (await chat(en)).text();
+  expect(empty).toContain("No matching zone visible");
+  expect(empty).not.toContain("Total");
+  for (const [text, result] of [
+    [en, zoneBreakdown.payload],
+    [en, { ...payload, zoneAccountId: "a".repeat(32) }],
+    [en, accountZone.payload],
+    [zoneBreakdown.en, payload],
+  ] as const) {
+    list.mockResolvedValueOnce(result);
+    const reply = await (await chat(text)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Total ·|active|pending|01234567|orchid/);
+  }
+  expect(list.mock.calls).toEqual([
+    ...Array.from({ length: 6 }, () => [args]),
+    [zoneBreakdown.args],
+  ]);
+  noFallback();
+});
+
 it("Cloud · Cloudflare zones by status reject lists, totals and inconsistent groups", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   const { en, payload } = zoneBreakdown;
@@ -3731,6 +3790,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Check my Cloudflare zone मुंबई.test page 2",
     accountZone.en + " and email the status",
     accountZone.en + " page 2",
+    accountBreakdown.en + " and email it",
+    accountBreakdown.en + " page 2",
     text + " and email them",
   ])
     expect(await (await chat(input)).text()).toContain("No apps accessed.");
@@ -3743,6 +3804,9 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
   const filtered = await chat("Mere pending Cloudflare zones dikhao");
   expect(await filtered.text()).toContain("personal chat");
   expect(await (await chat(pendingZoneCount.en)).text()).toContain(
+    "personal chat",
+  );
+  expect(await (await chat(accountBreakdown.en)).text()).toContain(
     "personal chat",
   );
   for (const list of Object.values(fake.readers))
@@ -8452,6 +8516,7 @@ it.each([
   { ...neonMatchingRegions, text: neonMatchingRegions.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
   { ...zoneBreakdown, text: zoneBreakdown.en },
+  { ...accountBreakdown, text: accountBreakdown.en },
   { ...projectIssues, text: projectIssues.en },
   {
     ...unhealthyProjects,

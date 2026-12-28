@@ -481,6 +481,29 @@ function read(text: string): CloudTurn | undefined {
     if (!projectRef || !validSupabaseProjectRef(projectRef)) return;
     return { plugin: "supabase", projectRef, hinglish: !!hi };
   }
+  // Match a separate word so an exact domain like zones.test stays a lookup.
+  if (
+    /\bcloudflare\b/i.test(text) &&
+    /(?:^|\s)zones(?:\s|$)/i.test(text) &&
+    /\baccount\b/i.test(text)
+  ) {
+    const en =
+      /^count (?:my )?cloudflare zones by status in account (?:id )?([a-f0-9]+)[.!?]?$/i.exec(
+        text,
+      );
+    const hi =
+      /^cloudflare account (?:id )?(\S+) mein zones ka status[ -]wise count (?:batao|dikhao)[.!?]?$/i.exec(
+        text,
+      );
+    const id = (en ?? hi)?.[1];
+    if (!id || !validCloudflareAccountId(id)) return;
+    return {
+      plugin: "cloudflare",
+      zoneSummary: true,
+      zoneAccountId: id.toLowerCase(),
+      hinglish: !!hi,
+    };
+  }
   // Bind both selectors before trimming or folding case. The full domain and
   // account ID together can exceed the ordinary command length limit.
   if (/\bcloudflare (?:zone \S+ (?:in|ka status) )?account\b/i.test(text)) {
@@ -1078,7 +1101,18 @@ export function cloudTurn(text: string): CloudTurn | undefined {
     };
   if (
     provider === "cloudflare" &&
-    /\bzones?\b/i.test(words) &&
+    /\baccount\b/i.test(words) &&
+    /(?:^|\s)zones(?:\s|$)/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. 32 hex characters wali account ID se poochho “Cloudflare account <ID> mein zones ka status wise count batao”. Key mat bhejo."
+        : "No apps accessed. Use a 32-character hexadecimal account ID in “Count my Cloudflare zones by status in account <ID>”. Never paste a key.",
+    };
+  if (
+    provider === "cloudflare" &&
+    /\bzone\b/i.test(words) &&
     /\baccount\b/i.test(words)
   )
     return {

@@ -638,6 +638,36 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     ]);
 
     fetch.mockClear();
+    const accountSummary = { zoneAccountId, zoneSummary: true } as const;
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [
+          {
+            id: "b".repeat(32),
+            name: "private.test",
+            status: "pending",
+            account: { id: zoneAccountId },
+          },
+        ],
+        result_info: { page: 1, count: 1, per_page: 50, total_count: 91 },
+      }),
+    );
+    expect(await zones.api.items.list(accountSummary)).toStrictEqual({
+      zoneAccountId,
+      checked: 1,
+      partial: false,
+      counts: { active: 0, pending: 1, initializing: 0, moved: 0 },
+    });
+    expect(fetch.mock.calls).toMatchObject([
+      [
+        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
+          zoneAccountId,
+        { method: "GET", headers: { Authorization: "Bearer " + first.token } },
+      ],
+    ]);
+
+    fetch.mockClear();
     fetch.mockResolvedValueOnce(
       Response.json({
         success: true,
