@@ -106,6 +106,11 @@ const projectRequest = z.union([
     page: pageNumber,
   }),
   z.strictObject({
+    supabaseCount: z.literal(true),
+    projectStatus: statusFilter.exactOptional(),
+    region: projectRegion,
+  }),
+  z.strictObject({
     supabaseRegionCounts: z.literal(true),
     projectStatus: statusFilter.exactOptional(),
   }),
@@ -188,6 +193,11 @@ export const supabaseStatusSummary = z
     counts: z.partialRecord(supabaseProjectStatus, z.int().positive()),
   })
   .refine(matchesTotal);
+export const supabaseProjectCount = z.strictObject({
+  total: projectTotal,
+  projectStatus: statusFilter.nullable(),
+  region: specificRegion.nullable(),
+});
 export const supabaseRegionCounts = z
   .strictObject({
     total: projectTotal,
@@ -592,6 +602,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         statuses,
         summary,
         supabaseRegionCounts: byRegion,
+        supabaseCount,
         region: selected,
         projectName,
         projectRef,
@@ -605,7 +616,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         selected === undefined || p.region === selected;
       const displayStatus = (p: z.infer<typeof projectWithStatus>) =>
         display(p.name, p.region + " · " + p.status);
-      if (summary || byRegion || projectStatus || projectRef) {
+      if (summary || byRegion || supabaseCount || projectStatus || projectRef) {
         if (next !== null) throw Error("Incomplete project list");
         // Check every reference before filtering. Repeated names are valid.
         const rows = verifiedProjects.parse(data);
@@ -627,6 +638,12 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             (!projectStatus ||
               matchesSupabaseStatus(row.status, projectStatus)),
         );
+        if (supabaseCount)
+          return supabaseProjectCount.parse({
+            total: visible.length,
+            projectStatus: projectStatus ?? null,
+            region: selected ?? null,
+          });
         if (byRegion) {
           const counts: z.infer<typeof supabaseRegionCounts>["counts"] = {};
           for (const { region } of visible)
@@ -1221,6 +1238,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof stripeProductStatus>
           | SupabaseStatusSummary
           | z.infer<typeof supabaseRegionCounts>
+          | z.infer<typeof supabaseProjectCount>
           | NeonRegionCounts
           | z.infer<typeof neonVersionCounts>
           | z.infer<typeof neonMatchVersionCounts>

@@ -117,6 +117,7 @@ export type CloudInput = {
   projectRef?: string;
   projectStatus?: SupabaseProjectFilter;
   supabaseRegionCounts?: true;
+  supabaseCount?: true;
   statuses?: true;
   summary?: true;
   region?: string;
@@ -169,6 +170,7 @@ export type CloudTurn = { hinglish: boolean } & (
       page?: number;
       projectStatus?: SupabaseProjectFilter;
       supabaseRegionCounts?: true;
+      supabaseCount?: true;
       statuses?: true;
       summary?: true;
       region?: string;
@@ -448,6 +450,54 @@ export function cloudPageExample(
   return hinglish
     ? `${region ? region + " wale " : ""}${topic} page ${page} dikhao`
     : `Show my ${subject}${region ? " in " + region : ""} page ${page}`;
+}
+
+function supabaseCountRequest(words: string): CloudTurn | undefined {
+  // Match the entire question. Never discard an unknown region or filter.
+  const en =
+    /^(?:(?:can|could) you )?(?:please )?count (?:my )?(?:(?<state>unhealthy or failed|[a-z_]+) )?supabase projects(?: in (?<place>\S+))?$/.exec(
+      words,
+    ) ??
+    /^count (?:my )?supabase projects with (?<state>failed operations|status [a-z_]+)(?: in (?<place>\S+))?$/.exec(
+      words,
+    ) ??
+    /^how many (?:(?<state>unhealthy or failed|[a-z_]+) )?supabase projects do i have(?: in (?<place>\S+))?$/.exec(
+      words,
+    ) ??
+    /^how many (?:of my )?supabase projects(?: in (?<place>\S+))? have (?<state>failed operations)$/.exec(
+      words,
+    ) ??
+    /^how many (?:of my )?supabase projects in (?<place>\S+) are (?<state>unhealthy or failed|[a-z_]+)$/.exec(
+      words,
+    ) ??
+    /^how many (?:of my )?supabase projects are (?<state>unhealthy or failed|[a-z_]+)(?: in (?<place>\S+))?$/.exec(
+      words,
+    );
+  const hi =
+    /^(?:(?<place>\S+) mein )?(?:mere )?kitne (?:(?<state>unhealthy ya failed|failed operations wale|[a-z_]+) )?supabase projects hain?$/.exec(
+      words,
+    ) ??
+    /^(?:(?<place>\S+) mein )?(?:mere )?kitne supabase projects (?<state>unhealthy ya failed|[a-z_]+) hain?$/.exec(
+      words,
+    ) ??
+    /^(?:mere )?(?:(?<place>\S+) wale )?supabase projects mein kitne (?<state>unhealthy ya failed|[a-z_]+) hain?$/.exec(
+      words,
+    ) ??
+    /^(?:mere )?(?:(?<place>\S+) wale )?(?:(?<state>unhealthy ya failed|failed operations wale|[a-z_]+) )?supabase projects ka (?:total )?count (?:batao|dikhao)$/.exec(
+      words,
+    );
+  const scope = (en ?? hi)?.groups;
+  if (!scope) return;
+  const region = scope.place && supabaseRegion(scope.place);
+  const projectStatus = supabaseFilter(scope.state?.replace(/^status /, ""));
+  if ((scope.place && !region) || (scope.state && !projectStatus)) return;
+  return {
+    plugin: "supabase",
+    supabaseCount: true,
+    ...(region && { region }),
+    ...(projectStatus && { projectStatus }),
+    hinglish: !!hi,
+  };
 }
 
 // A count is a separate request. Never strip a page, name or unsupported
@@ -744,6 +794,10 @@ function read(text: string): CloudTurn | undefined {
       )
     )
       return { plugin: "higgsfield", recheck: true, hinglish: true };
+    if (words.includes("supabase") && /\b(?:count|how many|kitne)\b/.test(words)) {
+      const count = supabaseCountRequest(words);
+      if (count) return count;
+    }
     const regionalEn =
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?supabase projects with (failed operations) by region$/.exec(
         words,
@@ -1256,6 +1310,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? "Koi app access nahi ki. “Mere Supabase projects ka region wise count batao” ya “Har region mein kitne unhealthy ya failed Supabase projects hain?” poochho."
         : "No apps accessed. Try “Count my Supabase projects by region” or “Count my unhealthy or failed Supabase projects by region”.",
+    };
+  if (provider === "supabase" && /\b(?:count|how many|kitne)\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek region aur status ke liye poochho “Mumbai mein mere kitne Supabase projects unhealthy hain?”"
+        : "No apps accessed. For one region and status, try “How many of my Supabase projects in Mumbai are unhealthy?”",
     };
   if (provider === "neon" && /\b(?:next|agl[ei])\b/i.test(words))
     return {

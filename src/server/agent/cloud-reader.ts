@@ -46,6 +46,7 @@ import {
   neonVersionCounts,
   stripeProductStatus,
   supabaseProjectByRef,
+  supabaseProjectCount,
   supabaseProjectStatus,
   supabaseRegionCounts,
   supabaseStatusSummary,
@@ -407,6 +408,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "supabase" ? request.projectStatus : undefined;
   const statuses = plugin === "supabase" && request.statuses;
   const summary = plugin === "supabase" && request.summary;
+  const supabaseCount = plugin === "supabase" && request.supabaseCount;
   const supabaseByRegion = plugin === "supabase" && request.supabaseRegionCounts;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
   const projectRef = plugin === "supabase" ? request.projectRef : undefined;
@@ -505,6 +507,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       search === undefined ? "Neon project count" : "Matching Neon projects";
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
+  if (supabaseCount) subject = "Supabase project count";
   if (supabaseByRegion) subject = "Supabase projects by region";
   if (projectName !== undefined || projectRef !== undefined)
     subject = "Supabase project status";
@@ -574,6 +577,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectStatus) input.projectStatus = projectStatus;
   if (statuses) input.statuses = true;
   if (summary) input.summary = true;
+  if (supabaseCount) input.supabaseCount = true;
   if (supabaseByRegion) input.supabaseRegionCounts = true;
   if (projectName !== undefined) input.projectName = projectName;
   if (projectRef !== undefined) input.projectRef = projectRef;
@@ -673,6 +677,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       return project
         ? heading + " · " + project.region + " · " + project.status
         : noProject();
+    }
+  }
+  if (supabaseCount) {
+    const report = supabaseProjectCount.safeParse(result).data;
+    if (report) {
+      if (
+        report.projectStatus !== (projectStatus ?? null) ||
+        report.region !== (region ?? null)
+      )
+        return unavailable;
+      return heading + "\n\nTotal · " + report.total;
     }
   }
   if (neonBreakdown || supabaseByRegion) {
@@ -863,6 +878,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   // A list of names cannot verify counts or a specific account or ID.
   const data: CloudPage | undefined =
     summary ||
+    supabaseCount ||
     supabaseByRegion ||
     neonBreakdown ||
     neonCount ||

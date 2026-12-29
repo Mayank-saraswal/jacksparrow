@@ -426,6 +426,13 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     });
     expect(fetch).toHaveBeenCalledTimes(calls + 10);
     expect(fetch.mock.calls[calls + 9]).toMatchObject(supabaseRead);
+    fetch.mockResolvedValueOnce(Response.json(sameName));
+    const scope = { region: "ap-south-1", projectStatus: "RESTORING" } as const;
+    expect(
+      await projects.api.items.list({ supabaseCount: true, ...scope }),
+    ).toStrictEqual({ total: 1, ...scope });
+    expect(fetch).toHaveBeenCalledTimes(calls + 11);
+    expect(fetch.mock.calls[calls + 10]).toMatchObject(supabaseRead);
     // Use only the organization in the owner's encrypted Neon binding.
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -539,7 +546,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(23);
+    expect(fetch).toHaveBeenCalledTimes(24);
 
     fetch.mockClear();
     const stripeProductId = "prod_Orchid7x";

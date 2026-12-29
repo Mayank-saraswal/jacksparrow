@@ -1738,6 +1738,24 @@ const projectSummary = {
   visible: ["Total · 7", "ACTIVE_UNHEALTHY · 1", "ACTIVE_HEALTHY · 6"],
   args: { summary: true },
 } as const;
+const projectTotal = {
+  plugin: "supabase",
+  en: "How many of my Supabase projects in Mumbai are unhealthy or failed?",
+  hi: "Mumbai mein mere kitne Supabase projects unhealthy ya failed hain?",
+  label: "Cloud · Supabase project count · unhealthy or failed · ap-south-1",
+  payload: {
+    total: 3,
+    projectStatus: "unhealthy or failed",
+    region: "ap-south-1",
+  },
+  visible: ["Total · 3"],
+  args: {
+    supabaseCount: true,
+    projectStatus: "unhealthy or failed",
+    region: "ap-south-1",
+  },
+} as const;
+
 const mumbaiSummary = {
   ...projectSummary,
   en: "Show my Supabase project status summary in Mumbai",
@@ -2121,6 +2139,7 @@ it.each([
   neonFiltered,
   neonMatchingRegions,
   projectSummary,
+  projectTotal,
   supabaseRegionsWithIssues,
   mumbaiSummary,
   unhealthyProjects,
@@ -2287,6 +2306,7 @@ it.each([
       }
       if ("stripeProductId" in args) expect(reply).toBe(label);
       if (
+        "supabaseCount" in args ||
         "neonRegionCounts" in args ||
         "neonCount" in args ||
         "neonVersionCounts" in args
@@ -2806,6 +2826,8 @@ it.each([
       "Show my Supabase project statuses in Mumbai page 2 and email them",
       "Show my Supabase project statuses page 2 and email them",
       projectSummary.en + " and email them",
+      projectTotal.en + " and restart them",
+      "Count my healthy Supabase projects in Pune",
       mumbaiSummary.en + " page 2",
       unhealthyProjects.en + " and email them",
       projectIssues.en + " and restart them",
@@ -3193,6 +3215,28 @@ it("Cloud · PagerDuty withholds mismatched rows and never widens empty results"
   expect(list.mock.calls).toEqual(
     Array.from({ length: invalid.length + 2 }, () => [args]),
   );
+  noFallback();
+});
+
+it("Cloud · one Supabase project count requires matching scope and never accepts a list or summary", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  const { payload, en, hi, label } = projectTotal;
+  for (const invalid of [
+    { ...payload, region: null },
+    { ...payload, projectStatus: "failed operations" },
+    { ...payload, total: -1 },
+    { ...payload, name: "private" },
+    mumbaiSummary.payload,
+    { items: ["private"], more: false },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const answer = await (await chat(en)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Total ·|private|ACTIVE_HEALTHY/);
+  }
+  list.mockResolvedValueOnce({ ...payload, total: 0 });
+  expect(await (await chat(hi)).text()).toBe(label + "\n\nTotal · 0");
+  expect(list).toHaveBeenCalledTimes(7);
   noFallback();
 });
 
@@ -9431,6 +9475,7 @@ it.each([
     payload: { items: ["private"], more: false },
   })),
   { ...projectSummary, text: projectSummary.en },
+  { ...projectTotal, text: projectTotal.en },
   { ...supabaseRegionsWithIssues, text: supabaseRegionsWithIssues.en },
   {
     label: "Cloud · Supabase project ref",

@@ -829,6 +829,94 @@ it.each([
 });
 
 it.each([
+  ["Count my Supabase projects", false, {}],
+  [
+    "How many of my Supabase projects have failed operations?",
+    false,
+    { projectStatus: "failed operations" },
+  ],
+  [
+    "Mere Supabase projects mein kitne healthy hain?",
+    true,
+    { projectStatus: "ACTIVE_HEALTHY" },
+  ],
+  [
+    "How many Supabase projects do I have in Singapore?",
+    false,
+    { region: "ap-southeast-1" },
+  ],
+  ["Mere kitne Supabase projects hain?", true, {}],
+  [
+    "Mere Frankfurt wale Supabase projects ka count batao",
+    true,
+    { region: "eu-central-1" },
+  ],
+  [
+    "Count my INACTIVE Supabase projects in us-east-1",
+    false,
+    { region: "us-east-1", projectStatus: "INACTIVE" },
+  ],
+  [
+    "Count my Supabase projects with failed operations in Mumbai",
+    false,
+    { region: "ap-south-1", projectStatus: "failed operations" },
+  ],
+  [
+    "Mumbai mein kitne failed operations wale Supabase projects hain?",
+    true,
+    { region: "ap-south-1", projectStatus: "failed operations" },
+  ],
+  [
+    "How many of my Supabase projects are unhealthy in Mumbai?",
+    false,
+    { region: "ap-south-1", projectStatus: "ACTIVE_UNHEALTHY" },
+  ],
+  [
+    "Mumbai mein mere kitne Supabase projects unhealthy hain?",
+    true,
+    { region: "ap-south-1", projectStatus: "ACTIVE_UNHEALTHY" },
+  ],
+  [
+    "How many of my Supabase projects in Mumbai are unhealthy or failed?",
+    false,
+    { region: "ap-south-1", projectStatus: "unhealthy or failed" },
+  ],
+  [
+    "Mere kitne unhealthy ya failed Supabase projects hain?",
+    true,
+    { projectStatus: "unhealthy or failed" },
+  ],
+] as const)(
+  "requests one scoped Supabase total for %s",
+  (text, hinglish, scope) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "supabase",
+      supabaseCount: true,
+      hinglish,
+      ...scope,
+    });
+  },
+);
+
+it.each([
+  "Count my failed Supabase projects",
+  "How many of my Supabase projects are not healthy?",
+  "Count my Supabase projects with failed operations in Pune",
+  "How many of my Supabase projects in Mumbai are healthy in Singapore?",
+  "Count my healthy Supabase projects with failed operations",
+  "Count my Supabase projects in us-east-1 page 2",
+  "Count my Supabase projects\n",
+  "Mere kitne Supabase projects healthy ya failed hain?",
+  "Mere Mumbai wale Supabase projects ka count mat batao",
+  "Mumbai mein kitne Supabase projects hain aur unko restart karo",
+])(
+  "clarifies unsupported Supabase count scope for %s without reading",
+  (text) => {
+    expect(cloudTurn(text)).toHaveProperty("clarification");
+  },
+);
+
+it.each([
   ["Count my Supabase projects by region", false, {}],
   [
     "Count my Supabase projects with failed operations by region",

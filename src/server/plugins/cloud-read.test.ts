@@ -1163,7 +1163,28 @@ it("counts Supabase projects across regions without exposing project records", a
     total: 1,
     counts: { "ap-south-1": 1 },
   });
-  expect(request).toHaveBeenCalledTimes(3);
+  const count = { supabaseCount: true } as const;
+  expect(await read("supabase", count)).toStrictEqual({
+    total: 17,
+    projectStatus: null,
+    region: null,
+  });
+  const failed = {
+    projectStatus: "failed operations",
+    region: "us-east-1",
+  } as const;
+  expect(await read("supabase", { ...count, ...failed })).toStrictEqual({
+    ...failed,
+    total: 3,
+  });
+  expect(
+    await read("supabase", { ...count, ...failed, region: "ap-south-1" }),
+  ).toStrictEqual({
+    ...failed,
+    region: "ap-south-1",
+    total: 0,
+  });
+  expect(request).toHaveBeenCalledTimes(6);
 });
 
 it("never widens invalid Supabase regional counts to a list", async () => {
@@ -1176,9 +1197,19 @@ it("never widens invalid Supabase regional counts to a list", async () => {
     { projectStatus: "failed" },
     { projectStatus: undefined },
     { supabaseRegionCounts: false },
+    { supabaseCount: true },
   ])
     await expect(
       read("supabase", { supabaseRegionCounts: true, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  for (const extra of [
+    { page: 1 },
+    { region: "nowhere" },
+    { projectStatus: "failed" },
+    { summary: true },
+  ])
+    await expect(
+      read("supabase", { supabaseCount: true, ...extra } as CloudInput),
     ).rejects.toThrow();
   for (const [id] of fixtures)
     if (id !== "supabase")
@@ -1279,7 +1310,11 @@ it("withholds Supabase summaries, state and ref matches for incomplete or invali
       .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response.clone())
+      .mockResolvedValueOnce(response.clone())
       .mockResolvedValueOnce(response);
+    await expect(
+      read("supabase", { supabaseCount: true, region: first.region }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
     await expect(
       read("supabase", {
         supabaseRegionCounts: true,
