@@ -36,7 +36,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const projectRefAt = (index: number) =>
+  String.fromCharCode(97 + index).repeat(20);
 const project = {
+  ref: projectRefAt(0),
   name: "Orchid",
   region: "us-east-1",
   database: { host: "hidden" },
@@ -942,7 +945,12 @@ it("limits the first page to five and never follows provider links", async () =>
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
-      Response.json(Array.from({ length: 6 }, () => project)),
+      Response.json(
+        Array.from({ length: 6 }, (_, i) => ({
+          ...project,
+          ref: projectRefAt(i),
+        })),
+      ),
     )
     .mockResolvedValueOnce(
       Response.json([{ name: "[click](https://hidden.test)" }], {
@@ -965,15 +973,17 @@ it("limits the first page to five and never follows provider links", async () =>
   expect(request).toHaveBeenCalledTimes(3);
 });
 
-it("pages Supabase projects in provider order and includes statuses only on request", async () => {
+it("keeps Supabase page boundaries across reorderings and includes statuses only on request", async () => {
   const projects = Array.from({ length: 11 }, (_, i) => ({
     ...project,
+    ref: projectRefAt(i),
     name: `Project ${i + 1}`,
     status: i === 5 ? "ACTIVE_UNHEALTHY" : "ACTIVE_HEALTHY",
   }));
   const request = vi
     .fn<typeof fetch>()
-    .mockImplementation(async () => Response.json(projects));
+    .mockResolvedValueOnce(Response.json(projects))
+    .mockImplementation(async () => Response.json([...projects].reverse()));
   vi.stubGlobal("fetch", request);
   expect(await read("supabase")).toEqual({
     items: projects.slice(0, 5).map((p) => `“${p.name}” · us-east-1`),
@@ -1003,19 +1013,30 @@ it("pages Supabase projects in provider order and includes statuses only on requ
 it("filters Supabase regions locally before paging, without broadening empty results", async () => {
   const region = "ap-south-1";
   const rows = [6, 5, 4, 3, 2, 1].flatMap((n) => [
-    { ...project, name: "Private", status: "INACTIVE" },
-    { ...project, name: `Project ${n}`, region, status: "ACTIVE_HEALTHY" },
+    {
+      ...project,
+      ref: projectRefAt(n * 2),
+      name: "Private",
+      status: "INACTIVE",
+    },
+    {
+      ...project,
+      ref: projectRefAt(n * 2 - 1),
+      name: `Project ${n}`,
+      region,
+      status: "ACTIVE_HEALTHY",
+    },
   ]);
   const request = vi
     .fn<typeof fetch>()
     .mockImplementation(async () => Response.json(rows));
   vi.stubGlobal("fetch", request);
   expect(await read("supabase", { region })).toEqual({
-    items: [6, 5, 4, 3, 2].map((n) => `“Project ${n}” · ap-south-1`),
+    items: [1, 2, 3, 4, 5].map((n) => `“Project ${n}” · ap-south-1`),
     more: true,
   });
   expect(await read("supabase", { region, page: 2, statuses: true })).toEqual({
-    items: ["“Project 1” · ap-south-1 · ACTIVE_HEALTHY"],
+    items: ["“Project 6” · ap-south-1 · ACTIVE_HEALTHY"],
     more: false,
   });
   expect(await read("supabase", { region: "eu-central-1" })).toEqual({
@@ -1456,11 +1477,42 @@ it("withholds Supabase name checks on padded, invalid or incomplete lists", asyn
   expect(request).toHaveBeenCalledTimes(3);
 });
 
+it.each([{}, { statuses: true }, { region: "ap-south-1", page: 2 }] as const)(
+  "withholds incomplete Supabase pages and checks references before filtering for %j",
+  async (query) => {
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      ...project,
+      ref: projectRefAt(i),
+      region: "ap-south-1",
+      status: "RESTORING",
+    }));
+    const request = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", request);
+    for (const response of [
+      Response.json(rows, {
+        headers: { link: '<https://hidden.test>; rel="next"' },
+      }),
+      ...[project.ref, undefined, "A".repeat(20)].map((ref) =>
+        Response.json([...rows, { ...project, ref, status: "INACTIVE" }]),
+      ),
+    ]) {
+      request.mockResolvedValueOnce(response);
+      await expect(read("supabase", query)).rejects.toThrow(
+        /^Could not verify cloud reader results$/,
+      );
+    }
+    expect(request).toHaveBeenCalledTimes(4);
+  },
+);
+
 it("withholds a Supabase region page if another row cannot be verified", async () => {
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
-      Response.json([project, { ...project, region: null }]),
+      Response.json([
+        project,
+        { ...project, ref: projectRefAt(1), region: null },
+      ]),
     );
   vi.stubGlobal("fetch", request);
   await expect(read("supabase", { region: project.region })).rejects.toThrow(
@@ -1476,8 +1528,9 @@ it("keeps unsafe labels hidden on a full final Supabase status page", async () =
     "RESTORING",
     "PAUSE_FAILED",
     "RIGHTSIZING",
-  ].map((status) => ({
+  ].map((status, i) => ({
     ...project,
+    ref: projectRefAt(i),
     name: "[link](https://hidden.test)",
     status,
   }));
@@ -1496,7 +1549,7 @@ it.each([undefined, null, "active_healthy", "NEW_STATE", token])(
   async (status) => {
     const body = [
       { ...project, status: "COMING_UP" },
-      { ...project, status },
+      { ...project, ref: projectRefAt(1), status },
     ];
     const request = vi
       .fn<typeof fetch>()

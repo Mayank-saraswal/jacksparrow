@@ -251,7 +251,9 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
         expect(request.method).toBe("GET");
         expect(request.url).toBe("https://api.supabase.com/v1/projects");
         expect(request.headers.get("authorization")).toBe("Bearer " + token);
-        return Response.json([{ name: "Orchid", region: "us-east-1" }]);
+        return Response.json([
+          { ref: "a".repeat(20), name: "Orchid", region: "us-east-1" },
+        ]);
       });
       const tenant = getCloudTenant(userId, "supabase");
       expect(await tenant.api.items.list({})).toEqual({
@@ -268,6 +270,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     fetch.mockResolvedValueOnce(
       Response.json(
         Array.from({ length: 6 }, (_, i) => ({
+          ref: String.fromCharCode(97 + i).repeat(20),
           name: "Project " + (i + 1),
           region: "us-east-1",
           status: "RESTORING",
@@ -289,6 +292,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     fetch.mockResolvedValueOnce(
       Response.json(
         Array.from({ length: 12 }, (_, i) => ({
+          ref: String.fromCharCode(97 + i).repeat(20),
           name: "Project " + (i + 1),
           region: i % 2 ? "ap-south-1" : "us-east-1",
           status: "ACTIVE_HEALTHY",

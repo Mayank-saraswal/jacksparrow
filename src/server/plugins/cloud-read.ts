@@ -210,15 +210,20 @@ const name = z.string().trim().min(1).max(1024);
 const region = z.string().regex(/^[a-z0-9-]{1,64}$/);
 const named = z.object({ name });
 const project = named.extend({ region });
-const projects = z.array(project);
 const projectWithStatus = project.extend({ status: supabaseProjectStatus });
-const projectsWithStatus = z.array(projectWithStatus);
-const verifiedProjects = z.array(
-  projectWithStatus.extend({
-    ref: supabaseRef,
-    region: specificRegion,
-  }),
-);
+// Validate references across the full response before filtering. Names may repeat.
+function distinctProjects(rows: { ref: string }[]) {
+  return new Set(rows.map((row) => row.ref)).size === rows.length;
+}
+const projects = z
+  .array(project.extend({ ref: supabaseRef }))
+  .refine(distinctProjects);
+const projectsWithStatus = z
+  .array(projectWithStatus.extend({ ref: supabaseRef }))
+  .refine(distinctProjects);
+const verifiedProjects = z
+  .array(projectWithStatus.extend({ ref: supabaseRef, region: specificRegion }))
+  .refine(distinctProjects);
 // Even a minimal valid project takes over 64 bytes in the 128 KiB body.
 const projectTotal = z.int().min(0).max(2048);
 function matchesTotal({
@@ -549,6 +554,21 @@ function page(items: string[], more = false): CloudPage {
   };
 }
 
+// Each page reads the whole list again. Keep page boundaries stable when
+// Supabase reorders the same projects and keep refs out of the rendered rows.
+function projectPage<T extends { ref: string }>(
+  visible: T[],
+  requested: number,
+  render: (row: T) => string,
+) {
+  const start = (requested - 1) * pageSize;
+  visible.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+  return page(
+    visible.slice(start, start + pageSize).map(render),
+    visible.length > start + pageSize,
+  );
+}
+
 function hasMoreZones(
   requested: number,
   { result, result_info: info }: z.infer<typeof zones | typeof countedZones>,
@@ -671,16 +691,13 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       if ((projectRef ?? term)?.includes(token.toLowerCase()))
         throw Error("Invalid project");
       const { data, next } = await get("https://api.supabase.com/v1/projects");
+      if (next !== null) throw Error("Incomplete project list");
       const matches = (p: { region: string }) =>
         selected === undefined || p.region === selected;
       const displayStatus = (p: z.infer<typeof projectWithStatus>) =>
         display(p.name, p.region + " · " + p.status);
       if (summary || byRegion || supabaseCount || projectStatus || projectRef) {
-        if (next !== null) throw Error("Incomplete project list");
-        // Check every reference before filtering. Repeated names are valid.
         const rows = verifiedProjects.parse(data);
-        if (new Set(rows.map((row) => row.ref)).size !== rows.length)
-          throw Error("Duplicate project");
         if (projectRef) {
           // Keep the ref out of the URL and reuse the token's Projects Read grant.
           const match = rows.find((row) => row.ref === projectRef);
@@ -714,13 +731,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           });
         }
         if (projectStatus)
-          return page(
-            visible
-              // Separate page requests can return the same projects in a new order.
-              .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0))
-              .slice((requested - 1) * pageSize, requested * pageSize + 1)
-              .map(displayStatus),
-          );
+          return projectPage(visible, requested, displayStatus);
         const counts: SupabaseStatusSummary["counts"] = {};
         for (const { status } of visible)
           counts[status] = (counts[status] ?? 0) + 1;
@@ -732,7 +743,6 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       }
       if (term) {
         // Names may repeat across organizations, even within one region.
-        if (next) throw Error("Incomplete project list");
         const found = exactProjects
           .parse(data)
           .filter(
@@ -745,13 +755,15 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         const [p] = found;
         return page(p ? [displayStatus(p)] : []);
       }
-      const items = statuses
-        ? projectsWithStatus.parse(data).filter(matches).map(displayStatus)
-        : projects
-            .parse(data)
-            .filter(matches)
-            .map((p) => display(p.name, p.region));
-      return page(items.slice((requested - 1) * pageSize));
+      if (statuses)
+        return projectPage(
+          projectsWithStatus.parse(data).filter(matches),
+          requested,
+          displayStatus,
+        );
+      return projectPage(projects.parse(data).filter(matches), requested, (p) =>
+        display(p.name, p.region),
+      );
     }
     case "neon": {
       if (!orgId) throw Error("Missing organization");

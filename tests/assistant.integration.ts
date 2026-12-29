@@ -3972,6 +3972,61 @@ it("Cloud · Supabase project status by name withholds mismatched, duplicate or 
   noFallback();
 });
 
+it.each([
+  ["Show my Supabase projects", "Show my Supabase projects page 2", false],
+  [
+    "Mere Mumbai wale Supabase projects ka status dikhao",
+    "ap-south-1 wale Supabase projects ka status page 2 dikhao",
+    true,
+  ],
+] as const)(
+  "Cloud · Supabase keeps distinct projects when the provider reorders between web and Expo for %s",
+  async (question, next, statuses) => {
+    const { owner, list, noFallback } = await readerFixture("supabase");
+    const items = cloudReader("supabase").endpoints.items;
+    const key = encodeCloudKey("supabase", { token: "synthetic-key" });
+    list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+      items.list({ key }, input),
+    );
+    const rows = Array.from("abcdefg", (letter, i) => ({
+      ref: letter.repeat(20),
+      name: "Orchid " + (7 - i),
+      region: "ap-south-1",
+      status: "ACTIVE_HEALTHY",
+    }));
+    const provider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(rows))
+      .mockResolvedValueOnce(Response.json([...rows].reverse()));
+    vi.stubGlobal("fetch", provider);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const response = await chat(question);
+    const conversationId = response.headers.get("x-conversation-id")!;
+    const first = await response.text();
+    expect(first).toContain(next);
+    const phone = await personalClient(owner);
+    let last = "";
+    await phone.chat({ text: next, conversationId }, (reply) => {
+      last = reply;
+    });
+    const lines = (first + "\n" + last)
+      .split("\n")
+      .filter((line) => line.startsWith("• "));
+    expect(lines).toEqual(
+      rows.map(
+        (row) =>
+          `• “${row.name}” · ${row.region}${statuses ? " · " + row.status : ""}`,
+      ),
+    );
+    expect(last).not.toContain("page 3");
+    expect(first + last).not.toMatch(/([a-g])\1{19}/);
+    expect(provider).toHaveBeenCalledTimes(2);
+    noFallback();
+  },
+);
+
 it("Cloud · an empty Supabase region never widens the read or persists into a plain list", async () => {
   const { list, noFallback } = await readerFixture("supabase");
   list
