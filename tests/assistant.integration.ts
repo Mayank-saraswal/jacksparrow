@@ -2085,6 +2085,14 @@ const pendingZoneCount = {
   visible: ["Total · 2"],
   args: { zoneCount: true, status: "pending" },
 } as const;
+const accountPendingCount = {
+  ...pendingZoneCount,
+  en: "Count pending Cloudflare zones in account " + zoneAccountId,
+  hi: "Cloudflare account " + zoneAccountId + " mein kitne zones pending hain?",
+  label: "Cloud · Cloudflare account zone count · pending",
+  args: { ...pendingZoneCount.args, zoneAccountId },
+  payload: { ...pendingZoneCount.payload, zoneAccountId },
+} as const;
 const openIncidents = {
   plugin: "pagerduty",
   en: "Show my open PagerDuty incidents",
@@ -2188,6 +2196,7 @@ it.each([
   hindiZone,
   accountZone,
   pendingZoneCount,
+  accountPendingCount,
   zoneBreakdown,
   accountBreakdown,
   neonRegions,
@@ -2363,6 +2372,8 @@ it.each([
       if ("zoneAccountId" in args) {
         expect(reply).not.toContain(zoneAccountId);
         if ("zoneName" in args) expect(reply).toBe(label);
+        if ("zoneCount" in args)
+          expect(reply).toBe(label + "\n\n" + visible.join("\n"));
       }
       if ("stripeProductId" in args) expect(reply).toBe(label);
       if (
@@ -4333,6 +4344,32 @@ it("Cloud · Cloudflare zones by status mark a partial page without disclosing n
   noFallback();
 });
 
+it("Cloud · Cloudflare account counts withhold mismatches and avoid wider list suggestions", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { en, hi, label, payload } = accountPendingCount;
+  for (const [question, result] of [
+    [en, pendingZoneCount.payload],
+    [en, { ...payload, zoneAccountId: "b".repeat(32) }],
+    [en, { ...payload, status: "moved" }],
+    [en, { ...payload, atLeast: true }],
+    [en, accountBreakdown.payload],
+    [pendingZoneCount.en, payload],
+  ] as const) {
+    list.mockResolvedValueOnce(result);
+    const answer = await (await chat(question)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Total ·|At least|01234567|\.test/);
+  }
+  list
+    .mockResolvedValueOnce({ ...payload, total: 0 })
+    .mockResolvedValueOnce({ ...payload, total: 50, atLeast: true });
+  expect(await (await chat(en)).text()).toBe(
+    label + " · No matching zone visible to this connection.",
+  );
+  expect(await (await chat(hi)).text()).toBe(label + "\n\nKam se kam 50");
+  noFallback();
+});
+
 it("Cloud · Cloudflare account zones by status never use a different scope or suggest a wider count", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   const { en, hi, payload, args } = accountBreakdown;
@@ -4357,6 +4394,8 @@ it("Cloud · Cloudflare account zones by status never use a different scope or s
     const reply = await (await chat(text)).text();
     expect(reply).toContain(scope);
     expect(reply).toContain("active · 49");
+    const hint = text === en ? accountPendingCount.en : accountPendingCount.hi;
+    expect(reply).toContain(hint.replace(zoneAccountId, "<ID>"));
     expect(reply).not.toMatch(/Total ·|moved · 0|01234567|How many|Mere kitne/);
   }
   const empty = await (await chat(en)).text();
@@ -10125,6 +10164,7 @@ it.each([
   { ...neonFiltered, text: neonFiltered.en },
   { ...neonMatchingRegions, text: neonMatchingRegions.en },
   { ...pendingZoneCount, text: pendingZoneCount.en },
+  { ...accountPendingCount, text: accountPendingCount.en },
   { ...zoneBreakdown, text: zoneBreakdown.en },
   { ...accountBreakdown, text: accountBreakdown.en },
   { ...projectIssues, text: projectIssues.en },

@@ -570,7 +570,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject = withStatus
       ? "Cloudflare zone status and assigned nameservers"
       : "Cloudflare assigned nameservers";
-  if (zoneCount) subject = "Cloudflare zone count";
+  if (zoneCount)
+    subject = zoneAccountId
+      ? "Cloudflare account zone count"
+      : "Cloudflare zone count";
   if (pauseReport)
     subject = zoneAccountId
       ? "Paused Cloudflare zones in this account"
@@ -926,8 +929,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         .filter((state) => !partial || counts[state] > 0)
         .map((state) => state + " · " + counts[state]);
       const answer = heading + "\n\n" + [intro, ...rows].join("\n");
-      // The separate status count would widen a scoped read to all accounts.
-      if (!partial || zoneAccountId) return answer;
+      if (!partial) return answer;
+      if (zoneAccountId)
+        return (
+          answer +
+          "\n\n" +
+          (hi
+            ? "Ek status ke liye poochho “Cloudflare account <ID> mein kitne zones pending hain?”"
+            : "For one status, ask “Count pending Cloudflare zones in account <ID>”.")
+        );
       return (
         answer +
         "\n\n" +
@@ -979,15 +989,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
           report.searchDigest !== neonSearchDigest(search))
       )
         return unavailable;
-      if ("status" in report && report.status !== (zoneStatus ?? null))
+      if (
+        "status" in report &&
+        (report.status !== (zoneStatus ?? null) ||
+          report.zoneAccountId !== zoneAccountId)
+      )
         return unavailable;
+      if (zoneAccountId && !report.total) return noZone();
       const prefix = report.atLeast
         ? hi
           ? "Kam se kam "
           : "At least "
         : "Total · ";
       const answer = heading + "\n\n" + prefix + report.total;
-      if (neonCount || !report.total) return answer;
+      // The zone list prompt has no account filter.
+      if (neonCount || zoneAccountId || !report.total) return answer;
       const prompt = cloudPageExample("cloudflare", 1, hi, input);
       return (
         answer +

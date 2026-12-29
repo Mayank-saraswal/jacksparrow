@@ -2431,6 +2431,87 @@ it("rejects malformed or misplaced zone count arguments before fetching", async 
 });
 
 const zoneAccountId = "0123456789abcdef".repeat(2);
+const scopedCount = {
+  zoneCount: true,
+  status: "pending",
+  zoneAccountId,
+} as const;
+it.each([
+  [0, 1, false],
+  [2, 1, false],
+  [50, 1, false],
+  [50, 2, true],
+  [50, undefined, true],
+] as const)(
+  "checks both Cloudflare filters across %i zones with %s pages",
+  async (total, total_pages, atLeast) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: countRows
+          .slice(0, total)
+          .map((row) => ({
+            ...row,
+            account: { id: zoneAccountId.toUpperCase() },
+          })),
+        result_info: {
+          ...countInfo,
+          count: total,
+          total_count: 91,
+          total_pages,
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("cloudflare", scopedCount)).toStrictEqual({
+      zoneAccountId,
+      status: "pending",
+      total,
+      atLeast,
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&status=pending&account.id=" +
+          zoneAccountId +
+          "&match=all",
+        { method: "GET", redirect: "error", cache: "no-store" },
+      ],
+    ]);
+  },
+);
+it("withholds scoped counts when a row or continuation contradicts the filters", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const rows = countRows
+    .slice(0, 2)
+    .map((row) => ({ ...row, account: { id: zoneAccountId } }));
+  for (const patch of [
+    { account: undefined },
+    { account: { id: "b".repeat(32) } },
+    { status: "active" },
+    { id: rows[0]?.id },
+    null,
+  ]) {
+    const body = {
+      success: true,
+      result: [rows[0], { ...rows[1], ...patch }],
+      result_info: { ...countInfo, count: 2, total_count: 91 },
+    };
+    request.mockResolvedValueOnce(
+      Response.json(
+        body,
+        patch
+          ? {}
+          : { headers: { Link: '<https://private.test>; rel="next"' } },
+      ),
+    );
+    await expect(read("cloudflare", scopedCount)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(5);
+});
+
 const accountSummary = { ...zoneSummary, zoneAccountId };
 
 const pauseCount = { zonePauseCount: true } as const;
@@ -2945,6 +3026,11 @@ it("requires a valid account ID with one zone and no extra filters", async () =>
   for (const input of [
     { zoneAccountId },
     { ...accountSummary, zoneAccountId: undefined },
+    { zoneAccountId, zoneCount: true },
+    { ...scopedCount, zoneAccountId: zoneAccountId.slice(1) },
+    { ...scopedCount, status: "paused" },
+    { ...scopedCount, page: 2 },
+    { ...scopedCount, zoneSummary: true },
     { ...accountSummary, zoneAccountId: zoneAccountId.slice(1) },
     { ...accountSummary, status: "pending" },
     { ...accountSummary, page: 2 },

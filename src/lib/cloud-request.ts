@@ -743,6 +743,37 @@ function read(text: string): CloudTurn | undefined {
     /(?:^|\s)zones(?:\s|$)/i.test(text) &&
     /\baccount\b/i.test(text)
   ) {
+    const countEn =
+      /^count (?:my )?(?<state>[a-z]+) cloudflare zones in account (?:id )?(?<id>[a-f0-9]+)[.!?]?$/i.exec(
+        text,
+      ) ??
+      /^how many (?:of my )?cloudflare zones are (?<state>[a-z]+) in account (?:id )?(?<id>[a-f0-9]+)[.!?]?$/i.exec(
+        text,
+      ) ??
+      /^how many (?:of my )?cloudflare zones in account (?:id )?(?<id>[a-f0-9]+) are (?<state>[a-z]+)[.!?]?$/i.exec(
+        text,
+      );
+    const countHi =
+      /^cloudflare account (?:id )?(?<id>[a-f0-9]+) mein kitne zones (?<state>[a-z]+) hain?[.!?]?$/i.exec(
+        text,
+      ) ??
+      /^cloudflare account (?:id )?(?<id>[a-f0-9]+) mein kitne (?<state>[a-z]+) zones hain?[.!?]?$/i.exec(
+        text,
+      );
+    const scope = (countEn ?? countHi)?.groups;
+    if (scope) {
+      const status = cloudflareStatuses.find(
+        (value) => value === scope.state?.toLowerCase(),
+      );
+      if (!scope.id || !validCloudflareAccountId(scope.id) || !status) return;
+      return {
+        plugin: "cloudflare",
+        zoneCount: true,
+        zoneAccountId: scope.id.toLowerCase(),
+        status,
+        hinglish: !!countHi,
+      };
+    }
     const en =
       /^count (?:my )?cloudflare zones by status in account (?:id )?([a-f0-9]+)[.!?]?$/i.exec(
         text,

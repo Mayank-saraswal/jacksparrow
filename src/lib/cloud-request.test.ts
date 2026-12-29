@@ -1841,6 +1841,49 @@ it.each([
 });
 
 it.each([
+  [
+    "Count pending Cloudflare zones in account " + zoneAccountId,
+    "pending",
+    false,
+  ],
+  [
+    "How many of my Cloudflare zones are active in account ID " +
+      zoneAccountId.toUpperCase() +
+      "?",
+    "active",
+    false,
+  ],
+  [
+    "How many Cloudflare zones in account " + zoneAccountId + " are moved?",
+    "moved",
+    false,
+  ],
+  [
+    "Cloudflare account " + zoneAccountId + " mein kitne zones pending hain?",
+    "pending",
+    true,
+  ],
+  [
+    "Cloudflare account ID " +
+      zoneAccountId +
+      " mein kitne initializing zones hai?",
+    "initializing",
+    true,
+  ],
+] as const)(
+  "counts one status in one Cloudflare account for %s",
+  (text, status, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneCount: true,
+      zoneAccountId,
+      status,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["Count my Cloudflare zones", false, {}],
   ["How many Cloudflare zones do I have?", false, {}],
   ["Mere kitne Cloudflare zones hain?", true, {}],
@@ -1909,6 +1952,13 @@ it.each([
   "Count my paused Cloudflare zones\n",
   "Count my paused Cloudflare zones page 2",
   "Count paused Cloudflare zones in account abc",
+  "Count pending Cloudflare zones in account " + zoneAccountId.slice(1),
+  "Count pending Cloudflare zones in account " + zoneAccountId + "&match=any",
+  "Count pending Cloudflare zones in account " + zoneAccountId + "\n",
+  "Count pending Cloudflare zones in account " + zoneAccountId + " and email them",
+  "Count pending and active Cloudflare zones in account " + zoneAccountId,
+  "Count deleted Cloudflare zones in account " + zoneAccountId,
+  "Cloudflare account " + zoneAccountId + " mein kitne zones pending hain aur DNS badlo",
   `Count paused Cloudflare zones in account ${zoneAccountId}&match=any`,
   "Mere kitne Cloudflare zones paused hain aur resume karo",
   "Count my active and pending Cloudflare zones",

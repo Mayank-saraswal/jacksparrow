@@ -112,6 +112,11 @@ const zoneRequest = z.union([
   z.strictObject({ page: pageNumber, status: zoneStatus.exactOptional() }),
   z.strictObject({
     zoneCount: z.literal(true),
+    zoneAccountId: accountId,
+    status: zoneStatus,
+  }),
+  z.strictObject({
+    zoneCount: z.literal(true),
     status: zoneStatus.exactOptional(),
   }),
   z.strictObject({
@@ -448,13 +453,16 @@ export const cloudflareZoneSummary = zoneCoverage
   );
 export const cloudflareZoneCount = z
   .strictObject({
+    zoneAccountId: accountId.exactOptional(),
     total: z.int().nonnegative(),
     status: zoneStatus.nullable(),
     atLeast: z.boolean(),
   })
   .refine(
-    ({ total, status, atLeast }) =>
-      (!atLeast || total === countLimit) && (!status || total <= countLimit),
+    ({ total, status, atLeast, zoneAccountId }) =>
+      (!zoneAccountId || status !== null) &&
+      (!atLeast || total === countLimit) &&
+      (!status || total <= countLimit),
   );
 export const higgsfieldStatus = z.enum([
   "queued",
@@ -950,7 +958,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${limit}&order=name&direction=asc` +
           (status ? "&status=" + status : "") +
           (zoneName ? "&name=" + encodeURIComponent(zoneName) : "") +
-          (zoneAccountId ? "&account.id=" + zoneAccountId : ""),
+          (zoneAccountId ? "&account.id=" + zoneAccountId : "") +
+          (zoneCount && zoneAccountId ? "&match=all" : ""),
       );
       const parsed = (counting ? countedZones : zones).parse(data);
       if (
@@ -1022,9 +1031,17 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       if (status && parsed.result.some((row) => row.status !== status))
         throw Error("Unexpected zone status");
       const more = hasMoreZones(requested, parsed, !!status || !!zoneAccountId);
+      if (counting && next !== null)
+        throw Error("Unexpected zone continuation");
+      if (
+        zoneAccountId &&
+        parsed.result.some(
+          (row) => zoneAccount.parse(row.account).id !== zoneAccountId,
+        )
+      )
+        throw Error("Unexpected zone account");
       if (zoneSummary || pauseReport) {
         // An overall total gives no evidence about unseen zones' flags.
-        if (next !== null) throw Error("Unexpected zone continuation");
         const counts = { initializing: 0, pending: 0, active: 0, moved: 0 };
         let paused = 0;
         const offset = zonePauseAnchor ? pageSize : 0;
@@ -1032,11 +1049,6 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         const names: string[] = [];
         const seen = new Set<string>();
         for (const row of parsed.result) {
-          if (
-            zoneAccountId &&
-            zoneAccount.parse(row.account).id !== zoneAccountId
-          )
-            throw Error("Unexpected zone account");
           if (pauseReport) {
             if (!("paused" in row) || typeof row.paused !== "boolean")
               throw Error("Missing zone pause flag");
@@ -1085,6 +1097,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       if (zoneCount) {
         const total = status ? undefined : parsed.result_info?.total_count;
         return cloudflareZoneCount.parse({
+          ...(zoneAccountId && { zoneAccountId }),
           total: total ?? parsed.result.length,
           status: status ?? null,
           atLeast: total === undefined && more,
