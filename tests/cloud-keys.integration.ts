@@ -756,6 +756,28 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     fetch.mockResolvedValueOnce(
       Response.json({
         success: true,
+        result: [true, false].map((paused, i) => ({
+          id: (i ? "a" : "b").repeat(32),
+          name: i ? "hidden.test" : "orchid.test",
+          status: "active",
+          paused,
+          account: { id: zoneAccountId },
+        })),
+        result_info: { page: 1, count: 2, per_page: 50, total_count: 91 },
+      }),
+    );
+    expect(
+      await zones.api.items.list({ zonePauseList: true, zoneAccountId }),
+    ).toStrictEqual({
+      zoneAccountId,
+      checked: 2,
+      partial: false,
+      paused: 1,
+      names: ["orchid.test"],
+    });
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        success: true,
         result: [
           {
             id: "b".repeat(32),
@@ -773,13 +795,13 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       partial: false,
       counts: { active: 0, pending: 1, initializing: 0, moved: 0 },
     });
-    expect(fetch.mock.calls).toMatchObject([
-      [
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const call of fetch.mock.calls)
+      expect(call).toMatchObject([
         "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
           zoneAccountId,
         { method: "GET", headers: { Authorization: "Bearer " + first.token } },
-      ],
-    ]);
+      ]);
 
     fetch.mockClear();
     fetch.mockResolvedValueOnce(

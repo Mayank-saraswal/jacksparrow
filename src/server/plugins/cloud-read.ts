@@ -55,6 +55,10 @@ export const cloudflareZonePause = z.strictObject({
 });
 const zoneRequest = z.union([
   z.strictObject({
+    zonePauseList: z.literal(true),
+    zoneAccountId: accountId.exactOptional(),
+  }),
+  z.strictObject({
     zonePauseCount: z.literal(true),
     zoneAccountId: accountId.exactOptional(),
   }),
@@ -351,6 +355,13 @@ export const cloudflareZonePauseCount = zoneCoverage
   .refine(
     ({ checked, partial, paused }) =>
       (!partial || checked === countLimit) && paused <= checked,
+  );
+export const cloudflareZonePauseList = cloudflareZonePauseCount
+  .safeExtend({ names: z.array(exactZoneName).max(pageSize) })
+  .refine(
+    ({ names, paused }) =>
+      names.length === Math.min(paused, pageSize) &&
+      new Set(names).size === names.length,
   );
 export const cloudflareZoneSummary = zoneCoverage
   .extend({ counts: z.record(zoneStatus, z.int().nonnegative()) })
@@ -764,6 +775,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         status,
         zoneCount,
         zonePauseCount,
+        zonePauseList,
         zoneSummary,
         zoneName,
         zonePause,
@@ -774,7 +786,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         zoneAccountId?.includes(token.toLowerCase())
       )
         throw Error("Invalid zone filter");
-      const counting = zoneCount ?? zoneSummary ?? zonePauseCount;
+      const pauseReport = zonePauseCount ?? zonePauseList;
+      const counting = zoneCount ?? zoneSummary ?? pauseReport;
       const limit = counting ? countLimit : pageSize;
       const { data, next } = await get(
         `https://api.cloudflare.com/client/v4/zones?page=${requested}&per_page=${limit}&order=name&direction=asc` +
@@ -827,20 +840,29 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       if (status && parsed.result.some((row) => row.status !== status))
         throw Error("Unexpected zone status");
       const more = hasMoreZones(requested, parsed, !!status || !!zoneAccountId);
-      if (zoneSummary || zonePauseCount) {
+      if (zoneSummary || pauseReport) {
         // An overall total gives no evidence about unseen zones' flags.
         if (next !== null) throw Error("Unexpected zone continuation");
         const counts = { initializing: 0, pending: 0, active: 0, moved: 0 };
         let paused = 0;
+        const names: string[] = [];
+        const seen = new Set<string>();
         for (const row of parsed.result) {
           if (
             zoneAccountId &&
             zoneAccount.parse(row.account).id !== zoneAccountId
           )
             throw Error("Unexpected zone account");
-          if (zonePauseCount) {
+          if (pauseReport) {
             if (!("paused" in row) || typeof row.paused !== "boolean")
               throw Error("Missing zone pause flag");
+            if (zonePauseList) {
+              // The same domain can occur in two accounts with different flags.
+              const name = exactZoneName.parse(row.name);
+              if (seen.has(name)) throw Error("Ambiguous zone");
+              seen.add(name);
+              if (row.paused && names.length < pageSize) names.push(name);
+            }
             if (row.paused) paused++;
             continue;
           }
@@ -852,6 +874,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           checked: parsed.result.length,
           partial: more,
         };
+        if (zonePauseList)
+          return cloudflareZonePauseList.parse({ ...coverage, paused, names });
         return zonePauseCount
           ? cloudflareZonePauseCount.parse({ ...coverage, paused })
           : cloudflareZoneSummary.parse({ ...coverage, counts });
@@ -1138,6 +1162,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareZonePause>
           | z.infer<typeof cloudflareZonePauseCount>
+          | z.infer<typeof cloudflareZonePauseList>
           | z.infer<typeof cloudflareZoneCount>
           | z.infer<typeof cloudflareZoneSummary>
           | CloudFailure

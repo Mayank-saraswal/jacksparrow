@@ -93,6 +93,7 @@ export type CloudInput = {
   status?: CloudflareStatus;
   zoneCount?: true;
   zonePauseCount?: true;
+  zonePauseList?: true;
   zoneSummary?: true;
   incidentStatus?: PagerDutyFilter;
   incidentUrgency?: PagerDutyUrgency;
@@ -141,6 +142,7 @@ export type CloudTurn = { hinglish: boolean } & (
       status?: CloudflareStatus;
       zoneCount?: true;
       zonePauseCount?: true;
+      zonePauseList?: true;
       zoneSummary?: true;
       zoneName?: string;
       zoneLabel?: string;
@@ -525,6 +527,27 @@ function read(text: string): CloudTurn | undefined {
   // turn a request to pause or resume zones into a lookup.
   if (/\bcloudflare\b/i.test(text) && /\bpaused\b/i.test(text)) {
     if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
+    const listEn =
+      /^(?:which (?:of my )?cloudflare zones are paused|(?:show|list) (?:my )?paused cloudflare zones)(?: in account (?:id )?([a-f0-9]+))?$/i.exec(
+        command,
+      );
+    const listHi =
+      /^(?:mere )?kaun ?se cloudflare zones paused hain?$/i.exec(command) ??
+      /^(?:mere )?cloudflare (?:ke )?paused zones dikhao$/i.exec(command) ??
+      /^(?:mere )?paused cloudflare zones dikhao$/i.exec(command) ??
+      /^cloudflare account (?:id )?([a-f0-9]+) mein (?:kaun ?se zones paused hain?|paused zones dikhao)$/i.exec(
+        command,
+      );
+    if (listEn || listHi) {
+      const account = (listEn ?? listHi)?.[1];
+      if (account && !validCloudflareAccountId(account)) return;
+      return {
+        plugin: "cloudflare",
+        zonePauseList: true,
+        ...(account && { zoneAccountId: account.toLowerCase() }),
+        hinglish: !!listHi,
+      };
+    }
     const countEn =
       /^(?:how many (?:of my )?cloudflare zones are paused|count (?:my )?paused cloudflare zones) in account (?:id )?([a-f0-9]+)$/i.exec(
         command,

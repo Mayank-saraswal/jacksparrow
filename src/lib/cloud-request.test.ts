@@ -1128,6 +1128,34 @@ const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 const zoneAccountId = "0123456789abcdef".repeat(2);
 
 it.each([
+  ["Which of my Cloudflare zones are paused?", false, false],
+  ["List my paused Cloudflare zones", false, false],
+  ["Mere kaun se Cloudflare zones paused hain?", true, false],
+  ["Kaunse Cloudflare zones paused hain?", true, false],
+  ["Cloudflare ke paused zones dikhao", true, false],
+  [
+    `Show paused Cloudflare zones in account ID ${zoneAccountId.toUpperCase()}`,
+    false,
+    true,
+  ],
+  [
+    `Cloudflare account ${zoneAccountId} mein kaun se zones paused hain?`,
+    true,
+    true,
+  ],
+] as const)(
+  "lists only paused Cloudflare zones for %s",
+  (text, hinglish, scoped) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zonePauseList: true,
+      ...(scoped && { zoneAccountId }),
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["How many of my Cloudflare zones are paused?", false, false],
   ["Count my paused Cloudflare zones", false, false],
   ["Mere kitne Cloudflare zones paused hain?", true, false],
@@ -1792,6 +1820,13 @@ it.each([
   "Show my Cloudflare zones page 2 https://example.test",
   "Show page 2 of my Cloudflare zones page 3",
   "Show my paused Cloudflare zones page 2",
+  "List my paused Cloudflare zones\n",
+  "Which Cloudflare zones are not paused?",
+  "List paused Cloudflare zones in account abc",
+  `List paused Cloudflare zones in account ${zoneAccountId}&match=any`,
+  "List paused Cloudflare zones and resume them",
+  "Mere paused Cloudflare zones mat dikhao",
+  "Cloudflare ke paused zones dikhao aur resume karo",
   "Show my active Cloudflare pending zones",
   "Show my pending Cloudflare pending zones",
   "Show my Cloudflare zones except active",

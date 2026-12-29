@@ -2130,6 +2130,73 @@ const zoneAccountId = "0123456789abcdef".repeat(2);
 const accountSummary = { ...zoneSummary, zoneAccountId };
 
 const pauseCount = { zonePauseCount: true } as const;
+const pauseList = { zonePauseList: true } as const;
+it("lists only the first five paused names and verifies even the last zone", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const result = countRows.map((row, i) => ({
+    ...row,
+    name: `Zone-${i}.test`,
+    account: { id: zoneAccountId },
+    status: "active",
+    paused: i % 2 === 1,
+  }));
+  const input = { ...pauseList, zoneAccountId };
+  const respond = (last: object) =>
+    request.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [...result.slice(0, -1), { ...result.at(-1), ...last }],
+        result_info: {
+          ...countInfo,
+          count: 50,
+          total_pages: 2,
+          total_count: 75,
+        },
+      }),
+    );
+  for (const invalid of [
+    { paused: undefined },
+    { paused: "true" },
+    { id: result[0]!.id },
+    { name: "zone-1.test" },
+    { account: { id: "e".repeat(32) } },
+  ]) {
+    respond(invalid);
+    await expect(read("cloudflare", input)).rejects.toThrow();
+  }
+  respond({});
+  expect(await read("cloudflare", input)).toStrictEqual({
+    zoneAccountId,
+    checked: 50,
+    partial: true,
+    paused: 25,
+    names: [1, 3, 5, 7, 9].map((i) => `zone-${i}.test`),
+  });
+  expect(request).toHaveBeenCalledTimes(6);
+  for (const call of request.mock.calls)
+    expect(call).toMatchObject([
+      "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
+        zoneAccountId,
+      { method: "GET", cache: "no-store", redirect: "error" },
+    ]);
+});
+
+it("rejects mixed paused list requests before any read", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const extra of [
+    pauseCount,
+    zoneSummary,
+    { page: 2 },
+    { status: "active" },
+    { zoneAccountId: "invalid" },
+  ])
+    await expect(
+      read("cloudflare", { ...pauseList, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
 it.each([
   [0, 0, false],
   [3, 3, false],

@@ -1930,6 +1930,22 @@ const accountPausedZones = {
   payload: { ...pausedZones.payload, zoneAccountId },
   args: { ...pausedZones.args, zoneAccountId },
 } as const;
+const pausedNames = {
+  ...pausedZones,
+  en: "Which of my Cloudflare zones are paused?",
+  hi: "Mere kaun se Cloudflare zones paused hain?",
+  payload: { ...pausedZones.payload, names: ["orchid.test", "rose.test"] },
+  visible: [...pausedZones.visible, "“orchid.test”", "“rose.test”"],
+  args: { zonePauseList: true },
+} as const;
+const accountPausedNames = {
+  ...pausedNames,
+  en: `List paused Cloudflare zones in account ${zoneAccountId}`,
+  hi: `Cloudflare account ${zoneAccountId} mein kaun se zones paused hain?`,
+  label: accountPausedZones.label,
+  payload: { ...pausedNames.payload, zoneAccountId },
+  args: { ...pausedNames.args, zoneAccountId },
+} as const;
 const hindiZone = {
   ...exactZone,
   en: "Check my Cloudflare zone मुंबई.test",
@@ -2078,6 +2094,8 @@ it.each([
   pauseCheck,
   pausedZones,
   accountPausedZones,
+  pausedNames,
+  accountPausedNames,
   hindiZone,
   accountZone,
   pendingZoneCount,
@@ -2325,6 +2343,8 @@ it.each([
     expect(prompt).not.toContain(cloudRequestId);
     expect(prompt).not.toContain(stripeProductId);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
+    if ("zonePauseList" in args)
+      expect(prompt).not.toMatch(/orchid\.test|rose\.test/);
     if ("neonRegionCounts" in args) expect(prompt).not.toContain("aws-us-west-2");
     if ("neonVersionCounts" in args)
       expect(prompt).not.toContain("PostgreSQL 17");
@@ -3996,6 +4016,43 @@ it("Cloud · an exact Cloudflare lookup withholds mismatched, ambiguous or incom
   noFallback();
 });
 
+it("Cloud · paused Cloudflare names require explicit consent, matching scope and verified coverage", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { en, hi, payload } = pausedNames;
+  for (const [question, result] of [
+    [pausedZones.en, payload],
+    [en, pausedZones.payload],
+    [en, accountPausedNames.payload],
+    [accountPausedNames.en, payload],
+    [accountPausedNames.en, { ...payload, zoneAccountId: "e".repeat(32) }],
+    [en, { ...payload, names: ["orchid.test"] }],
+    [en, { ...payload, names: ["orchid.test", "ORCHID.test"] }],
+    [en, { ...payload, names: ["orchid.test", "https://private.test"] }],
+    [en, { ...payload, partial: true }],
+  ] as const) {
+    list.mockResolvedValueOnce(result);
+    const reply = await (await chat(question)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/\.test|Paused ·|DNS|[a-f0-9]{32}/);
+  }
+  const partial = { checked: 50, partial: true };
+  list.mockResolvedValueOnce({ ...partial, paused: 0, names: [] });
+  expect(await (await chat(en)).text()).toContain(
+    "Counts cover only the first 50 zones.\nPaused · 0",
+  );
+  list.mockResolvedValueOnce({
+    ...partial,
+    paused: 7,
+    names: ["a.test", "b.test", "c.test", "d.test", "e.test"],
+  });
+  const reply = await (await chat(hi)).text();
+  expect(reply).toContain("Sirf pehle 50 zones");
+  expect(reply).toContain("Paused · 7");
+  expect(reply).toContain("Pehle 5");
+  expect(reply).toContain("“e.test”");
+  noFallback();
+});
+
 it("Cloud · paused Cloudflare counts distinguish incomplete evidence from zero", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   const { en, hi, payload } = pausedZones;
@@ -4194,6 +4251,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Pause Cloudflare for orchid.test",
     "Is Cloudflare paused for orchid.test and enable it",
     "Count paused Cloudflare zones and resume them",
+    "List paused Cloudflare zones and resume them",
+    accountPausedNames.en + " and send them",
     "Count paused Cloudflare zones in account bad",
     accountZone.en + " page 2",
     accountBreakdown.en + " and email it",
@@ -4216,6 +4275,7 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "personal chat",
   );
   expect(await (await chat(pauseCheck.hi)).text()).toContain("personal chat");
+  expect(await (await chat(pausedNames.hi)).text()).toContain("personal chat");
   for (const list of Object.values(fake.readers))
     expect(list).not.toHaveBeenCalled();
   expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
@@ -9113,6 +9173,8 @@ it.each([
   { ...pauseCheck, text: pauseCheck.en },
   { ...pausedZones, text: pausedZones.en },
   { ...accountPausedZones, text: accountPausedZones.en },
+  { ...pausedNames, text: pausedNames.en },
+  { ...accountPausedNames, text: accountPausedNames.en },
   { ...stripeLookup, text: stripeLookup.en },
   { ...sentryEU, text: sentryEU.en },
   { ...neonVersions, text: neonVersions.en },
