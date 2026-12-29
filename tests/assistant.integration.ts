@@ -1973,6 +1973,14 @@ const nsCheck = {
   visible: ["alpha.ns.cloudflare.com", "beta.ns.cloudflare.com"],
   args: { ...exactZone.args, zoneNameservers: true },
 } as const;
+const nsWithStatus = {
+  ...nsCheck,
+  en: "Show my Cloudflare zone status and nameservers for orchid.test",
+  hi: "Cloudflare zone orchid.test ka status aur nameservers batao",
+  label: "Cloud · Cloudflare zone status and assigned nameservers · pending",
+  args: { ...exactZone.args, zoneNameservers: "withStatus" },
+  payload: { ...nsCheck.payload, status: "pending" },
+} as const;
 const pauseCheck = {
   plugin: "cloudflare",
   en: "Is Cloudflare paused for orchid.test?",
@@ -2162,6 +2170,7 @@ it.each([
   numberedIncident,
   exactZone,
   nsCheck,
+  nsWithStatus,
   pauseCheck,
   pausedZones,
   accountPausedZones,
@@ -4588,53 +4597,93 @@ it("Cloud · Cloudflare pause checks require the exact scope and a verified bool
   noFallback();
 });
 
-it("Cloud · Cloudflare nameservers require an exact account for duplicate zones and never imply live delegation", async () => {
-  const { list, noFallback } = await readerFixture("cloudflare");
-  const { items } = cloudReader("cloudflare").endpoints;
-  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
-  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
-    items.list({ key }, input),
-  );
-  const rows = [zoneAccountId, "f".repeat(32)].map((id, index) => ({
-    account: { id },
-    name: "orchid.test",
-    type: "full",
-    status: "pending",
-    name_servers: index
-      ? ["other.ns.cloudflare.com", "private.ns.cloudflare.com"]
-      : nsCheck.visible,
-    original_name_servers: ["legacy.test"],
-  }));
-  const provider = vi.fn<typeof fetch>().mockImplementation(async (url) => {
-    const id = new URL(url instanceof Request ? url.url : url).searchParams.get(
-      "account.id",
+it.each([nsCheck, nsWithStatus])(
+  "$label requires an exact account for duplicate zones and never implies live delegation",
+  async (check) => {
+    const { list, noFallback } = await readerFixture("cloudflare");
+    const { items } = cloudReader("cloudflare").endpoints;
+    const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+    list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+      items.list({ key }, input),
     );
-    return Response.json({
-      success: true,
-      result: rows.filter((row) => !id || row.account.id === id),
+    const rows = [zoneAccountId, "f".repeat(32)].map((id, index) => ({
+      account: { id },
+      name: "orchid.test",
+      type: "full",
+      status: "pending",
+      name_servers: index
+        ? ["other.ns.cloudflare.com", "private.ns.cloudflare.com"]
+        : nsCheck.visible,
+      original_name_servers: ["legacy.test"],
+    }));
+    const provider = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+      const id = new URL(
+        url instanceof Request ? url.url : url,
+      ).searchParams.get("account.id");
+      return Response.json({
+        success: true,
+        result: rows.filter((row) => !id || row.account.id === id),
+      });
     });
+    vi.stubGlobal("fetch", provider);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    for (const lang of ["en", "hi"] as const) {
+      const prompt = await (await chat(check[lang])).text();
+      expect(prompt).not.toMatch(/orchid|ns\.cloudflare|[0-9a-f]{32}/i);
+      const example = /“(.+?)”/.exec(prompt)?.[1];
+      expect(example).toContain("<ID>");
+      const reply = await (
+        await chat(
+          example!
+            .replace("<ID>", zoneAccountId)
+            .replace("<domain>", "orchid.test"),
+        )
+      ).text();
+      expect(reply).toContain(check.label);
+      for (const host of check.visible) expect(reply).toContain(host);
+      if (check.args.zoneNameservers === "withStatus")
+        expect(reply).toContain(lang === "hi" ? "compare karo" : "Compare");
+      expect(reply).toContain(lang === "hi" ? "verify nahi" : "not verified");
+      expect(reply).not.toMatch(/other|private|legacy|[0-9a-f]{32}/i);
+    }
+    expect(provider).toHaveBeenCalledTimes(4);
+    noFallback();
+  },
+);
+
+it("Cloud · Cloudflare status and nameservers require both verified fields from the same zone", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  list.mockResolvedValueOnce({
+    ...exactZone.args,
+    nameservers: null,
+    status: null,
   });
-  vi.stubGlobal("fetch", provider);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
-  for (const lang of ["en", "hi"] as const) {
-    const prompt = await (await chat(nsCheck[lang])).text();
-    expect(prompt).not.toMatch(/orchid|ns\.cloudflare|[0-9a-f]{32}/i);
-    const example = /“(.+?)”/.exec(prompt)?.[1];
-    expect(example).toContain("<ID>");
-    const reply = await (
-      await chat(
-        example!
-          .replace("<ID>", zoneAccountId)
-          .replace("<domain>", "orchid.test"),
-      )
-    ).text();
-    for (const host of nsCheck.visible) expect(reply).toContain(host);
-    expect(reply).toContain(lang === "hi" ? "verify nahi" : "not verified");
-    expect(reply).not.toMatch(/other|private|legacy|[0-9a-f]{32}/i);
+  expect(await (await chat(nsWithStatus.en)).text()).toContain(
+    "No matching zone",
+  );
+  for (const bad of [
+    nsCheck.payload,
+    { ...nsWithStatus.payload, status: null },
+    { ...nsWithStatus.payload, nameservers: null },
+    { ...nsWithStatus.payload, zoneName: "other.test" },
+    { ...nsWithStatus.payload, zoneAccountId },
+    { ...nsWithStatus.payload, status: "private" },
+    { ...nsWithStatus.payload, token: "private" },
+  ]) {
+    list.mockResolvedValueOnce(bad);
+    const reply = await (await chat(nsWithStatus.en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(
+      /orchid|private|pending|ns\.cloudflare|[a-f0-9]{32}/,
+    );
   }
-  expect(provider).toHaveBeenCalledTimes(4);
+  list.mockResolvedValueOnce({ ...nsWithStatus.payload, status: "active" });
+  const active = await (await chat(nsWithStatus.en)).text();
+  expect(active).toContain(" · active");
+  expect(active).toContain("Registrar delegation not verified");
+  expect(active).not.toContain("Compare");
   noFallback();
 });
 
@@ -9842,6 +9891,7 @@ it.each([
   },
   { ...accountZone, text: accountZone.en },
   { ...nsCheck, text: nsCheck.en },
+  { ...nsWithStatus, text: nsWithStatus.en },
   { ...pauseCheck, text: pauseCheck.en },
   { ...pausedZones, text: pausedZones.en },
   { ...accountPausedZones, text: accountPausedZones.en },

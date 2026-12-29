@@ -2663,6 +2663,51 @@ it.each([standardPair, advancedSet].map((servers) => ({ servers })))(
   },
 );
 
+it("gets Cloudflare status and assigned nameservers from one full zone or neither", async () => {
+  const query = {
+    ...nsQuery,
+    zoneNameservers: "withStatus",
+    zoneAccountId,
+  } as const;
+  const row = {
+    ...scopedZone,
+    type: "full",
+    status: "pending",
+    name_servers: advancedSet,
+    original_name_servers: ["legacy.test"],
+    verification_key: "private",
+  };
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const respond = (result: unknown[]) =>
+    request.mockResolvedValueOnce(Response.json({ success: true, result }));
+  respond([row]);
+  expect(await read("cloudflare", query)).toStrictEqual({
+    zoneName: zone.name,
+    zoneAccountId,
+    status: "pending",
+    nameservers: advancedSet,
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  respond([]);
+  expect(await read("cloudflare", query)).toStrictEqual({
+    zoneName: zone.name,
+    zoneAccountId,
+    status: null,
+    nameservers: null,
+  });
+  for (const change of [
+    { status: undefined },
+    { status: "unknown" },
+    { type: "partial" },
+    { name_servers: undefined },
+    { account: { id: "e".repeat(32) } },
+  ]) {
+    respond([{ ...row, ...change }]);
+    await expect(read("cloudflare", query)).rejects.toThrow();
+  }
+});
+
 it("rejects mixed queries and unverifiable Cloudflare nameservers", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);

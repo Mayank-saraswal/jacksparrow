@@ -143,7 +143,7 @@ export type CloudInput = {
   zoneName?: string;
   zoneAccountId?: string;
   zonePause?: true;
-  zoneNameservers?: true;
+  zoneNameservers?: true | "withStatus";
   projectName?: string;
   projectRef?: string;
   projectStatus?: SupabaseProjectFilter;
@@ -197,7 +197,7 @@ export type CloudTurn = { hinglish: boolean } & (
       zoneLabel?: string;
       zoneAccountId?: string;
       zonePause?: true;
-      zoneNameservers?: true;
+      zoneNameservers?: true | "withStatus";
     }
   | {
       plugin: "supabase";
@@ -630,14 +630,14 @@ function read(text: string): CloudTurn | undefined {
   if (/\bcloudflare\b/i.test(text) && / name ?servers /i.test(command)) {
     if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
     const en =
-      /^(?:show|list|what are) (?:(?:my|the) )?cloudflare name ?servers for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
+      /^(?:show|list|check|what are) (?:(?:my|the) )?cloudflare (?<status>(?:zone )?status and )?name ?servers for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
         command,
       );
     const hi =
-      /^cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) ke name ?servers (?:batao|dikhao)$/i.exec(
+      /^cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) (?:ke|ka (?<status>status aur)) name ?servers (?:batao|dikhao)$/i.exec(
         command,
       ) ??
-      /^(?<zone>\S+) ke cloudflare name ?servers (?:batao|dikhao)$/i.exec(
+      /^(?<zone>\S+) (?:ke cloudflare|ka cloudflare (?<status>status aur)) name ?servers (?:batao|dikhao)$/i.exec(
         command,
       );
     const scope = (en ?? hi)?.groups;
@@ -649,7 +649,7 @@ function read(text: string): CloudTurn | undefined {
     if (!zoneName) return;
     return {
       plugin: "cloudflare",
-      zoneNameservers: true,
+      zoneNameservers: scope.status ? "withStatus" : true,
       zoneName,
       ...(scope.id && { zoneAccountId: scope.id.toLowerCase() }),
       hinglish: !!hi,

@@ -32,6 +32,7 @@ import {
   cloudflareAccountZone,
   cloudflareZoneCount,
   cloudflareNameservers,
+  cloudflareNameserversWithStatus,
   cloudflareZonePause,
   cloudflareZonePauseCount,
   cloudflareZonePauseList,
@@ -418,6 +419,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneNameservers = plugin === "cloudflare" && request.zoneNameservers;
+  const withStatus = zoneNameservers === "withStatus";
   const zonePause = plugin === "cloudflare" && request.zonePause;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
@@ -546,7 +548,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject = "Supabase project status";
   if (zoneName !== undefined)
     subject = zonePause ? "Cloudflare zone pause" : "Cloudflare zone status";
-  if (zoneNameservers) subject = "Cloudflare assigned nameservers";
+  if (zoneNameservers)
+    subject = withStatus
+      ? "Cloudflare zone status and assigned nameservers"
+      : "Cloudflare assigned nameservers";
   if (zoneCount) subject = "Cloudflare zone count";
   if (pauseReport)
     subject = zoneAccountId
@@ -600,7 +605,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
-  if (zoneNameservers) input.zoneNameservers = true;
+  if (zoneNameservers) input.zoneNameservers = zoneNameservers;
   if (zonePause) input.zonePause = true;
   if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
@@ -677,7 +682,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ? " · Is connection se koi matching zone nahi mila."
       : " · No matching zone visible to this connection.");
   if (zoneNameservers) {
-    const report = cloudflareNameservers.safeParse(result).data;
+    const schema = withStatus
+      ? cloudflareNameserversWithStatus
+      : cloudflareNameservers;
+    const report = schema.safeParse(result).data;
     if (report) {
       if (
         report.zoneName !== zoneName ||
@@ -688,7 +696,24 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       const note = hi
         ? "Registrar par delegation verify nahi kiya hai."
         : "Registrar delegation not verified.";
-      return [heading, report.nameservers.join("\n"), note].join("\n\n");
+      const status =
+        "status" in report && typeof report.status === "string"
+          ? report.status
+          : null;
+      const guidance =
+        status === "pending"
+          ? hi
+            ? "Registrar ke nameservers se compare karo. Cloudflare verification mein waqt lag sakta hai."
+            : "Compare these with the nameservers at your registrar. Cloudflare verification can take time."
+          : "";
+      return [
+        status ? heading + " · " + status : heading,
+        report.nameservers.join("\n"),
+        guidance,
+        note,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
     }
   } else if (zonePause) {
     const report = cloudflareZonePause.safeParse(result).data;
@@ -986,14 +1011,18 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         (zoneName === undefined || zoneAccountId !== undefined))
     )
       return nextPage ? restart : unavailable;
-    if (zoneNameservers && problem.failure === "ambiguous_zone")
+    if (zoneNameservers && problem.failure === "ambiguous_zone") {
+      const example = hi
+        ? `Cloudflare account <ID> mein zone <domain> ${withStatus ? "ka status aur" : "ke"} nameservers batao`
+        : `Show Cloudflare ${withStatus ? "status and " : ""}nameservers for <domain> in account <ID>`;
       return (
         heading +
         " · " +
         (hi
-          ? "Ye domain ek se zyada accounts mein hai. Poochho “Cloudflare account <ID> mein zone <domain> ke nameservers batao”. Key mat bhejo."
-          : "This domain appears in multiple accounts. Ask “Show Cloudflare nameservers for <domain> in account <ID>”. Never paste a key.")
+          ? `Ye domain ek se zyada accounts mein hai. Poochho “${example}”. Key mat bhejo.`
+          : `This domain appears in multiple accounts. Ask “${example}”. Never paste a key.`)
       );
+    }
     if (zonePause && problem.failure === "ambiguous_zone")
       return (
         heading +

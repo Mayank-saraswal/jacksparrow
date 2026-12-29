@@ -1418,6 +1418,47 @@ it.each([
 });
 
 it.each([
+  ["Show my Cloudflare zone status and nameservers for Orchid.test", false],
+  ["Check Cloudflare status and name servers for orchid.test", false],
+  ["Cloudflare zone orchid.test ka status aur nameservers batao", true],
+  ["Orchid.test ka Cloudflare status aur nameservers dikhao", true],
+] as const)(
+  "requests Cloudflare status and assigned nameservers together for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneName: "orchid.test",
+      zoneNameservers: "withStatus",
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  [
+    `Show Cloudflare status and nameservers for मुंबई.test in account ${zoneAccountId}`,
+    false,
+  ],
+  [
+    `Cloudflare account ID ${zoneAccountId} mein zone मुंबई.test ka status aur nameservers dikhao`,
+    true,
+  ],
+] as const)("keeps both scopes while checking %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName: "xn--i1bm1ig9g.test",
+    zoneNameservers: "withStatus",
+    zoneAccountId,
+    hinglish,
+  });
+});
+
+it.each([
+  "Show Cloudflare status and nameservers for orchid.test and update DNS",
+  "Show Cloudflare status and nameservers for orchid.test and rose.test",
+  "Check Cloudflare status and nameservers for https://orchid.test",
+  "Check Cloudflare status and nameservers for orchid.test in account bad",
+  "Cloudflare zone orchid.test ka status aur nameservers badlo",
   "Show Cloudflare nameservers for *.orchid.test",
   "Show Cloudflare nameservers for https://orchid.test",
   "Show Cloudflare nameservers for orchid.test and change them",

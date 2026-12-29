@@ -81,6 +81,11 @@ export const cloudflareNameservers = z.strictObject({
   zoneAccountId: accountId.exactOptional(),
   nameservers: assignedServers.nullable(),
 });
+export const cloudflareNameserversWithStatus = cloudflareNameservers
+  .extend({ status: zoneStatus.nullable() })
+  .refine(
+    ({ status, nameservers }) => (status === null) === (nameservers === null),
+  );
 export const cloudflareZonePause = z.strictObject({
   zoneName: exactZoneName,
   zoneAccountId: accountId.exactOptional(),
@@ -112,7 +117,7 @@ const zoneRequest = z.union([
   z.strictObject({
     zoneName: exactZoneName,
     zoneAccountId: accountId.exactOptional(),
-    zoneNameservers: z.literal(true),
+    zoneNameservers: z.literal([true, "withStatus"]),
   }),
   z.strictObject({
     zoneName: exactZoneName,
@@ -973,6 +978,9 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             zoneName,
             ...(zoneAccountId && { zoneAccountId }),
             nameservers,
+            ...(zoneNameservers === "withStatus" && {
+              status: match?.status ?? null,
+            }),
           };
         }
         // A zone can be active and paused. Only an empty result means no match.
