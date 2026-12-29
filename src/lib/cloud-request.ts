@@ -826,24 +826,37 @@ function read(text: string): CloudTurn | undefined {
   if (input.length > 320) return;
   if (/\bneon projects\b/i.test(input) && /^[ -~ãÃ]+$/.test(text)) {
     const en =
-      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects in (.+)$/i.exec(
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects in (?<place>.+?)(?: (?:on|using|running) postgres(?:ql)? (?<major>1[4-9]))?$/i.exec(
         input,
       ) ??
-      /^how many (?:of my )?neon projects(?: do i have| are(?: there)?)? in (.+)$/i.exec(
+      /^how many (?:of my )?neon projects in (?<place>.+?) (?:use|are on|are using|are running) postgres(?:ql)? (?<major>1[4-9])$/i.exec(
+        input,
+      ) ??
+      /^(?:(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects (?:on|using|running)|how many (?:of my )?neon projects (?:use|are on|are using|are running)) postgres(?:ql)? (?<major>1[4-9]) in (?<place>.+)$/i.exec(
+        input,
+      ) ??
+      /^how many (?:of my )?neon projects(?: do i have| are(?: there)?)? in (?<place>.+)$/i.exec(
         input,
       );
     const hi =
-      /^(.+) mein (?:mere )?kitne neon projects hain?$/i.exec(input) ??
-      /^(?:mere )?kitne neon projects (.+) mein hain?$/i.exec(input) ??
-      /^(?:mere )?neon projects ka count (.+) mein (?:batao|dikhao)$/i.exec(
+      /^(?<place>.+) mein (?:mere )?kitne neon projects (?:postgres(?:ql)? (?<major>1[4-9]) (?:par|pe) )?hain?$/i.exec(input) ??
+      /^(?:mere )?kitne neon projects (?<place>.+) mein (?:postgres(?:ql)? (?<major>1[4-9]) (?:par|pe) )?hain?$/i.exec(input) ??
+      /^(?:mere )?neon projects ka count (?<place>.+) mein (?:batao|dikhao)$/i.exec(
         input,
       );
-    const place = (en ?? hi)?.[1]?.toLowerCase();
+    const scope = (en ?? hi)?.groups;
+    const place = scope?.place?.toLowerCase();
     if (place) {
       const neonRegion =
         neonLocations.get(place) ?? neonRegions.find((code) => code === place);
       if (neonRegion)
-        return { plugin: "neon", neonCount: true, neonRegion, hinglish: !!hi };
+        return {
+          plugin: "neon",
+          neonCount: true,
+          neonRegion,
+          ...(scope?.major && { neonMajor: Number(scope.major) }),
+          hinglish: !!hi,
+        };
     }
   }
   if (!/^[ -~]+$/.test(input)) {

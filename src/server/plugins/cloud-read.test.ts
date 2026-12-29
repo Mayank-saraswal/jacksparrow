@@ -1888,7 +1888,33 @@ for (const [query, field, first, rest] of [
 
 const oneRegion = { neonCount: true, neonRegion: "aws-us-west-2" } as const;
 const oneVersion = { neonCount: true, neonMajor: 16 } as const;
+const regionalVersion = { ...oneRegion, ...oneVersion };
+it("counts Neon projects only when both filters match on the same row", async () => {
+  const rows = [
+    { ...regionalProjects[0], region_id: "aws-us-east-1", pg_version: 16 },
+    { ...regionalProjects[1], region_id: oneRegion.neonRegion, pg_version: 17 },
+  ];
+  const request = vi.fn<typeof fetch>().mockImplementation(async () =>
+    Response.json({ projects: rows }),
+  );
+  vi.stubGlobal("fetch", request);
+  const scope = { neonMajor: 16, neonRegion: oneRegion.neonRegion, atLeast: false };
+  expect(await read("neon", regionalVersion)).toStrictEqual({
+    ...scope,
+    total: 2,
+    matches: 0,
+  });
+  rows.push({ ...regionalProjects[2], region_id: oneRegion.neonRegion, pg_version: 16 });
+  expect(await read("neon", regionalVersion)).toStrictEqual({
+    ...scope,
+    total: 3,
+    matches: 1,
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 const countQueries = [
+  regionalVersion,
   oneVersion,
   oneRegion,
   regionQuery,
@@ -2103,7 +2129,11 @@ it.each(countQueries)(
     vi.stubGlobal("fetch", request);
     for (const input of [
       { ...oneVersion, search: "Orchid" },
-      { ...oneVersion, ...oneRegion },
+      { ...regionalVersion, search: "Orchid" },
+      { ...regionalVersion, neonRegion: "unknown" },
+      { ...regionalVersion, neonRegion: undefined },
+      { ...regionalVersion, neonMajor: 16.2 },
+      { ...regionalVersion, neonVersionCounts: true },
       { ...oneVersion, ...byVersion },
       { ...oneVersion, neonMajor: 16.2 },
       { ...oneVersion, neonMajor: 20 },

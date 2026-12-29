@@ -518,6 +518,21 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-private",
       { method: "GET", headers: { Authorization: "Bearer " + first.token } },
     ]);
+    const neonRegion = "aws-ap-southeast-1";
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        projects: versionedProjects.projects.map((p, i) =>
+          i % 2 ? { ...p, region_id: neonRegion } : p,
+        ),
+      }),
+    );
+    expect(
+      await neon.api.items.list({ neonCount: true, neonMajor: 16, neonRegion }),
+    ).toStrictEqual({ neonRegion, neonMajor: 16, matches: 1, total: 6, atLeast: false });
+    expect(fetch.mock.calls.at(-1)).toMatchObject([
+      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-private",
+      { method: "GET", headers: { Authorization: "Bearer " + first.token } },
+    ]);
     const full = Array.from({ length: 25 }, (_, i) => ({
       ...six[0],
       id: "project-" + i,
@@ -575,7 +590,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(26);
+    expect(fetch).toHaveBeenCalledTimes(27);
 
     fetch.mockClear();
     const stripeProductId = "prod_Orchid7x";

@@ -180,7 +180,11 @@ const neonRegion = z.enum(neonRegions);
 // Neon v2 ProjectListItem.pg_version is the server major version.
 export const neonPgVersion = z.int().min(14).max(19);
 const neonRequest = z.union([
-  z.strictObject({ neonCount: z.literal(true), neonMajor: neonPgVersion }),
+  z.strictObject({
+    neonCount: z.literal(true),
+    neonMajor: neonPgVersion,
+    neonRegion: neonRegion.exactOptional(),
+  }),
   z.strictObject({ neonCount: z.literal(true), neonRegion }),
   z.strictObject({ neonVersionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
@@ -335,7 +339,11 @@ export const neonMatchCount = neonProjectCount.safeExtend({
   searchDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export const neonSingleVersionCount = neonProjectCount
-  .safeExtend({ neonMajor: neonPgVersion, matches: z.int().nonnegative() })
+  .safeExtend({
+    neonMajor: neonPgVersion,
+    neonRegion: neonRegion.exactOptional(),
+    matches: z.int().nonnegative(),
+  })
   .refine(({ matches, total }) => matches <= total);
 export const neonSingleRegionCount = neonProjectCount
   .safeExtend({ neonRegion, matches: z.int().nonnegative() })
@@ -872,8 +880,11 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           }
         }
         if ((countByVersion || neonMajor) && versioned)
-          for (const { pg_version } of versioned.projects)
+          for (const { pg_version, region_id } of versioned.projects) {
+            // Filter only the tally. Coverage still includes every checked row.
+            if (targetRegion && region_id !== targetRegion) continue;
             versionCounts[pg_version] = (versionCounts[pg_version] ?? 0) + 1;
+          }
         return {
           projects,
           versionRows: versioned?.projects,
@@ -926,6 +937,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           return neonSingleVersionCount.parse({
             ...report,
             neonMajor,
+            ...(targetRegion && { neonRegion: targetRegion }),
             matches: versionCounts[neonMajor] ?? 0,
           });
         if (targetRegion)
@@ -1428,6 +1440,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof neonMatchVersionCounts>
           | z.infer<typeof neonMatchRegionCounts>
           | z.infer<typeof neonMatchCount>
+          | z.infer<typeof neonSingleVersionCount>
           | z.infer<typeof neonSingleRegionCount>
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>

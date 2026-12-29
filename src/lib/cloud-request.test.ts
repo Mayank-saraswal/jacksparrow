@@ -343,13 +343,40 @@ it.each([
 );
 
 it.each([
+  ["Count my Neon projects on Postgres 16 in Singapore", "aws-ap-southeast-1", 16, false],
+  ["How many of my Neon projects in Singapore use PostgreSQL 16?", "aws-ap-southeast-1", 16, false],
+  ["How many Neon projects are running Postgres 17 in São Paulo?", "aws-sa-east-1", 17, false],
+  ["Please count Neon projects in AWS-EU-WEST-2 using Postgres 14", "aws-eu-west-2", 14, false],
+  ["Singapore mein mere kitne Neon projects Postgres 16 par hain?", "aws-ap-southeast-1", 16, true],
+  ["Mere kitne Neon projects N. Virginia mein PostgreSQL 18 pe hain?", "aws-us-east-1", 18, true],
+] as const)(
+  "counts a Neon major version within one region for %s",
+  (text, neonRegion, neonMajor, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonCount: true,
+      neonRegion,
+      neonMajor,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   "Count my Neon projects on Postgres 13",
   "Count my Neon projects on Postgres 20",
   "Count my Neon projects on PostgreSQL 16.2",
   "Count my Neon projects on Postgres 016",
   "Count my Neon projects on Postgres 16\n",
   "How many Neon projects use Postgres 16 or 17?",
-  "Count my Neon projects on Postgres 16 in Singapore",
+  "Count my Neon projects on Postgres 16 in Singapore and Oregon",
+  "Count my Neon projects on Postgres 16 in Singapore and email them",
+  "Count my Neon projects in Singapore on PostgreSQL 16.2",
+  "How many Neon projects in Mumbai use Postgres 16?",
+  "How many Neon projects in Singapore use Postgres 16 or 17?",
+  "How many Neon projects in Singapore use Postgres 16?\n",
+  "Singapore mein kitne Neon projects Postgres 20 par hain?",
+  "Singapore mein kitne Neon projects Postgres 16 par hain aur upgrade karo",
   'Count my Neon projects matching "Orchid" on Postgres 16',
   "Postgres 16 pe kitne Neon projects hain aur upgrade karo",
 ])("clarifies unsupported Neon version filters for %s", (text) => {

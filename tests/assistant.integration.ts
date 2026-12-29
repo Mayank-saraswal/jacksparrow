@@ -1896,6 +1896,15 @@ const neonSingapore = {
   visible: ["Total · 2"],
   args: { neonCount: true, neonRegion: "aws-ap-southeast-1" },
 } as const;
+const neonSingaporeSixteen = {
+  ...neonTotal,
+  en: "How many of my Neon projects in Singapore use PostgreSQL 16?",
+  hi: "Singapore mein mere kitne Neon projects Postgres 16 par hain?",
+  label: neonSixteen.label + " · aws-ap-southeast-1",
+  payload: { ...neonSixteen.payload, ...neonSingapore.payload },
+  visible: ["Total · 2"],
+  args: { ...neonSixteen.args, ...neonSingapore.args },
+} as const;
 const neonFiltered = {
   ...neonTotal,
   en: 'Count my Neon projects matching "Orchid API"',
@@ -2209,6 +2218,7 @@ it.each([
   neonMatchingVersions,
   neonSingapore,
   neonSixteen,
+  neonSingaporeSixteen,
   neonTotal,
   neonFiltered,
   neonMatchingRegions,
@@ -5346,6 +5356,8 @@ it("Cloud · Neon follows a full count page once and checks the second page befo
   for (const [question, size, expected] of [
     [neonTotal.en, 25, "Total · 25"],
     ["Count my Neon projects on PostgreSQL 18", 26, "Total · 1"],
+    ["Count my Neon projects on Postgres 18 in Oregon", 26, "Total · 1"],
+    ["Oregon mein kitne Neon projects Postgres 17 pe hain?", 49, "Total · 0"],
     [
       neonSixteen.hi,
       50,
@@ -5634,7 +5646,7 @@ it("Cloud · Neon version counts reject lists, regional counts and unverified ke
   noFallback();
 });
 
-it.each([neonSingapore, neonSixteen])(
+it.each([neonSingapore, neonSixteen, neonSingaporeSixteen])(
   "$label distinguishes verified zero, unknown totals and lower bounds",
   async ({ label, en, hi, payload }) => {
     const { list, noFallback } = await readerFixture("neon");
@@ -5669,7 +5681,7 @@ it.each([neonSingapore, neonSixteen])(
   },
 );
 
-it.each([neonSingapore, neonSixteen])(
+it.each([neonSingapore, neonSixteen, neonSingaporeSixteen])(
   "$label rejects a mismatched or unverified count",
   async ({ payload, en }) => {
     const { list, noFallback } = await readerFixture("neon");
@@ -5677,6 +5689,9 @@ it.each([neonSingapore, neonSixteen])(
       neonTotal.payload,
       neonRegions.payload,
       neonByVersion.payload,
+      ...(payload === neonSingaporeSixteen.payload
+        ? [neonSixteen.payload, neonSingapore.payload]
+        : [neonSingaporeSixteen.payload]),
       { ...payload, neonMajor: 17 },
       { ...payload, neonRegion: "aws-us-east-1" },
       { ...payload, matches: 5 },
@@ -6255,6 +6270,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
     neonSearch,
     neonRegions.en,
     neonSixteen.en,
+    neonSingaporeSixteen.en,
     neonByVersion.en,
     neonMatchingVersions.en,
     neonTotal.en,
@@ -10312,6 +10328,7 @@ it.each([
   { ...neonMatchingVersions, text: neonMatchingVersions.en },
   { ...neonSingapore, text: neonSingapore.en },
   { ...neonSixteen, text: neonSixteen.en },
+  { ...neonSingaporeSixteen, text: neonSingaporeSixteen.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
   { ...neonMatchingRegions, text: neonMatchingRegions.en },

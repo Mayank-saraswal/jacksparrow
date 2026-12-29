@@ -999,9 +999,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const report = schema.safeParse(result).data;
     if (report) {
       if (
-        "neonMajor" in report
-          ? report.neonMajor !== neonMajor
-          : report.neonRegion !== neonRegion
+        report.neonRegion !== neonRegion ||
+        ("neonMajor" in report && report.neonMajor !== neonMajor)
       )
         return unavailable;
       const { matches, total, atLeast } = report;
