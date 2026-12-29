@@ -1872,6 +1872,17 @@ const neonByVersion = {
   ],
   args: { neonVersionCounts: true },
 } as const;
+const neonMatchingVersions = {
+  ...neonByVersion,
+  en: 'Count my Neon projects matching "Orchid API" by Postgres version',
+  hi: 'Mere Neon projects mein "Orchid API" ka Postgres version wise count batao',
+  label: "Cloud · Matching Neon projects by PostgreSQL version",
+  payload: {
+    ...neonByVersion.payload,
+    searchDigest: neonFiltered.payload.searchDigest,
+  },
+  args: { neonVersionCounts: true, search: "Orchid API" },
+} as const;
 const neonMatchingRegions = {
   ...neonRegions,
   en: 'Count my Neon projects matching "Orchid API" by region',
@@ -2074,6 +2085,7 @@ it.each([
   accountBreakdown,
   neonRegions,
   neonByVersion,
+  neonMatchingVersions,
   neonTotal,
   neonFiltered,
   neonMatchingRegions,
@@ -4273,6 +4285,7 @@ it("Cloud · Matching Neon projects count name or ID matches and withhold unrela
     id: "private-" + i,
     name: i === 24 ? "Other" : "OneDrive API " + i,
     region_id: "aws-us-east-1",
+    pg_version: 17,
   }));
   const provider = vi
     .fn<typeof fetch>()
@@ -4286,6 +4299,7 @@ it("Cloud · Matching Neon projects count name or ID matches and withhold unrela
   for (const prompt of [
     'How many Neon projects match "OneDrive API"?',
     'Count my Neon projects matching "OneDrive API" by region',
+    'Count my Neon projects matching "OneDrive API" by Postgres version',
   ]) {
     provider.mockClear();
     const reply = await (await chat(prompt)).text();
@@ -4411,6 +4425,41 @@ it("Cloud · Neon totals reject regional or named replies and inconsistent bound
   noFallback();
 });
 
+it("Cloud · Neon version counts must match the requested search even for empty results", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const { en, hi, label, args, payload } = neonMatchingVersions;
+  const empty = { ...payload, total: 0, versionCounts: {} };
+  const invalid = [
+    neonByVersion.payload,
+    neonMatchingRegions.payload,
+    { ...empty, searchDigest: "a".repeat(64) },
+    { ...payload, total: 5 },
+    { ...payload, items: [neonMatch] },
+  ];
+  for (const result of invalid) {
+    list.mockResolvedValueOnce(result);
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Total ·|At least|Orchid|PostgreSQL 17|aws-/);
+  }
+  list.mockResolvedValueOnce(empty).mockResolvedValueOnce({
+    ...payload,
+    total: 25,
+    atLeast: true,
+    versionCounts: { "18": 25 },
+  });
+  expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
+  const full = await chat(hi);
+  expect(await full.text()).toBe(
+    label +
+      "\n\nKam se kam 25 projects hain. Neeche sirf pehle 25 ka count hai.\nPostgreSQL 18 · 25",
+  );
+  const id = full.headers.get("x-conversation-id")!;
+  expect(await (await chat(neonNext, id)).text()).toContain("couldn’t verify");
+  expect(list.mock.calls).toEqual(Array(invalid.length + 2).fill([args]));
+  noFallback();
+});
+
 it("Cloud · Neon version counts distinguish zero and a full page without offering names", async () => {
   const { list, noFallback } = await readerFixture("neon");
   const full = { total: 25, versionCounts: { "17": 25 }, atLeast: true };
@@ -4441,6 +4490,7 @@ it("Cloud · Neon version counts reject lists, regional counts and unverified ke
   const valid = neonByVersion.payload;
   for (const payload of [
     neonVersions.payload,
+    neonMatchingVersions.payload,
     neonRegions.payload,
     { total: 0, counts: {}, atLeast: false },
     { ...valid, total: 3 },
@@ -5022,6 +5072,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
     neonSearch,
     neonRegions.en,
     neonByVersion.en,
+    neonMatchingVersions.en,
     neonTotal.en,
     neonFiltered.en,
     neonMatchingRegions.en,
@@ -5042,6 +5093,9 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
     "personal chat",
   );
   expect(await (await chat(neonMatchingRegions.hi)).text()).toContain(
+    "personal chat",
+  );
+  expect(await (await chat(neonMatchingVersions.hi)).text()).toContain(
     "personal chat",
   );
   expect(await (await chat(neonTotal.hi)).text()).toContain("personal chat");
@@ -9064,6 +9118,7 @@ it.each([
   { ...neonVersions, text: neonVersions.en },
   { ...neonRegions, text: neonRegions.en },
   { ...neonByVersion, text: neonByVersion.en },
+  { ...neonMatchingVersions, text: neonMatchingVersions.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
   { ...neonMatchingRegions, text: neonMatchingRegions.en },

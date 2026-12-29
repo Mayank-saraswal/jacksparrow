@@ -340,6 +340,51 @@ it.each([
   },
 );
 
+it.each([
+  ['Count my Neon projects matching "demo" by Postgres version', "demo", false],
+  [
+    'Count my Neon projects by PostgreSQL version matching "Orchid API"',
+    "Orchid API",
+    false,
+  ],
+  [
+    "How many Neon projects matching “prod-2” use each Postgres version?",
+    "prod-2",
+    false,
+  ],
+  [
+    'Har Postgres version par kitne Neon projects "Orchid API" se match karte hain?',
+    "Orchid API",
+    true,
+  ],
+  [
+    "Mere Neon projects mein “prod-2” ka PostgreSQL version-wise count batao",
+    "prod-2",
+    true,
+  ],
+] as const)(
+  "groups Neon matches by version for %s",
+  (text, search, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonVersionCounts: true,
+      search,
+      hinglish,
+    });
+  },
+);
+
+it("keeps the filter in the example for rejected Neon version queries", () => {
+  const turn = cloudTurn(
+    'Count my Neon projects matching "Orchid" by Postgres version and upgrade them',
+  );
+  expect(turn).toHaveProperty(
+    "clarification",
+    expect.stringContaining('matching "demo" by Postgres version'),
+  );
+  expect(JSON.stringify(turn)).not.toContain("Orchid");
+});
+
 it("clarifies unsupported Neon version counts without suggesting a named list", () => {
   const turn = cloudTurn(
     "Count my Neon projects by Postgres version in Mumbai",
@@ -557,6 +602,9 @@ it.each([
   "client secret",
 ])("rejects invalid Neon input %j without normalizing or listing", (value) => {
   expect(validNeonSearch(value)).toBe(false);
+  expect(
+    cloudTurn(`Count my Neon projects matching "${value}" by Postgres version`),
+  ).not.toHaveProperty("plugin");
   expect(
     cloudTurn(`Count my Neon projects matching "${value}" by region`),
   ).not.toHaveProperty("plugin");
@@ -1760,7 +1808,11 @@ it.each([
   "List PostgreSQL versions for my Neon projects in Mumbai",
   "Count my Neon projects by Postgres version page 2",
   "Count my Neon projects by Postgres version\n",
-  'Count my Neon projects matching "demo" by Postgres version',
+  'Count my Neon projects matching "demo" by Postgres version page 2',
+  'Count my Neon projects matching "demo" by Postgres version\n',
+  'Count my Neon projects matching "demo" or "prod" by Postgres version',
+  'Count my Neon projects matching "demo" by Postgres version and upgrade them',
+  'Mere Neon projects mein "demo" ka Postgres version wise count mat batao',
   "Count my Neon projects by Postgres version and upgrade them",
   "Har Postgres version par kitne Neon projects hain aur names batao",
   "Mere Neon projects ka Postgres version wise count mat batao",

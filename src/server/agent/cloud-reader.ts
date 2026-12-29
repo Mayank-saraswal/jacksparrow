@@ -36,6 +36,7 @@ import {
   higgsfieldStatus,
   neonMatchCount,
   neonMatchRegionCounts,
+  neonMatchVersionCounts,
   neonPgVersion,
   neonProjectCount,
   neonRegionCounts,
@@ -465,12 +466,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       noteDay.timeZone;
   if (search !== undefined) subject = "Neon project matches";
   if (neonVersions) subject = "Neon projects · PostgreSQL versions";
-  if (neonByVersion) subject = "Neon projects by PostgreSQL version";
-  if (neonByRegion)
-    subject =
-      search === undefined
-        ? "Neon projects by region"
-        : "Matching Neon projects by region";
+  if (neonBreakdown) {
+    const scope =
+      search === undefined ? "Neon projects" : "Matching Neon projects";
+    subject = scope + (neonByVersion ? " by PostgreSQL version" : " by region");
+  }
   if (neonCount)
     subject =
       search === undefined ? "Neon project count" : "Matching Neon projects";
@@ -646,13 +646,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     }
   }
   if (neonBreakdown || supabaseByRegion) {
+    const versions =
+      search === undefined ? neonVersionCounts : neonMatchVersionCounts;
+    const regions =
+      search === undefined ? neonRegionCounts : neonMatchRegionCounts;
     const schema = supabaseByRegion
       ? supabaseRegionCounts
       : neonByVersion
-        ? neonVersionCounts
-        : search === undefined
-          ? neonRegionCounts
-          : neonMatchRegionCounts;
+        ? versions
+        : regions;
     const report = schema.safeParse(result).data;
     if (report) {
       if (

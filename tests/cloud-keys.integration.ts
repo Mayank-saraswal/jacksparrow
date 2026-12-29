@@ -597,7 +597,20 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       counts: { "aws-us-east-1": 6 },
       searchDigest: createHash("sha256").update(query.search).digest("hex"),
     });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        projects: six.map((p, i) => ({ ...p, pg_version: i < 2 ? 16 : 17 })),
+      }),
+    );
+    expect(
+      await neon.api.items.list({ ...query, neonVersionCounts: true }),
+    ).toStrictEqual({
+      total: 6,
+      atLeast: false,
+      versionCounts: { "16": 2, "17": 4 },
+      searchDigest: createHash("sha256").update(query.search).digest("hex"),
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
     for (const call of fetch.mock.calls)
       expect(call).toMatchObject([
         "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-private&search=Orchid%20API",

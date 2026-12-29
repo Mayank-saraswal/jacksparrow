@@ -115,7 +115,7 @@ const pageAnchor = z
   .exactOptional();
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRequest = z.union([
-  z.strictObject({ neonVersionCounts: z.literal(true) }),
+  z.strictObject({ neonVersionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
   z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
   z.strictObject({ neonRegionCounts: z.literal(true), search: neonSearch }),
@@ -284,6 +284,9 @@ export const neonVersionCounts = neonProjectCount
       Object.values(versionCounts).reduce((sum, count) => sum + count, 0) ===
       total,
   );
+export const neonMatchVersionCounts = neonVersionCounts.safeExtend({
+  searchDigest: neonMatchCount.shape.searchDigest,
+});
 export const neonMatchRegionCounts = neonRegionCounts.safeExtend({
   searchDigest: neonMatchCount.shape.searchDigest,
 });
@@ -703,7 +706,13 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           const versionCounts: Record<string, number> = {};
           for (const { pg_version } of versionRows)
             versionCounts[pg_version] = (versionCounts[pg_version] ?? 0) + 1;
-          return neonVersionCounts.parse({ ...report, versionCounts });
+          const versions = { ...report, versionCounts };
+          return search === undefined
+            ? neonVersionCounts.parse(versions)
+            : neonMatchVersionCounts.parse({
+                ...versions,
+                searchDigest: neonSearchDigest(search),
+              });
         }
         if (countByRegion) {
           const regional = { ...report, counts };
@@ -1121,6 +1130,8 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | SupabaseStatusSummary
           | z.infer<typeof supabaseRegionCounts>
           | NeonRegionCounts
+          | z.infer<typeof neonVersionCounts>
+          | z.infer<typeof neonMatchVersionCounts>
           | z.infer<typeof neonMatchRegionCounts>
           | z.infer<typeof neonMatchCount>
           | z.infer<typeof neonProjectCount>

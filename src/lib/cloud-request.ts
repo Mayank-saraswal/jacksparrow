@@ -318,6 +318,23 @@ export function validStripeProductId(value: string): boolean {
 }
 
 function quotedNeonCount(command: string): CloudTurn | undefined {
+  const versionEn =
+    /^count my neon projects matching (".+"|“.+”) by postgres(?:ql)? version$/i.exec(
+      command,
+    ) ??
+    /^count my neon projects by postgres(?:ql)? version matching (".+"|“.+”)$/i.exec(
+      command,
+    ) ??
+    /^how many (?:of my )?neon projects matching (".+"|“.+”) use each postgres(?:ql)? version$/i.exec(
+      command,
+    );
+  const versionHi =
+    /^har postgres(?:ql)? version (?:par|pe) (?:mere )?kitne neon projects (".+"|“.+”) se match karte hain?$/i.exec(
+      command,
+    ) ??
+    /^mere neon projects mein (".+"|“.+”) ka postgres(?:ql)? version[ -]wise count (?:batao|dikhao)$/i.exec(
+      command,
+    );
   const regionalEn =
     /^count my neon projects matching (".+"|“.+”) by region$/i.exec(command) ??
     /^count my neon projects by region matching (".+"|“.+”)$/i.exec(command) ??
@@ -332,11 +349,13 @@ function quotedNeonCount(command: string): CloudTurn | undefined {
       command,
     );
   const en =
+    versionEn ??
     regionalEn ??
     /^(?:count my neon projects matching|how many (?:of my )?neon projects match) (".+"|“.+”)$/i.exec(
       command,
     );
   const hi =
+    versionHi ??
     regionalHi ??
     /^mere kitne neon projects (".+"|“.+”) se match karte hain?$/i.exec(
       command,
@@ -346,6 +365,8 @@ function quotedNeonCount(command: string): CloudTurn | undefined {
     );
   const search = (en ?? hi)?.[1]?.slice(1, -1);
   if (!search || !validNeonSearch(search)) return;
+  if (versionEn || versionHi)
+    return { plugin: "neon", neonVersionCounts: true, search, hinglish: !!hi };
   return regionalEn || regionalHi
     ? { plugin: "neon", neonRegionCounts: true, search, hinglish: !!hi }
     : { plugin: "neon", neonCount: true, search, hinglish: !!hi };
@@ -1174,6 +1195,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         : "No apps accessed. After a Neon list, ask “Show the next 5 Neon projects”.",
     };
   if (provider === "neon" && /\bpostgres(?:ql)?\b/i.test(words)) {
+    if (/\b(?:count|how many|kitne)\b/i.test(words) && /["“”]/.test(words))
+      return {
+        hinglish,
+        clarification: hinglish
+          ? 'Koi app access nahi ki. Ek filter ke liye “Mere Neon projects mein "demo" ka Postgres version wise count batao” likho.'
+          : 'No apps accessed. Use one filter, like “Count my Neon projects matching "demo" by Postgres version”.',
+      };
     if (/\b(?:count|how many|kitne)\b/i.test(words))
       return {
         hinglish,
