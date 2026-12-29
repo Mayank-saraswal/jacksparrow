@@ -969,7 +969,26 @@ it.each([
 );
 
 it.each([
+  ["Show those Supabase projects", false],
+  ["List those Supabase projects.", false],
+  ["Wahi Supabase projects dikhao", true],
+  ["Mujhe woh Supabase projects dikhao", true],
+] as const)("requests a Supabase count follow-up for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "supabase",
+    countedProjects: true,
+    hinglish,
+  });
+});
+
+it.each([
   "Count my failed Supabase projects",
+  "Show those Supabase projects in Mumbai",
+  "Show those Supabase projects page 2",
+  "Show those Supabase projects and send them",
+  "Wahi Supabase projects mat dikhao",
+  "Wahi Supabase projects dikhao aur restart karo",
+  "Show those Supabase projects\n",
   "How many of my Supabase projects are not healthy?",
   "Count my Supabase projects with failed operations in Pune",
   "How many of my Supabase projects in Mumbai are healthy in Singapore?",

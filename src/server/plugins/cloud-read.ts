@@ -91,10 +91,8 @@ export const cloudflareZonePause = z.strictObject({
   zoneAccountId: accountId.exactOptional(),
   paused: z.boolean().nullable(),
 });
-const pageAnchor = z
-  .string()
-  .regex(/^[a-f0-9]{64}$/)
-  .exactOptional();
+const anchorDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const pageAnchor = anchorDigest.exactOptional();
 const zoneRequest = z.union([
   z.strictObject({
     zonePauseList: z.literal(true),
@@ -151,6 +149,11 @@ const projectRequest = z.union([
     projectStatus: statusFilter,
     region: projectRegion,
     page: pageNumber,
+  }),
+  z.strictObject({
+    supabaseAnchor: anchorDigest,
+    projectStatus: statusFilter.exactOptional(),
+    region: projectRegion,
   }),
   z.strictObject({
     supabaseCount: z.literal(true),
@@ -250,11 +253,14 @@ export const supabaseStatusSummary = z
     counts: z.partialRecord(supabaseProjectStatus, z.int().positive()),
   })
   .refine(matchesTotal);
-export const supabaseProjectCount = z.strictObject({
-  total: projectTotal,
-  projectStatus: statusFilter.nullable(),
-  region: specificRegion.nullable(),
-});
+export const supabaseProjectCount = z
+  .strictObject({
+    total: projectTotal,
+    projectStatus: statusFilter.nullable(),
+    region: specificRegion.nullable(),
+    supabaseAnchor: pageAnchor,
+  })
+  .refine(({ total, supabaseAnchor }) => Boolean(supabaseAnchor) === (total > 0));
 export const supabaseRegionCounts = z
   .strictObject({
     total: projectTotal,
@@ -694,6 +700,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         summary,
         supabaseRegionCounts: byRegion,
         supabaseCount,
+        supabaseAnchor,
         region: selected,
         projectName,
         projectRef,
@@ -708,7 +715,14 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         selected === undefined || p.region === selected;
       const displayStatus = (p: z.infer<typeof projectWithStatus>) =>
         display(p.name, p.region + " · " + p.status);
-      if (summary || byRegion || supabaseCount || projectStatus || projectRef) {
+      if (
+        summary ||
+        byRegion ||
+        supabaseCount ||
+        supabaseAnchor ||
+        projectStatus ||
+        projectRef
+      ) {
         const rows = verifiedProjects.parse(data);
         if (projectRef) {
           // Keep the ref out of the URL and reuse the token's Projects Read grant.
@@ -726,12 +740,35 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             (!projectStatus ||
               matchesSupabaseStatus(row.status, projectStatus)),
         );
-        if (supabaseCount)
-          return supabaseProjectCount.parse({
-            total: visible.length,
+        if (supabaseCount || supabaseAnchor) {
+          // Bind the entire match set, including projects beyond page one.
+          // A replacement can leave the total unchanged. Order is immaterial.
+          const scope = {
             projectStatus: projectStatus ?? null,
             region: selected ?? null,
-          });
+          };
+          const anchor = createHash("sha256")
+            .update(
+              JSON.stringify([scope, visible.map((row) => row.ref).sort()]),
+            )
+            .digest("hex");
+          if (supabaseCount)
+            return supabaseProjectCount.parse({
+              total: visible.length,
+              ...scope,
+              ...(visible.length && { supabaseAnchor: anchor }),
+            });
+          if (!visible.length || anchor !== supabaseAnchor)
+            throw Error("Supabase matches changed");
+          return {
+            ...projectPage(
+              visible,
+              1,
+              projectStatus ? displayStatus : (p) => display(p.name, p.region),
+            ),
+            supabaseAnchor,
+          };
+        }
         if (byRegion) {
           const counts: z.infer<typeof supabaseRegionCounts>["counts"] = {};
           for (const { region } of visible)

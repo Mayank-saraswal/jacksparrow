@@ -1751,6 +1751,10 @@ const projectSummary = {
   visible: ["Total · 7", "ACTIVE_UNHEALTHY · 1", "ACTIVE_HEALTHY · 6"],
   args: { summary: true },
 } as const;
+const countedProjects = {
+  en: "Show those Supabase projects",
+  hi: "Wahi Supabase projects dikhao",
+};
 const projectTotal = {
   plugin: "supabase",
   en: "How many of my Supabase projects in Mumbai are unhealthy or failed?",
@@ -1758,6 +1762,7 @@ const projectTotal = {
   label: "Cloud · Supabase project count · unhealthy or failed · ap-south-1",
   payload: {
     total: 3,
+    supabaseAnchor: "a".repeat(64),
     projectStatus: "unhealthy or failed",
     region: "ap-south-1",
   },
@@ -2376,8 +2381,14 @@ it.each([
           expect(reply).toBe(label + "\n\n" + visible.join("\n"));
       }
       if ("stripeProductId" in args) expect(reply).toBe(label);
+      if ("supabaseCount" in args) {
+        expect(reply.startsWith(label + "\n\nTotal · 3\n\n")).toBe(true);
+        expect(reply).toContain(
+          reply === web ? countedProjects.en : countedProjects.hi,
+        );
+        expect(reply).not.toMatch(/Orchid|[a-f0-9]{64}/);
+      }
       if (
-        "supabaseCount" in args ||
         "neonRegionCounts" in args ||
         "neonCount" in args ||
         "neonVersionCounts" in args
@@ -3224,6 +3235,7 @@ it.each([
       "Show my Supabase project statuses page 2 and email them",
       projectSummary.en + " and email them",
       projectTotal.en + " and restart them",
+      countedProjects.en + " and email them",
       "Count my healthy Supabase projects in Pune",
       mumbaiSummary.en + " page 2",
       unhealthyProjects.en + " and email them",
@@ -3615,12 +3627,147 @@ it("Cloud · PagerDuty withholds mismatched rows and never widens empty results"
   noFallback();
 });
 
+it("Cloud · the Supabase count on web opens the same matches once on Expo", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    name: "Orchid" + i,
+    ref: String.fromCharCode(97 + i).repeat(20),
+    region: "ap-south-1",
+    status: i % 2 ? "RESTORE_FAILED" : "ACTIVE_UNHEALTHY",
+  }));
+  rows.push(
+    { ...rows[0]!, name: "Outside", region: "us-east-1", ref: "x".repeat(20) },
+    {
+      ...rows[0]!,
+      name: "Healthy",
+      status: "ACTIVE_HEALTHY",
+      ref: "z".repeat(20),
+    },
+  );
+  const { owner, provider, list, noFallback } = await supabaseListFixture(rows);
+  const first = await chat(projectTotal.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const answer = await first.text();
+  expect(answer).toContain("Total · 6");
+  expect(answer).toContain(countedProjects.en);
+  expect(answer).not.toContain("Orchid");
+  rows.reverse();
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: countedProjects.hi, conversationId }, (value) => {
+    reply = value;
+  });
+  expect(reply).toContain(projectIssues.label);
+  expect(reply.match(/Orchid\d/g)).toEqual([
+    "Orchid0",
+    "Orchid1",
+    "Orchid2",
+    "Orchid3",
+    "Orchid4",
+  ]);
+  expect(reply).toContain(issueHint.hi.replace("page 1", "page 2"));
+  expect(reply).not.toMatch(/Outside|Healthy|[a-f0-9]{20}/);
+  expect(list.mock.calls[1]).toEqual([
+    {
+      ...projectIssues.args,
+      supabaseAnchor: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+    },
+  ]);
+  expect(
+    await (await chat(countedProjects.en, conversationId)).text(),
+  ).toContain("count again");
+  expect(provider).toHaveBeenCalledTimes(2);
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/Orchid|Supabase|RESTORE_FAILED/);
+});
+
+it("Cloud · racing Supabase follow-ups consume one read even if the list belongs to another count", async () => {
+  const { readCloud } = await import("@/server/agent/cloud-reader");
+  const { owner, list, noFallback } = await readerFixture("supabase");
+  list.mockResolvedValueOnce(projectTotal.payload).mockResolvedValueOnce({
+    ...projectIssues.payload,
+    supabaseAnchor: "b".repeat(64),
+  });
+  const first = await chat(projectTotal.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(countedProjects.en);
+  const incoming = await db.chatMessage.create({
+    data: { role: "user", conversationId, content: countedProjects.en },
+  });
+  const run = () =>
+    readCloud(
+      { userId: owner, conversationId, incomingId: incoming.id },
+      { plugin: "supabase", countedProjects: true, hinglish: false },
+    );
+  for (const answer of await Promise.all([run(), run()]))
+    expect(answer).toContain("count again");
+  expect(await run()).toContain("count again");
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
+it("Cloud · a Supabase count with replaced projects cannot reveal new names", async () => {
+  const row = {
+    name: "Original",
+    region: "us-east-1",
+    ref: "a".repeat(20),
+    status: "RESTORING",
+  };
+  const { provider, noFallback } = await supabaseListFixture([row]);
+  const first = await chat("Count my Supabase projects");
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain("Total · 1");
+  row.ref = "b".repeat(20);
+  row.name = "Replacement";
+  const answer = await (await chat(countedProjects.en, id)).text();
+  expect(answer).toContain("count again");
+  expect(answer).not.toMatch(/Replacement|Original|RESTORING/);
+  await chat(countedProjects.hi, id);
+  expect(provider).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
+it.each(["expired", "rotated", "edited", "other chat", "interrupted"])(
+  "Cloud · refuses a Supabase count follow-up before reading when %s",
+  async (mode) => {
+    const { owner, list, noFallback } = await readerFixture("supabase");
+    list.mockResolvedValueOnce(projectTotal.payload);
+    const first = await chat(projectTotal.hi);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(countedProjects.hi);
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "supabase" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "user" },
+        data: { content: "Count my Supabase projects" },
+      });
+    if (mode === "interrupted")
+      await chat("Show those Supabase projects and email them", id);
+    expect(
+      await (
+        await chat(countedProjects.en, mode === "other chat" ? undefined : id)
+      ).text(),
+    ).toContain("count again");
+    expect(list).toHaveBeenCalledTimes(1);
+    noFallback();
+  },
+);
+
 it("Cloud · one Supabase project count requires matching scope and never accepts a list or summary", async () => {
   const { list, noFallback } = await readerFixture("supabase");
   const { payload, en, hi, label } = projectTotal;
   for (const invalid of [
     { ...payload, region: null },
     { ...payload, projectStatus: "failed operations" },
+    { ...payload, supabaseAnchor: undefined },
+    { ...payload, total: 0 },
     { ...payload, total: -1 },
     { ...payload, name: "private" },
     mumbaiSummary.payload,
@@ -3631,9 +3778,14 @@ it("Cloud · one Supabase project count requires matching scope and never accept
     expect(answer).toContain("couldn’t verify");
     expect(answer).not.toMatch(/Total ·|private|ACTIVE_HEALTHY/);
   }
-  list.mockResolvedValueOnce({ ...payload, total: 0 });
-  expect(await (await chat(hi)).text()).toBe(label + "\n\nTotal · 0");
-  expect(list).toHaveBeenCalledTimes(7);
+  list.mockResolvedValueOnce({ ...projectIssues.args, total: 0 });
+  const empty = await chat(hi);
+  expect(await empty.text()).toBe(label + "\n\nTotal · 0");
+  await chat(countedProjects.en, empty.headers.get("x-conversation-id")!);
+  expect(
+    await (await chat(countedProjects.hi + " aur restart karo")).text(),
+  ).toContain("Koi app access nahi ki.");
+  expect(list).toHaveBeenCalledTimes(9);
   noFallback();
 });
 

@@ -149,6 +149,7 @@ export type CloudInput = {
   projectStatus?: SupabaseProjectFilter;
   supabaseRegionCounts?: true;
   supabaseCount?: true;
+  supabaseAnchor?: string;
   statuses?: true;
   summary?: true;
   region?: string;
@@ -167,6 +168,7 @@ export type CloudPage = {
   items: string[];
   more: boolean;
   higgsfieldExpiresAt?: string | null;
+  supabaseAnchor?: string;
   stripeAnchor?: string;
   sentryRegion?: SentryRegion;
   neonAnchor?: string;
@@ -208,6 +210,7 @@ export type CloudTurn = { hinglish: boolean } & (
       projectStatus?: SupabaseProjectFilter;
       supabaseRegionCounts?: true;
       supabaseCount?: true;
+      countedProjects?: true;
       statuses?: true;
       summary?: true;
       region?: string;
@@ -937,7 +940,20 @@ function read(text: string): CloudTurn | undefined {
       )
     )
       return { plugin: "higgsfield", recheck: true, hinglish: true };
-    if (words.includes("supabase") && /\b(?:count|how many|kitne)\b/.test(words)) {
+    if (
+      /^(?:please )?(?:show(?: me)?|list) those supabase projects$/.test(words)
+    )
+      return { plugin: "supabase", countedProjects: true, hinglish: false };
+    if (
+      /^(?:mujhe )?(?:wahi|woh) supabase projects (?:dikhao|dikha do)$/.test(
+        words,
+      )
+    )
+      return { plugin: "supabase", countedProjects: true, hinglish: true };
+    if (
+      words.includes("supabase") &&
+      /\b(?:count|how many|kitne)\b/.test(words)
+    ) {
       const count = supabaseCountRequest(words);
       if (count) return count;
     }

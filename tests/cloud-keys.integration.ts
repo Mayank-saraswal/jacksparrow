@@ -432,11 +432,29 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     expect(fetch.mock.calls[calls + 9]).toMatchObject(supabaseRead);
     fetch.mockResolvedValueOnce(Response.json(sameName));
     const scope = { region: "ap-south-1", projectStatus: "RESTORING" } as const;
+    const counted = await projects.api.items.list({
+      supabaseCount: true,
+      ...scope,
+    });
+    expect(counted).toStrictEqual({
+      total: 1,
+      ...scope,
+      supabaseAnchor: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
+    });
+    if (!("supabaseAnchor" in counted) || !counted.supabaseAnchor)
+      throw Error("Missing match set");
+    const { supabaseAnchor } = counted;
+    fetch.mockResolvedValueOnce(Response.json(sameName));
     expect(
-      await projects.api.items.list({ supabaseCount: true, ...scope }),
-    ).toStrictEqual({ total: 1, ...scope });
-    expect(fetch).toHaveBeenCalledTimes(calls + 11);
+      await projects.api.items.list({ ...scope, supabaseAnchor }),
+    ).toStrictEqual({
+      items: ["“Orchid API” · ap-south-1 · RESTORING"],
+      more: false,
+      supabaseAnchor,
+    });
+    expect(fetch).toHaveBeenCalledTimes(calls + 12);
     expect(fetch.mock.calls[calls + 10]).toMatchObject(supabaseRead);
+    expect(fetch.mock.calls[calls + 11]).toMatchObject(supabaseRead);
     // Use only the organization in the owner's encrypted Neon binding.
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -557,7 +575,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       await getCloudTenant(owner, "supabase").keys.get_api_key(),
     ).toBeNull();
     await checkRead(other, "synthetic-other");
-    expect(fetch).toHaveBeenCalledTimes(25);
+    expect(fetch).toHaveBeenCalledTimes(26);
 
     fetch.mockClear();
     const stripeProductId = "prod_Orchid7x";

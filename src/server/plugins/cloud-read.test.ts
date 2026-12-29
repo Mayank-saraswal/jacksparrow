@@ -1186,6 +1186,7 @@ it("counts Supabase projects across regions without exposing project records", a
   });
   const count = { supabaseCount: true } as const;
   expect(await read("supabase", count)).toStrictEqual({
+    supabaseAnchor: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
     total: 17,
     projectStatus: null,
     region: null,
@@ -1196,6 +1197,7 @@ it("counts Supabase projects across regions without exposing project records", a
   } as const;
   expect(await read("supabase", { ...count, ...failed })).toStrictEqual({
     ...failed,
+    supabaseAnchor: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
     total: 3,
   });
   expect(
@@ -1206,6 +1208,34 @@ it("counts Supabase projects across regions without exposing project records", a
     total: 0,
   });
   expect(request).toHaveBeenCalledTimes(6);
+});
+
+it("binds a Supabase count to the matching references and filters, independent of order", async () => {
+  const first = { ...project, status: "INACTIVE" };
+  const second = { ...first, ref: projectRefAt(1), name: "Lily" };
+  const rows = [first, second];
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  const scope = { region: first.region, projectStatus: "INACTIVE" } as const;
+  const count = await read("supabase", { ...scope, supabaseCount: true });
+  if (!("supabaseAnchor" in count) || !count.supabaseAnchor)
+    throw Error("Missing match set");
+  const { supabaseAnchor } = count;
+  const query = { ...scope, supabaseAnchor };
+  rows.reverse();
+  expect(await read("supabase", query)).toStrictEqual({
+    items: ["“Orchid” · us-east-1 · INACTIVE", "“Lily” · us-east-1 · INACTIVE"],
+    more: false,
+    supabaseAnchor,
+  });
+  await expect(read("supabase", { supabaseAnchor })).rejects.toThrow();
+  rows[0] = { ...second, ref: projectRefAt(2) };
+  await expect(read("supabase", query)).rejects.toThrow();
+  rows.pop();
+  await expect(read("supabase", query)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(5);
 });
 
 it("never widens invalid Supabase regional counts to a list", async () => {
@@ -1231,6 +1261,20 @@ it("never widens invalid Supabase regional counts to a list", async () => {
   ])
     await expect(
       read("supabase", { supabaseCount: true, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  for (const extra of [
+    { page: 2 },
+    { summary: true },
+    { supabaseCount: true },
+    { statuses: true },
+    { supabaseAnchor: "" },
+    { supabaseAnchor: undefined },
+  ])
+    await expect(
+      read("supabase", {
+        supabaseAnchor: "a".repeat(64),
+        ...extra,
+      } as CloudInput),
     ).rejects.toThrow();
   for (const [id] of fixtures)
     if (id !== "supabase")

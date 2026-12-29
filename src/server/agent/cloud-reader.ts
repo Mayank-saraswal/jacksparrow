@@ -266,11 +266,13 @@ function nextPageHint(subject: string, hi: boolean) {
 }
 
 type Continuation =
+  | { plugin: "supabase"; anchor: string; scope: CloudInput }
   | { plugin: "cloudflare"; anchor: string }
   | { plugin: "stripe"; anchor: string }
   | { plugin: "neon"; anchor: string; versions?: true }
   | { plugin: "granola"; anchor: string; day?: NoteDay };
 const pendingTags = {
+  supabase: "supabase-count:v1:",
   cloudflare: "cloudflare-paused-next:v1:",
   higgsfield: "higgsfield-pending:v1:",
   neon: "neon-next:v1:",
@@ -298,6 +300,11 @@ function pendingCursor(
     account,
   ];
   if (continuation) fields.push(continuation.anchor);
+  if (continuation?.plugin === "supabase")
+    fields.push(
+      continuation.scope.region ?? "",
+      continuation.scope.projectStatus ?? "",
+    );
   if (continuation?.plugin === "neon" && continuation.versions)
     fields.push("pg_version");
   let tag = continuation
@@ -339,7 +346,14 @@ async function claimPendingRequest(
   let continuation: Continuation | undefined;
   let day: NoteDay | undefined;
   let previousStatus: PreviousHiggsfield | undefined;
-  if (
+  if (original.plugin === "supabase" && original.supabaseCount) {
+    const anchor = last.cursor.slice(tag.length, tag.length + 64);
+    if (!digest.safeParse(anchor).success) return;
+    input.supabaseAnchor = anchor;
+    if (original.region) input.region = original.region;
+    if (original.projectStatus) input.projectStatus = original.projectStatus;
+    continuation = { plugin: "supabase", anchor, scope: input };
+  } else if (
     ((original.plugin === "neon" &&
       !original.neonCount &&
       !original.neonVersionCounts &&
@@ -447,13 +461,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "pagerduty" ? request.incidentNumber : undefined;
   const stripeProductId =
     plugin === "stripe" ? request.stripeProductId : undefined;
-  const region = plugin === "supabase" ? request.region : undefined;
-  const projectStatus =
-    plugin === "supabase" ? request.projectStatus : undefined;
+  const countedProjects = plugin === "supabase" && request.countedProjects;
   const statuses = plugin === "supabase" && request.statuses;
   const summary = plugin === "supabase" && request.summary;
   const supabaseCount = plugin === "supabase" && request.supabaseCount;
-  const supabaseByRegion = plugin === "supabase" && request.supabaseRegionCounts;
+  const supabaseByRegion =
+    plugin === "supabase" && request.supabaseRegionCounts;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
   const projectRef = plugin === "supabase" ? request.projectRef : undefined;
   const neonByRegion = plugin === "neon" && request.neonRegionCounts;
@@ -498,13 +511,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         }
       : undefined;
   const personal = userId && userId !== "default" && !userId.startsWith("org:");
-  const needsAccount = plugin === "higgsfield" || paged;
+  const needsAccount =
+    plugin === "higgsfield" || paged || (supabaseCount ?? countedProjects);
   const account =
     personal && needsAccount
       ? await accountKey(userId, plugin).catch(() => undefined)
       : undefined;
   const prior =
-    account && (nextPage || (plugin === "higgsfield" && "recheck" in request))
+    account &&
+    (countedProjects ||
+      nextPage ||
+      (plugin === "higgsfield" && "recheck" in request))
       ? await claimPendingRequest(
           chat,
           account,
@@ -513,7 +530,13 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         )
       : undefined;
   if (nextPage && !prior) return restart;
+  const recount = hi
+    ? "Wahi projects verify nahi hue. Supabase ka count dobara poochho."
+    : "I couldn’t verify the same projects. Ask for the Supabase count again.";
+  if (countedProjects && !prior?.input.supabaseAnchor) return recount;
   const input: CloudInput = prior?.input ?? {};
+  const { region, projectStatus } =
+    plugin === "supabase" ? (countedProjects ? input : request) : {};
   const zoneAccountId =
     plugin === "cloudflare"
       ? nextPage
@@ -676,7 +699,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ? page.extend({ granolaWindow: bounds })
       : sentryRegion
         ? page.extend({ sentryRegion: z.literal(sentryRegion) })
-        : page;
+        : input.supabaseAnchor
+          ? page.extend({ supabaseAnchor: z.literal(input.supabaseAnchor) })
+          : page;
   const firstNotes = bounds
     ? granolaPage.extend({ granolaWindow: bounds })
     : granolaPage;
@@ -794,7 +819,29 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         report.region !== (region ?? null)
       )
         return unavailable;
-      return heading + "\n\nTotal · " + report.total;
+      const count = heading + "\n\nTotal · " + report.total;
+      if (!report.supabaseAnchor || !account) return count;
+      const text =
+        count +
+        "\n\n" +
+        (hi
+          ? "Naam dekhne ke liye 15 minute ke andar agle message mein “Wahi Supabase projects dikhao” likho."
+          : "For names, ask “Show those Supabase projects” as your next message within 15 minutes.");
+      return {
+        text,
+        cursor: pendingCursor(
+          chat,
+          chat.incomingId,
+          "",
+          cloudPrefix + text,
+          account,
+          {
+            plugin: "supabase",
+            anchor: report.supabaseAnchor,
+            scope: input,
+          },
+        ),
+      };
     }
   }
   if (neonBreakdown || supabaseByRegion) {
@@ -1056,7 +1103,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       (problem.failure === "ambiguous_zone" &&
         (zoneName === undefined || zoneAccountId !== undefined))
     )
-      return nextPage ? restart : unavailable;
+      return countedProjects ? recount : nextPage ? restart : unavailable;
     if (zoneNameservers && problem.failure === "ambiguous_zone") {
       const example = hi
         ? `Cloudflare account <ID> mein zone <domain> ${withStatus ? "ka status aur" : "ke"} nameservers batao`
@@ -1078,6 +1125,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
           : "This domain appears in multiple accounts. Ask “Is Cloudflare paused for <domain> in account <ID>?” Never paste a key.")
       );
     const hint = heading + " · " + recoveryHint(problem, hi, region);
+    if (countedProjects) return hint + " " + recount;
     if (nextPage && plugin === "stripe") return hint + " " + stripeRestart;
     if (nextPage && plugin === "cloudflare") return hint + " " + zoneRestart;
     if (nextPage && plugin === "granola")
@@ -1134,7 +1182,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     if (data.more || data.items.length > 1) return unavailable;
     if (!data.items.length) return noProject();
   }
-  if (region !== undefined || projectName !== undefined || projectStatus) {
+  if (
+    countedProjects &&
+    (!data.items.length || (data.more && data.items.length !== 5))
+  )
+    return recount;
+  if (
+    region !== undefined ||
+    projectName !== undefined ||
+    projectStatus ||
+    countedProjects
+  ) {
     // Provider labels cannot contain the field separator. Verify every row
     // before displaying even one project from the selected region or state.
     if (projectStatus && data.more && data.items.length !== 5)
@@ -1144,9 +1202,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       if (
         !name ||
         (region !== undefined && location !== region) ||
-        (projectStatus &&
-          (!matchesSupabaseStatus(status, projectStatus) ||
-            !supabaseRegions.some((code) => code === location) ||
+        (projectStatus && !matchesSupabaseStatus(status, projectStatus)) ||
+        ((projectStatus || countedProjects) &&
+          (!supabaseRegions.some((code) => code === location) ||
             (name !== "Name hidden" && !/^“[^“”]+”$/.test(name)))) ||
         (projectName !== undefined &&
           (!supabaseRegions.some((code) => code === location) ||
