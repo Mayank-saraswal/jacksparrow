@@ -1189,6 +1189,21 @@ const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 const zoneAccountId = "0123456789abcdef".repeat(2);
 
 it.each([
+  ["Show the next 5 paused Cloudflare zones", false],
+  ["Agle 5 paused Cloudflare zones dikhao", true],
+] as const)(
+  "continues a paused list without accepting a new scope for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zonePauseList: true,
+      next: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["Which of my Cloudflare zones are paused?", false, false],
   ["List my paused Cloudflare zones", false, false],
   ["Mere kaun se Cloudflare zones paused hain?", true, false],
@@ -1881,6 +1896,9 @@ it.each([
   "Show my Cloudflare zones page 2 https://example.test",
   "Show page 2 of my Cloudflare zones page 3",
   "Show my paused Cloudflare zones page 2",
+  "Show the next 5 paused Cloudflare zones and resume them",
+  `Show the next 5 paused Cloudflare zones in account ${zoneAccountId}`,
+  "Agle 5 paused Cloudflare zones mat dikhao",
   "List my paused Cloudflare zones\n",
   "Which Cloudflare zones are not paused?",
   "List paused Cloudflare zones in account abc",

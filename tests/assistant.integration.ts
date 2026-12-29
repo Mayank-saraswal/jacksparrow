@@ -4125,6 +4125,7 @@ it("Cloud · paused Cloudflare names require explicit consent, matching scope an
   list.mockResolvedValueOnce({
     ...partial,
     paused: 7,
+    zonePauseAnchor: "d".repeat(64),
     names: ["a.test", "b.test", "c.test", "d.test", "e.test"],
   });
   const reply = await (await chat(hi)).text();
@@ -4132,6 +4133,123 @@ it("Cloud · paused Cloudflare names require explicit consent, matching scope an
   expect(reply).toContain("Paused · 7");
   expect(reply).toContain("Pehle 5");
   expect(reply).toContain("“e.test”");
+  noFallback();
+});
+
+const pausedNext = "Show the next 5 paused Cloudflare zones";
+const pausedNextHi = "Agle 5 paused Cloudflare zones dikhao";
+
+it("Cloud · paused Cloudflare names continue once from web to Expo in the original account", async () => {
+  const { owner, list, noFallback } = await readerFixture("cloudflare");
+  const reader = cloudReader("cloudflare").endpoints.items;
+  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof reader.list>[1]) =>
+    reader.list({ key }, input),
+  );
+  const result = Array.from({ length: 12 }, (_, i) => ({
+    id: (i + 1).toString(16).padStart(32, "0"),
+    account: { id: zoneAccountId },
+    name: `zone-${String(i).padStart(2, "0")}.test`,
+    status: "active",
+    paused: i !== 3,
+  }));
+  const provider = vi.fn<typeof fetch>().mockImplementation(async () =>
+    Response.json({
+      success: true,
+      result,
+      result_info: {
+        page: 1,
+        per_page: 50,
+        count: result.length,
+        total_pages: 1,
+      },
+    }),
+  );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat(accountPausedNames.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const web = await first.text();
+  expect(web).toContain(pausedNext);
+  expect(provider).toHaveBeenCalledTimes(1);
+  const client = await personalClient(owner);
+  let mobile = "";
+  await client.chat({ conversationId, text: pausedNextHi }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toContain(accountPausedNames.label);
+  expect(mobile).toContain("6–10");
+  expect(mobile).toContain("Sirf pehle 10");
+  expect(mobile).not.toContain(pausedNextHi);
+  expect((web + mobile).match(/zone-\d+\.test/g)).toEqual(
+    result
+      .filter((r) => r.paused)
+      .slice(0, 10)
+      .map((r) => r.name),
+  );
+  expect(web + mobile).not.toMatch(/synthetic|[a-f0-9]{32}/);
+  expect(await (await chat(pausedNext, conversationId)).text()).toContain(
+    "couldn’t verify the next page",
+  );
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    Array(2).fill(
+      "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
+        zoneAccountId,
+    ),
+  );
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/Cloudflare|zone-\d+\.test|[a-f0-9]{32}/);
+});
+
+it.each([
+  "expired",
+  "rotated",
+  "edited",
+  "other chat",
+  "count",
+  "changed page",
+])("Cloud · paused Cloudflare follow-up rejects %s", async (mode) => {
+  const { owner, list, noFallback } = await readerFixture("cloudflare");
+  const page = {
+    checked: 6,
+    partial: false,
+    paused: 6,
+    names: ["a.test", "b.test", "c.test", "d.test", "e.test"],
+    zonePauseAnchor: "a".repeat(64),
+  };
+  list.mockResolvedValueOnce(mode === "count" ? pausedZones.payload : page);
+  const first = await chat(mode === "count" ? pausedZones.hi : pausedNames.hi);
+  const id = first.headers.get("x-conversation-id")!;
+  expect((await first.text()).includes(pausedNextHi)).toBe(mode !== "count");
+  if (mode === "expired")
+    await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+  if (mode === "rotated")
+    await db.corsairAccount.updateMany({
+      where: { tenantId: owner, integration: { name: "cloudflare" } },
+      data: { updatedAt: past() },
+    });
+  if (mode === "edited")
+    await db.chatMessage.updateMany({
+      where: { conversationId: id, role: "user" },
+      data: { content: accountPausedNames.en },
+    });
+  if (mode === "changed page")
+    list.mockResolvedValueOnce({
+      ...page,
+      offset: 5,
+      names: ["unexpected.test"],
+      zonePauseAnchor: "b".repeat(64),
+    });
+  const reply = await (
+    await chat(pausedNext, mode === "other chat" ? undefined : id)
+  ).text();
+  expect(reply).toContain("couldn’t verify the next page");
+  expect(reply).not.toMatch(/\.test|[a-f0-9]{32}/);
+  expect(list).toHaveBeenCalledTimes(mode === "changed page" ? 2 : 1);
   noFallback();
 });
 

@@ -2326,7 +2326,7 @@ const accountSummary = { ...zoneSummary, zoneAccountId };
 
 const pauseCount = { zonePauseCount: true } as const;
 const pauseList = { zonePauseList: true } as const;
-it("lists only the first five paused names and verifies even the last zone", async () => {
+it("rechecks all 50 zones before returning the next five paused names", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   const result = countRows.map((row, i) => ({
@@ -2361,14 +2361,34 @@ it("lists only the first five paused names and verifies even the last zone", asy
     await expect(read("cloudflare", input)).rejects.toThrow();
   }
   respond({});
-  expect(await read("cloudflare", input)).toStrictEqual({
+  const first = await read("cloudflare", input);
+  if (!("zonePauseAnchor" in first)) throw Error("Missing pause anchor");
+  const { zonePauseAnchor } = first;
+  expect(zonePauseAnchor).toMatch(/^[a-f0-9]{64}$/);
+  expect(first).toStrictEqual({
     zoneAccountId,
+    zonePauseAnchor,
     checked: 50,
     partial: true,
     paused: 25,
     names: [1, 3, 5, 7, 9].map((i) => `zone-${i}.test`),
   });
-  expect(request).toHaveBeenCalledTimes(6);
+  const next = { ...input, zonePauseAnchor };
+  for (const change of [
+    { paused: false },
+    { name: "other.test" },
+    { id: "f".repeat(32) },
+  ]) {
+    respond(change);
+    await expect(read("cloudflare", next)).rejects.toThrow();
+  }
+  respond({});
+  expect(await read("cloudflare", next)).toStrictEqual({
+    ...first,
+    offset: 5,
+    names: [11, 13, 15, 17, 19].map((i) => `zone-${i}.test`),
+  });
+  expect(request).toHaveBeenCalledTimes(10);
   for (const call of request.mock.calls)
     expect(call).toMatchObject([
       "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
@@ -2383,6 +2403,8 @@ it("rejects mixed paused list requests before any read", async () => {
   for (const extra of [
     pauseCount,
     zoneSummary,
+    { zonePauseAnchor: "invalid" },
+    { offset: 5 },
     { page: 2 },
     { status: "active" },
     { zoneAccountId: "invalid" },

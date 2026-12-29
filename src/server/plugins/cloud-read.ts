@@ -54,9 +54,14 @@ export const cloudflareZonePause = z.strictObject({
   zoneAccountId: accountId.exactOptional(),
   paused: z.boolean().nullable(),
 });
+const pageAnchor = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .exactOptional();
 const zoneRequest = z.union([
   z.strictObject({
     zonePauseList: z.literal(true),
+    zonePauseAnchor: pageAnchor,
     zoneAccountId: accountId.exactOptional(),
   }),
   z.strictObject({
@@ -115,10 +120,6 @@ const projectRequest = z.union([
     region: projectRegion,
   }),
 ]);
-const pageAnchor = z
-  .string()
-  .regex(/^[a-f0-9]{64}$/)
-  .exactOptional();
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRequest = z.union([
   z.strictObject({ neonVersionCounts: z.literal(true), search: neonSearch }),
@@ -367,10 +368,16 @@ export const cloudflareZonePauseCount = zoneCoverage
       (!partial || checked === countLimit) && paused <= checked,
   );
 export const cloudflareZonePauseList = cloudflareZonePauseCount
-  .safeExtend({ names: z.array(exactZoneName).max(pageSize) })
+  .safeExtend({
+    names: z.array(exactZoneName).max(pageSize),
+    offset: z.literal(pageSize).exactOptional(),
+    zonePauseAnchor: pageAnchor,
+  })
   .refine(
-    ({ names, paused }) =>
-      names.length === Math.min(paused, pageSize) &&
+    ({ names, paused, offset = 0, zonePauseAnchor }) =>
+      paused > pageSize === !!zonePauseAnchor &&
+      (!offset || paused > offset) &&
+      names.length === Math.min(paused - offset, pageSize) &&
       new Set(names).size === names.length,
   );
 export const cloudflareZoneSummary = zoneCoverage
@@ -816,6 +823,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         zoneCount,
         zonePauseCount,
         zonePauseList,
+        zonePauseAnchor,
         zoneSummary,
         zoneName,
         zonePause,
@@ -885,6 +893,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         if (next !== null) throw Error("Unexpected zone continuation");
         const counts = { initializing: 0, pending: 0, active: 0, moved: 0 };
         let paused = 0;
+        const offset = zonePauseAnchor ? pageSize : 0;
+        const snapshot = zonePauseList ? createHash("sha256") : undefined;
         const names: string[] = [];
         const seen = new Set<string>();
         for (const row of parsed.result) {
@@ -901,7 +911,12 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
               const name = exactZoneName.parse(row.name);
               if (seen.has(name)) throw Error("Ambiguous zone");
               seen.add(name);
-              if (row.paused && names.length < pageSize) names.push(name);
+              // Bind even unlisted rows so a changed flag cannot shift page two.
+              snapshot?.update(
+                JSON.stringify([row.id, name, row.status, row.paused]),
+              );
+              if (row.paused && paused >= offset && names.length < pageSize)
+                names.push(name);
             }
             if (row.paused) paused++;
             continue;
@@ -914,8 +929,21 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           checked: parsed.result.length,
           partial: more,
         };
-        if (zonePauseList)
-          return cloudflareZonePauseList.parse({ ...coverage, paused, names });
+        if (snapshot) {
+          const anchor =
+            paused > pageSize
+              ? snapshot.update(JSON.stringify(coverage)).digest("hex")
+              : undefined;
+          if (zonePauseAnchor && zonePauseAnchor !== anchor)
+            throw Error("Paused zone list changed");
+          return cloudflareZonePauseList.parse({
+            ...coverage,
+            paused,
+            names,
+            ...(offset && { offset }),
+            ...(anchor && { zonePauseAnchor: anchor }),
+          });
+        }
         return zonePauseCount
           ? cloudflareZonePauseCount.parse({ ...coverage, paused })
           : cloudflareZoneSummary.parse({ ...coverage, counts });

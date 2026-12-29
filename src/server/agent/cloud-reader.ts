@@ -221,11 +221,20 @@ type NoteDay = {
   at: string;
   timeZone: string;
 };
+
+function nextPageHint(subject: string, hi: boolean) {
+  return hi
+    ? `Agle 5 dekhne ke liye 15 minute ke andar agle message mein “Agle 5 ${subject} dikhao” likho.`
+    : `For the next five, ask “Show the next 5 ${subject}” as your next message within 15 minutes.`;
+}
+
 type Continuation =
+  | { plugin: "cloudflare"; anchor: string }
   | { plugin: "stripe"; anchor: string }
   | { plugin: "neon"; anchor: string; versions?: true }
   | { plugin: "granola"; anchor: string; day?: NoteDay };
 const pendingTags = {
+  cloudflare: "cloudflare-paused-next:v1:",
   higgsfield: "higgsfield-pending:v1:",
   neon: "neon-next:v1:",
   granola: "granola-next:v1:",
@@ -297,13 +306,18 @@ async function claimPendingRequest(
       !original.neonCount &&
       !original.neonVersionCounts &&
       !original.neonRegionCounts) ||
+      (original.plugin === "cloudflare" && original.zonePauseList) ||
       original.plugin === "granola" ||
       (original.plugin === "stripe" && !original.stripeProductId)) &&
     !original.next
   ) {
     const anchor = last.cursor.slice(tag.length, tag.length + 64);
     if (!digest.safeParse(anchor).success) return;
-    if (original.plugin === "stripe") {
+    if (original.plugin === "cloudflare") {
+      continuation = { plugin: "cloudflare", anchor };
+      input.zonePauseAnchor = anchor;
+      if (original.zoneAccountId) input.zoneAccountId = original.zoneAccountId;
+    } else if (original.plugin === "stripe") {
       continuation = { plugin: "stripe", anchor };
       input.stripeAnchor = anchor;
     } else if (original.plugin === "granola") {
@@ -344,7 +358,7 @@ async function claimPendingRequest(
     pendingCursor(
       chat,
       last.requestId,
-      input.requestId ?? input.search ?? "",
+      input.requestId ?? input.search ?? input.zoneAccountId ?? "",
       last.content,
       account,
       continuation,
@@ -373,8 +387,6 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zonePause = plugin === "cloudflare" && request.zonePause;
-  const zoneAccountId =
-    plugin === "cloudflare" ? request.zoneAccountId : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const zonePauseCount = plugin === "cloudflare" && request.zonePauseCount;
@@ -403,6 +415,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const neonBreakdown = neonByRegion ?? neonByVersion;
   const neonCount = plugin === "neon" && request.neonCount;
   const paged =
+    (plugin === "cloudflare" && request.zonePauseList === true) ||
     plugin === "neon" ||
     plugin === "granola" ||
     (plugin === "stripe" && !stripeProductId);
@@ -410,11 +423,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const stripeRestart = hi
     ? "Active Stripe products ki list dobara poochho."
     : "Ask for the active Stripe products again.";
+  const zoneRestart = hi
+    ? "Paused Cloudflare zones ki list dobara poochho."
+    : "Ask for the paused Cloudflare zones again.";
   const restart =
-    plugin === "stripe"
+    plugin === "stripe" || plugin === "cloudflare"
       ? (hi
           ? "Agla page verify nahi hua. "
-          : "I couldn’t verify the next page. ") + stripeRestart
+          : "I couldn’t verify the next page. ") +
+        (plugin === "cloudflare" ? zoneRestart : stripeRestart)
       : plugin === "granola"
         ? hi
           ? "Agla page verify nahi hua. Granola notes dobara poochho."
@@ -444,6 +461,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : undefined;
   if (nextPage && !prior) return restart;
   const input: CloudInput = prior?.input ?? {};
+  const zoneAccountId =
+    plugin === "cloudflare"
+      ? nextPage
+        ? input.zoneAccountId
+        : request.zoneAccountId
+      : undefined;
   const neonVersions =
     plugin === "neon"
       ? (input.neonVersions ?? request.neonVersions)
@@ -712,12 +735,19 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const listed = zonePauseList
       ? cloudflareZonePauseList.safeParse(result).data
       : undefined;
+    if (
+      listed &&
+      (!!listed.offset !== !!nextPage ||
+        (nextPage && listed.zonePauseAnchor !== input.zonePauseAnchor))
+    )
+      return nextPage ? restart : unavailable;
     const report = zonePauseList
       ? listed
       : (zonePauseCount ? cloudflareZonePauseCount : cloudflareZoneSummary)
           .safeParse(result).data;
     if (report) {
-      if (report.zoneAccountId !== zoneAccountId) return unavailable;
+      if (report.zoneAccountId !== zoneAccountId)
+        return nextPage ? restart : unavailable;
       const { checked, partial } = report;
       if ((zoneAccountId || pauseReport) && !checked) return noZone();
       const intro = partial
@@ -729,21 +759,48 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         let answer = heading + "\n\n" + intro + "\nPaused · " + report.paused;
         if (!report.paused) return answer;
         if (listed) {
-          const { names } = listed;
-          if (report.paused > names.length)
+          const { names, offset } = listed;
+          if (offset)
+            answer +=
+              names.length === 1
+                ? `\n\nPaused zone #${offset + 1}`
+                : `\n\nPaused zones · ${offset + 1}–${offset + names.length}`;
+          else if (report.paused > names.length)
             answer += hi
               ? `\n\nPehle ${names.length} paused zones`
               : `\n\nFirst ${names.length} paused zones`;
           answer +=
             "\n\n" + names.map((name) => "• " + label(name, hi)).join("\n");
         }
-        return (
-          answer +
-          "\n\n" +
-          (hi
-            ? "Paused zones par sirf Cloudflare DNS chal raha hai."
-            : "Paused zones use Cloudflare for DNS only.")
-        );
+        answer += hi
+          ? "\n\nPaused zones par sirf Cloudflare DNS chal raha hai."
+          : "\n\nPaused zones use Cloudflare for DNS only.";
+        if (
+          listed?.offset &&
+          report.paused > listed.offset + listed.names.length
+        )
+          answer += hi
+            ? "\n\nSirf pehle 10 paused zones ke naam dikha sakta hoon."
+            : "\n\nOnly the first 10 paused zone names are available here.";
+        if (!nextPage && listed?.zonePauseAnchor && account) {
+          const text =
+            answer + "\n\n" + nextPageHint("paused Cloudflare zones", hi);
+          return {
+            text,
+            cursor: pendingCursor(
+              chat,
+              chat.incomingId,
+              zoneAccountId ?? "",
+              cloudPrefix + text,
+              account,
+              {
+                plugin: "cloudflare",
+                anchor: listed.zonePauseAnchor,
+              },
+            ),
+          };
+        }
+        return answer;
       }
       const { counts } = report;
       const rows = cloudflareStatuses
@@ -838,6 +895,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     const hint = heading + " · " + recoveryHint(problem, hi, region);
     if (nextPage && plugin === "stripe") return hint + " " + stripeRestart;
+    if (nextPage && plugin === "cloudflare") return hint + " " + zoneRestart;
     if (nextPage && plugin === "granola")
       return (
         hint +
@@ -1023,11 +1081,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       continuation.plugin === "stripe"
         ? "active Stripe products"
         : cloudSubjects[continuation.plugin];
-    lines.push(
-      hi
-        ? `Agle 5 dekhne ke liye 15 minute ke andar agle message mein “Agle 5 ${subject} dikhao” likho.`
-        : `For the next five, ask “Show the next 5 ${subject}” as your next message within 15 minutes.`,
-    );
+    lines.push(nextPageHint(subject, hi));
     const text = lines.join("\n\n");
     return {
       text,

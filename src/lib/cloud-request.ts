@@ -105,6 +105,7 @@ export type CloudInput = {
   zoneCount?: true;
   zonePauseCount?: true;
   zonePauseList?: true;
+  zonePauseAnchor?: string;
   zoneSummary?: true;
   incidentStatus?: PagerDutyFilter;
   incidentUrgency?: PagerDutyUrgency;
@@ -154,6 +155,7 @@ export type CloudTurn = { hinglish: boolean } & (
       zoneCount?: true;
       zonePauseCount?: true;
       zonePauseList?: true;
+      next?: true;
       zoneSummary?: true;
       zoneName?: string;
       zoneLabel?: string;
@@ -542,6 +544,14 @@ function read(text: string): CloudTurn | undefined {
   // turn a request to pause or resume zones into a lookup.
   if (/\bcloudflare\b/i.test(text) && /\bpaused\b/i.test(text)) {
     if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
+    const nextHi = /^agle 5 paused cloudflare zones dikhao$/i.test(command);
+    if (nextHi || /^show the next 5 paused cloudflare zones$/i.test(command))
+      return {
+        plugin: "cloudflare",
+        zonePauseList: true,
+        next: true,
+        hinglish: nextHi,
+      };
     const listEn =
       /^(?:which (?:of my )?cloudflare zones are paused|(?:show|list) (?:my )?paused cloudflare zones)(?: in account (?:id )?([a-f0-9]+))?$/i.exec(
         command,
