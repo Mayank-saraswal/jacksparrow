@@ -98,6 +98,7 @@ export type GranolaWindow = { start: string; end: string };
 export type CloudInput = {
   sentryRegion?: SentryRegion;
   requestId?: string;
+  higgsfieldExpiry?: true;
   stripeProductId?: string;
   stripeAnchor?: string;
   page?: number;
@@ -133,6 +134,7 @@ export type CloudInput = {
 export type CloudPage = {
   items: string[];
   more: boolean;
+  higgsfieldExpiresAt?: string | null;
   stripeAnchor?: string;
   sentryRegion?: SentryRegion;
   neonAnchor?: string;
@@ -146,8 +148,10 @@ export type CloudFailure =
   | { failure: "rate_limited" | "unavailable"; retryMinutes?: number };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
-  | { plugin: "higgsfield"; requestId: string; completion?: true }
-  | { plugin: "higgsfield"; recheck: true; completion?: true }
+  | ({ plugin: "higgsfield"; completion?: true; expiry?: true } & (
+      | { requestId: string }
+      | { recheck: true }
+    ))
   | { plugin: "stripe"; stripeProductId?: string; next?: true }
   | {
       plugin: "cloudflare";
@@ -755,6 +759,27 @@ function read(text: string): CloudTurn | undefined {
       /^har status mein (?:mere )?kitne cloudflare zones hain?$/.test(words)
     )
       return { plugin: "cloudflare", zoneSummary: true, hinglish: true };
+    const expiryEn =
+      /^when (?:does|will) (?:my |the )?higgsfield request(?: (\S+))? expire$/.exec(
+        words,
+      ) ??
+      /^when do (?:the )?output links for (?:my |the )?higgsfield request(?: (\S+))? expire$/.exec(
+        words,
+      );
+    const expiryHi =
+      /^(?:meri )?higgsfield request(?: (\S+))? (?:kab expire hogi|ki expiry kab hai|ke links kab expire honge)$/.exec(
+        words,
+      );
+    if (expiryEn || expiryHi) {
+      const requestId = (expiryEn ?? expiryHi)?.[1];
+      if (requestId && !higgsfieldId.test(requestId)) return;
+      return {
+        plugin: "higgsfield",
+        ...(requestId ? { requestId } : { recheck: true as const }),
+        expiry: true,
+        hinglish: !!expiryHi,
+      };
+    }
     const completionEn =
       /^is (?:(?:my|the) )?higgsfield request(?: (\S+))? (?:done|complete|finished)(?: yet)?$/.exec(
         words,

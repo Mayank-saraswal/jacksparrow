@@ -3286,6 +3286,57 @@ it.each([
   },
 );
 
+it("returns only verified Higgsfield expiry metadata on explicit request", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const input = { requestId, higgsfieldExpiry: true } as const;
+  const expires_at = "2098-12-31T23:45:12-05:00";
+  const data = { ...job, expires_at, error: "hidden" };
+  const page = { items: ["completed"], more: false };
+  const respond = (changes: object) =>
+    request.mockResolvedValueOnce(Response.json({ ...data, ...changes }));
+  respond({});
+  expect(await read("higgsfield")).toStrictEqual(page);
+  respond({});
+  expect(await read("higgsfield", input)).toStrictEqual({
+    ...page,
+    higgsfieldExpiresAt: "2099-01-01T04:45:12.000Z",
+  });
+  for (const status of ["queued", "in_progress"]) {
+    respond({ status });
+    expect(await read("higgsfield", input)).toStrictEqual({
+      items: [status],
+      more: false,
+      higgsfieldExpiresAt: null,
+    });
+  }
+  for (const value of [null, undefined]) {
+    respond({ expires_at: value });
+    expect(await read("higgsfield", input)).toStrictEqual({
+      ...page,
+      higgsfieldExpiresAt: null,
+    });
+  }
+  for (const invalid of [
+    { request_id: "a".repeat(8) + requestId.slice(8) },
+    { expires_at: "2099-02-29T12:00:00Z" },
+    { expires_at: "2099-01-01T04:45:12" },
+    { expires_at: "https://private.test/media" },
+    { expires_at: 123 },
+  ]) {
+    respond(invalid);
+    await expect(read("higgsfield", input)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(11);
+  for (const call of request.mock.calls)
+    expect(call).toMatchObject([
+      "https://api.higgsfield.ai/requests/" + requestId + "/status",
+      { method: "GET", redirect: "error", cache: "no-store" },
+    ]);
+});
+
 it("never accepts HTTP guidance from a successful provider body", async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()

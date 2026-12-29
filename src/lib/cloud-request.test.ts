@@ -1915,6 +1915,29 @@ it.each([
 );
 
 it.each([
+  [`When does my Higgsfield request ${id.toUpperCase()} expire?`, false, true],
+  [`Meri Higgsfield request ${id} kab expire hogi?`, true, true],
+  [
+    `When do the output links for Higgsfield request ${id} expire?`,
+    false,
+    true,
+  ],
+  ["When will my Higgsfield request expire?", false, false],
+  ["Higgsfield request ki expiry kab hai?", true, false],
+  ["Meri Higgsfield request ke links kab expire honge?", true, false],
+] as const)(
+  "requests only Higgsfield expiry metadata for %s",
+  (text, hinglish, direct) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "higgsfield",
+      ...(direct ? { requestId: id } : { recheck: true }),
+      expiry: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["Is my Higgsfield request done yet?", false],
   ["IS THE Higgsfield request complete?", false],
   ["Has my Higgsfield request finished?", false],
@@ -2092,6 +2115,11 @@ it.each([
   "Check my Higgsfield status " + id + " again",
   "Recheck Higgsfield status https://example.test/" + id,
   "Higgsfield status dobara mat check karo",
+  `When does my Higgsfield request ${id.slice(1)} expire?`,
+  `When does my Higgsfield request https://private.test/${id} expire?`,
+  `When does my Higgsfield request ${id} expire? Download it`,
+  "When does my Higgsfield request expire?\n",
+  "Meri Higgsfield request kab expire hogi aur video bhejo",
   "Higgsfield ka status phir se check karo aur bhejo",
   "Higgsfield status dobara check karo\nCancel it",
   "Has my Higgsfield status changed since yesterday?",

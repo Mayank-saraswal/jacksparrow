@@ -1725,6 +1725,19 @@ const supabaseStatus = "“Orchid” · us-east-1 · ACTIVE_HEALTHY";
 const mumbaiProject = "“Orchid” · ap-south-1";
 const mumbaiStatus = mumbaiProject + " · ACTIVE_HEALTHY";
 const namedStatus = "“OneDrive API” · ap-south-1 · ACTIVE_HEALTHY";
+const expiryCheck = {
+  plugin: "higgsfield",
+  label: "Cloud · Higgsfield request status",
+  en: `When does my Higgsfield request ${cloudRequestId} expire?`,
+  hi: `Meri Higgsfield request ${cloudRequestId} kab expire hogi?`,
+  args: { requestId: cloudRequestId, higgsfieldExpiry: true },
+  payload: {
+    items: ["completed"],
+    more: false,
+    higgsfieldExpiresAt: "2099-01-01T19:45:12.000Z",
+  },
+  visible: ["completed", "2099", "GMT"],
+} as const;
 const projectSummary = {
   plugin: "supabase",
   en: "Summarize my Supabase project statuses",
@@ -2115,6 +2128,7 @@ const cloudReads = (
 
 it.each([
   ...cloudReads,
+  expiryCheck,
   sentryEU,
   neonVersions,
   stripeLookup,
@@ -2376,6 +2390,7 @@ it.each([
     expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
     expect(prompt).not.toContain(stripeProductId);
+    if ("higgsfieldExpiry" in args) expect(prompt).not.toMatch(/Higgsfield|2099/);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
     if ("zonePauseList" in args)
       expect(prompt).not.toMatch(/orchid\.test|rose\.test/);
@@ -2555,6 +2570,114 @@ it.each([
     expect(prompt).not.toContain("Cloud ·");
   },
 );
+
+it("Cloud · Higgsfield expiry follows a pending job once in the current device zone", async () => {
+  const { owner, list, noFallback } = await readerFixture("higgsfield");
+  const items = cloudReader("higgsfield").endpoints.items;
+  const key = encodeCloudKey("higgsfield", {
+    token: "synthetic-key:synthetic-secret",
+  });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const job = {
+    request_id: cloudRequestId,
+    expires_at: "2099-01-01T14:45:12-05:00",
+    video: { url: "https://private.test/media" },
+    error: "private detail",
+  };
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ...job, status: "queued" }))
+    .mockResolvedValueOnce(Response.json({ ...job, status: "completed" }))
+    .mockResolvedValueOnce(Response.json({ ...job, status: "completed" }));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat(expiryCheck.en);
+  const id = first.headers.get("x-conversation-id")!;
+  const pending = await first.text();
+  expect(pending).toContain("expiry time is unavailable");
+  expect(pending).toContain("When does my Higgsfield request expire?");
+  expect(pending).not.toContain("2099");
+  const mobile = await personalClient(owner);
+  const follow = "Meri Higgsfield request kab expire hogi?";
+  let reply = "";
+  await mobile.chat({ text: follow, conversationId: id }, (value) => {
+    reply = value;
+  });
+  expect(reply).toContain("Pichhli baar queued tha");
+  expect(reply).toContain("expire hoga");
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  expect(reply).toContain(
+    new Date(job.expires_at).toLocaleString("en-US", {
+      timeZone: device,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZoneName: "shortOffset",
+    }),
+  );
+  expect(await (await chat(follow, id)).text()).toContain("UUID");
+  const direct = await (await chat(expiryCheck.en)).text();
+  expect(direct).toContain("Jan 2, 2099, 1:15:12 AM GMT+5:30");
+  expect(direct).toContain("output links");
+  expect(pending + reply + direct).not.toMatch(/private|synthetic|https?:/);
+  expect(pending + reply + direct).not.toContain(cloudRequestId);
+  expect(list.mock.calls).toEqual(Array(3).fill([expiryCheck.args]));
+  expect(provider).toHaveBeenCalledTimes(3);
+  noFallback();
+});
+
+it("Cloud · Higgsfield expiry rejects malformed replies and distinguishes missing from past deadlines", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  const { payload, en, hi } = expiryCheck;
+  for (const invalid of [
+    { items: ["completed"], more: false },
+    { ...payload, higgsfieldExpiresAt: "2020-01-02" },
+    { ...payload, more: true },
+    { ...payload, items: ["queued"] },
+    { ...payload, url: "https://private.test" },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/2099|private|completed/);
+  }
+  list.mockResolvedValueOnce({ ...payload, higgsfieldExpiresAt: null });
+  expect(await (await chat(hi)).text()).toContain("expiry time nahi");
+  list.mockResolvedValueOnce({
+    ...payload,
+    higgsfieldExpiresAt: "2020-01-01T04:00:00.000Z",
+  });
+  const past = await (await chat(en)).text();
+  expect(past).toContain("has passed");
+  expect(past).toContain("Jan 1, 2020, 9:30:00 AM GMT+5:30");
+  noFallback();
+});
+
+it("Cloud · Higgsfield expiry disambiguates repeated local times across DST", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  for (const [hour, offset] of [
+    ["05", "GMT-4"],
+    ["06", "GMT-5"],
+  ] as const) {
+    list.mockResolvedValueOnce({
+      ...expiryCheck.payload,
+      higgsfieldExpiresAt: `2024-11-03T${hour}:30:00.000Z`,
+    });
+    const answer = await (
+      await chat(expiryCheck.hi, undefined, "America/New_York")
+    ).text();
+    expect(answer).toContain("beet gaya");
+    expect(answer).toContain("Nov 3, 2024, 1:30:00 AM " + offset);
+  }
+  noFallback();
+});
 
 const higgsfieldDone = "Is my Higgsfield request done yet?";
 const higgsfieldDoneHi = "Meri Higgsfield request complete hui kya?";
@@ -9474,6 +9597,7 @@ it.each([
     hi,
     payload: { items: ["private"], more: false },
   })),
+  { ...expiryCheck, text: expiryCheck.en },
   { ...projectSummary, text: projectSummary.en },
   { ...projectTotal, text: projectTotal.en },
   { ...supabaseRegionsWithIssues, text: supabaseRegionsWithIssues.en },

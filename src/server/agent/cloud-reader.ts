@@ -35,6 +35,7 @@ import {
   cloudflareZonePauseCount,
   cloudflareZonePauseList,
   cloudflareZoneSummary,
+  higgsfieldExpiryPage,
   higgsfieldStatus,
   neonMatchCount,
   neonMatchRegionCounts,
@@ -87,6 +88,31 @@ const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 const stripePage = anchoredPage.extend({ stripeAnchor: digest });
 const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
 type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
+
+function expiryAnswer(expiresAt: string | null, timeZone: string, hi: boolean) {
+  if (!expiresAt)
+    return hi
+      ? "Higgsfield ne abhi expiry time nahi diya hai."
+      : "The expiry time is unavailable from Higgsfield.";
+  const expiry = new Date(expiresAt);
+  const stamp = expiry.toLocaleString("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    timeZoneName: "shortOffset",
+  });
+  if (+expiry <= Date.now())
+    return hi
+      ? `Expiry time beet gaya hai (${stamp}).`
+      : `The reported expiry time has passed (${stamp}).`;
+  return hi
+    ? `Request data ${stamp} par expire hoga. Uske baad output links kaam nahi karenge.`
+    : `Request data expires on ${stamp}. Any output links will stop working then.`;
+}
 
 const completionAnswers = {
   queued: {
@@ -553,6 +579,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   // No model-selected tools or arguments. gateTools checks the binding before
   // and after the fetch, including disconnects while the response is in flight.
   if (plugin === "higgsfield" && account) {
+    if (request.expiry) input.higgsfieldExpiry = true;
     if ("requestId" in request) input.requestId = request.requestId;
     else if (!input.requestId || !prior?.previousStatus)
       return hi
@@ -875,6 +902,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       return heading + " · " + state + " · " + mode;
     }
   }
+  const resultPage = input.higgsfieldExpiry
+    ? higgsfieldExpiryPage
+    : neonVersions
+      ? versionPage
+      : expectedPage;
   // A list of names cannot verify counts or a specific account or ID.
   const data: CloudPage | undefined =
     summary ||
@@ -890,8 +922,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     projectRef !== undefined ||
     zoneAccountId !== undefined
       ? undefined
-      : (first ??
-        (neonVersions ? versionPage : expectedPage).safeParse(result).data);
+      : (first ?? resultPage.safeParse(result).data);
   if (!data) {
     const problem = failure.safeParse(result).data;
     if (
@@ -1013,9 +1044,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const state = higgsfieldStatus.safeParse(data.items[0]).data;
     if (!state) return unavailable;
     const status = heading + " · " + state;
-    const answer = request.completion
-      ? completionAnswers[state][hi ? "hi" : "en"]
-      : "";
+    const answer = request.expiry
+      ? expiryAnswer(
+          data.higgsfieldExpiresAt ?? null,
+          chat.timeZone ?? "UTC",
+          hi,
+        )
+      : request.completion
+        ? completionAnswers[state][hi ? "hi" : "en"]
+        : "";
     const pending = pendingHiggsfield.safeParse(state).success;
     const previous = prior?.previousStatus;
     if (previous) {
@@ -1040,12 +1077,19 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     }
     const result = answer ? status + "\n\n" + answer : status;
     if (!account || !("requestId" in request) || !pending) return result;
+    const prompt = request.expiry
+      ? hi
+        ? "Meri Higgsfield request kab expire hogi?"
+        : "When does my Higgsfield request expire?"
+      : hi
+        ? "Higgsfield status dobara check karo"
+        : "Recheck Higgsfield status";
     const text =
       result +
       "\n\n" +
       (hi
-        ? "15 minute ke andar agle message mein ek baar “Higgsfield status dobara check karo” likho."
-        : "For one update, ask “Recheck Higgsfield status” as your next message within 15 minutes.");
+        ? `15 minute ke andar agle message mein ek baar “${prompt}” likho.`
+        : `For one update, ask “${prompt}” as your next message within 15 minutes.`);
     return {
       text,
       cursor: pendingCursor(

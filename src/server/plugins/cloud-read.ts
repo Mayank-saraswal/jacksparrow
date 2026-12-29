@@ -37,7 +37,10 @@ const sentryOrigins = {
   US: "https://us.sentry.io",
   EU: "https://de.sentry.io",
 };
-const request = z.strictObject({ requestId: z.guid() });
+const request = z.strictObject({
+  requestId: z.guid(),
+  higgsfieldExpiry: z.literal(true).exactOptional(),
+});
 // Cloudflare's fetch size and Supabase's local offsets must match the display limit.
 const pageSize = 5;
 const pageNumber = z.int().positive().max(maxCloudPage).default(1);
@@ -418,7 +421,19 @@ export const higgsfieldStatus = z.enum([
 const generation = z.object({
   request_id: z.guid(),
   status: higgsfieldStatus,
+  expires_at: z.unknown().optional(),
 });
+export const higgsfieldExpiryPage = z
+  .strictObject({
+    items: z.tuple([higgsfieldStatus]),
+    more: z.literal(false),
+    higgsfieldExpiresAt: z.iso.datetime({ precision: 3 }).nullable(),
+  })
+  .refine(
+    ({ items: [state], higgsfieldExpiresAt }) =>
+      higgsfieldExpiresAt === null ||
+      (state !== "queued" && state !== "in_progress"),
+  );
 const incident = z.object({
   incident_number: incidentNumber,
   status: z.enum(pagerDutyStatuses),
@@ -987,13 +1002,29 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       };
     }
     case "higgsfield": {
-      const requestId = request.parse(input).requestId.toLowerCase();
+      const { requestId: rawId, higgsfieldExpiry } = request.parse(input);
+      const requestId = rawId.toLowerCase();
       const { data } = await get(
         "https://api.higgsfield.ai/requests/" + requestId + "/status",
       );
       const result = generation.parse(data);
       if (result.request_id.toLowerCase() !== requestId)
         throw Error("Different request");
+      if (higgsfieldExpiry) {
+        // Higgsfield only defines expiry after a request finishes. Keep links
+        // and provider error text out of both the chat and the continuation.
+        const pending =
+          result.status === "queued" || result.status === "in_progress";
+        const expires = pending ? null : result.expires_at;
+        return higgsfieldExpiryPage.parse({
+          items: [result.status],
+          more: false,
+          higgsfieldExpiresAt:
+            expires === null || expires === undefined
+              ? null
+              : new Date(createdAt.parse(expires)).toISOString(),
+        });
+      }
       return page([result.status]);
     }
     case "sentry": {
