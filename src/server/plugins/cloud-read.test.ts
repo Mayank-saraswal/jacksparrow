@@ -163,6 +163,71 @@ it.each(fixtures)(
 );
 
 const stripeProductId = "prod_Orchid7x";
+const catalog = Array.from({ length: 11 }, (_, i) => ({
+  ...product,
+  id: "prod_Code" + i,
+  name: "Item " + (i + 1),
+  livemode: false,
+}));
+const stripeList = (data: unknown[], has_more = false) =>
+  Response.json({ object: "list", data, has_more });
+
+it.each([6, 10, 11])(
+  "continues a verified list of %i active Stripe products",
+  async (n) => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(stripeList(catalog.slice(0, 6), n > 6))
+      .mockResolvedValueOnce(stripeList(catalog.slice(0, n)));
+    vi.stubGlobal("fetch", request);
+    const { stripeAnchor, ...first } = requirePage(await read("stripe"));
+    const names = catalog.map((row) => "“" + row.name + "”");
+    expect(first).toStrictEqual({ items: names.slice(0, 5), more: true });
+    expect(stripeAnchor).toMatch(/^[0-9a-f]{64}$/);
+    expect(await read("stripe", { stripeAnchor })).toStrictEqual({
+      items: names.slice(5, Math.min(n, 10)),
+      more: n > 10,
+    });
+    expect(request.mock.calls.map(([url]) => url)).toEqual(
+      [6, 11].map(
+        (limit) =>
+          "https://api.stripe.com/v1/products?active=true&limit=" + limit,
+      ),
+    );
+  },
+);
+
+it("refuses an unverifiable Stripe continuation without retrying", async () => {
+  const prefix = catalog.slice(0, 6);
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(stripeList(prefix, true));
+  vi.stubGlobal("fetch", request);
+  const { stripeAnchor } = requirePage(await read("stripe"));
+  const sixth = prefix[5]!;
+  const changed = [
+    prefix.slice(0, 5),
+    [...prefix].reverse(),
+    [...prefix, { ...sixth, name: "Duplicate ID" }],
+    ...[
+      { id: "prod_Replacement" },
+      { name: "New" },
+      { id: undefined },
+      { livemode: undefined },
+      { livemode: true },
+      { active: false },
+      { deleted: true },
+    ].map((change) => [...prefix.slice(0, 5), { ...sixth, ...change }]),
+  ];
+  for (const rows of changed) {
+    request.mockResolvedValueOnce(stripeList(rows));
+    await expect(read("stripe", { stripeAnchor })).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(1 + changed.length);
+});
+
 it.each([false, true])(
   "checks one Stripe product with livemode %s and omits private fields",
   async (livemode) => {
@@ -228,6 +293,10 @@ it("refuses mixed and misplaced Stripe product selectors before any GET", async 
     { stripeProductId: "price_7" },
     { stripeProductId, page: 1 },
     { stripeProductId: undefined },
+    { stripeAnchor: "prod_Secret" },
+    { stripeAnchor: undefined },
+    { stripeAnchor: "a".repeat(64), stripeProductId },
+    { stripeAnchor: "a".repeat(64), page: 2 },
   ])
     await expect(read("stripe", input as CloudInput)).rejects.toThrow();
   for (const [id] of fixtures)

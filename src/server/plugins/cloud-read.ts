@@ -390,9 +390,10 @@ const incidents = z.object({
   more: z.boolean(),
 });
 const stripeId = z.string().refine(validStripeProductId);
-const stripeRequest = z.strictObject({
-  stripeProductId: stripeId.exactOptional(),
-});
+const stripeRequest = z.union([
+  z.strictObject({ stripeProductId: stripeId }),
+  z.strictObject({ stripeAnchor: pageAnchor }),
+]);
 const product = z.object({
   object: z.literal("product"),
   id: stripeId,
@@ -409,9 +410,15 @@ const products = z.object({
   object: z.literal("list"),
   data: z
     .array(
-      named.extend({ object: z.literal("product"), active: z.literal(true) }),
+      named.extend({
+        object: z.literal("product"),
+        active: z.literal(true),
+        deleted: z.literal(false).optional(),
+        id: z.string().min(1).max(255).optional(),
+        livemode: z.boolean().optional(),
+      }),
     )
-    .max(6),
+    .max(2 * pageSize + 1),
   has_more: z.boolean(),
 });
 // Include room for both query edges and one more match beyond the page.
@@ -938,27 +945,52 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         : result;
     }
     case "stripe": {
-      const { stripeProductId } = stripeRequest.parse(input);
+      const { stripeProductId, stripeAnchor }: CloudInput =
+        stripeRequest.parse(input);
+      const live = token.startsWith("rk_live_");
       if (stripeProductId) {
         const { data } = await get(
           "https://api.stripe.com/v1/products/" + stripeProductId,
         );
         const row = product.parse(data);
-        if (
-          row.id !== stripeProductId ||
-          row.livemode !== token.startsWith("rk_live_")
-        )
+        if (row.id !== stripeProductId || row.livemode !== live)
           throw Error("Unexpected Stripe product or mode");
         return { stripeProductId, active: row.active, livemode: row.livemode };
       }
-      const { data } = await get(
-        "https://api.stripe.com/v1/products?active=true&limit=6",
+      // Newest first. Recheck the visible five and the first unseen product
+      // without persisting a Stripe ID or accepting a user-supplied cursor.
+      const offset = stripeAnchor ? pageSize : 0;
+      const limit = offset + pageSize + 1;
+      const { data, next } = await get(
+        "https://api.stripe.com/v1/products?active=true&limit=" + limit,
       );
-      const result = products.parse(data);
-      return page(
-        result.data.map((p) => display(p.name)),
-        result.has_more,
+      const { data: rows, has_more } = products.parse(data);
+      const ids = rows.flatMap((p) => (p.id ? [p.id] : []));
+      if (
+        next !== null ||
+        rows.length > limit ||
+        new Set(ids).size !== ids.length ||
+        rows.some((p) => p.livemode !== undefined && p.livemode !== live)
+      )
+        throw Error("Unverified Stripe product list");
+      let anchor: string | undefined;
+      if (
+        rows.length > pageSize &&
+        rows.every((p) => p.id && p.livemode === live)
+      ) {
+        const prefix = rows.slice(0, pageSize + 1).map((p) => [p.id, p.name]);
+        anchor = createHash("sha256")
+          .update(JSON.stringify([live, prefix]))
+          .digest("hex");
+      }
+      if (stripeAnchor && stripeAnchor !== anchor)
+        throw Error("Stripe catalog changed");
+      const result = page(
+        rows.slice(offset).map((p) => display(p.name)),
+        has_more,
       );
+      if (anchor && !stripeAnchor) result.stripeAnchor = anchor;
+      return result;
     }
     case "granola": {
       const { granolaAnchor, granolaWindow }: CloudInput =

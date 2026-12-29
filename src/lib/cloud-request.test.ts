@@ -84,6 +84,19 @@ it.each([
 );
 
 it.each([
+  ["Show the next 5 active Stripe products", false],
+  ["List my next five Stripe active products", false],
+  ["Agle 5 active Stripe products dikhao", true],
+  ["Stripe ke agle 5 active products batao", true],
+] as const)("continues the active Stripe list for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "stripe",
+    next: true,
+    hinglish,
+  });
+});
+
+it.each([
   ["Check my Stripe product prod_Orchid7x status", false],
   ["Is my Stripe product prod_Orchid7x active?", false],
   ["Show Stripe product prod_Orchid7x", false],
@@ -1761,6 +1774,11 @@ it.each([
   "Show my Stripe products",
   "Refund my Stripe payment",
   "Show my active Stripe products and email them",
+  "Show the next 5 Stripe products",
+  "Show the next 6 active Stripe products",
+  "Next 5 active Stripe products starting_after prod_Secret",
+  "Next 5 active Stripe products\n",
+  "Agle 5 active Stripe products dikhao aur refund karo",
   "Granola notes",
   "Show the next 6 Granola notes",
   "Granola ke agle 05 notes dikhao",

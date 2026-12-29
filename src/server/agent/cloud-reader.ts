@@ -80,6 +80,7 @@ const versionPage = page
   .extend({ pgVersions })
   .refine((data) => data.items.length === data.pgVersions.length);
 const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
+const stripePage = anchoredPage.extend({ stripeAnchor: digest });
 const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
 type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
 
@@ -216,12 +217,14 @@ type NoteDay = {
   timeZone: string;
 };
 type Continuation =
+  | { plugin: "stripe"; anchor: string }
   | { plugin: "neon"; anchor: string; versions?: true }
   | { plugin: "granola"; anchor: string; day?: NoteDay };
 const pendingTags = {
   higgsfield: "higgsfield-pending:v1:",
   neon: "neon-next:v1:",
   granola: "granola-next:v1:",
+  stripe: "stripe-next:v1:",
 };
 
 // Bind the pending reply to the original question and current connection.
@@ -289,12 +292,16 @@ async function claimPendingRequest(
       !original.neonCount &&
       !original.neonVersionCounts &&
       !original.neonRegionCounts) ||
-      original.plugin === "granola") &&
+      original.plugin === "granola" ||
+      (original.plugin === "stripe" && !original.stripeProductId)) &&
     !original.next
   ) {
     const anchor = last.cursor.slice(tag.length, tag.length + 64);
     if (!digest.safeParse(anchor).success) return;
-    if (original.plugin === "granola") {
+    if (original.plugin === "stripe") {
+      continuation = { plugin: "stripe", anchor };
+      input.stripeAnchor = anchor;
+    } else if (original.plugin === "granola") {
       if (original.period) {
         const [stamp, name] = last.cursor
           .slice(tag.length + anchor.length + 1)
@@ -388,15 +395,26 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const neonByVersion = plugin === "neon" && request.neonVersionCounts;
   const neonBreakdown = neonByRegion ?? neonByVersion;
   const neonCount = plugin === "neon" && request.neonCount;
-  const nextPage = (plugin === "neon" || plugin === "granola") && request.next;
+  const paged =
+    plugin === "neon" ||
+    plugin === "granola" ||
+    (plugin === "stripe" && !stripeProductId);
+  const nextPage = paged && request.next;
+  const stripeRestart = hi
+    ? "Active Stripe products ki list dobara poochho."
+    : "Ask for the active Stripe products again.";
   const restart =
-    plugin === "granola"
-      ? hi
-        ? "Agla page verify nahi hua. Granola notes dobara poochho."
-        : "I couldn’t verify the next page. Ask for the Granola notes again."
-      : hi
-        ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
-        : "I couldn’t verify the next page. Ask for the Neon list or search again.";
+    plugin === "stripe"
+      ? (hi
+          ? "Agla page verify nahi hua. "
+          : "I couldn’t verify the next page. ") + stripeRestart
+      : plugin === "granola"
+        ? hi
+          ? "Agla page verify nahi hua. Granola notes dobara poochho."
+          : "I couldn’t verify the next page. Ask for the Granola notes again."
+        : hi
+          ? "Agla page verify nahi hua. Neon ki list ya search dobara poochho."
+          : "I couldn’t verify the next page. Ask for the Neon list or search again.";
   // Capture the request clock before checking the connection. Even that
   // first lookup could finish on the other side of local midnight.
   const requestedDay =
@@ -408,8 +426,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         }
       : undefined;
   const personal = userId && userId !== "default" && !userId.startsWith("org:");
-  const needsAccount =
-    plugin === "higgsfield" || plugin === "neon" || plugin === "granola";
+  const needsAccount = plugin === "higgsfield" || paged;
   const account =
     personal && needsAccount
       ? await accountKey(userId, plugin).catch(() => undefined)
@@ -576,7 +593,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ? (neonVersions ? firstVersions : neonPage).safeParse(result).data
       : !nextPage && plugin === "granola"
         ? firstNotes.safeParse(result).data
-        : undefined;
+        : !nextPage && plugin === "stripe" && !stripeProductId
+          ? stripePage.safeParse(result).data
+          : undefined;
   const noZone = () =>
     heading +
     (hi
@@ -797,6 +816,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
           : "This domain appears in multiple accounts. Ask “Is Cloudflare paused for <domain> in account <ID>?” Never paste a key.")
       );
     const hint = heading + " · " + recoveryHint(problem, hi, region);
+    if (nextPage && plugin === "stripe") return hint + " " + stripeRestart;
     if (nextPage && plugin === "granola")
       return (
         hint +
@@ -969,8 +989,13 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const continuation: Continuation =
       "neonAnchor" in first
         ? { plugin: "neon", anchor: first.neonAnchor, versions: neonVersions }
-        : { plugin: "granola", anchor: first.granolaAnchor, day: noteDay };
-    const subject = cloudSubjects[continuation.plugin];
+        : "stripeAnchor" in first
+          ? { plugin: "stripe", anchor: first.stripeAnchor }
+          : { plugin: "granola", anchor: first.granolaAnchor, day: noteDay };
+    const subject =
+      continuation.plugin === "stripe"
+        ? "active Stripe products"
+        : cloudSubjects[continuation.plugin];
     lines.push(
       hi
         ? `Agle 5 dekhne ke liye 15 minute ke andar agle message mein “Agle 5 ${subject} dikhao” likho.`

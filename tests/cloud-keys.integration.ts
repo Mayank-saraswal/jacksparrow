@@ -528,6 +528,31 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     ]);
 
     fetch.mockClear();
+    const active = Array.from({ length: 6 }, (_, i) => ({
+      object: "product",
+      id: "prod_Test" + i,
+      name: "Item " + (i + 1),
+      active: true,
+      livemode: false,
+    }));
+    for (let i = 0; i < 2; i++)
+      fetch.mockResolvedValueOnce(
+        Response.json({ object: "list", data: active, has_more: false }),
+      );
+    const catalog = await stripe.api.items.list({});
+    if (!("stripeAnchor" in catalog) || !catalog.stripeAnchor)
+      throw Error("Expected a verified Stripe continuation");
+    expect(
+      await stripe.api.items.list({ stripeAnchor: catalog.stripeAnchor }),
+    ).toStrictEqual({ items: ["“Item 6”"], more: false });
+    expect(fetch.mock.calls).toMatchObject(
+      [6, 11].map((limit) => [
+        "https://api.stripe.com/v1/products?active=true&limit=" + limit,
+        { method: "GET", headers: { Authorization: "Bearer rk_test_synthetic" } },
+      ]),
+    );
+
+    fetch.mockClear();
     fetch.mockResolvedValueOnce(
       Response.json({
         projects: six,

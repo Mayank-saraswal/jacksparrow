@@ -2733,6 +2733,8 @@ it.each([
       "Check Stripe product prod_Orchid7x and prod_Other",
       "Check Stripe product prod_Orchid7x?expand[]=default_price",
       "Activate my Stripe product prod_Orchid7x",
+      "Show the next 5 active Stripe products and email them",
+      "Next active Stripe products starting_after prod_Secret",
     ],
   },
   {
@@ -2753,6 +2755,110 @@ it.each([
     for (const list of Object.values(fake.readers))
       expect(list).not.toHaveBeenCalled();
     expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
+    noFallback();
+  },
+);
+
+const stripeNext = "Show the next 5 active Stripe products";
+const stripeAnchor = "c".repeat(64);
+const stripeFirst = {
+  items: Array.from({ length: 5 }, (_, i) => `“Item ${i + 1}”`),
+  more: true,
+  stripeAnchor,
+};
+
+it("Cloud · Stripe continues once from web to Expo without exposing product IDs", async () => {
+  const { owner, list, noFallback } = await readerFixture("stripe");
+  const reader = cloudReader("stripe").endpoints.items;
+  const key = encodeCloudKey("stripe", { token: "rk_test_synthetic" });
+  list.mockImplementation((input: Parameters<typeof reader.list>[1]) =>
+    reader.list({ key }, input),
+  );
+  const data = Array.from({ length: 11 }, (_, i) => ({
+    object: "product",
+    name: "Item " + (i + 1),
+    id: "prod_Secret" + i,
+    active: true,
+    livemode: false,
+    metadata: { label: "private" },
+  }));
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ object: "list", data: data.slice(0, 6), has_more: true }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ object: "list", data, has_more: false }),
+    );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const response = await chat("Show my active Stripe products");
+  const conversationId = response.headers.get("x-conversation-id")!;
+  const web = await response.text();
+  expect(web).toContain(stripeNext);
+  expect(web.match(/“Item \d+”/g)).toEqual(stripeFirst.items);
+  const client = await personalClient(owner);
+  let mobile = "";
+  await client.chat(
+    { conversationId, text: "Agle 5 active Stripe products dikhao" },
+    (text) => {
+      mobile = text;
+    },
+  );
+  expect(mobile).toContain("Stripe active products · Page 2");
+  expect(mobile.match(/“Item \d+”/g)).toEqual(
+    data.slice(5, 10).map((row) => "“" + row.name + "”"),
+  );
+  expect(mobile).toContain("Adhuri list");
+  expect(web + mobile).not.toMatch(/prod_Secret|private|rk_test_|[a-f0-9]{64}/);
+  expect(await (await chat(stripeNext, conversationId)).text()).toContain(
+    "couldn’t verify the next page",
+  );
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    [6, 11].map(
+      (limit) =>
+        "https://api.stripe.com/v1/products?active=true&limit=" + limit,
+    ),
+  );
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/Stripe|Item \d|prod_Secret|[a-f0-9]{64}/);
+});
+
+it.each(["expired", "rotated", "other chat", "edited", "missing"])(
+  "Cloud · Stripe refuses %s continuation before provider access",
+  async (mode) => {
+    const { owner, list, noFallback } = await readerFixture("stripe");
+    list.mockResolvedValueOnce(
+      mode === "missing"
+        ? { items: stripeFirst.items, more: true }
+        : stripeFirst,
+    );
+    const first = await chat("Stripe ke active products list karo");
+    const id = first.headers.get("x-conversation-id")!;
+    const text = await first.text();
+    if (mode !== "missing")
+      expect(text).toContain("Agle 5 active Stripe products dikhao");
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "stripe" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "user" },
+        data: { content: stripeLookup.en },
+      });
+    const reply = await (
+      await chat(stripeNext, mode === "other chat" ? undefined : id)
+    ).text();
+    expect(reply).toContain("active Stripe products again");
+    expect(list.mock.calls).toEqual([[{}]]);
     noFallback();
   },
 );
@@ -4801,6 +4907,13 @@ const granolaYesterday = {
 };
 it.each([
   ["neon", "Neon projects", neonNext, neonFirst, { neonAnchor }],
+  [
+    "stripe",
+    "active Stripe products",
+    stripeNext,
+    stripeFirst,
+    { stripeAnchor },
+  ],
   ["granola", "Granola notes", granolaNext, granolaFirst, { granolaAnchor }],
   [
     "granola",
@@ -4816,7 +4929,11 @@ it.each([
     const { owner, list, noFallback } = await readerFixture(plugin);
     list.mockResolvedValueOnce(page).mockRejectedValue(Error("private"));
     vi.setSystemTime(new Date("2027-03-15T12:00Z"));
-    const first = await chat("Show my " + subject, undefined, "America/New_York");
+    const first = await chat(
+      "Show my " + subject,
+      undefined,
+      "America/New_York",
+    );
     const conversationId = first.headers.get("x-conversation-id")!;
     expect(await first.text()).toContain(next);
     const incoming = await db.chatMessage.create({
@@ -4830,7 +4947,8 @@ it.each([
     const replies = await Promise.all([run(), run()]);
     expect(JSON.stringify(replies)).not.toContain("private");
     expect(await run()).toContain("couldn’t verify the next page");
-    const initial = "granolaWindow" in page ? { granolaWindow: granolaYesterday } : {};
+    const initial =
+      "granolaWindow" in page ? { granolaWindow: granolaYesterday } : {};
     expect(list.mock.calls).toEqual([[initial], [input]]);
     noFallback();
   },

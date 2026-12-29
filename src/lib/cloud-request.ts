@@ -88,6 +88,7 @@ export type CloudInput = {
   sentryRegion?: SentryRegion;
   requestId?: string;
   stripeProductId?: string;
+  stripeAnchor?: string;
   page?: number;
   status?: CloudflareStatus;
   zoneCount?: true;
@@ -118,6 +119,7 @@ export type CloudInput = {
 export type CloudPage = {
   items: string[];
   more: boolean;
+  stripeAnchor?: string;
   sentryRegion?: SentryRegion;
   neonAnchor?: string;
   pgVersions?: number[];
@@ -132,7 +134,7 @@ export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
   | { plugin: "higgsfield"; requestId: string }
   | { plugin: "higgsfield"; recheck: true; completion?: true }
-  | { plugin: "stripe"; stripeProductId?: string }
+  | { plugin: "stripe"; stripeProductId?: string; next?: true }
   | {
       plugin: "cloudflare";
       page?: number;
@@ -771,7 +773,7 @@ function read(text: string): CloudTurn | undefined {
     // The previous verified reply supplies any search and the anchor. A follow-up
     // cannot change the filter, choose a page or provide its own cursor.
     const hiNext =
-      /^(?:mujhe )?(?:mere )?(?:(neon|granola) ke )?(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?(.+) (?:dikhao|dikha do|batao)$/.exec(
+      /^(?:mujhe )?(?:mere )?(?:(neon|granola|stripe) ke )?(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?(.+) (?:dikhao|dikha do|batao)$/.exec(
         words,
       );
     const nextSubject = hiNext
@@ -781,6 +783,11 @@ function read(text: string): CloudTurn | undefined {
         )?.[1];
     if (nextSubject === "neon projects")
       return { plugin: "neon", next: true, hinglish: !!hiNext };
+    if (
+      nextSubject === "active stripe products" ||
+      nextSubject === "stripe active products"
+    )
+      return { plugin: "stripe", next: true, hinglish: !!hiNext };
     if (
       nextSubject === "granola notes" ||
       nextSubject === "granola note titles"
