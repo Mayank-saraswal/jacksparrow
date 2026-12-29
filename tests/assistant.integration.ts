@@ -1902,6 +1902,23 @@ const pauseCheck = {
   visible: ["DNS"],
   args: { ...exactZone.args, zonePause: true },
 } as const;
+const pausedZones = {
+  plugin: "cloudflare",
+  en: "How many of my Cloudflare zones are paused?",
+  hi: "Mere kitne Cloudflare zones paused hain?",
+  label: "Cloud · Paused Cloudflare zones",
+  payload: { checked: 4, partial: false, paused: 2 },
+  visible: ["Total · 4", "Paused · 2", "DNS"],
+  args: { zonePauseCount: true },
+} as const;
+const accountPausedZones = {
+  ...pausedZones,
+  en: `Count paused Cloudflare zones in account ${zoneAccountId}`,
+  hi: `Cloudflare account ${zoneAccountId} mein kitne zones paused hain?`,
+  label: "Cloud · Paused Cloudflare zones in this account",
+  payload: { ...pausedZones.payload, zoneAccountId },
+  args: { ...pausedZones.args, zoneAccountId },
+} as const;
 const hindiZone = {
   ...exactZone,
   en: "Check my Cloudflare zone मुंबई.test",
@@ -2048,6 +2065,8 @@ it.each([
   numberedIncident,
   exactZone,
   pauseCheck,
+  pausedZones,
+  accountPausedZones,
   hindiZone,
   accountZone,
   pendingZoneCount,
@@ -3801,6 +3820,38 @@ it("Cloud · an exact Cloudflare lookup withholds mismatched, ambiguous or incom
   noFallback();
 });
 
+it("Cloud · paused Cloudflare counts distinguish incomplete evidence from zero", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { en, hi, payload } = pausedZones;
+  for (const question of [en, hi]) {
+    list.mockResolvedValueOnce({ checked: 50, partial: true, paused: 0 });
+    const answer = await (await chat(question)).text();
+    expect(answer).toContain(
+      question === hi ? "Sirf pehle 50 zones" : "only the first 50 zones",
+    );
+    expect(answer).toContain("Paused · 0");
+    expect(answer).not.toMatch(/Total|DNS/);
+  }
+  list.mockResolvedValueOnce({ checked: 0, partial: false, paused: 0 });
+  expect(await (await chat(en)).text()).toContain("No matching zone");
+  for (const [question, result] of [
+    [en, { ...payload, paused: 5 }],
+    [en, { ...payload, paused: false }],
+    [en, { ...payload, partial: true }],
+    [en, { ...payload, name: "private.test" }],
+    [en, exactZone.payload],
+    [en, accountPausedZones.payload],
+    [accountPausedZones.en, payload],
+    [accountPausedZones.en, { ...payload, zoneAccountId: "f".repeat(32) }],
+  ] as const) {
+    list.mockResolvedValueOnce(result);
+    const answer = await (await chat(question)).text();
+    expect(answer).toContain("couldn’t verify");
+    expect(answer).not.toMatch(/Paused ·|Total|\.test|DNS|[a-f0-9]{32}/);
+  }
+  noFallback();
+});
+
 it("Cloud · Cloudflare pause checks require the exact scope and a verified boolean", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   const scoped = `Is Cloudflare paused for orchid.test in account ${zoneAccountId}?`;
@@ -3966,6 +4017,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     accountZone.en + " and email the status",
     "Pause Cloudflare for orchid.test",
     "Is Cloudflare paused for orchid.test and enable it",
+    "Count paused Cloudflare zones and resume them",
+    "Count paused Cloudflare zones in account bad",
     accountZone.en + " page 2",
     accountBreakdown.en + " and email it",
     accountBreakdown.en + " page 2",
@@ -8828,6 +8881,8 @@ it.each([
   },
   { ...accountZone, text: accountZone.en },
   { ...pauseCheck, text: pauseCheck.en },
+  { ...pausedZones, text: pausedZones.en },
+  { ...accountPausedZones, text: accountPausedZones.en },
   { ...stripeLookup, text: stripeLookup.en },
   { ...sentryEU, text: sentryEU.en },
   { ...neonVersions, text: neonVersions.en },

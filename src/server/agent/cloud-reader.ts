@@ -31,6 +31,7 @@ import {
   cloudflareAccountZone,
   cloudflareZoneCount,
   cloudflareZonePause,
+  cloudflareZonePauseCount,
   cloudflareZoneSummary,
   higgsfieldStatus,
   neonMatchCount,
@@ -364,6 +365,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "cloudflare" ? request.zoneAccountId : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
+  const zonePauseCount = plugin === "cloudflare" && request.zonePauseCount;
   const zoneSummary = plugin === "cloudflare" && request.zoneSummary;
   const sentryRegion = plugin === "sentry" ? request.sentryRegion : undefined;
   const incidentStatus =
@@ -463,6 +465,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneName !== undefined)
     subject = zonePause ? "Cloudflare zone pause" : "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
+  if (zonePauseCount)
+    subject = zoneAccountId
+      ? "Paused Cloudflare zones in this account"
+      : "Paused Cloudflare zones";
   if (zoneSummary)
     subject = zoneAccountId
       ? "Cloudflare account zones by status"
@@ -510,6 +516,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
+  if (zonePauseCount) input.zonePauseCount = true;
   if (zoneSummary) input.zoneSummary = true;
   if (sentryRegion) input.sentryRegion = sentryRegion;
   if (incidentStatus) input.incidentStatus = incidentStatus;
@@ -673,17 +680,32 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? formatProjectSummary(heading, report, hi)
         : unavailable;
   }
-  if (zoneSummary) {
-    const report = cloudflareZoneSummary.safeParse(result).data;
+  if (zoneSummary || zonePauseCount) {
+    const schema = zonePauseCount
+      ? cloudflareZonePauseCount
+      : cloudflareZoneSummary;
+    const report = schema.safeParse(result).data;
     if (report) {
       if (report.zoneAccountId !== zoneAccountId) return unavailable;
-      const { checked, partial, counts } = report;
-      if (zoneAccountId && !checked) return noZone();
+      const { checked, partial } = report;
+      if ((zoneAccountId || zonePauseCount) && !checked) return noZone();
       const intro = partial
         ? hi
           ? `Sirf pehle ${checked} zones ka count hai.`
           : `Counts cover only the first ${checked} zones.`
         : `Total · ${checked}`;
+      if ("paused" in report) {
+        const answer = heading + "\n\n" + intro + "\nPaused · " + report.paused;
+        if (!report.paused) return answer;
+        return (
+          answer +
+          "\n\n" +
+          (hi
+            ? "Paused zones par sirf Cloudflare DNS chal raha hai."
+            : "Paused zones use Cloudflare for DNS only.")
+        );
+      }
+      const { counts } = report;
       const rows = cloudflareStatuses
         .filter((state) => !partial || counts[state] > 0)
         .map((state) => state + " · " + counts[state]);
@@ -749,6 +771,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     neonCount ||
     zoneCount ||
     zonePause ||
+    zonePauseCount ||
     zoneSummary ||
     stripeProductId !== undefined ||
     projectRef !== undefined ||

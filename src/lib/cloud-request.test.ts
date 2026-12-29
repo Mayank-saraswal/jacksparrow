@@ -1067,6 +1067,34 @@ const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 const zoneAccountId = "0123456789abcdef".repeat(2);
 
 it.each([
+  ["How many of my Cloudflare zones are paused?", false, false],
+  ["Count my paused Cloudflare zones", false, false],
+  ["Mere kitne Cloudflare zones paused hain?", true, false],
+  ["Cloudflare ke paused zones ka count batao", true, false],
+  [
+    `How many Cloudflare zones are paused in account ID ${zoneAccountId.toUpperCase()}?`,
+    false,
+    true,
+  ],
+  [`Count paused Cloudflare zones in account ${zoneAccountId}`, false, true],
+  [
+    `Cloudflare account ${zoneAccountId} mein kitne zones paused hain?`,
+    true,
+    true,
+  ],
+] as const)(
+  "counts paused Cloudflare zones for %s",
+  (text, hinglish, scoped) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zonePauseCount: true,
+      ...(scoped && { zoneAccountId }),
+      hinglish,
+    });
+  },
+);
+
+it.each([
   ["Is Cloudflare paused for Orchid.test?", false, "orchid.test"],
   ["Is my Cloudflare zone orchid.test paused?", false, "orchid.test"],
   ["Cloudflare zone Orchid.test paused hai kya?", true, "orchid.test"],
@@ -1463,7 +1491,12 @@ it.each([
   "Mere Cloudflare zones ka status wise count mat batao",
   "Cloudflare ke zones ka status-wise count dikhao aur DNS badlo",
   "Count my Cloudflare zones page 2",
-  "How many of my Cloudflare zones are paused?",
+  "How many of my Cloudflare zones are not paused?",
+  "Count my paused Cloudflare zones\n",
+  "Count my paused Cloudflare zones page 2",
+  "Count paused Cloudflare zones in account abc",
+  `Count paused Cloudflare zones in account ${zoneAccountId}&match=any`,
+  "Mere kitne Cloudflare zones paused hain aur resume karo",
   "Count my active and pending Cloudflare zones",
   "Count my Cloudflare zone orchid.test",
   "Count my Cloudflare zones and delete them",

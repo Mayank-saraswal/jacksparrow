@@ -2048,6 +2048,100 @@ it("rejects malformed or misplaced zone count arguments before fetching", async 
 const zoneAccountId = "0123456789abcdef".repeat(2);
 const accountSummary = { ...zoneSummary, zoneAccountId };
 
+const pauseCount = { zonePauseCount: true } as const;
+it.each([
+  [0, 0, false],
+  [3, 3, false],
+  [50, 50, false],
+  [50, 91, true],
+  [50, undefined, true],
+] as const)(
+  "counts pause flags for %i of %s zones without returning names",
+  async (checked, total_count, partial) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: countRows.slice(0, checked).map((row, i) => ({
+          ...row,
+          status: "active",
+          paused: i % 2 === 0,
+        })),
+        result_info: { ...countInfo, count: checked, total_count },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("cloudflare", pauseCount)).toStrictEqual({
+      checked,
+      partial,
+      paused: Math.ceil(checked / 2),
+    });
+    expect(request.mock.calls).toMatchObject([
+      [
+        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc",
+        { method: "GET", redirect: "error", cache: "no-store" },
+      ],
+    ]);
+  },
+);
+
+it("requires explicit pause flags, distinct rows and the selected account", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const input = { ...pauseCount, zoneAccountId };
+  for (const extra of [
+    { status: "active" },
+    { zoneName: zone.name },
+    { page: 1 },
+    zoneSummary,
+    { zoneCount: true },
+  ])
+    await expect(
+      read("cloudflare", { ...input, ...extra } as CloudInput),
+    ).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  const row = {
+    ...countRows[0],
+    paused: false,
+    account: { id: zoneAccountId },
+  };
+  const body = {
+    success: true,
+    result: [row],
+    result_info: { ...countInfo, total_count: 91 },
+  };
+  for (const invalid of [
+    ...[undefined, "true", 0, null].map((paused) => ({
+      result: [{ ...row, paused }],
+    })),
+    { result: [{ ...row, account: undefined }] },
+    { result: [{ ...row, account: { id: "f".repeat(32) } }] },
+    { result: [row, row], result_info: { ...countInfo, count: 2 } },
+    { result_info: { ...countInfo, count: 2 } },
+  ]) {
+    request.mockResolvedValueOnce(Response.json({ ...body, ...invalid }));
+    await expect(read("cloudflare", input)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  request.mockResolvedValueOnce(
+    Response.json(body, {
+      headers: { Link: '<https://hidden.test/>; rel="next"' },
+    }),
+  );
+  await expect(read("cloudflare", input)).rejects.toThrow();
+  request.mockResolvedValueOnce(Response.json(body));
+  expect(await read("cloudflare", input)).toStrictEqual({
+    zoneAccountId,
+    checked: 1,
+    partial: false,
+    paused: 0,
+  });
+  expect(request.mock.calls.at(-1)?.[0]).toBe(
+    "https://api.cloudflare.com/client/v4/zones?page=1&per_page=50&order=name&direction=asc&account.id=" +
+      zoneAccountId,
+  );
+});
+
 it.each([
   [0, 0, false],
   [3, 1, false],

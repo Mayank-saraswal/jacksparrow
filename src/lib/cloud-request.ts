@@ -91,6 +91,7 @@ export type CloudInput = {
   page?: number;
   status?: CloudflareStatus;
   zoneCount?: true;
+  zonePauseCount?: true;
   zoneSummary?: true;
   incidentStatus?: PagerDutyFilter;
   incidentUrgency?: PagerDutyUrgency;
@@ -137,6 +138,7 @@ export type CloudTurn = { hinglish: boolean } & (
       page?: number;
       status?: CloudflareStatus;
       zoneCount?: true;
+      zonePauseCount?: true;
       zoneSummary?: true;
       zoneName?: string;
       zoneLabel?: string;
@@ -428,6 +430,8 @@ function zoneCountRequest(words: string): CloudTurn | undefined {
   const match = en ?? hi;
   if (!match) return;
   const filter = match[1] ?? match[2];
+  if (filter === "paused")
+    return { plugin: "cloudflare", zonePauseCount: true, hinglish: !en };
   const status = cloudflareStatuses.find((value) => value === filter);
   if (filter && !status) return;
   return {
@@ -492,14 +496,28 @@ function read(text: string): CloudTurn | undefined {
     if (!projectRef || !validSupabaseProjectRef(projectRef)) return;
     return { plugin: "supabase", projectRef, hinglish: !!hi };
   }
-  // A pause question only reads one named zone. Never treat an imperative
-  // or a statement about a domain as permission to check its settings.
-  if (
-    /\bcloudflare\b/i.test(text) &&
-    /\bpaused\b/i.test(text) &&
-    !/[\r\n\u2028\u2029]/.test(text) &&
-    command.length <= 360
-  ) {
+  // Only a count or an explicit question can read pause flags. Never
+  // turn a request to pause or resume zones into a lookup.
+  if (/\bcloudflare\b/i.test(text) && /\bpaused\b/i.test(text)) {
+    if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
+    const countEn =
+      /^(?:how many (?:of my )?cloudflare zones are paused|count (?:my )?paused cloudflare zones) in account (?:id )?([a-f0-9]+)$/i.exec(
+        command,
+      );
+    const countHi =
+      /^cloudflare account (?:id )?([a-f0-9]+) mein kitne zones paused hain?$/i.exec(
+        command,
+      );
+    const id = (countEn ?? countHi)?.[1];
+    if (id) {
+      if (!validCloudflareAccountId(id)) return;
+      return {
+        plugin: "cloudflare",
+        zonePauseCount: true,
+        zoneAccountId: id.toLowerCase(),
+        hinglish: !!countHi,
+      };
+    }
     const en =
       /^is cloudflare paused for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
         command,
