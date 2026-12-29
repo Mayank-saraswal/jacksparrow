@@ -84,6 +84,19 @@ it.each([
 );
 
 it.each([
+  ["Show the next 5 Sentry organizations", false],
+  ["List my next five Sentry organisations", false],
+  ["Agle 5 Sentry organizations dikhao", true],
+  ["Sentry ki agli paanch orgs batao", true],
+] as const)("continues the previous Sentry list for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "sentry",
+    next: true,
+    hinglish,
+  });
+});
+
+it.each([
   ["Show the next 5 active Stripe products", false],
   ["List my next five Stripe active products", false],
   ["Agle 5 active Stripe products dikhao", true],
@@ -2332,6 +2345,11 @@ it.each([
   "List Sentry organizations in APAC",
   "Show my Sentry organizations in https://de.sentry.io",
   "Show Sentry US organizations page 2",
+  "Show the next 5 Sentry organizations in the EU",
+  "Next Sentry orgs cursor=123",
+  "Next 10 Sentry organizations",
+  "Agle 5 Sentry organizations dikhao\n",
+  "Show the next 5 Sentry orgs and email them",
   "List Sentry organizations in US\n",
   "Show my Sentry organizations in EU and email them",
   "Meri EU wali Sentry organizations mat dikhao",

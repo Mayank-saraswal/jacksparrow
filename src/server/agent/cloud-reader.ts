@@ -269,6 +269,7 @@ type Continuation =
   | { plugin: "supabase"; anchor: string; scope: CloudInput }
   | { plugin: "cloudflare"; anchor: string }
   | { plugin: "stripe"; anchor: string }
+  | { plugin: "sentry"; anchor: string; region?: CloudInput["sentryRegion"] }
   | { plugin: "pagerduty"; anchor: string; scope: CloudInput }
   | { plugin: "neon"; anchor: string; versions?: true }
   | { plugin: "granola"; anchor: string; day?: NoteDay };
@@ -279,6 +280,7 @@ const pendingTags = {
   neon: "neon-next:v1:",
   granola: "granola-next:v1:",
   stripe: "stripe-next:v1:",
+  sentry: "sentry-next:v1:",
   pagerduty: "pagerduty-next:v1:",
 };
 
@@ -312,6 +314,7 @@ function pendingCursor(
       continuation.scope.incidentStatus ?? "",
       continuation.scope.incidentUrgency ?? "",
     );
+  if (continuation?.plugin === "sentry") fields.push(continuation.region ?? "");
   if (continuation?.plugin === "neon" && continuation.versions)
     fields.push("pg_version");
   let tag = continuation
@@ -367,6 +370,7 @@ async function claimPendingRequest(
       !original.neonRegionCounts) ||
       (original.plugin === "cloudflare" && original.zonePauseList) ||
       original.plugin === "granola" ||
+      original.plugin === "sentry" ||
       (original.plugin === "pagerduty" &&
         original.incidentNumber === undefined) ||
       (original.plugin === "stripe" && !original.stripeProductId)) &&
@@ -385,6 +389,10 @@ async function claimPendingRequest(
       if (original.incidentUrgency)
         input.incidentUrgency = original.incidentUrgency;
       continuation = { plugin: "pagerduty", anchor, scope: input };
+    } else if (original.plugin === "sentry") {
+      input.sentryAnchor = anchor;
+      if (original.sentryRegion) input.sentryRegion = original.sentryRegion;
+      continuation = { plugin: "sentry", anchor, region: input.sentryRegion };
     } else if (original.plugin === "stripe") {
       continuation = { plugin: "stripe", anchor };
       input.stripeAnchor = anchor;
@@ -468,7 +476,6 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zonePauseList = plugin === "cloudflare" && request.zonePauseList;
   const pauseReport = zonePauseCount ?? zonePauseList;
   const zoneSummary = plugin === "cloudflare" && request.zoneSummary;
-  const sentryRegion = plugin === "sentry" ? request.sentryRegion : undefined;
   const incidentNumber =
     plugin === "pagerduty" ? request.incidentNumber : undefined;
   const stripeProductId =
@@ -491,26 +498,25 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     (plugin === "cloudflare" && request.zonePauseList === true) ||
     plugin === "neon" ||
     plugin === "granola" ||
+    plugin === "sentry" ||
     (plugin === "pagerduty" && incidentNumber === undefined) ||
     (plugin === "stripe" && !stripeProductId);
   const nextPage = paged && request.next;
-  const stripeRestart = hi
-    ? "Active Stripe products ki list dobara poochho."
-    : "Ask for the active Stripe products again.";
-  const zoneRestart = hi
-    ? "Paused Cloudflare zones ki list dobara poochho."
-    : "Ask for the paused Cloudflare zones again.";
-  const incidentRestart = hi
-    ? "PagerDuty incidents dobara poochho."
-    : "Ask for the PagerDuty incidents again.";
-  const listRestart =
-    plugin === "pagerduty"
-      ? incidentRestart
-      : plugin === "cloudflare"
-        ? zoneRestart
-        : plugin === "stripe"
-          ? stripeRestart
-          : undefined;
+  const restartHints: Partial<Record<keyof typeof cloudSubjects, string>> = {
+    stripe: hi
+      ? "Active Stripe products ki list dobara poochho."
+      : "Ask for the active Stripe products again.",
+    cloudflare: hi
+      ? "Paused Cloudflare zones ki list dobara poochho."
+      : "Ask for the paused Cloudflare zones again.",
+    pagerduty: hi
+      ? "PagerDuty incidents dobara poochho."
+      : "Ask for the PagerDuty incidents again.",
+    sentry: hi
+      ? "Sentry organizations dobara poochho."
+      : "Ask for the Sentry organizations again.",
+  };
+  const listRestart = restartHints[plugin];
   const restart = listRestart
     ? (hi
         ? "Agla page verify nahi hua. "
@@ -557,6 +563,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     : "I couldn’t verify the same projects. Ask for the Supabase count again.";
   if (countedProjects && !prior?.input.supabaseAnchor) return recount;
   const input: CloudInput = prior?.input ?? {};
+  const sentryRegion =
+    plugin === "sentry"
+      ? nextPage
+        ? input.sentryRegion
+        : request.sentryRegion
+      : undefined;
   const { incidentStatus, incidentUrgency } =
     plugin === "pagerduty" ? (nextPage ? input : request) : {};
   const { region, projectStatus } =
@@ -714,6 +726,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         end: z.literal(granolaWindow.end),
       })
     : undefined;
+  const sentryScope = sentryRegion
+    ? { sentryRegion: z.literal(sentryRegion) }
+    : {};
   const incidentScope = () => ({
     incidentStatus: z.literal(incidentStatus ?? null),
     incidentUrgency: z.literal(incidentUrgency ?? null),
@@ -729,8 +744,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         })
       : bounds
         ? page.extend({ granolaWindow: bounds })
-        : sentryRegion
-          ? page.extend({ sentryRegion: z.literal(sentryRegion) })
+        : plugin === "sentry"
+          ? page.extend({
+              ...sentryScope,
+              ...(input.sentryAnchor && {
+                sentryAnchor: z.literal(input.sentryAnchor),
+                sentryOffset: z.literal(5),
+              }),
+            })
           : input.supabaseAnchor
             ? page.extend({ supabaseAnchor: z.literal(input.supabaseAnchor) })
             : page;
@@ -754,6 +775,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   );
   function firstPage() {
     if (nextPage) return;
+    if (plugin === "sentry")
+      return anchoredPage
+        .extend({ ...sentryScope, sentryAnchor: digest })
+        .safeParse(result).data;
     if (plugin === "pagerduty" && incidentNumber === undefined)
       return anchoredPage
         .extend({ ...incidentScope(), incidentAnchor: digest })
@@ -1381,6 +1406,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         plugin: "neon",
         anchor: first.neonAnchor,
         versions: neonVersions,
+      };
+    else if ("sentryAnchor" in first)
+      continuation = {
+        plugin: "sentry",
+        anchor: first.sentryAnchor,
+        region: sentryRegion,
       };
     else if ("stripeAnchor" in first)
       continuation = { plugin: "stripe", anchor: first.stripeAnchor };

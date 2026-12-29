@@ -31,9 +31,6 @@ import { parseRetryAfter } from "../rate-limit";
 import { decodeCloudKey } from "./cloud-key";
 import { readPage } from "./reader-page";
 
-const sentryRequest = z.strictObject({
-  sentryRegion: z.enum(sentryRegions).exactOptional(),
-});
 const sentryOrigins = {
   US: "https://us.sentry.io",
   EU: "https://de.sentry.io",
@@ -93,6 +90,10 @@ export const cloudflareZonePause = z.strictObject({
 });
 const anchorDigest = z.string().regex(/^[a-f0-9]{64}$/);
 const pageAnchor = anchorDigest.exactOptional();
+const sentryRequest = z.strictObject({
+  sentryRegion: z.enum(sentryRegions).exactOptional(),
+  sentryAnchor: pageAnchor,
+});
 const zoneRequest = z.union([
   z.strictObject({
     zonePauseList: z.literal(true),
@@ -1196,22 +1197,42 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       return higgsfieldWarningPage.safeParse(report).data ?? status;
     }
     case "sentry": {
-      const { sentryRegion } = sentryRequest.parse(input);
+      const { sentryRegion, sentryAnchor } = sentryRequest.parse(input);
       const origin = sentryRegion
         ? sentryOrigins[sentryRegion]
         : "https://sentry.io";
+      const offset = sentryAnchor ? pageSize : 0;
+      const limit = offset + pageSize + 1;
       const { data, next } = await get(
-        origin + "/api/0/organizations/?per_page=6",
+        origin + "/api/0/organizations/?per_page=" + limit,
       );
-      // Check the entire page, including the sixth row used to signal more.
-      // Returned links are evidence only and never select a destination.
-      const organization = sentryRegion
-        ? named.extend({ links: z.object({ regionUrl: z.literal(origin) }) })
-        : named;
-      const rows = z
-        .array(organization)
-        .max(pageSize + 1)
-        .parse(data);
+      const organization = named.extend({
+        id: z
+          .string()
+          .regex(/^[1-9]\d{0,19}$/)
+          .optional(),
+        ...(sentryRegion && {
+          links: z.object({ regionUrl: z.literal(origin) }),
+        }),
+      });
+      const rows = z.array(organization).max(limit).parse(data);
+      const ids = rows.flatMap((row) => (row.id ? [row.id] : []));
+      if (new Set(ids).size !== ids.length)
+        throw Error("Duplicate Sentry organization");
+
+      // Recheck the displayed rows and the first unseen one. Names alone
+      // cannot distinguish a replacement organization from the original.
+      let anchor: string | undefined;
+      if (rows.length > pageSize && ids.length === rows.length) {
+        const prefix = rows
+          .slice(0, pageSize + 1)
+          .map((row) => [row.id, row.name]);
+        anchor = createHash("sha256")
+          .update(JSON.stringify([origin, prefix]))
+          .digest("hex");
+      }
+      if (sentryAnchor && sentryAnchor !== anchor)
+        throw Error("Sentry organizations changed");
       // Sentry supplies a next URL even on the final page. Never follow it.
       const more = next
         ?.split(",")
@@ -1219,11 +1240,13 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           (part) =>
             part.includes('rel="next"') && part.includes('results="true"'),
         );
-      const result = page(
-        rows.map((o) => display(o.name)),
-        more,
-      );
-      return sentryRegion ? { ...result, sentryRegion } : result;
+      const names = rows.map((o) => display(o.name));
+      return {
+        ...page(names.slice(offset), more),
+        ...(sentryRegion && { sentryRegion }),
+        ...(anchor && { sentryAnchor: anchor }),
+        ...(offset > 0 && { sentryOffset: offset }),
+      };
     }
     case "pagerduty": {
       const lookup = incidentRequest.parse(input);

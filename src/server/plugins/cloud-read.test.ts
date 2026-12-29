@@ -922,6 +922,83 @@ it.each([
   },
 );
 
+const sentryOrgs = Array.from({ length: 11 }, (_, i) => ({
+  id: String(7000 + i),
+  name: "Team " + (i + 1),
+  links: { regionUrl: "https://us.sentry.io" },
+}));
+
+it.each([6, 9, 10, 11])(
+  "pages %i Sentry organizations without following a returned URL",
+  async (size) => {
+    const rows = sentryOrgs.slice(0, size);
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json(rows.slice(0, 6), {
+          headers: { link: '<https://other.test>; rel="next"; results="true"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(rows, {
+          headers: {
+            link: '<https://other.test>; rel="next"; results="false"',
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", request);
+    const { sentryAnchor } = requirePage(await read("sentry"));
+    expect(sentryAnchor).toMatch(/^[a-f0-9]{64}$/);
+    expect(await read("sentry", { sentryAnchor })).toStrictEqual({
+      items: rows.slice(5, 10).map((o) => "“" + o.name + "”"),
+      more: size > 10,
+      sentryAnchor,
+      sentryOffset: 5,
+    });
+    expect(request.mock.calls.map(([url]) => url)).toEqual(
+      [6, 11].map(
+        (limit) => "https://sentry.io/api/0/organizations/?per_page=" + limit,
+      ),
+    );
+  },
+);
+
+it("rechecks Sentry IDs, names and region through the first unseen row", async () => {
+  const first = sentryOrgs.slice(0, 6);
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(first));
+  vi.stubGlobal("fetch", request);
+  const { sentryAnchor } = requirePage(
+    await read("sentry", { sentryRegion: "US" }),
+  );
+  expect(sentryAnchor).toBeDefined();
+  const next = { sentryAnchor, sentryRegion: "US" } as const;
+  for (const rows of [
+    first.slice(0, 5),
+    [...first].reverse(),
+    [{ ...first[0], id: "9021" }, ...first.slice(1)],
+    [...first.slice(0, 5), { ...first[5], name: "Renamed" }],
+    [...first, first[0]],
+    [...first, { name: "Missing ID", links: first[0]!.links }],
+    [
+      ...sentryOrgs.slice(0, 10),
+      { ...sentryOrgs[10], links: { regionUrl: "https://de.sentry.io" } },
+    ],
+  ]) {
+    request.mockResolvedValueOnce(Response.json(rows));
+    await expect(read("sentry", next)).rejects.toThrow("Could not verify");
+  }
+  request.mockResolvedValueOnce(Response.json(first));
+  await expect(read("sentry", { sentryAnchor })).rejects.toThrow(
+    "Could not verify",
+  );
+  request.mockResolvedValueOnce(
+    Response.json(first.map(({ name }) => ({ name }))),
+  );
+  expect(await read("sentry")).not.toHaveProperty("sentryAnchor");
+});
+
 it.each([
   ["EU", "https://de.sentry.io"],
   ["US", "https://us.sentry.io"],
@@ -994,6 +1071,9 @@ it("rejects other Sentry hosts and misplaced region arguments before reading", a
   vi.stubGlobal("fetch", request);
   for (const input of [
     { sentryRegion: undefined },
+    { sentryAnchor: undefined },
+    { sentryAnchor: "https://other.test" },
+    { sentryAnchor: "a".repeat(64), page: 2 },
     { sentryRegion: "https://de.sentry.io" },
     { sentryRegion: "DE" },
     { sentryRegion: "US", page: 2 },

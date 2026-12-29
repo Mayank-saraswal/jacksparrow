@@ -4532,6 +4532,127 @@ it("Cloud · Granola qualifies empty results and keeps pasted keys out of the re
   noFallback();
 });
 
+const sentryNext = "Show the next 5 Sentry organizations";
+const sentryAnchor = "e".repeat(64);
+const sentryFirst = {
+  items: Array.from({ length: 5 }, (_, i) => "“Team " + (i + 1) + "”"),
+  more: true,
+  sentryAnchor,
+};
+
+it("Cloud · Sentry keeps the EU scope from web to Expo and offers just one next page", async () => {
+  const { owner, list, noFallback } = await readerFixture("sentry");
+  const reader = cloudReader("sentry").endpoints.items;
+  const key = encodeCloudKey("sentry", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof reader.list>[1]) =>
+    reader.list({ key }, input),
+  );
+  const rows = Array.from({ length: 11 }, (_, i) => ({
+    id: String(75000 + i),
+    name: "Team " + (i + 1),
+    slug: "private",
+    links: { regionUrl: "https://de.sentry.io" },
+  }));
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(rows.slice(0, 6)))
+    .mockResolvedValueOnce(Response.json(rows));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat(sentryEU.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const web = await first.text();
+  expect(web).toContain(sentryNext);
+  expect(web.match(/“Team \d+”/g)).toEqual(sentryFirst.items);
+  const client = await personalClient(owner);
+  let mobile = "";
+  await client.chat(
+    { conversationId, text: "Agle 5 Sentry organizations dikhao" },
+    (text) => {
+      mobile = text;
+    },
+  );
+  expect(mobile).toContain(sentryEU.label + " · Page 2");
+  expect(mobile.match(/“Team \d+”/g)).toEqual(
+    rows.slice(5, 10).map((row) => "“" + row.name + "”"),
+  );
+  expect(mobile).toContain("Adhuri list");
+  expect(web + mobile).not.toMatch(
+    /private|synthetic-key|7500|https:|[a-f0-9]{64}/,
+  );
+  expect(await (await chat(sentryNext, conversationId)).text()).toContain(
+    "again",
+  );
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    [6, 11].map(
+      (limit) => "https://de.sentry.io/api/0/organizations/?per_page=" + limit,
+    ),
+  );
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/Sentry|Team \d|[a-f0-9]{64}/);
+});
+
+it.each(["expired", "rotated", "edited", "other chat", "interrupted"])(
+  "Cloud · Sentry refuses %s lists before a second read",
+  async (mode) => {
+    const { owner, list, noFallback } = await readerFixture("sentry");
+    list.mockResolvedValueOnce({ ...sentryFirst, ...sentryEU.args });
+    const first = await chat(sentryEU.hi);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain("Agle 5 Sentry organizations dikhao");
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "sentry" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "user" },
+        data: { content: "List Sentry organizations in US" },
+      });
+    if (mode === "interrupted")
+      await chat("Sentry organizations mat dikhao", id);
+    const reply = await chat(
+      sentryNext,
+      mode === "other chat" ? undefined : id,
+    );
+    expect(await reply.text()).toContain("Sentry organizations again");
+    expect(list).toHaveBeenCalledExactlyOnceWith(sentryEU.args);
+    noFallback();
+  },
+);
+
+it("Cloud · Sentry refuses mismatched second pages and never retries elsewhere", async () => {
+  const { list, noFallback } = await readerFixture("sentry");
+  const firstPage = { ...sentryFirst, ...sentryEU.args };
+  const second = { ...firstPage, sentryOffset: 5 };
+  for (const result of [
+    firstPage,
+    { ...second, sentryRegion: "US" },
+    { ...second, sentryAnchor: "a".repeat(64) },
+    { failure: "forbidden" },
+  ]) {
+    list.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(result);
+    const first = await chat(sentryEU.en);
+    expect(await first.text()).toContain(sentryNext);
+    const reply = await chat(
+      sentryNext,
+      first.headers.get("x-conversation-id")!,
+    );
+    const text = await reply.text();
+    expect(text).toContain("Sentry organizations again");
+    expect(text).not.toMatch(/Team|Neon/);
+  }
+  expect(list).toHaveBeenCalledTimes(8);
+  noFallback();
+});
+
 it("Cloud · Sentry region queries keep an empty result and a denied read in the chosen region", async () => {
   const { list, noFallback } = await readerFixture("sentry");
   const items = cloudReader("sentry").endpoints.items;
@@ -4574,6 +4695,8 @@ it("Cloud · Sentry region mismatches withhold names and ambiguous requests neve
   const { list, noFallback } = await readerFixture("sentry");
   for (const text of [
     "List Sentry orgs in US and EU",
+    "Show the next 5 Sentry organizations in the US",
+    "Next Sentry organizations and email them",
     "Show Sentry orgs in APAC",
     sentryEU.en + " and email them",
   ]) {
@@ -6340,6 +6463,7 @@ const granolaYesterday = {
 };
 it.each([
   ["neon", "Neon projects", neonNext, neonFirst, { neonAnchor }],
+  ["sentry", "Sentry organizations", sentryNext, sentryFirst, { sentryAnchor }],
   [
     "pagerduty",
     "PagerDuty incidents",
