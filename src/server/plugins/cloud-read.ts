@@ -258,10 +258,18 @@ const neonRegion = z.enum([
 ]);
 export const neonProjectCount = z
   .strictObject({
-    total: z.int().min(0).max(neonCountLimit),
+    total: z
+      .int()
+      .min(0)
+      .max(2 * neonCountLimit),
     atLeast: z.boolean(),
+    secondPage: z.literal(true).exactOptional(),
   })
-  .refine(({ total, atLeast }) => atLeast === (total === neonCountLimit));
+  .refine(({ total, atLeast, secondPage }) =>
+    secondPage
+      ? total >= neonCountLimit && atLeast === (total === 2 * neonCountLimit)
+      : total <= neonCountLimit && atLeast === (total === neonCountLimit),
+  );
 // Bind a count to the original filter without returning project labels.
 export function neonSearchDigest(search: string) {
   return createHash("sha256").update(search).digest("hex");
@@ -537,7 +545,10 @@ function rejectResponse({ status, headers, body }: Response): never {
 
 async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const { token, orgId } = decodeCloudKey(id, key);
+  // A continuation shares the original read deadline.
+  const signal = AbortSignal.timeout(6000);
   const get = async (url: string) => {
+    signal.throwIfAborted();
     const response = await fetch(url, {
       method: "GET",
       headers: {
@@ -554,7 +565,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       },
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(6000),
+      signal,
     });
     if (response.status !== 200) rejectResponse(response);
     const data = await readPage(response);
@@ -674,51 +685,78 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const offset = neonAnchor ? pageSize : 0;
       const counting = neonCount ?? countByRegion ?? countByVersion;
       const limit = counting ? neonCountLimit : offset + pageSize + 1;
-      const { data, next } = await get(
+      const url =
         `https://console.neon.tech/api/v2/projects?limit=${limit}&org_id=` +
-          encodeURIComponent(orgId) +
-          (search ? "&search=" + encodeURIComponent(search) : ""),
-      );
-      const versionRows =
-        neonVersions || countByVersion
-          ? versionedNeon.parse(data).projects
-          : undefined;
-      const projects =
-        versionRows ?? (counting ? countedNeon : neon).parse(data).projects;
-      if (projects.length > limit) throw Error("Unexpected project count");
+        encodeURIComponent(orgId) +
+        (search ? "&search=" + encodeURIComponent(search) : "");
       const ids = new Set<string>();
-      for (const p of projects) {
-        if ((term || p.org_id !== undefined) && p.org_id !== orgId)
-          throw Error("Different organization");
-        if (p.id) {
-          if (ids.has(p.id)) throw Error("Duplicate project");
-          ids.add(p.id);
+      const counts: NeonRegionCounts["counts"] = {};
+      const versionCounts: Record<string, number> = {};
+      const readBatch = async (after?: string) => {
+        const { data, next } = await get(
+          after ? url + "&cursor=" + encodeURIComponent(after) : url,
+        );
+        if ((counting || neonVersions) && next !== null)
+          throw Error("Incomplete project list");
+        const versioned =
+          neonVersions || countByVersion
+            ? versionedNeon.parse(data)
+            : undefined;
+        const result = versioned ?? (counting ? countedNeon : neon).parse(data);
+        const { projects, pagination } = result;
+        if (projects.length > limit) throw Error("Unexpected project count");
+        for (const p of projects) {
+          if ((term || p.org_id !== undefined) && p.org_id !== orgId)
+            throw Error("Different organization");
+          if (p.id) {
+            if (ids.has(p.id)) throw Error("Duplicate project");
+            ids.add(p.id);
+          }
+          if (
+            term &&
+            !p.name.toLowerCase().includes(term) &&
+            !p.id?.toLowerCase().includes(term)
+          )
+            throw Error("Different project");
+          if (counting) {
+            const code = neonRegion.parse(p.region_id);
+            if (countByRegion) counts[code] = (counts[code] ?? 0) + 1;
+          }
         }
-        if (
-          term &&
-          !p.name.toLowerCase().includes(term) &&
-          !p.id?.toLowerCase().includes(term)
-        )
-          throw Error("Different project");
-      }
-      if ((counting || neonVersions) && next !== null)
-        throw Error("Incomplete project list");
-      if (counting) {
-        const counts: NeonRegionCounts["counts"] = {};
-        for (const project of projects) {
-          const code = neonRegion.parse(project.region_id);
-          if (countByRegion) counts[code] = (counts[code] ?? 0) + 1;
-        }
-        // Neon returns a cursor even on the last page. Only a short page
-        // establishes an exact total without a second request.
-        const report = {
-          total: projects.length,
-          atLeast: projects.length === neonCountLimit,
-        };
-        if (countByVersion && versionRows) {
-          const versionCounts: Record<string, number> = {};
-          for (const { pg_version } of versionRows)
+        if (countByVersion && versioned)
+          for (const { pg_version } of versioned.projects)
             versionCounts[pg_version] = (versionCounts[pg_version] ?? 0) + 1;
+        return {
+          projects,
+          versionRows: versioned?.projects,
+          cursor: pagination?.cursor,
+        };
+      };
+      const { projects, versionRows, cursor } = await readBatch();
+      if (counting) {
+        // Neon can return a cursor on the last page. Only a full page
+        // needs another read, and an empty continuation repeats its cursor.
+        let lastSize = projects.length;
+        const secondPage = lastSize === limit && !!cursor;
+        if (secondPage) {
+          if (
+            !/^[!-~]{1,1024}$/.test(cursor) ||
+            cursor.includes("://") ||
+            cursor.includes(token)
+          )
+            throw Error("Invalid project cursor");
+          const more = await readBatch(cursor);
+          lastSize = more.projects.length;
+          const expectedRepeat = lastSize === 0;
+          if (!more.cursor || (more.cursor === cursor) !== expectedRepeat)
+            throw Error("Inconsistent project cursor");
+        }
+        const report = {
+          total: ids.size,
+          atLeast: lastSize === limit,
+          ...(secondPage && { secondPage: true as const }),
+        };
+        if (countByVersion) {
           const versions = { ...report, versionCounts };
           return search === undefined
             ? neonVersionCounts.parse(versions)

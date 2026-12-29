@@ -4412,6 +4412,75 @@ it("Cloud · Neon totals distinguish zero and full pages without offering names 
   noFallback();
 });
 
+it("Cloud · Neon follows a full count page once and checks the second page before reporting", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const items = cloudReader("neon").endpoints.items;
+  const key = encodeCloudKey("neon", {
+    token: "synthetic-key",
+    orgId: "org-test",
+  });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const projects = Array.from({ length: 50 }, (_, i) => ({
+    org_id: "org-test",
+    id: "private-" + i,
+    name: "Orchid API " + i,
+    region_id: i < 25 ? "aws-us-east-1" : "aws-us-west-2",
+    pg_version: i < 25 ? 17 : 18,
+  }));
+  const provider = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = () =>
+    Response.json({
+      projects: projects.slice(0, 25),
+      pagination: { cursor: "first" },
+    });
+  for (const [question, size, expected] of [
+    [neonTotal.en, 25, "Total · 25"],
+    [
+      neonMatchingRegions.hi,
+      26,
+      "Total · 26\naws-us-east-1 · 25\naws-us-west-2 · 1",
+    ],
+    [
+      neonMatchingVersions.en,
+      49,
+      "Total · 49\nPostgreSQL 17 · 25\nPostgreSQL 18 · 24",
+    ],
+    [neonFiltered.hi, 50, "Kam se kam 50"],
+  ] as const) {
+    provider
+      .mockClear()
+      .mockResolvedValueOnce(first())
+      .mockResolvedValueOnce(
+        Response.json({
+          projects: projects.slice(25, size),
+          pagination: { cursor: size === 25 ? "first" : "second" },
+        }),
+      );
+    const answer = await (await chat(question)).text();
+    expect(answer.split("\n\n").at(-1)).toBe(expected);
+    expect(answer).not.toMatch(/first|second|Orchid|private|synthetic/);
+    expect(provider).toHaveBeenCalledTimes(2);
+  }
+  provider
+    .mockResolvedValueOnce(first())
+    .mockResolvedValueOnce(
+      Response.json({
+        projects: [projects[0]],
+        pagination: { cursor: "second" },
+      }),
+    );
+  const refused = await (await chat(neonFiltered.en)).text();
+  expect(refused).toContain("couldn’t verify");
+  expect(refused).not.toMatch(/Total ·|At least|Orchid|private/);
+  noFallback();
+});
+
 it("Cloud · Matching Neon projects count name or ID matches and withhold unrelated pages", async () => {
   const { list, noFallback } = await readerFixture("neon");
   const items = cloudReader("neon").endpoints.items;
@@ -4555,6 +4624,10 @@ it("Cloud · Neon totals reject regional or named replies and inconsistent bound
     { total: 25, atLeast: false },
     { total: 24, atLeast: true },
     { total: 26, atLeast: true },
+    { total: 26, atLeast: false },
+    { total: 24, atLeast: false, secondPage: true },
+    { total: 50, atLeast: false, secondPage: true },
+    { total: 51, atLeast: true, secondPage: true },
     { total: 1.5, atLeast: false },
   ];
   for (const payload of invalid) {

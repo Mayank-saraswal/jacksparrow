@@ -1610,13 +1610,14 @@ const regionalProjects = Array.from({ length: 25 }, (_, i) => ({
   region_id: i === 0 ? "azure-gwc" : "aws-us-east-1",
 }));
 
+// A full first page without a cursor can only establish a lower bound.
 it.each([0, 24, 25])(
   "groups %i Neon projects by major version without exposing labels or cursors",
   async (total) => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
       Response.json({
         projects: regionalProjects.slice(0, total),
-        pagination: { cursor: "private-cursor" },
+        pagination: { cursor: total === 25 ? null : "private-cursor" },
       }),
     );
     vi.stubGlobal("fetch", request);
@@ -1639,7 +1640,7 @@ it.each([0, 24, 25])(
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
       Response.json({
         projects: regionalProjects.slice(0, total),
-        pagination: { cursor: "private-cursor" },
+        pagination: { cursor: total === 25 ? null : "private-cursor" },
       }),
     );
     vi.stubGlobal("fetch", request);
@@ -1667,7 +1668,7 @@ it.each([0, 1, 24, 25])(
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
       Response.json({
         projects: regionalProjects.slice(0, total),
-        pagination: { cursor: "private-cursor" },
+        pagination: { cursor: total === 25 ? null : "private-cursor" },
       }),
     );
     vi.stubGlobal("fetch", request);
@@ -1693,7 +1694,10 @@ it.each([0, 1, 24, 25])(
     const request = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        Response.json({ projects, pagination: { cursor: "private" } }),
+        Response.json({
+          projects,
+          pagination: { cursor: total === 25 ? null : "private" },
+        }),
       );
     vi.stubGlobal("fetch", request);
     expect(await read("neon", matchQuery)).toStrictEqual({
@@ -1725,7 +1729,10 @@ for (const [query, field, first, rest] of [
       const request = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(
-          Response.json({ projects, pagination: { cursor: "private" } }),
+          Response.json({
+            projects,
+            pagination: { cursor: total === 25 ? null : "private" },
+          }),
         );
       vi.stubGlobal("fetch", request);
       expect(await read("neon", query)).toStrictEqual({
@@ -1755,6 +1762,160 @@ const countQueries = [
   byVersion,
   versionMatches,
 ];
+it.each(countQueries)(
+  "counts one more verified Neon page with the same query and deadline (%j)",
+  async (query) => {
+    const request = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", request);
+    const cursor = "abc+/==";
+    const url =
+      "https://console.neon.tech/api/v2/projects?limit=25&org_id=org-test" +
+      ("search" in query ? "&search=OrchID" : "");
+    for (const size of [0, 1, 24, 25]) {
+      const rows = regionalProjects
+        .slice(0, size)
+        .map((p, i) => ({
+          ...p,
+          id: "extra-" + i,
+          region_id: "aws-us-west-2",
+          pg_version: 16,
+        }));
+      request
+        .mockClear()
+        .mockResolvedValueOnce(
+          Response.json({ projects: regionalProjects, pagination: { cursor } }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            projects: rows,
+            pagination: { cursor: size ? "next" : cursor },
+          }),
+        );
+      const result = await read("neon", query);
+      expect(result).toStrictEqual({
+        total: 25 + size,
+        atLeast: size === 25,
+        secondPage: true,
+        ...("search" in query && {
+          searchDigest: createHash("sha256")
+            .update(matchQuery.search)
+            .digest("hex"),
+        }),
+        ...("neonVersionCounts" in query && {
+          versionCounts: { "14": 1, "18": 24, ...(size && { "16": size }) },
+        }),
+        ...("neonRegionCounts" in query && {
+          counts: {
+            "azure-gwc": 1,
+            "aws-us-east-1": 24,
+            ...(size && { "aws-us-west-2": size }),
+          },
+        }),
+      });
+      expect(request.mock.calls).toMatchObject([
+        [url, { method: "GET" }],
+        [
+          url + "&cursor=abc%2B%2F%3D%3D",
+          {
+            method: "GET",
+            redirect: "error",
+            cache: "no-store",
+            headers: { Authorization: "Bearer " + token },
+          },
+        ],
+      ]);
+      expect(request.mock.calls[1]?.[1]?.signal).toBe(
+        request.mock.calls[0]?.[1]?.signal,
+      );
+    }
+  },
+);
+
+it("withholds the entire Neon count on an unverifiable continuation", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const cursor = "private";
+  const first = () =>
+    Response.json({ projects: regionalProjects, pagination: { cursor } });
+  const row = { ...regionalProjects[0], id: "other" };
+  const second = { projects: [row], pagination: { cursor: "next" } };
+  for (const response of [
+    Response.json({ ...second, projects: [regionalProjects[0]] }),
+    Response.json({ ...second, projects: [{ ...row, org_id: "org-other" }] }),
+    Response.json({ ...second, projects: [{ ...row, name: "Rose" }] }),
+    Response.json({ ...second, projects: [{ ...row, pg_version: null }] }),
+    Response.json({ ...second, projects: [{ ...row, region_id: "private" }] }),
+    Response.json({ ...second, unavailable_project_ids: ["hidden"] }),
+    Response.json({ ...second, unavailable: ["hidden"] }),
+    Response.json({ ...second, pagination: { cursor } }),
+    Response.json({ ...second, projects: [] }),
+    Response.json({ projects: [row] }),
+    Response.json(second, {
+      headers: { Link: '<https://example.test>; rel="next"' },
+    }),
+  ]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(first())
+      .mockResolvedValueOnce(response);
+    await expect(read("neon", versionMatches)).rejects.toThrow(
+      "Could not verify cloud reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+  request
+    .mockClear()
+    .mockResolvedValueOnce(first())
+    .mockResolvedValueOnce(
+      new Response("private", {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      }),
+    );
+  expect(await read("neon", versionMatches)).toStrictEqual({
+    failure: "rate_limited",
+    retryMinutes: 1,
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("checks the whole first Neon page before using its cursor", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const projects = [
+    ...regionalProjects.slice(0, 24),
+    { ...regionalProjects[24], region_id: "unknown" },
+  ];
+  request.mockResolvedValueOnce(
+    Response.json({ projects, pagination: { cursor: "private" } }),
+  );
+  await expect(read("neon", totalQuery)).rejects.toThrow(
+    "Could not verify cloud reader results",
+  );
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("never sends a malformed or credential-bearing Neon count cursor", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const cursor of [
+    token,
+    "unsafe\nvalue",
+    "a".repeat(1025),
+    "https://example.test/?key=private",
+  ]) {
+    request
+      .mockClear()
+      .mockResolvedValueOnce(
+        Response.json({ projects: regionalProjects, pagination: { cursor } }),
+      );
+    await expect(read("neon", totalQuery)).rejects.toThrow(
+      "Could not verify cloud reader results",
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+});
+
 it.each(countQueries)(
   "withholds Neon counts on partial data or an unverified final row (%j)",
   async (query) => {
