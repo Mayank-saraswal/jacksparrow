@@ -37,6 +37,7 @@ import {
   cloudflareZoneSummary,
   higgsfieldExpiryPage,
   higgsfieldStatus,
+  higgsfieldWarningPage,
   neonMatchCount,
   neonMatchRegionCounts,
   neonMatchVersionCounts,
@@ -86,6 +87,7 @@ const versionPage = page
   .refine((data) => data.items.length === data.pgVersions.length);
 const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 const stripePage = anchoredPage.extend({ stripeAnchor: digest });
+const higgsfieldStatusPage = page.or(higgsfieldWarningPage);
 const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
 type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
 
@@ -902,11 +904,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       return heading + " · " + state + " · " + mode;
     }
   }
-  const resultPage = input.higgsfieldExpiry
-    ? higgsfieldExpiryPage
-    : neonVersions
-      ? versionPage
-      : expectedPage;
+  const resultPage =
+    plugin === "higgsfield"
+      ? input.higgsfieldExpiry
+        ? higgsfieldExpiryPage
+        : higgsfieldStatusPage
+      : neonVersions
+        ? versionPage
+        : expectedPage;
   // A list of names cannot verify counts or a specific account or ID.
   const data: CloudPage | undefined =
     summary ||
@@ -1044,15 +1049,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const state = higgsfieldStatus.safeParse(data.items[0]).data;
     if (!state) return unavailable;
     const status = heading + " · " + state;
-    const answer = request.expiry
-      ? expiryAnswer(
-          data.higgsfieldExpiresAt ?? null,
-          chat.timeZone ?? "UTC",
-          hi,
-        )
-      : request.completion
-        ? completionAnswers[state][hi ? "hi" : "en"]
+    const completion = request.completion
+      ? completionAnswers[state][hi ? "hi" : "en"]
+      : "";
+    const deadline = data.higgsfieldExpiresAt;
+    const expiry =
+      request.expiry || deadline
+        ? expiryAnswer(deadline ?? null, chat.timeZone ?? "UTC", hi)
         : "";
+    const answer = [completion, expiry].filter(Boolean).join(" ");
     const pending = pendingHiggsfield.safeParse(state).success;
     const previous = prior?.previousStatus;
     if (previous) {

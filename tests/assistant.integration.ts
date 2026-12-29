@@ -2571,6 +2571,81 @@ it.each([
   },
 );
 
+it("Cloud · Higgsfield expiry warning accompanies a status and one Expo completion recheck without another GET", async () => {
+  const { owner, list, noFallback } = await readerFixture("higgsfield");
+  const items = cloudReader("higgsfield").endpoints.items;
+  const key = encodeCloudKey("higgsfield", {
+    token: "synthetic-key:synthetic-secret",
+  });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const job = {
+    request_id: cloudRequestId,
+    status: "completed",
+    expires_at: future(),
+    video: { url: "https://private.test/media" },
+  };
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ ...job, expires_at: "2020-01-01T04:00:00Z" }),
+    )
+    .mockResolvedValueOnce(Response.json({ ...job, status: "queued" }))
+    .mockResolvedValueOnce(Response.json(job));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const past = await (await chat(higgsfieldCheck)).text();
+  expect(past).toContain("completed");
+  expect(past).toContain("has passed");
+  expect(past).toContain("Jan 1, 2020, 9:30:00 AM GMT+5:30");
+
+  const first = await chat(higgsfieldCheck);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).not.toMatch(/expire|GMT/);
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: higgsfieldDoneHi, conversationId }, (text) => {
+    reply = text;
+  });
+  expect(reply).toContain("Haan, request complete ho gayi.");
+  expect(reply).toContain("Pichhli baar queued tha");
+  expect(reply).toContain("expire hoga");
+  expect(reply).toContain("GMT");
+  expect(past + reply).not.toMatch(/private|https?:|synthetic/);
+  expect(past + reply).not.toContain(cloudRequestId);
+  expect(await (await chat(higgsfieldDoneHi, conversationId)).text()).toContain(
+    "UUID",
+  );
+  expect(list.mock.calls).toEqual(
+    Array(3).fill([{ requestId: cloudRequestId }]),
+  );
+  expect(provider).toHaveBeenCalledTimes(3);
+  noFallback();
+});
+
+it("Cloud · Higgsfield expiry warning rejects inconsistent reader metadata", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  const warning = { ...expiryCheck.payload, higgsfieldExpiresAt: future() };
+  for (const invalid of [
+    expiryCheck.payload,
+    { ...warning, items: ["failed"] },
+    { ...warning, items: ["queued"] },
+    { ...warning, more: true },
+    { ...warning, url: "https://private.test" },
+    { ...warning, higgsfieldExpiresAt: "today" },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const reply = await (await chat(higgsfieldCheck)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/private|GMT|completed/);
+  }
+  noFallback();
+});
+
 it("Cloud · Higgsfield expiry follows a pending job once in the current device zone", async () => {
   const { owner, list, noFallback } = await readerFixture("higgsfield");
   const items = cloudReader("higgsfield").endpoints.items;

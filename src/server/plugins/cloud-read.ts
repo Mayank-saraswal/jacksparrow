@@ -434,6 +434,13 @@ export const higgsfieldExpiryPage = z
       higgsfieldExpiresAt === null ||
       (state !== "queued" && state !== "in_progress"),
   );
+// Use elapsed hours even across a local daylight-saving transition.
+export const higgsfieldWarningPage = higgsfieldExpiryPage.refine(
+  ({ items: [state], higgsfieldExpiresAt }) =>
+    state === "completed" &&
+    higgsfieldExpiresAt !== null &&
+    Date.parse(higgsfieldExpiresAt) <= Date.now() + 24 * 60 * 60 * 1000,
+);
 const incident = z.object({
   incident_number: incidentNumber,
   status: z.enum(pagerDutyStatuses),
@@ -1010,22 +1017,23 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const result = generation.parse(data);
       if (result.request_id.toLowerCase() !== requestId)
         throw Error("Different request");
-      if (higgsfieldExpiry) {
-        // Higgsfield only defines expiry after a request finishes. Keep links
-        // and provider error text out of both the chat and the continuation.
-        const pending =
-          result.status === "queued" || result.status === "in_progress";
-        const expires = pending ? null : result.expires_at;
-        return higgsfieldExpiryPage.parse({
-          items: [result.status],
-          more: false,
-          higgsfieldExpiresAt:
-            expires === null || expires === undefined
-              ? null
-              : new Date(createdAt.parse(expires)).toISOString(),
-        });
-      }
-      return page([result.status]);
+      const status = page([result.status]);
+      if (!higgsfieldExpiry && result.status !== "completed") return status;
+      // A bad optional deadline must not hide a verified status. Explicit
+      // expiry questions still require a valid date or a missing value.
+      const pending =
+        result.status === "queued" || result.status === "in_progress";
+      const expires = pending ? null : result.expires_at;
+      const stamp = expires == null ? null : createdAt.safeParse(expires).data;
+      if (stamp === undefined && higgsfieldExpiry)
+        throw Error("Invalid expiry");
+      if (!stamp && !higgsfieldExpiry) return status;
+      const report = {
+        ...status,
+        higgsfieldExpiresAt: stamp ? new Date(stamp).toISOString() : null,
+      };
+      if (higgsfieldExpiry) return higgsfieldExpiryPage.parse(report);
+      return higgsfieldWarningPage.safeParse(report).data ?? status;
     }
     case "sentry": {
       const { sentryRegion } = sentryRequest.parse(input);

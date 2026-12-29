@@ -3286,7 +3286,43 @@ it.each([
   },
 );
 
-it("returns only verified Higgsfield expiry metadata on explicit request", async () => {
+it("limits implicit Higgsfield expiry warnings to verified completed jobs within 24 hours or past due", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.parse("2026-03-07T12:00:00Z"));
+  try {
+    for (const [status, expires_at, warning] of [
+      ["completed", "2026-03-08T08:00:00-04:00", "2026-03-08T12:00:00.000Z"],
+      ["completed", "2026-03-08T12:00:00.001Z", null],
+      ["completed", "2026-03-07T12:00:00Z", "2026-03-07T12:00:00.000Z"],
+      ["completed", "2026-03-07T11:59:59Z", "2026-03-07T11:59:59.000Z"],
+      ["completed", "2026-02-29T12:00:00Z", null],
+      ["completed", "2026-03-07T12:00:00", null],
+      ["completed", "https://private.test/media", null],
+      ["completed", null, null],
+      ["queued", "2026-03-07T14:00:00Z", null],
+      ["in_progress", "2026-03-07T14:00:00Z", null],
+      ["failed", "2026-03-07T14:00:00Z", null],
+      ["canceled", "2026-03-07T14:00:00Z", null],
+      ["nsfw", "2026-03-07T14:00:00Z", null],
+    ] as const) {
+      request.mockResolvedValueOnce(
+        Response.json({ ...job, status, expires_at }),
+      );
+      expect(await read("higgsfield")).toStrictEqual({
+        items: [status],
+        more: false,
+        ...(warning ? { higgsfieldExpiresAt: warning } : {}),
+      });
+    }
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("keeps distant Higgsfield expiry metadata exclusive to explicit requests", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   const input = { requestId, higgsfieldExpiry: true } as const;
