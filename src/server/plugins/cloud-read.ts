@@ -9,6 +9,7 @@ import {
   pagerDutyStatuses,
   pagerDutyUrgencies,
   sentryRegions,
+  supabaseFailureFilter,
   supabaseIssueFilter,
   supabaseProjectStates,
   supabaseRegions,
@@ -84,6 +85,7 @@ export const supabaseProjectStatus = z.enum(supabaseProjectStates);
 const statusFilter = z.union([
   supabaseProjectStatus,
   z.literal(supabaseIssueFilter),
+  z.literal(supabaseFailureFilter),
 ]);
 export const supabaseProjectByRef = z.strictObject({
   projectRef: supabaseRef,

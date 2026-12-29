@@ -1057,6 +1057,39 @@ it("selects only unhealthy or failed Supabase states and preserves their exact c
   ]);
 });
 
+it("restricts failed operations to the three exact Supabase failure states", async () => {
+  const rows = supabaseProjectStates.map((status, i) => ({
+    name: "Project " + i,
+    ref: String.fromCharCode(97 + i).repeat(20),
+    region: status === "PAUSE_FAILED" ? "us-east-1" : "ap-south-1",
+    status,
+  }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(rows));
+  vi.stubGlobal("fetch", request);
+  const projectStatus = "failed operations";
+  expect(
+    await read("supabase", { projectStatus, supabaseRegionCounts: true }),
+  ).toStrictEqual({
+    projectStatus,
+    total: 3,
+    counts: { "ap-south-1": 2, "us-east-1": 1 },
+  });
+  expect(
+    await read("supabase", { projectStatus, region: "ap-south-1" }),
+  ).toStrictEqual({
+    items: [
+      "“Project 6” · ap-south-1 · INIT_FAILED",
+      "“Project 11” · ap-south-1 · RESTORE_FAILED",
+    ],
+    more: false,
+  });
+  expect(request.mock.calls).toMatchObject(
+    Array(2).fill(["https://api.supabase.com/v1/projects", { method: "GET" }]),
+  );
+});
+
 it("filters Supabase by state and optional region before paging verified projects", async () => {
   const projectStatus = "ACTIVE_UNHEALTHY";
   const region = "ap-south-1";
@@ -1236,6 +1269,7 @@ it("withholds Supabase summaries, state and ref matches for incomplete or invali
       { ref: "B".repeat(20) },
       { status: "NEW" },
       { status: "unhealthy or failed" },
+      { status: "failed operations" },
       { region: "unknown" },
       { name: "" },
     ].map((patch) => Response.json([first, { ...other, ...patch }])),

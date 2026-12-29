@@ -830,7 +830,27 @@ it.each([
 
 it.each([
   ["Count my Supabase projects by region", false, {}],
+  [
+    "Count my Supabase projects with failed operations by region",
+    false,
+    { projectStatus: "failed operations" },
+  ],
+  [
+    "Har region mein kitne failed operations wale Supabase projects hain?",
+    true,
+    { projectStatus: "failed operations" },
+  ],
+  [
+    "Mere failed operations wale Supabase projects ka region wise count batao",
+    true,
+    { projectStatus: "failed operations" },
+  ],
   ["How many Supabase projects do I have in each region?", false, {}],
+  [
+    "How many Supabase projects with failed operations do I have in each region?",
+    false,
+    { projectStatus: "failed operations" },
+  ],
   ["Har region mein mere kitne Supabase projects hain?", true, {}],
   ["Mere Supabase projects ka region wise count batao", true, {}],
   [
@@ -866,7 +886,26 @@ it.each([
 );
 
 it.each([
+  ["Count my failed Supabase projects by region", false],
+  ["Mere failed Supabase projects dikhao", true],
+] as const)("offers a narrower opt-in count for %s", (text, hinglish) => {
+  const turn = cloudTurn(text);
+  if (!turn || !("clarification" in turn))
+    throw Error("Expected clarification");
+  const prompt = /“([^”]+)”/.exec(turn.clarification)?.[1];
+  expect(cloudTurn(prompt ?? "")).toStrictEqual({
+    plugin: "supabase",
+    supabaseRegionCounts: true,
+    projectStatus: "failed operations",
+    hinglish,
+  });
+});
+
+it.each([
   "Count my failed Supabase projects by region",
+  "Count my Supabase projects with failed operations by region page 2",
+  "Count my healthy Supabase projects with failed operations by region",
+  "Count my Supabase projects with failed operations by region and retry",
   "Count my unavailable Supabase projects by region",
   "Count my Supabase projects in Mumbai by region",
   "Count my Supabase projects by region page 2",
@@ -942,6 +981,21 @@ it.each([
     "Show my unhealthy Supabase projects in Mumbai page 2",
     false,
     { projectStatus: "ACTIVE_UNHEALTHY", region: "ap-south-1", page: 2 },
+  ],
+  [
+    "Show my Supabase projects with failed operations in Mumbai page 2",
+    false,
+    { projectStatus: "failed operations", region: "ap-south-1", page: 2 },
+  ],
+  [
+    "Mere Mumbai wale Supabase projects mein failed operations dikhao",
+    true,
+    { projectStatus: "failed operations", region: "ap-south-1" },
+  ],
+  [
+    "Mere failed operations wale Supabase projects dikhao",
+    true,
+    { projectStatus: "failed operations" },
   ],
   [
     "Show my unhealthy or failed Supabase projects in Mumbai page 2",
@@ -1043,25 +1097,26 @@ it.each([
   },
 );
 
-it.each([...supabaseProjectStates, "unhealthy or failed"] as const)(
-  "preserves %s in Supabase page prompts",
-  (projectStatus) => {
-    for (const hinglish of [true, false]) {
-      for (const fields of [
-        { projectStatus },
-        { projectStatus, region: "ap-south-1" },
-      ]) {
-        const prompt = cloudPageExample("supabase", 2, hinglish, fields);
-        expect(cloudTurn(prompt)).toStrictEqual({
-          plugin: "supabase",
-          page: 2,
-          hinglish,
-          ...fields,
-        });
-      }
+it.each([
+  ...supabaseProjectStates,
+  "unhealthy or failed",
+  "failed operations",
+] as const)("preserves %s in Supabase page prompts", (projectStatus) => {
+  for (const hinglish of [true, false]) {
+    for (const fields of [
+      { projectStatus },
+      { projectStatus, region: "ap-south-1" },
+    ]) {
+      const prompt = cloudPageExample("supabase", 2, hinglish, fields);
+      expect(cloudTurn(prompt)).toStrictEqual({
+        plugin: "supabase",
+        page: 2,
+        hinglish,
+        ...fields,
+      });
     }
-  },
-);
+  }
+});
 
 it.each([
   "Show my active Supabase projects",
@@ -1070,6 +1125,12 @@ it.each([
   "Show my Supabase projects with status healthy page 0",
   "Show my unhealthy Supabase projects with status ACTIVE_HEALTHY",
   "Show my unhealthy or failed Supabase projects in Europe",
+  "Show my Supabase projects with failed operations in Europe",
+  "Show my Supabase projects with failed operations yesterday",
+  "Show my Supabase projects with failed operations page 0",
+  "Show my Supabase projects with failed operations and resume them",
+  "Mere Supabase projects mein failed operations mat dikhao",
+  "Show my Supabase projects with failed operations\nin Mumbai",
   "Show my unhealthy or failed Supabase projects page 0",
   "Show my unhealthy or failed Supabase projects and restart them",
   "Show my unhealthy or failed or inactive Supabase projects",

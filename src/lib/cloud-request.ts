@@ -55,16 +55,26 @@ export const supabaseProjectStates = [
   "RIGHTSIZING",
 ] as const;
 export type SupabaseProjectState = (typeof supabaseProjectStates)[number];
-// A local filter, never a status accepted from the provider.
+// Local filters, never statuses accepted from the provider.
+export const supabaseFailureFilter = "failed operations";
 export const supabaseIssueFilter = "unhealthy or failed";
 export const supabaseFailureStates = [
   "INIT_FAILED",
   "RESTORE_FAILED",
   "PAUSE_FAILED",
 ] as const satisfies readonly SupabaseProjectState[];
-type SupabaseProjectFilter = SupabaseProjectState | typeof supabaseIssueFilter;
+type SupabaseProjectFilter =
+  | SupabaseProjectState
+  | typeof supabaseIssueFilter
+  | typeof supabaseFailureFilter;
 
-function supabaseState(state: string | undefined) {
+function supabaseFilter(
+  state: string | undefined,
+): SupabaseProjectFilter | undefined {
+  if (state === supabaseIssueFilter || state === "unhealthy ya failed")
+    return supabaseIssueFilter;
+  if (state === supabaseFailureFilter || state === "failed operations wale")
+    return supabaseFailureFilter;
   const code = (
     state === "healthy" || state === "unhealthy" ? "active_" + state : state
   )?.toUpperCase();
@@ -75,10 +85,11 @@ export function matchesSupabaseStatus(
   status: string | undefined,
   filter: SupabaseProjectFilter,
 ): boolean {
-  return filter === supabaseIssueFilter
-    ? status === "ACTIVE_UNHEALTHY" ||
-        supabaseFailureStates.some((state) => state === status)
-    : filter === status;
+  if (filter === supabaseIssueFilter && status === "ACTIVE_UNHEALTHY")
+    return true;
+  if (filter === supabaseFailureFilter || filter === supabaseIssueFilter)
+    return supabaseFailureStates.some((state) => state === status);
+  return filter === status;
 }
 
 export const sentryRegions = ["US", "EU"] as const;
@@ -416,6 +427,10 @@ export function cloudPageExample(
       ? `Cloudflare ke ${filter}zones ka page ${page} dikhao`
       : `Show my ${filter}Cloudflare zones page ${page}`;
   }
+  if (projectStatus === supabaseFailureFilter)
+    return hinglish
+      ? `${region ? region + " wale " : ""}Supabase projects mein failed operations page ${page} dikhao`
+      : `Show my Supabase projects with failed operations${region ? " in " + region : ""} page ${page}`;
   if (projectStatus === supabaseIssueFilter)
     return hinglish
       ? `${region ? region + " wale " : ""}Supabase projects mein unhealthy ya failed page ${page} dikhao`
@@ -720,6 +735,12 @@ function read(text: string): CloudTurn | undefined {
     )
       return { plugin: "higgsfield", recheck: true, hinglish: true };
     const regionalEn =
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?supabase projects with (failed operations) by region$/.exec(
+        words,
+      ) ??
+      /^how many supabase projects with (failed operations) do i have in each region$/.exec(
+        words,
+      ) ??
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?(?:(unhealthy or failed|[a-z_]+) )?supabase projects by region$/.exec(
         words,
       ) ??
@@ -727,18 +748,15 @@ function read(text: string): CloudTurn | undefined {
         words,
       );
     const regionalHi =
-      /^(?:mujhe )?(?:mere )?(?:(unhealthy ya failed|[a-z_]+) )?supabase (?:ke )?projects ka region[ -]wise count (?:batao|dikhao)$/.exec(
+      /^(?:mujhe )?(?:mere )?(?:(unhealthy ya failed|failed operations wale|[a-z_]+) )?supabase (?:ke )?projects ka region[ -]wise count (?:batao|dikhao)$/.exec(
         words,
       ) ??
-      /^har region mein (?:mere )?kitne (?:(unhealthy ya failed|[a-z_]+) )?supabase projects hain?$/.exec(
+      /^har region mein (?:mere )?kitne (?:(unhealthy ya failed|failed operations wale|[a-z_]+) )?supabase projects hain?$/.exec(
         words,
       );
     if (regionalEn || regionalHi) {
       const state = regionalEn?.[1] ?? regionalHi?.[1];
-      const projectStatus =
-        state === supabaseIssueFilter || state === "unhealthy ya failed"
-          ? supabaseIssueFilter
-          : supabaseState(state);
+      const projectStatus = supabaseFilter(state);
       if (state && !projectStatus) return;
       return {
         plugin: "supabase",
@@ -989,7 +1007,15 @@ function read(text: string): CloudTurn | undefined {
     ? topic === "supabase projects mein unhealthy ya failed" ||
       topic === "supabase unhealthy ya failed projects"
     : topic === "unhealthy or failed supabase projects";
-  const projectStatus = issues ? supabaseIssueFilter : supabaseState(state);
+  const failures = hinglish
+    ? topic === "supabase projects mein failed operations" ||
+      topic === "failed operations wale supabase projects"
+    : topic === "supabase projects with failed operations";
+  const projectStatus = issues
+    ? supabaseIssueFilter
+    : failures
+      ? supabaseFailureFilter
+      : supabaseFilter(state);
   if (topic === "supabase projects" || statuses || summary || projectStatus) {
     const location = filtered?.[2];
     const region = location && supabaseRegion(location);
@@ -1198,6 +1224,17 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? "Koi app access nahi ki. Triggered aur acknowledged dono ke liye “PagerDuty ke open incidents dikhao” likho. Urgency filter ke liye “PagerDuty ke high urgency open incidents dikhao” likho."
         : "No apps accessed. For triggered and acknowledged incidents, ask “Show my open PagerDuty incidents”. To filter by urgency, try “Show my high-urgency open PagerDuty incidents”.",
+    };
+  if (
+    provider === "supabase" &&
+    /\bfailed supabase projects\b/i.test(words) &&
+    !/\bunhealthy\b/i.test(words)
+  )
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf abhi ke setup, restore ya pause failures ke liye poochho “Har region mein kitne failed operations wale Supabase projects hain?”"
+        : "No apps accessed. For current setup, restore or pause failures, try “Count my Supabase projects with failed operations by region”.",
     };
   if (
     provider === "supabase" &&

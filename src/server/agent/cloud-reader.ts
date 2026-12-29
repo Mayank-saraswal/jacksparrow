@@ -11,6 +11,7 @@ import {
   incidentStatuses,
   matchesSupabaseStatus,
   pagerDutyStatuses,
+  supabaseFailureFilter,
   supabaseFailureStates,
   supabaseIssueFilter,
   supabaseRegions,
@@ -194,7 +195,9 @@ function formatProjectSummary(
     for (const [state, count] of states)
       lines.push("• " + state + " · " + count);
     const filter = supabaseFailureStates.some((state) => counts[state])
-      ? supabaseIssueFilter
+      ? counts.ACTIVE_UNHEALTHY
+        ? supabaseIssueFilter
+        : supabaseFailureFilter
       : counts.ACTIVE_UNHEALTHY
         ? "ACTIVE_UNHEALTHY"
         : undefined;
