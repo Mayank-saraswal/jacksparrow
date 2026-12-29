@@ -1893,6 +1893,15 @@ const exactZone = {
   args: { zoneName: "orchid.test" },
 } as const;
 const zoneAccountId = "0123456789abcdef0123456789abcdef";
+const pauseCheck = {
+  plugin: "cloudflare",
+  en: "Is Cloudflare paused for orchid.test?",
+  hi: "Kya orchid.test par Cloudflare paused hai?",
+  label: "Cloud · Cloudflare zone pause",
+  payload: { ...exactZone.args, paused: true },
+  visible: ["DNS"],
+  args: { ...exactZone.args, zonePause: true },
+} as const;
 const hindiZone = {
   ...exactZone,
   en: "Check my Cloudflare zone मुंबई.test",
@@ -2038,6 +2047,7 @@ it.each([
   urgentIncidents,
   numberedIncident,
   exactZone,
+  pauseCheck,
   hindiZone,
   accountZone,
   pendingZoneCount,
@@ -3791,6 +3801,35 @@ it("Cloud · an exact Cloudflare lookup withholds mismatched, ambiguous or incom
   noFallback();
 });
 
+it("Cloud · Cloudflare pause checks require the exact scope and a verified boolean", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const scoped = `Is Cloudflare paused for orchid.test in account ${zoneAccountId}?`;
+  list.mockResolvedValueOnce({ ...pauseCheck.payload, paused: null });
+  expect(await (await chat(pauseCheck.en)).text()).toContain(
+    "No matching zone",
+  );
+  for (const [question, payload] of [
+    [pauseCheck.en, exactZone.payload],
+    [pauseCheck.en, { ...pauseCheck.payload, zoneAccountId }],
+    [pauseCheck.en, { ...pauseCheck.payload, zoneName: "other.test" }],
+    [pauseCheck.en, { ...pauseCheck.payload, paused: "false" }],
+    [pauseCheck.en, { ...pauseCheck.payload, secret: "private" }],
+    [scoped, accountZone.payload],
+    [scoped, pauseCheck.payload],
+    [scoped, { ...pauseCheck.payload, zoneAccountId: "f".repeat(32) }],
+    [scoped, { failure: "ambiguous_zone" }],
+    [exactZone.en, pauseCheck.payload],
+  ] as const) {
+    list.mockResolvedValueOnce(payload);
+    const reply = await (await chat(question)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(
+      /orchid|other.test|private|DNS|active|[a-f0-9]{32}/,
+    );
+  }
+  noFallback();
+});
+
 it("Cloud · duplicate Cloudflare zones ask for an explicit account without exposing either one", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
   const { items } = cloudReader("cloudflare").endpoints;
@@ -3799,8 +3838,18 @@ it("Cloud · duplicate Cloudflare zones ask for an explicit account without expo
     items.list({ key }, input),
   );
   const zones = [
-    { name: "orchid.test", status: "pending", account: { id: "f".repeat(32) } },
-    { name: "orchid.test", status: "active", account: { id: zoneAccountId } },
+    {
+      name: "orchid.test",
+      status: "active",
+      paused: true,
+      account: { id: "f".repeat(32) },
+    },
+    {
+      name: "orchid.test",
+      status: "active",
+      paused: false,
+      account: { id: zoneAccountId },
+    },
   ];
   const provider = vi.fn<typeof fetch>().mockImplementation(async (url) => {
     const request = new URL(url instanceof Request ? url.url : url);
@@ -3825,8 +3874,26 @@ it("Cloud · duplicate Cloudflare zones ask for an explicit account without expo
     expect(await (await chat(accountZone[language], id)).text()).toBe(
       accountZone.label,
     );
+    const question = await chat(pauseCheck[language]);
+    const hintText = await question.text();
+    const example =
+      language === "hi"
+        ? "Cloudflare account <ID> mein zone <domain> paused hai kya?"
+        : "Is Cloudflare paused for <domain> in account <ID>?";
+    expect(hintText).toContain(example);
+    expect(hintText).not.toMatch(/orchid|[a-f0-9]{32}|DNS|active/i);
+    const follow = example
+      .replace("<ID>", zoneAccountId)
+      .replace("<domain>", "orchid.test");
+    const result = await (
+      await chat(follow, question.headers.get("x-conversation-id")!)
+    ).text();
+    expect(result).toContain(
+      language === "hi" ? "paused nahi hai" : "is not paused",
+    );
+    expect(result).not.toMatch(/orchid|[a-f0-9]{32}|active|DNS/i);
   }
-  expect(provider).toHaveBeenCalledTimes(4);
+  expect(provider).toHaveBeenCalledTimes(8);
   noFallback();
 });
 
@@ -3897,6 +3964,8 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
     "Check my Cloudflare zone मुंbई.test",
     "Check my Cloudflare zone मुंबई.test page 2",
     accountZone.en + " and email the status",
+    "Pause Cloudflare for orchid.test",
+    "Is Cloudflare paused for orchid.test and enable it",
     accountZone.en + " page 2",
     accountBreakdown.en + " and email it",
     accountBreakdown.en + " page 2",
@@ -3917,6 +3986,7 @@ it("Cloud · Cloudflare zones reject invalid pages, mixed actions and workspace 
   expect(await (await chat(accountBreakdown.en)).text()).toContain(
     "personal chat",
   );
+  expect(await (await chat(pauseCheck.hi)).text()).toContain("personal chat");
   for (const list of Object.values(fake.readers))
     expect(list).not.toHaveBeenCalled();
   expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
@@ -8757,6 +8827,7 @@ it.each([
     },
   },
   { ...accountZone, text: accountZone.en },
+  { ...pauseCheck, text: pauseCheck.en },
   { ...stripeLookup, text: stripeLookup.en },
   { ...sentryEU, text: sentryEU.en },
   { ...neonVersions, text: neonVersions.en },

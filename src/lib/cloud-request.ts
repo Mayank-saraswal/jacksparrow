@@ -97,6 +97,7 @@ export type CloudInput = {
   incidentNumber?: number;
   zoneName?: string;
   zoneAccountId?: string;
+  zonePause?: true;
   projectName?: string;
   projectRef?: string;
   projectStatus?: SupabaseProjectFilter;
@@ -140,6 +141,7 @@ export type CloudTurn = { hinglish: boolean } & (
       zoneName?: string;
       zoneLabel?: string;
       zoneAccountId?: string;
+      zonePause?: true;
     }
   | {
       plugin: "supabase";
@@ -489,6 +491,43 @@ function read(text: string): CloudTurn | undefined {
     const projectRef = (en ?? hi)?.[1];
     if (!projectRef || !validSupabaseProjectRef(projectRef)) return;
     return { plugin: "supabase", projectRef, hinglish: !!hi };
+  }
+  // A pause question only reads one named zone. Never treat an imperative
+  // or a statement about a domain as permission to check its settings.
+  if (
+    /\bcloudflare\b/i.test(text) &&
+    /\bpaused\b/i.test(text) &&
+    !/[\r\n\u2028\u2029]/.test(text) &&
+    command.length <= 360
+  ) {
+    const en =
+      /^is cloudflare paused for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
+        command,
+      ) ?? /^is (?:my )?cloudflare zone (?<zone>\S+) paused$/i.exec(command);
+    const hi =
+      /^(?:kya )?(?<zone>\S+) (?:par|pe) cloudflare paused hai(?: kya)?$/i.exec(
+        command,
+      ) ??
+      /^(?:kya )?cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) paused hai(?: kya)?$/i.exec(
+        command,
+      );
+    const scope = (en ?? hi)?.groups;
+    if (scope?.zone) {
+      if (hi && !text.trimEnd().endsWith("?") && !/^kya | kya$/i.test(command))
+        return;
+      if (scope.id && !validCloudflareAccountId(scope.id)) return;
+      const zoneName = validCloudflareZoneName(scope.zone)
+        ? scope.zone.toLowerCase()
+        : devanagariZone(scope.zone)?.zoneName;
+      if (!zoneName) return;
+      return {
+        plugin: "cloudflare",
+        zonePause: true,
+        zoneName,
+        ...(scope.id && { zoneAccountId: scope.id.toLowerCase() }),
+        hinglish: !!hi,
+      };
+    }
   }
   // Match a separate word so an exact domain like zones.test stays a lookup.
   if (
@@ -1029,6 +1068,18 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         : "No apps accessed. I can list Granola note titles only. Try “Show my Granola notes”.",
     };
 
+  if (
+    provider === "cloudflare" &&
+    /\b(?:pause|paused|unpause|resume)\b/i.test(words)
+  ) {
+    const hi = hinglish || /\b(?:kya|hai)\b/i.test(words);
+    return {
+      hinglish: hi,
+      clarification: hi
+        ? "Koi app access nahi ki. Sirf check karne ke liye poochho “Kya example.com par Cloudflare paused hai?”"
+        : "No apps accessed. To check one zone without changing it, ask “Is Cloudflare paused for example.com?”",
+    };
+  }
   if (provider === "supabase" && /\bref(?:erence)?\b/i.test(words))
     return {
       hinglish,

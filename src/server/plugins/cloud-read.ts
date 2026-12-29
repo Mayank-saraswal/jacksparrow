@@ -48,6 +48,11 @@ export const cloudflareAccountZone = z.strictObject({
   zoneAccountId: accountId,
   status: zoneStatus.nullable(),
 });
+export const cloudflareZonePause = z.strictObject({
+  zoneName: exactZoneName,
+  zoneAccountId: accountId.exactOptional(),
+  paused: z.boolean().nullable(),
+});
 const zoneRequest = z.union([
   z.strictObject({
     zoneSummary: z.literal(true),
@@ -61,6 +66,7 @@ const zoneRequest = z.union([
   z.strictObject({
     zoneName: exactZoneName,
     zoneAccountId: accountId.exactOptional(),
+    zonePause: z.literal(true).exactOptional(),
   }),
 ]);
 const specificRegion = z.enum(supabaseRegions);
@@ -301,7 +307,7 @@ const zones = z.object({
 });
 const accountZones = zones.extend({
   result: z
-    .array(zone.extend({ account: zoneAccount, status: zoneStatus }))
+    .array(zone.extend({ account: zoneAccount, paused: z.unknown().optional() }))
     .max(pageSize),
 });
 const countLimit = 50;
@@ -732,6 +738,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         zoneCount,
         zoneSummary,
         zoneName,
+        zonePause,
         zoneAccountId,
       }: CloudInput = zoneRequest.parse(input);
       if (
@@ -748,17 +755,24 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           (zoneAccountId ? "&account.id=" + zoneAccountId : ""),
       );
       const parsed = (counting ? countedZones : zones).parse(data);
-      if (zoneName && (zoneAccountId || parsed.result.length > 1)) {
+      if (
+        zoneName &&
+        (zonePause || zoneAccountId || parsed.result.length > 1)
+      ) {
         // Only verified, distinct accounts justify asking for an ID. Never
         // disclose the account list or choose a status based on row order.
         const scoped = accountZones.parse(data);
         if (
           next !== null ||
           hasMoreZones(1, scoped, true) ||
-          scoped.result.some((row) => row.name.toLowerCase() !== zoneName)
+          scoped.result.some(
+            (row) =>
+              row.name.toLowerCase() !== zoneName ||
+              (zonePause ? typeof row.paused !== "boolean" : !row.status),
+          )
         )
           throw Error("Unverified account zone");
-        if (!zoneAccountId) {
+        if (!zoneAccountId && scoped.result.length > 1) {
           const ids = new Set(scoped.result.map((row) => row.account.id));
           if (ids.size !== scoped.result.length) throw Error("Repeated zone");
           return { failure: "ambiguous_zone" } as const;
@@ -766,9 +780,16 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         const [match] = scoped.result;
         if (
           scoped.result.length > 1 ||
-          (match && match.account.id !== zoneAccountId)
+          (match && zoneAccountId && match.account.id !== zoneAccountId)
         )
           throw Error("Unexpected zone account");
+        // A zone can be active and paused. Only an empty result means no match.
+        if (zonePause)
+          return cloudflareZonePause.parse({
+            zoneName,
+            ...(zoneAccountId && { zoneAccountId }),
+            paused: match ? match.paused : null,
+          });
         return cloudflareAccountZone.parse({
           zoneName,
           zoneAccountId,
@@ -1051,6 +1072,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof neonMatchCount>
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>
+          | z.infer<typeof cloudflareZonePause>
           | z.infer<typeof cloudflareZoneCount>
           | z.infer<typeof cloudflareZoneSummary>
           | CloudFailure

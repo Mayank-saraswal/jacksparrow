@@ -2117,6 +2117,69 @@ const scopedZone = {
   account: { name: "hidden", id: zoneAccountId.toUpperCase() },
 };
 
+const pauseQuery = { zoneName: zone.name, zonePause: true } as const;
+it.each([true, false, null])(
+  "checks Cloudflare pause separately from zone status (%s)",
+  async (paused) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: paused === null ? [] : [{ ...scopedZone, paused }],
+        result_info: {
+          page: 1,
+          count: paused === null ? 0 : 1,
+          total_count: 91,
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(await read("cloudflare", pauseQuery)).toStrictEqual({
+      zoneName: zone.name,
+      paused,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]).toMatchObject([
+      "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=orchid.test",
+      { method: "GET", redirect: "error", cache: "no-store" },
+    ]);
+  },
+);
+
+it("rejects ambiguous or unverified Cloudflare pause flags without inferring from active status", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const row = { ...scopedZone, paused: false };
+  for (const input of [
+    { zonePause: true },
+    { ...pauseQuery, page: 1 },
+    { ...pauseQuery, status: "active" },
+    { ...pauseQuery, zoneCount: true },
+    { ...pauseQuery, zonePause: false },
+  ])
+    await expect(read("cloudflare", input as CloudInput)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  const cases = [
+    { result: [scopedZone] },
+    { result: [{ ...row, paused: null }] },
+    { result: [{ ...row, paused: "false" }] },
+    { result: [{ ...row, paused: 0 }] },
+    { result: [{ ...row, name: "other.test" }] },
+    { result: [row, row] },
+    { result: [{ ...row, account: { id: "a".repeat(32) } }] },
+    { result: [{ ...row, account: undefined }] },
+    { result_info: { total_pages: 2 } },
+  ];
+  for (const body of cases) {
+    request.mockResolvedValueOnce(
+      Response.json({ success: true, result: [row], ...body }),
+    );
+    await expect(
+      read("cloudflare", { ...pauseQuery, zoneAccountId }),
+    ).rejects.toThrow(/^Could not verify cloud reader results$/);
+  }
+  expect(request).toHaveBeenCalledTimes(cases.length);
+});
+
 it.each([true, false])(
   "binds the exact Cloudflare zone result to the requested account (match %s)",
   async (found) => {

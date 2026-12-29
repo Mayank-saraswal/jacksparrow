@@ -30,6 +30,7 @@ import { db } from "@/server/db";
 import {
   cloudflareAccountZone,
   cloudflareZoneCount,
+  cloudflareZonePause,
   cloudflareZoneSummary,
   higgsfieldStatus,
   neonMatchCount,
@@ -358,6 +359,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const numbered = plugin === "cloudflare" || plugin === "supabase";
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
+  const zonePause = plugin === "cloudflare" && request.zonePause;
   const zoneAccountId =
     plugin === "cloudflare" ? request.zoneAccountId : undefined;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
@@ -458,7 +460,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (supabaseByRegion) subject = "Supabase projects by region";
   if (projectName !== undefined || projectRef !== undefined)
     subject = "Supabase project status";
-  if (zoneName !== undefined) subject = "Cloudflare zone status";
+  if (zoneName !== undefined)
+    subject = zonePause ? "Cloudflare zone pause" : "Cloudflare zone status";
   if (zoneCount) subject = "Cloudflare zone count";
   if (zoneSummary)
     subject = zoneAccountId
@@ -503,6 +506,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
+  if (zonePause) input.zonePause = true;
   if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
@@ -571,7 +575,25 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     (hi
       ? " · Is connection se koi matching zone nahi mila."
       : " · No matching zone visible to this connection.");
-  if (zoneAccountId !== undefined && zoneName !== undefined) {
+  if (zonePause) {
+    const report = cloudflareZonePause.safeParse(result).data;
+    if (report) {
+      if (
+        report.zoneAccountId !== zoneAccountId ||
+        report.zoneName !== zoneName
+      )
+        return unavailable;
+      if (report.paused === null) return noZone();
+      const answer = report.paused
+        ? hi
+          ? "Cloudflare paused hai. Is zone par sirf Cloudflare DNS chal raha hai."
+          : "Cloudflare is paused. This zone uses Cloudflare for DNS only."
+        : hi
+          ? "Is zone par Cloudflare paused nahi hai."
+          : "Cloudflare is not paused for this zone.";
+      return heading + " · " + answer;
+    }
+  } else if (zoneAccountId !== undefined && zoneName !== undefined) {
     const report = cloudflareAccountZone.safeParse(result).data;
     if (report) {
       if (
@@ -726,6 +748,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     neonBreakdown ||
     neonCount ||
     zoneCount ||
+    zonePause ||
     zoneSummary ||
     stripeProductId !== undefined ||
     projectRef !== undefined ||
@@ -742,6 +765,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         (zoneName === undefined || zoneAccountId !== undefined))
     )
       return nextPage ? restart : unavailable;
+    if (zonePause && problem.failure === "ambiguous_zone")
+      return (
+        heading +
+        " · " +
+        (hi
+          ? "Ye domain ek se zyada accounts mein hai. Poochho “Cloudflare account <ID> mein zone <domain> paused hai kya?” Key mat bhejo."
+          : "This domain appears in multiple accounts. Ask “Is Cloudflare paused for <domain> in account <ID>?” Never paste a key.")
+      );
     const hint = heading + " · " + recoveryHint(problem, hi, region);
     if (nextPage && plugin === "granola")
       return (

@@ -35,7 +35,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | --- | --- |
 | “Mere Supabase projects dikhao” | [Supabase projects](#supabase-project-statuses) by page or [one specific region](#supabase-region-filter). Ask for [counts by region](#supabase-project-counts-by-region), [counts by status](#supabase-status-summary), [one state](#supabase-status-filter), [unhealthy or failed projects](#unhealthy-or-failed-supabase-projects) or check one name in [ASCII](#supabase-project-status-by-name) or [Devanagari](#supabase-projects-with-devanagari-names). Use the [project ref](#supabase-project-status-by-reference) for duplicate names. No table access. |
 | “Show my Neon projects” | Project names and regions in the configured organization. Ask for [Postgres versions](#neon-postgres-versions), [counts by version](#neon-project-counts-by-postgres-version), [a count without names or regions](#neon-project-count), [counts by region](#neon-project-counts-by-region), [matching counts by region](#matching-neon-projects-by-region), [a partial name or ID search](#neon-project-search) or [the next five](#next-five-neon-projects). A mismatched organization or unavailable project invalidates the response. |
-| “Cloudflare ke zones batao” | [Count zones](#cloudflare-zone-counts), group them [by status](#cloudflare-zones-by-status) or [within one account](#cloudflare-status-counts-for-one-account), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
+| “Cloudflare ke zones batao” | [Count zones](#cloudflare-zone-counts), group them [by status](#cloudflare-zones-by-status) or [within one account](#cloudflare-status-counts-for-one-account), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account), [check whether Cloudflare is paused](#cloudflare-zone-pause-check) or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Check Higgsfield status &lt;UUID&gt;” | Status for that exact existing request. While pending, use [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) or [ask if it finished](#higgsfield-completion-questions). No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | Organization names from the default endpoint or [one selected region](#sentry-organizations-by-region). Ask “Meri EU wali Sentry organizations dikhao” to check the EU. |
 | “Show my high-urgency open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or filter by [urgency](#pagerduty-incident-urgency) and [status](#pagerduty-incident-status). No titles or acknowledgement actions. |
@@ -602,6 +602,21 @@ On 28 December 2026 Firecrawl confirmed [List Zones](https://developers.cloudfla
 | Ask for the account breakdown | 40/40 | 40 | 23.20 ms | 35.70 ms |
 
 A temporary probe timed chat POSTs through response text on fresh local PostgreSQL with the real adapter, synthetic bindings, mocked HTTP and zero model calls. After two warm-up pairs the same 1, 2, 3, 5 and 8 zone fixtures covered both account IDs, both languages and both execution orders. The baseline summed sequential checks for an already known inventory. The probe checked every URL and answer and tallied individual replies outside chat. Live latency, physical device timing, account selection without typing an ID and complete counts beyond 50 remain open.
+
+### Cloudflare zone pause check
+
+In personal web or Expo chat ask **“Is Cloudflare paused for orchid.test?”** or **“Kya मुंबई.test par Cloudflare paused hai?”**. When the domain appears in multiple accounts, ask `Cloudflare account <ID> mein zone orchid.test paused hai kya?` with the 32-character account ID. Keep API keys out of chat. The account ID stays in the original question. Replies omit it.
+
+Firecrawl checked [List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) and [Pause Cloudflare](https://developers.cloudflare.com/fundamentals/manage-domains/pause-cloudflare/). Cloudflare reports the zone status and the optional `paused` flag separately. A paused zone uses Cloudflare for DNS only. A false flag cannot establish proxy coverage for individual records. The existing [Corsair reader](../src/server/plugins/cloud-read.ts) uses Zone Read and one filtered GET per question. It requires matching domains, verified accounts and explicit booleans. The [chat handler](../src/server/agent/cloud-reader.ts) distinguishes no match from missing evidence and never pauses or resumes a zone.
+
+**29 December 2026 verification.** Before implementation, 20 unit and three integration checks failed. Afterward, 1,082 [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) checks and 194 selected [chat](../tests/assistant.integration.ts) and [encrypted account](../tests/cloud-keys.integration.ts) cases passed. Coverage includes mixed actions, wrong accounts, missing flags, linked chats, workspaces and model history.
+
+| Check a domain shared across two accounts | Correct | Mock GETs | Median | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Ask about the domain, then specify the account | 40/40 | 80 | 21.5 ms | 28.5 ms |
+| Include the account in the first question | 40/40 | 40 | 11.2 ms | 13.7 ms |
+
+After two warm-up pairs, a local probe crossed five domains, both account choices, both languages and both execution orders. Both zones were active with opposite pause flags. Timings sum chat POST through response text in fresh conversations with local PostgreSQL, the real reader, mock HTTP and zero model calls. Live latency, individual DNS record checks and comparisons with other assistants remain open.
 
 ### Cloudflare exact zone lookup
 

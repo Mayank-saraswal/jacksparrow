@@ -1067,6 +1067,64 @@ const longestZone = ("a".repeat(63) + ".").repeat(3) + "d".repeat(61);
 const zoneAccountId = "0123456789abcdef".repeat(2);
 
 it.each([
+  ["Is Cloudflare paused for Orchid.test?", false, "orchid.test"],
+  ["Is my Cloudflare zone orchid.test paused?", false, "orchid.test"],
+  ["Cloudflare zone Orchid.test paused hai kya?", true, "orchid.test"],
+  ["Kya orchid.test par Cloudflare paused hai?", true, "orchid.test"],
+  ["मुंबई.test pe Cloudflare paused hai kya?", true, "xn--i1bm1ig9g.test"],
+] as const)(
+  "checks only the Cloudflare pause flag for %s",
+  (text, hinglish, zoneName) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneName,
+      zonePause: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  [
+    `Is Cloudflare paused for orchid.test in account ID ${zoneAccountId.toUpperCase()}?`,
+    false,
+  ],
+  [
+    `Cloudflare account ${zoneAccountId} mein zone Orchid.test paused hai kya?`,
+    true,
+  ],
+] as const)("preserves both selectors in %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName: "orchid.test",
+    zoneAccountId,
+    zonePause: true,
+    hinglish,
+  });
+});
+
+it.each([
+  "Pause Cloudflare for orchid.test",
+  "Is Cloudflare paused for https://orchid.test?",
+  "Is Cloudflare paused for orchid.test and enable it",
+  "Is Cloudflare paused for orchid.test or rose.test?",
+  "Is Cloudflare paused for orchid.test\n",
+  "Is Cloudflare paused for *.orchid.test?",
+  "Is Cloudflare paused for orchid.test&match=any?",
+  "Cloudflare zone orchid.test pause karo",
+  "Cloudflare zone orchid.test paused hai",
+  "Kya मुंbई.test par Cloudflare paused hai?",
+  "Is Cloudflare paused for orchid.test in account " + zoneAccountId + "\n",
+  "Cloudflare zone orchid.test paused hai kya aur resume karo",
+  "Is Cloudflare paused for orchid.test in account bad?",
+  `Is Cloudflare paused for orchid.test in account ${zoneAccountId}&match=any`,
+])("never reads or changes Cloudflare for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("clarification");
+});
+
+it.each([
   [`Count my Cloudflare zones by status in account ${zoneAccountId}`, false],
   [
     `Count Cloudflare zones by status in account ID ${zoneAccountId.toUpperCase()}?`,
