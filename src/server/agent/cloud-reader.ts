@@ -918,6 +918,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const state = higgsfieldStatus.safeParse(data.items[0]).data;
     if (!state) return unavailable;
     const status = heading + " · " + state;
+    const answer = request.completion
+      ? completionAnswers[state][hi ? "hi" : "en"]
+      : "";
     const pending = pendingHiggsfield.safeParse(state).success;
     const previous = prior?.previousStatus;
     if (previous) {
@@ -932,15 +935,18 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       const next = hi
         ? " Agli baar request ki UUID bhi likho."
         : " Include the request UUID next time.";
-      const answer =
-        "recheck" in request && request.completion
-          ? completionAnswers[state][hi ? "hi" : "en"] + " "
-          : "";
-      return status + "\n\n" + answer + comparison + (pending ? next : "");
+      return (
+        status +
+        "\n\n" +
+        (answer ? answer + " " : "") +
+        comparison +
+        (pending ? next : "")
+      );
     }
-    if (!account || !("requestId" in request) || !pending) return status;
+    const result = answer ? status + "\n\n" + answer : status;
+    if (!account || !("requestId" in request) || !pending) return result;
     const text =
-      status +
+      result +
       "\n\n" +
       (hi
         ? "15 minute ke andar agle message mein ek baar “Higgsfield status dobara check karo” likho."

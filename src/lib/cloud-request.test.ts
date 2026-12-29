@@ -1692,6 +1692,24 @@ it.each([
 });
 
 it.each([
+  [`Is my Higgsfield request ${id} done?`, false],
+  [`Has the Higgsfield request ${id.toUpperCase()} completed yet?`, false],
+  [`Did Higgsfield request ${id} finish?`, false],
+  [`Meri Higgsfield request ${id} complete hui kya`, true],
+  [`Higgsfield request ${id} poori ho gayi?`, true],
+] as const)(
+  "checks completion for the supplied UUID in %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "higgsfield",
+      requestId: id,
+      completion: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   "Supabase projects",
   "Show Supabase projects except private ones",
   "Show my Supabase and Neon projects",
@@ -1831,7 +1849,13 @@ it.each([
   "Higgsfield ka status mat check karo",
   "Is my Higgsfield request done yet? Download it",
   "Is my Higgsfield request done yet?\n",
-  "Is my Higgsfield request " + id + " done?",
+  `Is my Higgsfield request ${id.slice(1)} done?`,
+  `Is my Higgsfield request https://example.test/${id} done?`,
+  `Is my Higgsfield request ${id} and ${id} done?`,
+  `Is my Higgsfield request ${id} done? Download it`,
+  `Is my Higgsfield request ${id} done?\n`,
+  `Meri Higgsfield request ${id} complete hui.`,
+  `Meri Higgsfield request ${id} poori ho gayi kya aur bhejo`,
   "Is her Higgsfield request complete?",
   "Is my Higgsfield request done in five minutes?",
   "Meri Higgsfield request complete hui.",

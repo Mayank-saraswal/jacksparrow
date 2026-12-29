@@ -2517,7 +2517,7 @@ it.each([
     "Nahi, Higgsfield ne NSFW mark kiya.",
   ],
 ])(
-  "Cloud · Higgsfield completion answers for %s use one scoped GET from Expo",
+  "Cloud · Higgsfield answers %s directly and on Expo recheck with one GET each",
   async (status, en, hi) => {
     const { owner, list, noFallback } = await readerFixture("higgsfield");
     const items = cloudReader("higgsfield").endpoints.items;
@@ -2537,7 +2537,7 @@ it.each([
       [higgsfieldDone, en],
       [higgsfieldDoneHi, hi],
     ] as const) {
-      for (const state of ["queued", status])
+      for (const state of [status, "queued", status])
         provider.mockResolvedValueOnce(
           Response.json({
             request_id: cloudRequestId,
@@ -2546,6 +2546,18 @@ it.each([
             video: { url: "https://private.test/media" },
           }),
         );
+      const direct = await chat(
+        text.replace("request", "request " + cloudRequestId),
+      );
+      const answer = await direct.text();
+      expect(answer).toContain("Cloud · Higgsfield request status · " + status);
+      expect(answer).toContain(expected);
+      expect(answer).not.toMatch(/private|synthetic|Changed from|Pichhli baar/);
+      expect(answer).not.toContain(cloudRequestId);
+      if (status !== "queued" && status !== "in_progress") {
+        const id = direct.headers.get("x-conversation-id")!;
+        expect(await (await chat(text, id)).text()).toContain("UUID");
+      }
       const first = await chat(higgsfieldCheck);
       const conversationId = first.headers.get("x-conversation-id")!;
       expect(await first.text()).toContain(higgsfieldAgain);
@@ -2562,7 +2574,7 @@ it.each([
       expect(reply).not.toContain(cloudRequestId);
       expect(await (await chat(text, conversationId)).text()).toContain("UUID");
     }
-    expect(provider).toHaveBeenCalledTimes(4);
+    expect(provider).toHaveBeenCalledTimes(6);
     for (const [url, init] of provider.mock.calls) {
       expect(url).toBe(
         `https://api.higgsfield.ai/requests/${cloudRequestId}/status`,
@@ -2573,7 +2585,53 @@ it.each([
   },
 );
 
-it("Cloud · Higgsfield completion needs a pending request and a verified reply", async () => {
+it("Cloud · a supplied Higgsfield UUID replaces the pending job for one follow-up", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  const next = randomUUID();
+  list
+    .mockResolvedValueOnce({ items: ["queued"], more: false })
+    .mockResolvedValueOnce({ items: ["in_progress"], more: false })
+    .mockResolvedValueOnce({ items: ["completed"], more: false });
+  const first = await chat(higgsfieldCheck);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(higgsfieldAgain);
+  const direct = await chat(
+    `Meri Higgsfield request ${next} complete hui kya?`,
+    id,
+  );
+  const pending = await direct.text();
+  expect(pending).toContain("Abhi nahi. Processing chal rahi hai.");
+  expect(pending).toContain(higgsfieldAgainHi);
+  expect(pending).not.toMatch(/queued|Pichhli baar/);
+  const reply = await (await chat(higgsfieldDone, id)).text();
+  expect(reply).toContain("Yes, it’s complete. Changed from in_progress.");
+  expect(reply).not.toContain(next);
+  expect(await (await chat(higgsfieldDoneHi, id)).text()).toContain("UUID");
+  expect(list.mock.calls).toEqual([
+    [{ requestId: cloudRequestId }],
+    [{ requestId: next }],
+    [{ requestId: next }],
+  ]);
+  noFallback();
+});
+
+it("Cloud · a malformed Higgsfield ID never spends a pending check on another request", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  list.mockResolvedValueOnce({ items: ["queued"], more: false });
+  const first = await chat(higgsfieldCheck);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(higgsfieldAgain);
+  const invalid = await chat(
+    `Is my Higgsfield request ${randomUUID().slice(1)} done?`,
+    id,
+  );
+  expect(await invalid.text()).toContain("No apps accessed");
+  expect(await (await chat(higgsfieldDone, id)).text()).toContain("UUID");
+  expect(list).toHaveBeenCalledTimes(1);
+  noFallback();
+});
+
+it("Cloud · Higgsfield completion without a UUID needs a pending request and a verified reply", async () => {
   const { list, noFallback } = await readerFixture("higgsfield");
   expect(await (await chat(higgsfieldDoneHi)).text()).toContain("UUID");
   expect(list).not.toHaveBeenCalled();

@@ -132,7 +132,7 @@ export type CloudFailure =
   | { failure: "rate_limited" | "unavailable"; retryMinutes?: number };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
-  | { plugin: "higgsfield"; requestId: string }
+  | { plugin: "higgsfield"; requestId: string; completion?: true }
   | { plugin: "higgsfield"; recheck: true; completion?: true }
   | { plugin: "stripe"; stripeProductId?: string; next?: true }
   | {
@@ -444,6 +444,8 @@ function zoneCountRequest(words: string): CloudTurn | undefined {
   };
 }
 
+const higgsfieldId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
 // Only a complete question about one resource can authorize a read. Never
 // drop filters, split a multi-action turn or extract a request ID from a URL.
 function read(text: string): CloudTurn | undefined {
@@ -634,35 +636,32 @@ function read(text: string): CloudTurn | undefined {
       /^har status mein (?:mere )?kitne cloudflare zones hain?$/.test(words)
     )
       return { plugin: "cloudflare", zoneSummary: true, hinglish: true };
-    // Both questions spend the same single check as an explicit recheck.
-    if (
-      /^is (?:(?:my|the) )?higgsfield request (?:done|complete|finished)(?: yet)?$/.test(
+    const completionEn =
+      /^is (?:(?:my|the) )?higgsfield request(?: (\S+))? (?:done|complete|finished)(?: yet)?$/.exec(
         words,
-      ) ||
-      /^has (?:(?:my|the) )?higgsfield request (?:finished|completed)(?: yet)?$/.test(
+      ) ??
+      /^has (?:(?:my|the) )?higgsfield request(?: (\S+))? (?:finished|completed)(?: yet)?$/.exec(
         words,
-      ) ||
-      /^did (?:(?:my|the) )?higgsfield request finish$/.test(words)
-    )
-      return {
-        plugin: "higgsfield",
-        recheck: true,
-        completion: true,
-        hinglish: false,
-      };
+      ) ??
+      /^did (?:(?:my|the) )?higgsfield request(?: (\S+))? finish$/.exec(words);
     // A statement like “Meri Higgsfield request complete hui” isn't a question.
-    if (
-      (text.trimEnd().endsWith("?") || /\bkya\b/.test(words)) &&
-      /^(?:kya )?(?:meri )?higgsfield request (?:complete|poori) (?:hui|ho gayi)(?: hai)?(?: kya)?$/.test(
-        words,
-      )
-    )
+    const completionHi =
+      text.trimEnd().endsWith("?") || /\bkya\b/.test(words)
+        ? /^(?:kya )?(?:meri )?higgsfield request(?: (\S+))? (?:complete|poori) (?:hui|ho gayi)(?: hai)?(?: kya)?$/.exec(
+            words,
+          )
+        : null;
+    if (completionEn || completionHi) {
+      const requestId = (completionEn ?? completionHi)?.[1];
+      // A malformed selector must never fall back to a different pending job.
+      if (requestId && !higgsfieldId.test(requestId)) return;
       return {
         plugin: "higgsfield",
-        recheck: true,
+        ...(requestId ? { requestId } : { recheck: true as const }),
         completion: true,
-        hinglish: true,
+        hinglish: !!completionHi,
       };
+    }
     if (
       /^has (?:(?:my|the) )?higgsfield (?:request )?status changed$/.test(
         words,
@@ -970,10 +969,7 @@ function read(text: string): CloudTurn | undefined {
       : /^(?:the )?status of (?:my )?higgsfield request (\S+)$/.exec(
           subject,
         )?.[1]);
-  if (
-    requestId &&
-    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestId)
-  )
+  if (requestId && higgsfieldId.test(requestId))
     return { plugin: "higgsfield", requestId, hinglish };
 
   const list = subject
