@@ -1948,6 +1948,18 @@ const exactZone = {
   args: { zoneName: "orchid.test" },
 } as const;
 const zoneAccountId = "0123456789abcdef0123456789abcdef";
+const nsCheck = {
+  plugin: "cloudflare",
+  en: "Show my Cloudflare nameservers for orchid.test",
+  hi: "Cloudflare zone orchid.test ke nameservers batao",
+  label: "Cloud · Cloudflare assigned nameservers",
+  payload: {
+    ...exactZone.args,
+    nameservers: ["alpha.ns.cloudflare.com", "beta.ns.cloudflare.com"],
+  },
+  visible: ["alpha.ns.cloudflare.com", "beta.ns.cloudflare.com"],
+  args: { ...exactZone.args, zoneNameservers: true },
+} as const;
 const pauseCheck = {
   plugin: "cloudflare",
   en: "Is Cloudflare paused for orchid.test?",
@@ -2136,6 +2148,7 @@ it.each([
   urgentIncidents,
   numberedIncident,
   exactZone,
+  nsCheck,
   pauseCheck,
   pausedZones,
   accountPausedZones,
@@ -2392,6 +2405,8 @@ it.each([
     expect(prompt).not.toContain(stripeProductId);
     if ("higgsfieldExpiry" in args) expect(prompt).not.toMatch(/Higgsfield|2099/);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
+    if ("zoneNameservers" in args)
+      expect(prompt).not.toContain("ns.cloudflare.com");
     if ("zonePauseList" in args)
       expect(prompt).not.toMatch(/orchid\.test|rose\.test/);
     if ("neonRegionCounts" in args) expect(prompt).not.toContain("aws-us-west-2");
@@ -4552,6 +4567,76 @@ it("Cloud · Cloudflare pause checks require the exact scope and a verified bool
     expect(reply).not.toMatch(
       /orchid|other.test|private|DNS|active|[a-f0-9]{32}/,
     );
+  }
+  noFallback();
+});
+
+it("Cloud · Cloudflare nameservers require an exact account for duplicate zones and never imply live delegation", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { items } = cloudReader("cloudflare").endpoints;
+  const key = encodeCloudKey("cloudflare", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const rows = [zoneAccountId, "f".repeat(32)].map((id, index) => ({
+    account: { id },
+    name: "orchid.test",
+    type: "full",
+    status: "pending",
+    name_servers: index
+      ? ["other.ns.cloudflare.com", "private.ns.cloudflare.com"]
+      : nsCheck.visible,
+    original_name_servers: ["legacy.test"],
+  }));
+  const provider = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+    const id = new URL(url instanceof Request ? url.url : url).searchParams.get(
+      "account.id",
+    );
+    return Response.json({
+      success: true,
+      result: rows.filter((row) => !id || row.account.id === id),
+    });
+  });
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  for (const lang of ["en", "hi"] as const) {
+    const prompt = await (await chat(nsCheck[lang])).text();
+    expect(prompt).not.toMatch(/orchid|ns\.cloudflare|[0-9a-f]{32}/i);
+    const example = /“(.+?)”/.exec(prompt)?.[1];
+    expect(example).toContain("<ID>");
+    const reply = await (
+      await chat(
+        example!
+          .replace("<ID>", zoneAccountId)
+          .replace("<domain>", "orchid.test"),
+      )
+    ).text();
+    for (const host of nsCheck.visible) expect(reply).toContain(host);
+    expect(reply).toContain(lang === "hi" ? "verify nahi" : "not verified");
+    expect(reply).not.toMatch(/other|private|legacy|[0-9a-f]{32}/i);
+  }
+  expect(provider).toHaveBeenCalledTimes(4);
+  noFallback();
+});
+
+it("Cloud · Cloudflare nameservers refuse unbound answers and keep no match distinct", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  list.mockResolvedValueOnce({ ...exactZone.args, nameservers: null });
+  expect(await (await chat(nsCheck.en)).text()).toContain("No matching zone");
+  for (const bad of [
+    exactZone.payload,
+    pauseCheck.payload,
+    { ...nsCheck.payload, zoneName: "other.test" },
+    { ...nsCheck.payload, zoneAccountId },
+    { ...nsCheck.payload, nameservers: ["ns.private.test"] },
+    { ...nsCheck.payload, secret: "private" },
+  ]) {
+    list.mockResolvedValueOnce(bad);
+    const reply = await (await chat(nsCheck.en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/orchid|private|ns\.cloudflare|[a-f0-9]{32}/);
   }
   noFallback();
 });
@@ -9687,6 +9772,7 @@ it.each([
     },
   },
   { ...accountZone, text: accountZone.en },
+  { ...nsCheck, text: nsCheck.en },
   { ...pauseCheck, text: pauseCheck.en },
   { ...pausedZones, text: pausedZones.en },
   { ...accountPausedZones, text: accountPausedZones.en },

@@ -52,6 +52,34 @@ export const cloudflareAccountZone = z.strictObject({
   zoneAccountId: accountId,
   status: zoneStatus.nullable(),
 });
+// Only Cloudflare-branded sets. A list of arbitrary hostnames or the
+// registrar's previous servers cannot establish the current assignment.
+const assignedServers = z
+  .array(exactZoneName)
+  .min(2)
+  .max(3)
+  .refine((hosts) => {
+    if (hosts.length === 2)
+      return (
+        hosts[0] !== hosts[1] &&
+        hosts.every((host) => /^[a-z]+\.ns\.cloudflare\.com$/.test(host))
+      );
+    return (
+      hosts.every((host) =>
+        /^[a-z]+\.foundationdns\.(com|net|org)$/.test(host),
+      ) && new Set(hosts.map((host) => host.split(".").pop())).size === 3
+    );
+  });
+const assignedZone = z.object({
+  type: z.literal("full"),
+  vanity_name_servers: z.array(z.never()).nullish(),
+  name_servers: assignedServers,
+});
+export const cloudflareNameservers = z.strictObject({
+  zoneName: exactZoneName,
+  zoneAccountId: accountId.exactOptional(),
+  nameservers: assignedServers.nullable(),
+});
 export const cloudflareZonePause = z.strictObject({
   zoneName: exactZoneName,
   zoneAccountId: accountId.exactOptional(),
@@ -79,6 +107,11 @@ const zoneRequest = z.union([
   z.strictObject({
     zoneCount: z.literal(true),
     status: zoneStatus.exactOptional(),
+  }),
+  z.strictObject({
+    zoneName: exactZoneName,
+    zoneAccountId: accountId.exactOptional(),
+    zoneNameservers: z.literal(true),
   }),
   z.strictObject({
     zoneName: exactZoneName,
@@ -342,7 +375,15 @@ const zones = z.object({
 });
 const accountZones = zones.extend({
   result: z
-    .array(zone.extend({ account: zoneAccount, paused: z.unknown().optional() }))
+    .array(
+      zone.extend({
+        account: zoneAccount,
+        paused: z.unknown().optional(),
+        type: z.unknown().optional(),
+        name_servers: z.unknown().optional(),
+        vanity_name_servers: z.unknown().optional(),
+      }),
+    )
     .max(pageSize),
 });
 const countLimit = 50;
@@ -865,6 +906,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         zonePauseAnchor,
         zoneSummary,
         zoneName,
+        zoneNameservers,
         zonePause,
         zoneAccountId,
       }: CloudInput = zoneRequest.parse(input);
@@ -885,7 +927,10 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
       const parsed = (counting ? countedZones : zones).parse(data);
       if (
         zoneName &&
-        (zonePause || zoneAccountId || parsed.result.length > 1)
+        (zonePause ||
+          zoneNameservers ||
+          zoneAccountId ||
+          parsed.result.length > 1)
       ) {
         // Only verified, distinct accounts justify asking for an ID. Never
         // disclose the account list or choose a status based on row order.
@@ -911,6 +956,25 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           (match && zoneAccountId && match.account.id !== zoneAccountId)
         )
           throw Error("Unexpected zone account");
+        if (zoneNameservers) {
+          const nameservers = match
+            ? assignedZone.parse(match).name_servers
+            : null;
+          if (
+            match &&
+            nameservers?.some(
+              (host) =>
+                host.includes(token.toLowerCase()) ||
+                host.includes(match.account.id),
+            )
+          )
+            throw Error("Invalid nameserver label");
+          return {
+            zoneName,
+            ...(zoneAccountId && { zoneAccountId }),
+            nameservers,
+          };
+        }
         // A zone can be active and paused. Only an empty result means no match.
         if (zonePause)
           return cloudflareZonePause.parse({
@@ -1285,6 +1349,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof neonMatchCount>
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>
+          | z.infer<typeof cloudflareNameservers>
           | z.infer<typeof cloudflareZonePause>
           | z.infer<typeof cloudflareZonePauseCount>
           | z.infer<typeof cloudflareZonePauseList>

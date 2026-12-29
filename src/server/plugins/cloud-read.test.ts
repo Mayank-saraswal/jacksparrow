@@ -2611,6 +2611,91 @@ const scopedZone = {
   account: { name: "hidden", id: zoneAccountId.toUpperCase() },
 };
 
+const nsQuery = { zoneName: zone.name, zoneNameservers: true } as const;
+const standardPair = ["alpha.ns.cloudflare.com", "beta.ns.cloudflare.com"];
+const advancedSet = [
+  "red.foundationdns.org",
+  "blue.foundationdns.net",
+  "red.foundationdns.com",
+];
+it.each([standardPair, advancedSet].map((servers) => ({ servers })))(
+  "returns only complete assigned Cloudflare nameservers from one full zone ($servers)",
+  async ({ servers }) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result: [
+          {
+            ...scopedZone,
+            type: "full",
+            status: "pending",
+            vanity_name_servers: [],
+            name_servers: servers.map((s) => s.toUpperCase()),
+            original_name_servers: ["private.test"],
+            verification_key: "hidden",
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", request);
+    expect(
+      await read("cloudflare", { ...nsQuery, zoneAccountId }),
+    ).toStrictEqual({
+      zoneName: zone.name,
+      zoneAccountId,
+      nameservers: servers,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]).toMatchObject([
+      "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=orchid.test&account.id=" +
+        zoneAccountId,
+      { method: "GET", redirect: "error", cache: "no-store" },
+    ]);
+  },
+);
+
+it("rejects mixed queries and unverifiable Cloudflare nameservers", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  for (const input of [
+    { zoneNameservers: true },
+    { ...nsQuery, zonePause: true },
+    { ...nsQuery, page: 1 },
+    { ...nsQuery, zoneNameservers: false },
+  ] as const)
+    await expect(read("cloudflare", input as CloudInput)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  const row = { ...scopedZone, type: "full", name_servers: standardPair };
+  for (const change of [
+    { type: "partial" },
+    { type: "secondary" },
+    { type: undefined },
+    { vanity_name_servers: ["ns.orchid.test"] },
+    { account: { id: "e".repeat(32) } },
+    { name: "rose.test" },
+    { name_servers: undefined, original_name_servers: standardPair },
+    { name_servers: null },
+    { name_servers: [standardPair[0]] },
+    { name_servers: [standardPair[0], standardPair[0]!.toUpperCase()] },
+    { name_servers: [standardPair[0], "alpha.ns.cloudflare.com.private.test"] },
+    { name_servers: [standardPair[0], "https://beta.ns.cloudflare.com"] },
+    { name_servers: [...advancedSet.slice(0, 2), "blue.foundationdns.org"] },
+    { name_servers: [...standardPair, advancedSet[0]] },
+  ]) {
+    request.mockResolvedValueOnce(
+      Response.json({ success: true, result: [{ ...row, ...change }] }),
+    );
+    await expect(
+      read("cloudflare", { ...nsQuery, zoneAccountId }),
+    ).rejects.toThrow();
+  }
+  request.mockResolvedValueOnce(Response.json({ success: true, result: [] }));
+  expect(await read("cloudflare", nsQuery)).toStrictEqual({
+    zoneName: zone.name,
+    nameservers: null,
+  });
+});
+
 const pauseQuery = { zoneName: zone.name, zonePause: true } as const;
 it.each([true, false, null])(
   "checks Cloudflare pause separately from zone status (%s)",

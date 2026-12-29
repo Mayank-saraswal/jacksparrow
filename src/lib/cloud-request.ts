@@ -114,6 +114,7 @@ export type CloudInput = {
   zoneName?: string;
   zoneAccountId?: string;
   zonePause?: true;
+  zoneNameservers?: true;
   projectName?: string;
   projectRef?: string;
   projectStatus?: SupabaseProjectFilter;
@@ -166,6 +167,7 @@ export type CloudTurn = { hinglish: boolean } & (
       zoneLabel?: string;
       zoneAccountId?: string;
       zonePause?: true;
+      zoneNameservers?: true;
     }
   | {
       plugin: "supabase";
@@ -593,6 +595,34 @@ function read(text: string): CloudTurn | undefined {
     const projectRef = (en ?? hi)?.[1];
     if (!projectRef || !validSupabaseProjectRef(projectRef)) return;
     return { plugin: "supabase", projectRef, hinglish: !!hi };
+  }
+  if (/\bcloudflare\b/i.test(text) && / name ?servers /i.test(command)) {
+    if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
+    const en =
+      /^(?:show|list|what are) (?:(?:my|the) )?cloudflare name ?servers for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
+        command,
+      );
+    const hi =
+      /^cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) ke name ?servers (?:batao|dikhao)$/i.exec(
+        command,
+      ) ??
+      /^(?<zone>\S+) ke cloudflare name ?servers (?:batao|dikhao)$/i.exec(
+        command,
+      );
+    const scope = (en ?? hi)?.groups;
+    if (!scope?.zone || (scope.id && !validCloudflareAccountId(scope.id)))
+      return;
+    const zoneName = validCloudflareZoneName(scope.zone)
+      ? scope.zone.toLowerCase()
+      : devanagariZone(scope.zone)?.zoneName;
+    if (!zoneName) return;
+    return {
+      plugin: "cloudflare",
+      zoneNameservers: true,
+      zoneName,
+      ...(scope.id && { zoneAccountId: scope.id.toLowerCase() }),
+      hinglish: !!hi,
+    };
   }
   // Only a count or an explicit question can read pause flags. Never
   // turn a request to pause or resume zones into a lookup.
@@ -1248,6 +1278,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         : "No apps accessed. I can list Granola note titles only. Try “Show my Granola notes”.",
     };
 
+  if (provider === "cloudflare" && /\bname ?servers?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Ek domain ke liye poochho “Cloudflare zone example.com ke nameservers batao”."
+        : "No apps accessed. Ask for one domain, like “Show Cloudflare nameservers for example.com”.",
+    };
   if (
     provider === "cloudflare" &&
     /\b(?:pause|paused|unpause|resume)\b/i.test(words)

@@ -31,6 +31,7 @@ import { db } from "@/server/db";
 import {
   cloudflareAccountZone,
   cloudflareZoneCount,
+  cloudflareNameservers,
   cloudflareZonePause,
   cloudflareZonePauseCount,
   cloudflareZonePauseList,
@@ -415,6 +416,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const numbered = plugin === "cloudflare" || plugin === "supabase";
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
+  const zoneNameservers = plugin === "cloudflare" && request.zoneNameservers;
   const zonePause = plugin === "cloudflare" && request.zonePause;
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
@@ -541,6 +543,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject = "Supabase project status";
   if (zoneName !== undefined)
     subject = zonePause ? "Cloudflare zone pause" : "Cloudflare zone status";
+  if (zoneNameservers) subject = "Cloudflare assigned nameservers";
   if (zoneCount) subject = "Cloudflare zone count";
   if (pauseReport)
     subject = zoneAccountId
@@ -572,6 +575,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         : "I couldn’t verify " +
           heading +
           ". Check the connection and read access under Connectors on the web.";
+  if (zoneNameservers)
+    unavailable = hi
+      ? "Cloudflare nameservers verify nahi hue. Sirf full zones ke standard ya advanced nameservers dikhte hain. Web par Connectors mein Zone Read access check karo."
+      : "I couldn’t verify the Cloudflare nameservers. Only standard or advanced nameservers on full zones are supported. Check Zone Read access in web Connectors.";
   if (stripeProductId !== undefined)
     unavailable = hi
       ? "Stripe product status verify nahi hua. Stripe Dashboard mein product ID, account mode aur Products Read permission check karo. Web par Connectors mein connection bhi dekho."
@@ -590,6 +597,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
+  if (zoneNameservers) input.zoneNameservers = true;
   if (zonePause) input.zonePause = true;
   if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
@@ -664,7 +672,21 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     (hi
       ? " · Is connection se koi matching zone nahi mila."
       : " · No matching zone visible to this connection.");
-  if (zonePause) {
+  if (zoneNameservers) {
+    const report = cloudflareNameservers.safeParse(result).data;
+    if (report) {
+      if (
+        report.zoneName !== zoneName ||
+        report.zoneAccountId !== zoneAccountId
+      )
+        return unavailable;
+      if (!report.nameservers) return noZone();
+      const note = hi
+        ? "Registrar par delegation verify nahi kiya hai."
+        : "Registrar delegation not verified.";
+      return [heading, report.nameservers.join("\n"), note].join("\n\n");
+    }
+  } else if (zonePause) {
     const report = cloudflareZonePause.safeParse(result).data;
     if (report) {
       if (
@@ -920,6 +942,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     neonBreakdown ||
     neonCount ||
     zoneCount ||
+    zoneNameservers ||
     zonePause ||
     pauseReport ||
     zoneSummary ||
@@ -937,6 +960,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         (zoneName === undefined || zoneAccountId !== undefined))
     )
       return nextPage ? restart : unavailable;
+    if (zoneNameservers && problem.failure === "ambiguous_zone")
+      return (
+        heading +
+        " · " +
+        (hi
+          ? "Ye domain ek se zyada accounts mein hai. Poochho “Cloudflare account <ID> mein zone <domain> ke nameservers batao”. Key mat bhejo."
+          : "This domain appears in multiple accounts. Ask “Show Cloudflare nameservers for <domain> in account <ID>”. Never paste a key.")
+      );
     if (zonePause && problem.failure === "ambiguous_zone")
       return (
         heading +

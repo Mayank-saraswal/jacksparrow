@@ -1348,6 +1348,56 @@ it.each([
 );
 
 it.each([
+  ["Show my Cloudflare nameservers for Orchid.test", false],
+  ["What are the Cloudflare name servers for orchid.test?", false],
+  ["Cloudflare zone orchid.test ke nameservers batao", true],
+  ["Orchid.test ke Cloudflare nameservers dikhao", true],
+] as const)(
+  "reads only assigned Cloudflare nameservers for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneName: "orchid.test",
+      zoneNameservers: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  [
+    `Show Cloudflare nameservers for मुंबई.test in account ${zoneAccountId}`,
+    false,
+  ],
+  [
+    `Cloudflare account ID ${zoneAccountId.toUpperCase()} mein zone मुंबई.test ke nameservers batao`,
+    true,
+  ],
+] as const)("requires a single domain and account for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName: "xn--i1bm1ig9g.test",
+    zoneNameservers: true,
+    zoneAccountId,
+    hinglish,
+  });
+});
+
+it.each([
+  "Show Cloudflare nameservers for *.orchid.test",
+  "Show Cloudflare nameservers for https://orchid.test",
+  "Show Cloudflare nameservers for orchid.test and change them",
+  "Show Cloudflare nameservers for orchid.test or rose.test",
+  "Show Cloudflare nameservers for orchid.test in account bad",
+  "Show Cloudflare nameservers for orchid.test\n",
+  "Cloudflare zone मुंbई.test ke nameservers batao",
+  "Update the Cloudflare nameservers for orchid.test",
+  "What are the Cloudflare nameservers for orchid.test&match=any?",
+])("refuses unsafe Cloudflare nameserver requests for %s", (text) => {
+  expect(cloudTurn(text)).toHaveProperty("clarification");
+});
+
+it.each([
   ["Is Cloudflare paused for Orchid.test?", false, "orchid.test"],
   ["Is my Cloudflare zone orchid.test paused?", false, "orchid.test"],
   ["Cloudflare zone Orchid.test paused hai kya?", true, "orchid.test"],
