@@ -21,17 +21,20 @@ import { gateTools } from "./policy";
 import { hoursPrefix, savedAvailability } from "./working-hours";
 import type { Identity } from "./goals";
 
-function mailLink(timeZone: string, threadId: string, timestamp: Date) {
-  const stamp = new Intl.DateTimeFormat("en-US", {
+function mailTime(timeZone: string, timestamp: Date) {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone,
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  });
+  }).format(timestamp);
+}
+
+function mailLink(timeZone: string, threadId: string, timestamp: Date) {
   const url =
     "https://mail.google.com/mail/#inbox/" + encodeURIComponent(threadId);
-  return "[" + stamp.format(timestamp) + "](" + url + ")";
+  return "[" + mailTime(timeZone, timestamp) + "](" + url + ")";
 }
 
 async function gmailSummary(userId: string, timeZone: string) {
@@ -317,7 +320,10 @@ export async function briefSources(
         text:
           "Gmail · latest synced inbox match for the guest’s address · last 30 days\n\n" +
           mailLink(timeZone, message.threadId, message.timestamp) +
-          (message.unread ? " · Unread" : " · Read"),
+          (message.unread ? " · Unread" : " · Read") +
+          (message.replyAt
+            ? "\n\nReply in Sent · " + mailTime(timeZone, message.replyAt)
+            : ""),
       };
     });
     if (

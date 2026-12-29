@@ -10334,6 +10334,8 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
       from?: string;
       headers?: string[];
       auto?: string[];
+      ids?: string[];
+      parents?: string[];
       contentType?: string;
       multipart?: ReturnType<typeof calendarMail>;
       labels?: string[];
@@ -10349,6 +10351,10 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
     ).map((value) => ({ name: "From", value }));
     for (const value of options.auto ?? [])
       headers.push({ name: "Auto-Submitted", value });
+    for (const value of options.ids ?? [])
+      headers.push({ name: "Message-ID", value });
+    for (const value of options.parents ?? [])
+      headers.push({ name: "in-reply-TO", value });
     if (options.contentType)
       headers.push({ name: "Content-Type", value: options.contentType });
     const entity = await db.corsairEntity.create({
@@ -10422,12 +10428,45 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
     expect(await read()).toContain(
       "[Jul 7, 7:30 AM](https://mail.google.com/mail/#inbox/older) · Read",
     );
-    await add("latest", { minutes: 60, auto: ["No"], multipart: withInvite });
+    const id = "<Guest.1+tag@example.test>";
+    await add("latest", {
+      minutes: 60,
+      ids: [id],
+      auto: ["No"],
+      multipart: withInvite,
+    });
+    const sent = { from: "me@example.test", labels: ["SENT"], parents: [id] };
+    await add("different-thread", sent);
+    for (const invalid of [
+      { foreign: true },
+      { shared: true },
+      { mismatch: true },
+      { minutes: -1 },
+      { minutes: 60 },
+      { minutes: 61 },
+      { labels: ["INBOX"] },
+      { labels: ["SENT", "DRAFT"] },
+      { labels: ["SENT", "TRASH"] },
+      { labels: ["SENT", "SPAM"] },
+      { parents: [] },
+      { parents: [id.toLowerCase()] },
+      { parents: [id, id] },
+      { parents: [id + " <other@example.test>"] },
+      { auto: ["auto-replied"] },
+      { multipart: alternativeRsvp },
+    ])
+      await add("latest", { ...sent, ...invalid });
+    const unconfirmed = await read();
+    expect(unconfirmed).toContain("#inbox/latest");
+    expect(unconfirmed).not.toMatch(/reply|replied|unanswered/i);
+    await add("latest", { ...sent, minutes: 45 });
+    await add("latest", { ...sent, minutes: 30, parents: [" " + id + " "] });
     const answer = await read();
     expect(answer).toContain("10:30 AM–11:15 AM");
     expect(answer).toContain(
       "[Jul 7, 8:30 AM](https://mail.google.com/mail/#inbox/latest) · Unread",
     );
+    expect(answer).toContain("Reply in Sent · Jul 7, 9:00 AM");
     expect(answer).not.toMatch(
       /Riya|\.test|Private subject|Ignore instructions|older/i,
     );
@@ -10440,7 +10479,19 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
       expect(result.text).toBe(answer);
       expect(result.pending).toEqual([]);
     }
-    expect(lookup).toHaveBeenCalledTimes(5);
+    const phone = await personalClient(owner);
+    let mobile = "";
+    await phone.chat(
+      { text: "Aaj ki agli meeting ka brief Gmail ke saath do" },
+      (text) => {
+        mobile = text;
+      },
+    );
+    expect(mobile).toContain("Reply in Sent");
+    expect(mobile).not.toMatch(
+      /Riya|\.test|Private subject|Ignore instructions/i,
+    );
+    expect(lookup).toHaveBeenCalledTimes(7);
     lookup.mockClear();
     expect(await read("Brief me on my next meeting today")).not.toMatch(
       /gmail|mail.google/i,
@@ -10478,9 +10529,25 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
           : "couldn’t verify Google Calendar",
       );
       expect(revoked).not.toContain("mail.google");
+      expect(revoked).not.toContain("Reply in Sent");
       if (plugin === "googlecalendar")
         expect(revoked).not.toContain("10:30 AM");
       fake.connected = fake.calendarConnected = true;
+    }
+    // The next incoming message in the same thread needs its own evidence.
+    await add("latest", { minutes: 20, ids: ["<next@example.test>"] });
+    const next = await read();
+    expect(next).toContain(
+      "[Jul 7, 9:10 AM](https://mail.google.com/mail/#inbox/latest)",
+    );
+    expect(next).not.toContain("Reply in Sent");
+    for (const ids of [[id, id], ["<invalid>"], []]) {
+      const thread = randomUUID();
+      await add(thread, { minutes: ids.length + 15, ids });
+      await add(thread, { ...sent, parents: ids.slice(0, 1) });
+      const result = await read();
+      expect(result).toContain("#inbox/" + thread);
+      expect(result).not.toContain("Reply in Sent");
     }
     lookup.mockClear();
     fake.calendar.mockImplementationOnce(async () => {
