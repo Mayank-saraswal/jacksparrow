@@ -215,6 +215,7 @@ const incidentRequest = z.union([
       .enum([...pagerDutyStatuses, "open"] as const)
       .exactOptional(),
     incidentUrgency: z.enum(pagerDutyUrgencies).exactOptional(),
+    incidentAnchor: pageAnchor,
   }),
 ]);
 const noErrors = z.object({
@@ -515,9 +516,11 @@ const incident = z.object({
 });
 const singleIncident = z.object({ incident });
 const incidents = z.object({
+  offset: z.literal(0).optional(),
+  limit: z.int().positive().optional(),
   incidents: z
     .array(incident.extend({ urgency: z.unknown().optional() }))
-    .max(6),
+    .max(2 * pageSize),
   more: z.boolean(),
 });
 const stripeId = z.string().refine(validStripeProductId);
@@ -1235,25 +1238,53 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           throw Error("Different incident");
         return page([displayIncident(row)]);
       }
-      const { incidentStatus, incidentUrgency } = lookup;
+      const { incidentStatus, incidentUrgency, incidentAnchor } = lookup;
+      const limit = incidentAnchor ? 2 * pageSize : pageSize + 1;
       const selected = incidentStatus && incidentStatuses(incidentStatus);
       // Repeat statuses[] so the provider filters before limiting the page.
       const query = new URLSearchParams();
       for (const status of selected ?? []) query.append("statuses[]", status);
       if (incidentUrgency) query.append("urgencies[]", incidentUrgency);
       const { data } = await get(
-        "https://api.pagerduty.com/incidents?limit=6&sort_by=created_at:desc" +
+        `https://api.pagerduty.com/incidents?limit=${limit}&sort_by=created_at:desc` +
           (query.size ? "&" + query.toString() : ""),
       );
-      const { incidents: rows, more } = incidents.parse(data);
+      const {
+        incidents: rows,
+        more,
+        limit: echoedLimit,
+      } = incidents.parse(data);
       if (
-        (more && !rows.length) ||
+        (echoedLimit !== undefined && echoedLimit !== limit) ||
+        rows.length > limit ||
+        (more && rows.length < limit) ||
         new Set(rows.map((row) => row.incident_number)).size !== rows.length ||
         (selected && rows.some((row) => !selected.includes(row.status))) ||
         (incidentUrgency && rows.some((row) => row.urgency !== incidentUrgency))
       )
         throw Error("Inconsistent incident page");
-      const result = page(rows.map(displayIncident), more);
+      // Re-read from the start. An offset alone can skip or repeat incidents
+      // when a new alert arrives or an open incident is resolved.
+      const items = rows.map(displayIncident);
+      if (items.length > pageSize) {
+        const scope = {
+          incidentStatus: incidentStatus ?? null,
+          incidentUrgency: incidentUrgency ?? null,
+        };
+        const anchor = createHash("sha256")
+          .update(JSON.stringify([scope, items.slice(0, pageSize + 1)]))
+          .digest("hex");
+        if (incidentAnchor && incidentAnchor !== anchor)
+          throw Error("PagerDuty incidents changed");
+        return {
+          ...page(incidentAnchor ? items.slice(pageSize) : items, more),
+          ...scope,
+          incidentAnchor: anchor,
+          ...(incidentAnchor && { incidentOffset: pageSize }),
+        };
+      }
+      if (incidentAnchor) throw Error("Missing PagerDuty boundary");
+      const result = page(items, more);
       return incidentUrgency
         ? { ...result, incidentUrgency, incidentStatus: incidentStatus ?? null }
         : result;

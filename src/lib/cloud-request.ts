@@ -140,6 +140,7 @@ export type CloudInput = {
   incidentStatus?: PagerDutyFilter;
   incidentUrgency?: PagerDutyUrgency;
   incidentNumber?: number;
+  incidentAnchor?: string;
   zoneName?: string;
   zoneAccountId?: string;
   zonePause?: true;
@@ -170,6 +171,7 @@ export type CloudPage = {
   higgsfieldExpiresAt?: string | null;
   supabaseAnchor?: string;
   stripeAnchor?: string;
+  incidentAnchor?: string;
   sentryRegion?: SentryRegion;
   neonAnchor?: string;
   pgVersions?: number[];
@@ -230,6 +232,7 @@ export type CloudTurn = { hinglish: boolean } & (
   | { plugin: "granola"; period: "today" | "yesterday"; next?: never }
   | {
       plugin: "pagerduty";
+      next?: true;
       incidentStatus?: PagerDutyFilter;
       incidentUrgency?: PagerDutyUrgency;
       incidentNumber?: number;
@@ -1092,7 +1095,7 @@ function read(text: string): CloudTurn | undefined {
     // The previous verified reply supplies any search and the anchor. A follow-up
     // cannot change the filter, choose a page or provide its own cursor.
     const hiNext =
-      /^(?:mujhe )?(?:mere )?(?:(neon|granola|stripe) ke )?(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?(.+) (?:dikhao|dikha do|batao)$/.exec(
+      /^(?:mujhe )?(?:mere )?(?:(neon|granola|stripe|pagerduty) ke )?(?:agl[ei]|next) (?:(?:5|five|paa?nch) )?(.+) (?:dikhao|dikha do|batao)$/.exec(
         words,
       );
     const nextSubject = hiNext
@@ -1100,6 +1103,8 @@ function read(text: string): CloudTurn | undefined {
       : /^(?:(?:can|could) you )?(?:please )?(?:(?:show(?: me)?|list) (?:(?:the|my) )?)?next (?:(?:5|five) )?(.+)$/.exec(
           words,
         )?.[1];
+    if (nextSubject === "pagerduty incidents")
+      return { plugin: "pagerduty", next: true, hinglish: !!hiNext };
     if (nextSubject === "neon projects")
       return { plugin: "neon", next: true, hinglish: !!hiNext };
     if (

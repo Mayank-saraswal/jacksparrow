@@ -183,7 +183,27 @@ it.each([
 );
 
 it.each([
+  ["Show the next 5 PagerDuty incidents", false],
+  ["Agle 5 PagerDuty incidents dikhao", true],
+  ["PagerDuty ke agle paanch incidents batao", true],
+] as const)(
+  "continues only the previous PagerDuty list for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "pagerduty",
+      next: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   "Show my high priority PagerDuty incidents",
+  "Show the next 5 resolved PagerDuty incidents",
+  "Show the next 5 PagerDuty incidents and acknowledge them",
+  "Next PagerDuty incidents offset=5",
+  "Agle 5 PagerDuty incidents dikhao\n",
+  "Show the next 10 PagerDuty incidents",
   "Show my high urgency\nPagerDuty incidents",
   "List high urgency pending PagerDuty incidents",
   "Show open low urgency resolved PagerDuty incidents",

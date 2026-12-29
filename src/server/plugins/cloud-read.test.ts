@@ -386,6 +386,56 @@ const openIncidents = Array.from({ length: 6 }, (_, i) => ({
   status: i % 2 ? "acknowledged" : "triggered",
 }));
 
+it("rechecks the PagerDuty boundary and both filters before returning more incidents", async () => {
+  const scope = { incidentStatus: "open", incidentUrgency: "high" } as const;
+  const rows = openIncidents.map((row) => ({ ...row, urgency: "high" }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () =>
+      Response.json({ incidents: rows, more: false }),
+    );
+  vi.stubGlobal("fetch", request);
+  const { incidentAnchor } = requirePage(await read("pagerduty", scope));
+  expect(incidentAnchor).toMatch(/^[a-f0-9]{64}$/);
+  const next = { ...scope, incidentAnchor };
+  expect(await read("pagerduty", next)).toStrictEqual({
+    ...next,
+    incidentOffset: 5,
+    items: ["#2 · acknowledged"],
+    more: false,
+  });
+
+  const reject = async (input: CloudInput, incidents: typeof rows) => {
+    request.mockResolvedValueOnce(Response.json({ incidents, more: false }));
+    await expect(read("pagerduty", input)).rejects.toThrow("Could not verify");
+  };
+  await reject({ incidentAnchor }, rows);
+  await reject(next, rows.slice(0, 5));
+  await reject(next, [...rows].reverse());
+  await reject(next, [
+    { ...rows[0]!, status: "acknowledged" },
+    ...rows.slice(1),
+  ]);
+  await reject(next, [
+    ...rows.slice(0, 5),
+    { ...rows[5]!, incident_number: 1 },
+  ]);
+  for (const extra of [
+    rows[0]!,
+    { incident_number: 1, urgency: "low" },
+    { incident_number: 1, status: "resolved" },
+  ])
+    await reject(next, [...rows, { ...rows[0]!, ...extra }]);
+  request.mockClear();
+  for (const input of [
+    { incidentAnchor: "offset" },
+    { incidentAnchor, incidentNumber: 7 },
+    { ...next, page: 2 },
+  ])
+    await expect(read("pagerduty", input)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it.each(["open", "triggered", "acknowledged", "resolved"] as const)(
   "requests %s PagerDuty incidents in one filtered GET and only shows numbers and states",
   async (incidentStatus) => {
@@ -397,11 +447,17 @@ it.each(["open", "triggered", "acknowledged", "resolved"] as const)(
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ incidents, more: false }));
     vi.stubGlobal("fetch", request);
-    expect(await read("pagerduty", { incidentStatus })).toEqual({
+    const { incidentAnchor, ...result } = requirePage(
+      await read("pagerduty", { incidentStatus }),
+    );
+    if (open) expect(incidentAnchor).toMatch(/^[a-f0-9]{64}$/);
+    else expect(incidentAnchor).toBeUndefined();
+    expect(result).toStrictEqual({
       items: incidents
         .slice(0, 5)
         .map((i) => `#${i.incident_number} · ${i.status}`),
       more: open,
+      ...(open && { incidentStatus, incidentUrgency: null }),
     });
     expect(request).toHaveBeenCalledTimes(1);
     const [url, init] = request.mock.calls[0]!;
@@ -415,6 +471,13 @@ it.each(["open", "triggered", "acknowledged", "resolved"] as const)(
 
 it.each([
   { incidents: [], more: true },
+  { incidents: openIncidents, more: false, offset: 5 },
+  { incidents: openIncidents, more: true, limit: 10 },
+  { incidents: openIncidents.slice(0, 5), more: true },
+  {
+    incidents: [...openIncidents, { ...incident, incident_number: 1 }],
+    more: false,
+  },
   { incidents: [incident, incident], more: false },
   {
     incidents: [

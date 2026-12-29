@@ -766,6 +766,31 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       ],
     ]);
 
+    const incidents = Array.from({ length: 6 }, (_, i) => ({
+      incident_number: 1763 - i,
+      status: "triggered",
+      urgency: "high",
+    }));
+    fetch.mockResolvedValueOnce(Response.json({ incidents, more: false }));
+    const result = await pagerDuty.api.items.list(filter);
+    if (!("incidentAnchor" in result) || !result.incidentAnchor)
+      throw Error("Expected a PagerDuty continuation");
+    fetch.mockResolvedValueOnce(Response.json({ incidents, more: false }));
+    const next = { ...filter, incidentAnchor: result.incidentAnchor };
+    expect(await pagerDuty.api.items.list(next)).toStrictEqual({
+      ...next,
+      incidentOffset: 5,
+      items: ["#1758 · triggered"],
+      more: false,
+    });
+    expect(fetch.mock.calls.at(-1)).toMatchObject([
+      "https://api.pagerduty.com/incidents?limit=10&sort_by=created_at:desc&statuses%5B%5D=triggered&statuses%5B%5D=acknowledged&urgencies%5B%5D=high",
+      {
+        method: "GET",
+        headers: { Authorization: "Token token=" + first.token },
+      },
+    ]);
+
     fetch.mockClear();
     fetch.mockResolvedValueOnce(
       Response.json({

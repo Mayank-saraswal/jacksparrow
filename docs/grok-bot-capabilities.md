@@ -38,7 +38,7 @@ As of 28 December 2026 Hedwigs registers **36 plugins**, including eight persona
 | “Cloudflare ke zones batao” | [Count zones](#cloudflare-zone-counts), group them [by status](#cloudflare-zones-by-status) or [within one account](#cloudflare-status-counts-for-one-account), [count one status in that account](#cloudflare-count-for-one-status-in-one-account), check [one exact zone](#cloudflare-exact-zone-lookup) in ASCII or [Devanagari](#cloudflare-zones-in-devanagari), [choose its account](#cloudflare-zone-status-by-account), [read assigned nameservers](#cloudflare-assigned-nameservers), [get status and nameservers together](#cloudflare-zone-status-and-assigned-nameservers), [check one pause flag](#cloudflare-zone-pause-check), [count paused zones](#counting-paused-cloudflare-zones), [list paused domains](#listing-paused-cloudflare-zones) and [continue once](#next-five-paused-cloudflare-zones), or list five names per [numbered page](#cloudflare-zone-pages), optionally [filtered by status](#cloudflare-zone-status-filters). No DNS records or changes. |
 | “Meri Higgsfield request &lt;UUID&gt; complete hui kya?” | [Check completion directly](#higgsfield-completion-by-request-id) with a [warning for expiring output](#higgsfield-expiry-warnings), ask [when request data expires](#higgsfield-request-expiry) or use “Check Higgsfield status &lt;UUID&gt;” for the status alone. While pending, use [one follow-up](#higgsfield-status-recheck) to [compare the two checks](#higgsfield-status-comparison) or [ask if it finished](#higgsfield-completion-questions). After completion, [ask once about expiry](#higgsfield-expiry-after-completion) when offered. No media, generation or cancellation. |
 | “Meri Sentry organizations dikhao” | Organization names from the default endpoint or [one selected region](#sentry-organizations-by-region). Ask “Meri EU wali Sentry organizations dikhao” to check the EU. |
-| “Show my high-urgency open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or filter by [urgency](#pagerduty-incident-urgency) and [status](#pagerduty-incident-status). No titles or acknowledgement actions. |
+| “Show my high-urgency open PagerDuty incidents” | [Check one number](#pagerduty-incident-by-number) or filter by [urgency](#pagerduty-incident-urgency) and [status](#pagerduty-incident-status), then ask for the [next five](#next-five-pagerduty-incidents). No titles or acknowledgement actions. |
 | “Show my active Stripe products” or “Stripe product prod_Orchid7x ka status batao” | [Two pages of active product names](#next-five-active-stripe-products) or [one product’s status and mode](#stripe-product-status-by-id). No payments or customer records. |
 | “Mere Granola notes dikhao” | [Recent Granola titles](#granola-note-titles) or [one local day](#granola-titles-by-local-day) from notes with generated summaries. Ask “Agle 5 Granola notes dikhao” once to [continue the original date range](#continuing-a-dated-granola-list). No transcripts or note bodies. |
 
@@ -99,6 +99,31 @@ The local probe timed the actual chat POST through response text with a mocked a
 
 **Limits.** Chat accepts `prod_` followed by 1–64 ASCII letters or digits. Custom formats, prices, checkout readiness and background monitoring remain out of scope.
 
+### Next five PagerDuty incidents
+
+In personal web or Expo chat, ask **“Show my high-urgency open PagerDuty incidents”**. When the first page offers more, send **“Agle 5 PagerDuty incidents dikhao”** or **“Show the next 5 PagerDuty incidents”** as the next message within 15 minutes. This works across devices in the same chat. Page two repeats the original status and urgency filters and shows up to five more incident numbers and states. A request for another status or urgency needs a fresh list.
+
+Firecrawl checked PagerDuty’s [List incidents](https://docs.pagerduty.com/developer/api/reference/rest/incidents/list-incidents) and [pagination](https://developer.pagerduty.com/docs/rest-api-v2/pagination/) on 29 December 2026. The existing self-hosted Corsair [reader](../src/server/plugins/cloud-read.ts) makes one newest-first GET per page, retaining the provider’s default time window. The first request checks six rows. The next checks up to ten from the start. A new alert or resolution can shift rows, so it compares the first six numbers and states, including the first unseen one, before showing rows 6–10. Duplicate numbers, inconsistent paging metadata or a filter mismatch invalidate the page. The chat never returns titles, descriptions or provider cursors.
+
+The [handler](../src/server/agent/cloud-reader.ts) binds the reply to its conversation, user, connection, original filters and a digest of the first six rows. It claims that follow-up once before any second GET, even on failure. A stale or shifted list needs a new question. [Grok Bot](https://docs.grok.com/grok-bot/routine-triggers) also documents incident events. This feature requires an explicit request and uses the personal access boundaries described under [cloud readers](#personal-cloud-readers).
+
+**Verification.** Before implementation five unit and nine integration cases failed. Afterward, 1,364 focused [parser](../src/lib/cloud-request.test.ts) and [provider](../src/server/plugins/cloud-read.test.ts) tests and 291 selected [chat](../tests/assistant.integration.ts) and [encrypted connection](../tests/cloud-keys.integration.ts) tests passed. They cover web to Expo, concurrent attempts, expiry, edited or interrupted conversations, key rotation, rejected access and exclusion from later model prompts.
+
+A temporary probe timed both chat POSTs through response body consumption. Each run used a fresh local PostgreSQL database, synthetic accounts, mocked HTTP and zero model calls. After two warm-up pairs, each language covered six list sizes (6, 7, 9, 10, 11, 18) and four scopes (all, open, high urgency, high urgency and open). Each combination included two stable lists, one with a changed first state and one with a replaced sixth incident. Scoring checked the original page, GET targets and filters, exact second-page rows and partial-list hint, or a safe restart after a changed boundary.
+
+| Provider list | Verified follow-ups | Mock GETs across both turns | First page median / p95 | Follow-up median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Stable, baseline | 0/96 | 96 | 22.06 / 40.82 ms | 14.01 / 21.31 ms |
+| Changed, baseline | 0/96 | 96 | 22.23 / 31.10 ms | 13.41 / 19.37 ms |
+| Stable, change | 96/96 | 192 | 22.63 / 37.19 ms | 22.90 / 35.70 ms |
+| Changed, change | 96/96 | 192 | 22.94 / 36.55 ms | 21.61 / 32.63 ms |
+| Stable, change repeat | 96/96 | 192 | 20.73 / 32.17 ms | 20.88 / 27.86 ms |
+| Changed, change repeat | 96/96 | 192 | 20.95 / 35.11 ms | 19.35 / 31.90 ms |
+| Stable, baseline repeat | 0/96 | 96 | 19.98 / 31.26 ms | 13.05 / 24.38 ms |
+| Changed, baseline repeat | 0/96 | 96 | 19.41 / 30.23 ms | 12.80 / 29.52 ms |
+
+The baseline (`b1fc273`) clarified every follow-up without reading again. It exposed no stale rows but could not verify changes. The new follow-up adds one GET and takes longer locally. Both runs returned the right rows on every stable list and withheld the second page in every changed case. Only the first six rows are compared across reads. Rows 7–10 reflect the second read. There is no third page, background monitoring or live-provider performance measurement.
+
 ### PagerDuty incident urgency
 
 In personal web or Expo chat, ask **“Mere PagerDuty ke high urgency open incidents dikhao”** or **“Show my high-urgency open PagerDuty incidents”**. Use `high` or `low` urgency with an optional status. Without a status, resolved incidents can appear too. Priority requests get a clarification. The reply shows up to five incident numbers and states within PagerDuty’s default time window.
@@ -114,7 +139,7 @@ For 40 paired requests, success meant seeing the one high-urgency open incident 
 | Open | 20/40 | 17.1 ms | 22.5 ms | 40 | 0 |
 | High urgency and open | 40/40 | 17.2 ms | 30.7 ms | 40 | 0 |
 
-The filtered request had higher p95 in this local sample. Live latency and cross-assistant performance remain unmeasured. [Grok Bot documents incident triggers](https://docs.grok.com/grok-bot/routine-triggers). Hedwigs still needs an explicit request and cannot page past five matches or subscribe to changes.
+The filtered request had higher p95 in this local sample. Live latency and cross-assistant performance remain unmeasured. [Grok Bot documents incident triggers](https://docs.grok.com/grok-bot/routine-triggers). Hedwigs requires an explicit request for each page and cannot subscribe to changes.
 
 ### PagerDuty incident by number
 

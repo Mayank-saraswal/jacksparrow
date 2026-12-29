@@ -3265,6 +3265,8 @@ it.each([
     plugin: "pagerduty",
     requests: [
       openIncidents.en + " and acknowledge them",
+      "Show the next 5 PagerDuty incidents and resolve them",
+      "Show the next 5 low urgency PagerDuty incidents",
       urgentIncidents.en + " and resolve them",
       "Show my high priority open PagerDuty incidents",
       "Show my critical urgency open PagerDuty incidents",
@@ -3469,6 +3471,131 @@ it("Cloud · Stripe suggests an exact check on a partial list and never infers i
     "https://api.stripe.com/v1/products?active=true&limit=6",
     "https://api.stripe.com/v1/products/" + stripeProductId,
   ]);
+  noFallback();
+});
+
+const incidentNext = "Show the next 5 PagerDuty incidents";
+const incidentAnchor = "d".repeat(64);
+const incidentFirst = {
+  items: Array.from({ length: 5 }, (_, i) => `#${60 - i} · triggered`),
+  more: true,
+  incidentStatus: null,
+  incidentUrgency: null,
+  incidentAnchor,
+};
+
+it("Cloud · PagerDuty continues the same high urgency open list once from web to Expo", async () => {
+  const { owner, list, noFallback } = await readerFixture("pagerduty");
+  const reader = cloudReader("pagerduty").endpoints.items;
+  const key = encodeCloudKey("pagerduty", { token: "synthetic-key" });
+  list.mockImplementation((input: Parameters<typeof reader.list>[1]) =>
+    reader.list({ key }, input),
+  );
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    incident_number: 60 - i,
+    status: "triggered",
+    urgency: "high",
+    title: "private",
+  }));
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ incidents: rows.slice(0, 6), more: true }),
+    )
+    .mockResolvedValueOnce(Response.json({ incidents: rows, more: true }));
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat(urgentIncidents.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const web = await first.text();
+  expect(web).toContain(incidentNext);
+  expect(web.match(/#\d+ · triggered/g)).toEqual(incidentFirst.items);
+  const client = await personalClient(owner);
+  let mobile = "";
+  await client.chat(
+    { conversationId, text: "Agle 5 PagerDuty incidents dikhao" },
+    (text) => {
+      mobile = text;
+    },
+  );
+  expect(mobile).toContain(urgentIncidents.label + " · Page 2");
+  expect(mobile.match(/#\d+ · triggered/g)).toEqual(
+    rows.slice(5).map((row) => "#" + row.incident_number + " · triggered"),
+  );
+  expect(mobile).toContain("Adhuri list");
+  expect(web + mobile).not.toMatch(/private|synthetic-key|[a-f0-9]{64}/);
+  expect(await (await chat(incidentNext, conversationId)).text()).toContain(
+    "again",
+  );
+  expect(provider.mock.calls.map(([url]) => url)).toEqual(
+    [6, 10].map(
+      (limit) =>
+        "https://api.pagerduty.com/incidents?limit=" +
+        limit +
+        "&sort_by=created_at:desc&statuses%5B%5D=triggered&statuses%5B%5D=acknowledged&urgencies%5B%5D=high",
+    ),
+  );
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/PagerDuty|triggered|[a-f0-9]{64}/);
+});
+
+it.each(["expired", "rotated", "edited", "other chat", "interrupted"])(
+  "Cloud · PagerDuty refuses %s lists before a second read",
+  async (mode) => {
+    const { owner, list, noFallback } = await readerFixture("pagerduty");
+    list.mockResolvedValueOnce({ ...incidentFirst, ...urgentIncidents.args });
+    const first = await chat(urgentIncidents.hi);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain("Agle 5 PagerDuty incidents dikhao");
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "pagerduty" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "user" },
+        data: { content: openIncidents.en },
+      });
+    if (mode === "interrupted")
+      await chat("PagerDuty incidents mat dikhao", id);
+    const reply = await chat(
+      incidentNext,
+      mode === "other chat" ? undefined : id,
+    );
+    expect(await reply.text()).toContain("PagerDuty incidents again");
+    expect(list).toHaveBeenCalledExactlyOnceWith(urgentIncidents.args);
+    noFallback();
+  },
+);
+
+it("Cloud · PagerDuty withholds unverified second pages and restarts after denial", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const page = { ...incidentFirst, ...urgentIncidents.args };
+  for (const result of [
+    page,
+    { ...page, incidentOffset: 5, incidentStatus: null },
+    { ...page, incidentOffset: 5, incidentUrgency: "low" },
+    { ...page, incidentOffset: 5, incidentAnchor: "a".repeat(64) },
+    { failure: "forbidden" },
+  ]) {
+    list.mockResolvedValueOnce(page).mockResolvedValueOnce(result);
+    const first = await chat(urgentIncidents.en);
+    expect(await first.text()).toContain(incidentNext);
+    const reply = await chat(
+      incidentNext,
+      first.headers.get("x-conversation-id")!,
+    );
+    const text = await reply.text();
+    expect(text).toContain("PagerDuty incidents again");
+    expect(text).not.toMatch(/#\d|Neon/);
+  }
   noFallback();
 });
 
@@ -6213,6 +6340,13 @@ const granolaYesterday = {
 };
 it.each([
   ["neon", "Neon projects", neonNext, neonFirst, { neonAnchor }],
+  [
+    "pagerduty",
+    "PagerDuty incidents",
+    incidentNext,
+    incidentFirst,
+    { incidentAnchor },
+  ],
   [
     "stripe",
     "active Stripe products",
