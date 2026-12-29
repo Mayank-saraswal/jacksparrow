@@ -92,8 +92,12 @@ const versionPage = page
 const granolaPage = anchoredPage.extend({ granolaAnchor: digest });
 const stripePage = anchoredPage.extend({ stripeAnchor: digest });
 const higgsfieldStatusPage = page.or(higgsfieldWarningPage);
-const pendingHiggsfield = higgsfieldStatus.extract(["queued", "in_progress"]);
-type PendingHiggsfield = z.infer<typeof pendingHiggsfield>;
+const followUpHiggsfield = higgsfieldStatus.extract([
+  "queued",
+  "in_progress",
+  "completed",
+]);
+type PreviousHiggsfield = z.infer<typeof followUpHiggsfield>;
 
 function expiryAnswer(expiresAt: string | null, timeZone: string, hi: boolean) {
   if (!expiresAt)
@@ -313,8 +317,9 @@ async function claimPendingRequest(
   chat: Chat,
   account: string,
   plugin: keyof typeof pendingTags,
+  expiry: boolean,
 ): Promise<
-  | { input: CloudInput; day?: NoteDay; previousStatus?: PendingHiggsfield }
+  | { input: CloudInput; day?: NoteDay; previousStatus?: PreviousHiggsfield }
   | undefined
 > {
   const { userId, conversationId, incomingId } = chat;
@@ -333,7 +338,7 @@ async function claimPendingRequest(
   const input: CloudInput = {};
   let continuation: Continuation | undefined;
   let day: NoteDay | undefined;
-  let previousStatus: PendingHiggsfield | undefined;
+  let previousStatus: PreviousHiggsfield | undefined;
   if (
     ((original.plugin === "neon" &&
       !original.neonCount &&
@@ -378,12 +383,17 @@ async function claimPendingRequest(
   } else if ("requestId" in original) {
     // The existing cursor binds the entire reply, including this first line.
     // Keep the previous status local. Only the UUID belongs in the GET.
-    previousStatus = pendingHiggsfield.options.find((state) =>
+    previousStatus = followUpHiggsfield.options.find((state) =>
       last.content.startsWith(
         cloudPrefix + cloudSubjects.higgsfield + " · " + state + "\n\n",
       ),
     );
-    if (!previousStatus) return;
+    // Completed jobs only offer an expiry lookup, never a status refresh.
+    if (
+      !previousStatus ||
+      (previousStatus === "completed" && (!expiry || original.expiry))
+    )
+      return;
     input.requestId = original.requestId;
   } else return;
   if (
@@ -495,7 +505,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : undefined;
   const prior =
     account && (nextPage || (plugin === "higgsfield" && "recheck" in request))
-      ? await claimPendingRequest(chat, account, plugin)
+      ? await claimPendingRequest(
+          chat,
+          account,
+          plugin,
+          plugin === "higgsfield" && request.expiry === true,
+        )
       : undefined;
   if (nextPage && !prior) return restart;
   const input: CloudInput = prior?.input ?? {};
@@ -601,10 +616,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (plugin === "higgsfield" && account) {
     if (request.expiry) input.higgsfieldExpiry = true;
     if ("requestId" in request) input.requestId = request.requestId;
-    else if (!input.requestId || !prior?.previousStatus)
+    else if (!input.requestId || !prior?.previousStatus) {
+      if (request.expiry)
+        return hi
+          ? "Expiry check nahi hui. Higgsfield request ki UUID ke saath expiry dobara poochho."
+          : "I didn’t check the expiry. Ask again with the Higgsfield request UUID.";
       return hi
         ? "Higgsfield check nahi kiya. Request ki UUID ke saath status dobara poochho."
         : "I didn’t check Higgsfield. Ask for the status again with the request UUID.";
+    }
   }
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
@@ -1154,8 +1174,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? expiryAnswer(deadline ?? null, chat.timeZone ?? "UTC", hi)
         : "";
     const answer = [completion, expiry].filter(Boolean).join(" ");
-    const pending = pendingHiggsfield.safeParse(state).success;
+    const result = answer ? status + "\n\n" + answer : status;
+    const pending = state === "queued" || state === "in_progress";
     const previous = prior?.previousStatus;
+    if (previous === "completed")
+      return state === "completed" && request.expiry ? result : unavailable;
     if (previous) {
       const comparison =
         previous === state
@@ -1176,15 +1199,20 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         (pending ? next : "")
       );
     }
-    const result = answer ? status + "\n\n" + answer : status;
-    if (!account || !("requestId" in request) || !pending) return result;
-    const prompt = request.expiry
+    const offerExpiry = state === "completed" && !request.expiry && !deadline;
+    if (!account || !("requestId" in request) || (!pending && !offerExpiry))
+      return result;
+    const prompt = offerExpiry
       ? hi
-        ? "Meri Higgsfield request kab expire hogi?"
-        : "When does my Higgsfield request expire?"
-      : hi
-        ? "Higgsfield status dobara check karo"
-        : "Recheck Higgsfield status";
+        ? "Mere Higgsfield output links kab expire honge?"
+        : "When do my Higgsfield output links expire?"
+      : request.expiry
+        ? hi
+          ? "Meri Higgsfield request kab expire hogi?"
+          : "When does my Higgsfield request expire?"
+        : hi
+          ? "Higgsfield status dobara check karo"
+          : "Recheck Higgsfield status";
     const text =
       result +
       "\n\n" +

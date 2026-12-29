@@ -850,11 +850,13 @@ function read(text: string): CloudTurn | undefined {
       ) ??
       /^when do (?:the )?output links for (?:my |the )?higgsfield request(?: (\S+))? expire$/.exec(
         words,
-      );
+      ) ??
+      /^when do (?:my )?higgsfield output links expire$/.exec(words);
     const expiryHi =
       /^(?:meri )?higgsfield request(?: (\S+))? (?:kab expire hogi|ki expiry kab hai|ke links kab expire honge)$/.exec(
         words,
-      );
+      ) ??
+      /^(?:mere )?higgsfield (?:ke )?output links kab expire honge$/.exec(words);
     if (expiryEn || expiryHi) {
       const requestId = (expiryEn ?? expiryHi)?.[1];
       if (requestId && !higgsfieldId.test(requestId)) return;
@@ -1391,6 +1393,13 @@ export function cloudTurn(text: string): CloudTurn | undefined {
       clarification: hinglish
         ? "Koi app access nahi ki. Bina page ya project naam ke poochho, jaise “Mumbai wale Supabase projects ka status summary dikhao”."
         : "No apps accessed. Ask without a page or project name, like “Summarize my Supabase project statuses in Mumbai”.",
+    };
+  if (provider === "higgsfield" && /\boutput links?\b/i.test(words))
+    return {
+      hinglish,
+      clarification: hinglish
+        ? "Koi app access nahi ki. Sirf expiry ke liye poochho “Meri Higgsfield request <UUID> kab expire hogi?”"
+        : "No apps accessed. To check only the expiry, ask “When does my Higgsfield request <UUID> expire?”",
     };
   if (
     !provider ||

@@ -2760,6 +2760,128 @@ it("Cloud · Higgsfield expiry follows a pending job once in the current device 
   noFallback();
 });
 
+const outputExpiry = "When do my Higgsfield output links expire?";
+const outputExpiryHi = "Mere Higgsfield output links kab expire honge?";
+
+it("Cloud · a completed Higgsfield job allows one fresh expiry read from Expo", async () => {
+  const { owner, list, noFallback } = await readerFixture("higgsfield");
+  const items = cloudReader("higgsfield").endpoints.items;
+  const key = encodeCloudKey("higgsfield", {
+    token: "synthetic-key:synthetic-secret",
+  });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const job = {
+    request_id: cloudRequestId,
+    status: "completed",
+    video: { url: "https://private.test/media" },
+    error: "private detail",
+  };
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ ...job, expires_at: "2098-01-01T00:00:00Z" }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ ...job, expires_at: "2099-01-01T00:00:00Z" }),
+    );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat(higgsfieldCheck);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const text = await first.text();
+  expect(text).toContain(outputExpiry);
+  expect(text).not.toMatch(/2098|Recheck/);
+  const stored = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId, role: "assistant" },
+    select: { summaryAfterId: true },
+  });
+  expect(stored.summaryAfterId).toBeTruthy();
+  expect(stored.summaryAfterId).not.toContain(cloudRequestId);
+  const mobile = await personalClient(owner);
+  let reply = "";
+  await mobile.chat({ text: outputExpiryHi, conversationId }, (value) => {
+    reply = value;
+  });
+  expect(reply).toContain("expire hoga");
+  expect(reply).toContain("2099");
+  expect(text + reply).not.toMatch(/2098|private|https?:|synthetic/);
+  expect(text + reply).not.toContain(cloudRequestId);
+  expect(await (await chat(outputExpiry, conversationId)).text()).toContain(
+    "UUID",
+  );
+  expect(list.mock.calls).toEqual([
+    [{ requestId: cloudRequestId }],
+    [expiryCheck.args],
+  ]);
+  expect(provider).toHaveBeenCalledTimes(2);
+  for (const [url, init] of provider.mock.calls) {
+    expect(url).toBe(
+      "https://api.higgsfield.ai/requests/" + cloudRequestId + "/status",
+    );
+    expect(init?.method).toBe("GET");
+  }
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toContain(cloudRequestId);
+  expect(prompt).not.toMatch(/Higgsfield|2099|Cloud ·/);
+});
+
+it("Cloud · completed Higgsfield jobs never grant another status check or chain after expiry", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  for (const question of [
+    higgsfieldAgain,
+    higgsfieldChanged,
+    "Is my Higgsfield request done?",
+  ]) {
+    list.mockResolvedValueOnce({ items: ["completed"], more: false });
+    const first = await chat(
+      "Meri Higgsfield request " + cloudRequestId + " complete hui kya?",
+    );
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(outputExpiryHi);
+    expect(await (await chat(question, id)).text()).toContain("UUID");
+  }
+  for (const [question, result] of [
+    [expiryCheck.en, expiryCheck.payload],
+    [
+      higgsfieldCheck,
+      { ...expiryCheck.payload, higgsfieldExpiresAt: future() },
+    ],
+    [higgsfieldCheck, { items: ["failed"], more: false }],
+  ] as const) {
+    list.mockResolvedValueOnce(result);
+    const first = await chat(question);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).not.toContain(outputExpiry);
+    expect(await (await chat(outputExpiry, id)).text()).toContain("UUID");
+  }
+  expect(list).toHaveBeenCalledTimes(6);
+  noFallback();
+});
+
+it("Cloud · an inconsistent status invalidates the one completed Higgsfield expiry check", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  list
+    .mockResolvedValueOnce({ items: ["completed"], more: false })
+    .mockResolvedValueOnce({ ...expiryCheck.payload, items: ["failed"] });
+  const first = await chat(higgsfieldCheck);
+  const id = first.headers.get("x-conversation-id")!;
+  await first.text();
+  const answer = await (
+    await chat("When does my Higgsfield request expire?", id)
+  ).text();
+  expect(answer).toContain("couldn’t verify");
+  expect(answer).not.toContain("2099");
+  expect(await (await chat(outputExpiry, id)).text()).toContain("UUID");
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
 it("Cloud · Higgsfield expiry rejects malformed replies and distinguishes missing from past deadlines", async () => {
   const { list, noFallback } = await readerFixture("higgsfield");
   const { payload, en, hi } = expiryCheck;
@@ -2986,26 +3108,33 @@ it("Cloud · Higgsfield refuses unrecognized states before displaying a comparis
   noFallback();
 });
 
-it.each([
-  "expired",
-  "terminal",
-  "interrupted",
-  "rotated",
-  "edited",
-  "edited reply",
-  "different pending state",
-  "other chat",
-])(
-  "Cloud · Higgsfield refuses a recheck without a provider call after %s",
-  async (mode) => {
+it.each(
+  [
+    "expired",
+    "terminal",
+    "interrupted",
+    "rotated",
+    "edited",
+    "edited reply",
+    "edited state",
+    "other chat",
+  ].flatMap((mode) => [
+    { mode, initial: "queued", question: higgsfieldChanged },
+    { mode, initial: "completed", question: outputExpiry },
+  ]),
+)(
+  "Cloud · Higgsfield refuses $initial follow-up without a provider call after $mode",
+  async ({ mode, initial, question }) => {
     const { owner, list, noFallback } = await readerFixture("higgsfield");
-    const state = mode === "terminal" ? "failed" : "queued";
+    const state = mode === "terminal" ? "failed" : initial;
     list.mockResolvedValue({ items: [state], more: false });
     const first = await chat(higgsfieldCheck);
     const id = first.headers.get("x-conversation-id")!;
     const reply = await first.text();
     expect(reply).toContain(state);
-    expect(reply.includes(higgsfieldAgain)).toBe(mode !== "terminal");
+    expect(
+      reply.includes(initial === "queued" ? higgsfieldAgain : outputExpiry),
+    ).toBe(mode !== "terminal");
     if (mode === "expired")
       await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
     if (mode === "interrupted") await chat("Neon projects mat dikhao", id);
@@ -3019,20 +3148,17 @@ it.each([
         where: { conversationId: id, role: "user" },
         data: { content: "Check Higgsfield status " + randomUUID() },
       });
-    if (mode === "edited reply" || mode === "different pending state")
+    if (mode === "edited reply" || mode === "edited state")
       await db.chatMessage.updateMany({
         where: { conversationId: id, role: "assistant" },
         data: {
           content:
             mode === "edited reply"
               ? "Cloud · Higgsfield request status · completed"
-              : reply.replace("queued", "in_progress"),
+              : reply.replace(initial, "in_progress"),
         },
       });
-    const answer = await chat(
-      higgsfieldChanged,
-      mode === "other chat" ? undefined : id,
-    );
+    const answer = await chat(question, mode === "other chat" ? undefined : id);
     const text = await answer.text();
     expect(text).toContain("request UUID");
     expect(text).not.toContain(cloudRequestId);
@@ -3041,31 +3167,41 @@ it.each([
   },
 );
 
-it("Cloud · Higgsfield duplicate rechecks share one attempt even when the provider fails", async () => {
-  const { readCloud } = await import("@/server/agent/cloud-reader");
-  const { owner, list, noFallback } = await readerFixture("higgsfield");
-  list
-    .mockResolvedValueOnce({ items: ["queued"], more: false })
-    .mockRejectedValue(new Error("private failure"));
-  const first = await chat(higgsfieldCheck);
-  const conversationId = first.headers.get("x-conversation-id")!;
-  expect(await first.text()).toContain(higgsfieldAgain);
-  const incoming = await db.chatMessage.create({
-    data: { role: "user", conversationId, content: higgsfieldAgain },
-  });
-  const run = () =>
-    readCloud(
-      { userId: owner, conversationId, incomingId: incoming.id },
-      { plugin: "higgsfield", recheck: true, hinglish: false },
-    );
-  const replies = await Promise.all([run(), run()]);
-  expect(JSON.stringify(replies)).not.toContain("private failure");
-  expect(replies).toContainEqual(expect.stringContaining("couldn’t verify"));
-  expect(replies).toContainEqual(expect.stringContaining("request UUID"));
-  expect(await run()).toContain("request UUID");
-  expect(list).toHaveBeenCalledTimes(2);
-  noFallback();
-});
+it.each(["queued", "completed"])(
+  "Cloud · duplicate Higgsfield %s follow-ups share one attempt even when the provider fails",
+  async (state) => {
+    const expiry = state === "completed";
+    const question = expiry ? outputExpiry : higgsfieldAgain;
+    const { readCloud } = await import("@/server/agent/cloud-reader");
+    const { owner, list, noFallback } = await readerFixture("higgsfield");
+    list
+      .mockResolvedValueOnce({ items: [state], more: false })
+      .mockRejectedValue(new Error("private failure"));
+    const first = await chat(higgsfieldCheck);
+    const conversationId = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(question);
+    const incoming = await db.chatMessage.create({
+      data: { role: "user", conversationId, content: question },
+    });
+    const run = () =>
+      readCloud(
+        { userId: owner, conversationId, incomingId: incoming.id },
+        {
+          plugin: "higgsfield",
+          recheck: true,
+          hinglish: false,
+          ...(expiry && { expiry: true as const }),
+        },
+      );
+    const replies = await Promise.all([run(), run()]);
+    expect(JSON.stringify(replies)).not.toContain("private failure");
+    expect(replies).toContainEqual(expect.stringContaining("couldn’t verify"));
+    expect(replies).toContainEqual(expect.stringContaining("request UUID"));
+    expect(await run()).toContain("request UUID");
+    expect(list).toHaveBeenCalledTimes(2);
+    noFallback();
+  },
+);
 
 it.each([
   {
