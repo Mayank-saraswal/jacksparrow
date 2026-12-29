@@ -169,7 +169,10 @@ const projectRequest = z.union([
 ]);
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
 const neonRegion = z.enum(neonRegions);
+// Neon v2 ProjectListItem.pg_version is the server major version.
+export const neonPgVersion = z.int().min(14).max(19);
 const neonRequest = z.union([
+  z.strictObject({ neonCount: z.literal(true), neonMajor: neonPgVersion }),
   z.strictObject({ neonCount: z.literal(true), neonRegion }),
   z.strictObject({ neonVersionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
@@ -292,8 +295,6 @@ const countedNeon = neon.extend({
   projects: z.array(neon.shape.projects.element.required()).max(neonCountLimit),
   unavailable: z.array(z.never()).optional(),
 });
-// Neon v2 ProjectListItem.pg_version is the server major version.
-export const neonPgVersion = z.int().min(14).max(19);
 const versionedNeon = countedNeon.extend({
   projects: z
     .array(
@@ -322,6 +323,9 @@ export function neonSearchDigest(search: string) {
 export const neonMatchCount = neonProjectCount.safeExtend({
   searchDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
+export const neonSingleVersionCount = neonProjectCount
+  .safeExtend({ neonMajor: neonPgVersion, matches: z.int().nonnegative() })
+  .refine(({ matches, total }) => matches <= total);
 export const neonSingleRegionCount = neonProjectCount
   .safeExtend({ neonRegion, matches: z.int().nonnegative() })
   .refine(({ matches, total }) => matches <= total);
@@ -773,6 +777,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         neonVersions,
         neonCount,
         neonRegion: targetRegion,
+        neonMajor,
         neonVersionCounts: countByVersion,
         neonRegionCounts: countByRegion,
       }: CloudInput = neonRequest.parse(input);
@@ -796,7 +801,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         if ((counting || neonVersions) && next !== null)
           throw Error("Incomplete project list");
         const versioned =
-          neonVersions || countByVersion
+          neonVersions || countByVersion || neonMajor
             ? versionedNeon.parse(data)
             : undefined;
         const result = versioned ?? (counting ? countedNeon : neon).parse(data);
@@ -821,7 +826,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             if (countByRegion) counts[code] = (counts[code] ?? 0) + 1;
           }
         }
-        if (countByVersion && versioned)
+        if ((countByVersion || neonMajor) && versioned)
           for (const { pg_version } of versioned.projects)
             versionCounts[pg_version] = (versionCounts[pg_version] ?? 0) + 1;
         return {
@@ -872,6 +877,12 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
                 searchDigest: neonSearchDigest(search),
               });
         }
+        if (neonMajor)
+          return neonSingleVersionCount.parse({
+            ...report,
+            neonMajor,
+            matches: versionCounts[neonMajor] ?? 0,
+          });
         if (targetRegion)
           return neonSingleRegionCount.parse({
             ...report,

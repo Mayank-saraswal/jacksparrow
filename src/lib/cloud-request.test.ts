@@ -323,6 +323,42 @@ it.each([
 });
 
 it.each([
+  ["How many of my Neon projects use PostgreSQL 16?", 16, false],
+  ["How many Neon projects are on Postgres 14?", 14, false],
+  ["Count my Neon projects using Postgres 15", 15, false],
+  ["Could you please count Neon projects on PostgreSQL 19?", 19, false],
+  ["Mere kitne Neon projects Postgres 16 par hain?", 16, true],
+  ["PostgreSQL 17 pe kitne Neon projects hain?", 17, true],
+  ["Postgres 18 par mere kitne Neon projects hai?", 18, true],
+] as const)(
+  "counts one Neon major version for %s",
+  (text, neonMajor, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonCount: true,
+      neonMajor,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Count my Neon projects on Postgres 13",
+  "Count my Neon projects on Postgres 20",
+  "Count my Neon projects on PostgreSQL 16.2",
+  "Count my Neon projects on Postgres 016",
+  "Count my Neon projects on Postgres 16\n",
+  "How many Neon projects use Postgres 16 or 17?",
+  "Count my Neon projects on Postgres 16 in Singapore",
+  'Count my Neon projects matching "Orchid" on Postgres 16',
+  "Postgres 16 pe kitne Neon projects hain aur upgrade karo",
+])("clarifies unsupported Neon version filters for %s", (text) => {
+  const turn = cloudTurn(text);
+  expect(turn).not.toHaveProperty("plugin");
+  expect(turn).toHaveProperty("clarification");
+});
+
+it.each([
   ["Count my Neon projects by Postgres version", false],
   ["Could you please count Neon projects by PostgreSQL version?", false],
   ["How many of my Neon projects use each Postgres version?", false],

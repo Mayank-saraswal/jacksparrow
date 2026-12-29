@@ -46,6 +46,7 @@ import {
   neonPgVersion,
   neonProjectCount,
   neonSingleRegionCount,
+  neonSingleVersionCount,
   neonRegionCounts,
   neonSearchDigest,
   neonVersionCounts,
@@ -449,6 +450,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const neonByVersion = plugin === "neon" && request.neonVersionCounts;
   const neonBreakdown = neonByRegion ?? neonByVersion;
   const neonRegion = plugin === "neon" ? request.neonRegion : undefined;
+  const neonMajor = plugin === "neon" ? request.neonMajor : undefined;
   const neonCount = plugin === "neon" && request.neonCount;
   const paged =
     (plugin === "cloudflare" && request.zonePauseList === true) ||
@@ -539,6 +541,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (neonCount)
     subject =
       search === undefined ? "Neon project count" : "Matching Neon projects";
+  if (neonMajor) subject += " · PostgreSQL " + neonMajor;
   if (neonRegion) subject += " · " + neonRegion;
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
@@ -628,6 +631,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectRef !== undefined) input.projectRef = projectRef;
   if (neonByRegion) input.neonRegionCounts = true;
   if (neonByVersion) input.neonVersionCounts = true;
+  if (neonMajor) input.neonMajor = neonMajor;
   if (neonRegion) input.neonRegion = neonRegion;
   if (neonCount) input.neonCount = true;
   if (neonVersions) input.neonVersions = true;
@@ -913,10 +917,16 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     }
   }
-  if (neonRegion) {
-    const report = neonSingleRegionCount.safeParse(result).data;
+  if (neonRegion || neonMajor) {
+    const schema = neonMajor ? neonSingleVersionCount : neonSingleRegionCount;
+    const report = schema.safeParse(result).data;
     if (report) {
-      if (report.neonRegion !== neonRegion) return unavailable;
+      if (
+        "neonMajor" in report
+          ? report.neonMajor !== neonMajor
+          : report.neonRegion !== neonRegion
+      )
+        return unavailable;
       const { matches, total, atLeast } = report;
       const title = heading + "\n\n";
       if (!atLeast) return title + "Total · " + matches;

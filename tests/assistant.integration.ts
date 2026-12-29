@@ -1869,6 +1869,15 @@ const neonTotal = {
   visible: ["Total · 4"],
   args: { neonCount: true },
 } as const;
+const neonSixteen = {
+  ...neonTotal,
+  en: "How many of my Neon projects use PostgreSQL 16?",
+  hi: "Mere kitne Neon projects Postgres 16 par hain?",
+  label: "Cloud · Neon project count · PostgreSQL 16",
+  payload: { ...neonTotal.payload, neonMajor: 16, matches: 2 },
+  visible: ["Total · 2"],
+  args: { neonCount: true, neonMajor: 16 },
+} as const;
 const neonSingapore = {
   ...neonTotal,
   en: "Count my Neon projects in Singapore",
@@ -2185,6 +2194,7 @@ it.each([
   neonByVersion,
   neonMatchingVersions,
   neonSingapore,
+  neonSixteen,
   neonTotal,
   neonFiltered,
   neonMatchingRegions,
@@ -2432,6 +2442,7 @@ it.each([
       expect(prompt).not.toContain("ns.cloudflare.com");
     if ("zonePauseList" in args)
       expect(prompt).not.toMatch(/orchid\.test|rose\.test/);
+    if ("neonMajor" in args) expect(prompt).not.toContain("PostgreSQL 16");
     if ("neonRegion" in args)
       expect(prompt).not.toContain("aws-ap-southeast-1");
     if ("neonRegionCounts" in args)
@@ -5007,6 +5018,12 @@ it("Cloud · Neon follows a full count page once and checks the second page befo
     });
   for (const [question, size, expected] of [
     [neonTotal.en, 25, "Total · 25"],
+    ["Count my Neon projects on PostgreSQL 18", 26, "Total · 1"],
+    [
+      neonSixteen.hi,
+      50,
+      "Sirf pehle 50 projects check hue. Inmein koi match nahi mila.",
+    ],
     [
       neonMatchingRegions.hi,
       26,
@@ -5290,57 +5307,63 @@ it("Cloud · Neon version counts reject lists, regional counts and unverified ke
   noFallback();
 });
 
-it("Cloud · One Neon region distinguishes verified zero, unknown totals and lower bounds", async () => {
-  const { list, noFallback } = await readerFixture("neon");
-  const { label, en, hi, payload } = neonSingapore;
-  list.mockResolvedValueOnce({ ...payload, matches: 0 });
-  expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
-  for (const total of [25, 50]) {
-    const partial = {
-      ...payload,
-      total,
-      atLeast: true,
-      ...(total === 50 && { secondPage: true }),
-    };
-    for (const question of [en, hi]) {
-      list
-        .mockResolvedValueOnce({ ...partial, matches: 0 })
-        .mockResolvedValueOnce(partial);
-      const unknown = await (await chat(question)).text();
-      const minimum = await (await chat(question)).text();
-      expect(unknown).toContain(question === en ? "No match" : "nahi mila");
-      expect(minimum).toContain(
-        question === en ? "At least 2" : "Kam se kam 2",
-      );
-      for (const reply of [unknown, minimum]) {
-        expect(reply).toContain(
-          (question === en ? "first " : "pehle ") + total,
+it.each([neonSingapore, neonSixteen])(
+  "$label distinguishes verified zero, unknown totals and lower bounds",
+  async ({ label, en, hi, payload }) => {
+    const { list, noFallback } = await readerFixture("neon");
+    list.mockResolvedValueOnce({ ...payload, matches: 0 });
+    expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
+    for (const total of [25, 50]) {
+      const partial = {
+        ...payload,
+        total,
+        atLeast: true,
+        ...(total === 50 && { secondPage: true }),
+      };
+      for (const question of [en, hi]) {
+        list
+          .mockResolvedValueOnce({ ...partial, matches: 0 })
+          .mockResolvedValueOnce(partial);
+        const unknown = await (await chat(question)).text();
+        const minimum = await (await chat(question)).text();
+        expect(unknown).toContain(question === en ? "No match" : "nahi mila");
+        expect(minimum).toContain(
+          question === en ? "At least 2" : "Kam se kam 2",
         );
-        expect(reply).not.toMatch(/Total ·|next 5|Agle 5|least 0|kam 0/);
+        for (const reply of [unknown, minimum]) {
+          expect(reply).toContain(
+            (question === en ? "first " : "pehle ") + total,
+          );
+          expect(reply).not.toMatch(/Total ·|next 5|Agle 5|least 0|kam 0/);
+        }
       }
     }
-  }
-  noFallback();
-});
+    noFallback();
+  },
+);
 
-it("Cloud · One Neon region rejects a mismatched or unverified count", async () => {
-  const { list, noFallback } = await readerFixture("neon");
-  const { payload, en } = neonSingapore;
-  for (const invalid of [
-    neonTotal.payload,
-    neonRegions.payload,
-    { ...payload, neonRegion: "aws-us-east-1" },
-    { ...payload, matches: 5 },
-    { ...payload, total: 25 },
-    { ...payload, org_id: "private-org" },
-  ]) {
-    list.mockResolvedValueOnce(invalid);
-    const reply = await (await chat(en)).text();
-    expect(reply).toContain("couldn’t verify");
-    expect(reply).not.toMatch(/Total ·|private|aws-us-east|At least/);
-  }
-  noFallback();
-});
+it.each([neonSingapore, neonSixteen])(
+  "$label rejects a mismatched or unverified count",
+  async ({ payload, en }) => {
+    const { list, noFallback } = await readerFixture("neon");
+    for (const invalid of [
+      neonTotal.payload,
+      neonRegions.payload,
+      neonByVersion.payload,
+      { ...payload, neonMajor: 17 },
+      { ...payload, neonRegion: "aws-us-east-1" },
+      { ...payload, matches: 5 },
+      { ...payload, total: 25 },
+      { ...payload, org_id: "private-org" },
+    ]) {
+      list.mockResolvedValueOnce(invalid);
+      const reply = await (await chat(en)).text();
+      expect(reply).toContain("couldn’t verify");
+      expect(reply).not.toMatch(/Total ·|private|aws-us-east|At least/);
+    }
+    noFallback();
+  },
+);
 
 it("Cloud · Neon region counts label a full read and never show names or offer a next page", async () => {
   const { list, noFallback } = await readerFixture("neon");
@@ -5904,6 +5927,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
   for (const prompt of [
     neonSearch,
     neonRegions.en,
+    neonSixteen.en,
     neonByVersion.en,
     neonMatchingVersions.en,
     neonTotal.en,
@@ -5932,6 +5956,7 @@ it("Cloud · mixed requests, rotated keys and superseded replies never publish a
     "personal chat",
   );
   expect(await (await chat(neonTotal.hi)).text()).toContain("personal chat");
+  expect(await (await chat(neonSixteen.hi)).text()).toContain("personal chat");
   expect(await (await chat(neonNext, id)).text()).toContain("personal chat");
   fake.org = null;
   expect(list).not.toHaveBeenCalled();
@@ -9959,6 +9984,7 @@ it.each([
   { ...neonByVersion, text: neonByVersion.en },
   { ...neonMatchingVersions, text: neonMatchingVersions.en },
   { ...neonSingapore, text: neonSingapore.en },
+  { ...neonSixteen, text: neonSixteen.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
   { ...neonMatchingRegions, text: neonMatchingRegions.en },

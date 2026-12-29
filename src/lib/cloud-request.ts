@@ -155,6 +155,7 @@ export type CloudInput = {
   search?: string;
   neonCount?: true;
   neonRegion?: NeonRegion;
+  neonMajor?: number;
   neonRegionCounts?: true;
   neonVersionCounts?: true;
   neonVersions?: true;
@@ -217,6 +218,7 @@ export type CloudTurn = { hinglish: boolean } & (
       next?: true;
       neonCount?: true;
       neonRegion?: NeonRegion;
+      neonMajor?: number;
       neonRegionCounts?: true;
       neonVersionCounts?: true;
       neonVersions?: true;
@@ -973,6 +975,28 @@ function read(text: string): CloudTurn | undefined {
       )
     )
       return { plugin: "neon", neonVersionCounts: true, hinglish: true };
+    const versionEn =
+      /^how many (?:of my )?neon projects (?:use|are on|are using|are running) postgres(?:ql)? (1[4-9])$/.exec(
+        words,
+      ) ??
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects (?:on|using|running) postgres(?:ql)? (1[4-9])$/.exec(
+        words,
+      );
+    const versionHi =
+      /^(?:mere )?kitne neon projects postgres(?:ql)? (1[4-9]) (?:par|pe) hain?$/.exec(
+        words,
+      ) ??
+      /^postgres(?:ql)? (1[4-9]) (?:par|pe) (?:mere )?kitne neon projects hain?$/.exec(
+        words,
+      );
+    const major = (versionEn ?? versionHi)?.[1];
+    if (major)
+      return {
+        plugin: "neon",
+        neonCount: true,
+        neonMajor: Number(major),
+        hinglish: !!versionHi,
+      };
     // A count alone does not request locations.
     if (
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects$/.test(

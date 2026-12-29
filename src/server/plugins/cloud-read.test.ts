@@ -1843,7 +1843,9 @@ for (const [query, field, first, rest] of [
 }
 
 const oneRegion = { neonCount: true, neonRegion: "aws-us-west-2" } as const;
+const oneVersion = { neonCount: true, neonMajor: 16 } as const;
 const countQueries = [
+  oneVersion,
   oneRegion,
   regionQuery,
   totalQuery,
@@ -1893,6 +1895,10 @@ it.each(countQueries)(
         }),
         ...("neonVersionCounts" in query && {
           versionCounts: { "14": 1, "18": 24, ...(size && { "16": size }) },
+        }),
+        ...("neonMajor" in query && {
+          neonMajor: query.neonMajor,
+          matches: size,
         }),
         ...("neonRegion" in query && {
           neonRegion: query.neonRegion,
@@ -2033,7 +2039,7 @@ it.each(countQueries)(
       { projects: [...regionalProjects, { ...neonProject, id: "extra" }] },
     ];
     if ("search" in query) cases.push(last({ name: "Rose" }));
-    if ("neonVersionCounts" in query)
+    if ("neonVersionCounts" in query || "neonMajor" in query)
       for (const pg_version of [undefined, null, "17", 17.5, 13, 20])
         cases.push(last({ pg_version }));
     for (const body of cases) {
@@ -2052,6 +2058,12 @@ it.each(countQueries)(
     const request = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", request);
     for (const input of [
+      { ...oneVersion, search: "Orchid" },
+      { ...oneVersion, ...oneRegion },
+      { ...oneVersion, ...byVersion },
+      { ...oneVersion, neonMajor: 16.2 },
+      { ...oneVersion, neonMajor: 20 },
+      { ...oneVersion, neonMajor: "16" },
       { ...oneRegion, search: "Orchid" },
       { ...oneRegion, neonRegion: "unknown" },
       { ...oneRegion, neonRegionCounts: true },
