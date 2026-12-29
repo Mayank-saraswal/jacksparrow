@@ -44,6 +44,7 @@ import {
   neonMatchVersionCounts,
   neonPgVersion,
   neonProjectCount,
+  neonSingleRegionCount,
   neonRegionCounts,
   neonSearchDigest,
   neonVersionCounts,
@@ -445,6 +446,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const neonByRegion = plugin === "neon" && request.neonRegionCounts;
   const neonByVersion = plugin === "neon" && request.neonVersionCounts;
   const neonBreakdown = neonByRegion ?? neonByVersion;
+  const neonRegion = plugin === "neon" ? request.neonRegion : undefined;
   const neonCount = plugin === "neon" && request.neonCount;
   const paged =
     (plugin === "cloudflare" && request.zonePauseList === true) ||
@@ -535,6 +537,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (neonCount)
     subject =
       search === undefined ? "Neon project count" : "Matching Neon projects";
+  if (neonRegion) subject += " · " + neonRegion;
   if (statuses) subject = supabaseStatuses;
   if (summary) subject = "Supabase project status summary";
   if (supabaseCount) subject = "Supabase project count";
@@ -620,6 +623,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (projectRef !== undefined) input.projectRef = projectRef;
   if (neonByRegion) input.neonRegionCounts = true;
   if (neonByVersion) input.neonVersionCounts = true;
+  if (neonRegion) input.neonRegion = neonRegion;
   if (neonCount) input.neonCount = true;
   if (neonVersions) input.neonVersions = true;
   if (search !== undefined) input.search = search;
@@ -884,7 +888,29 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     }
   }
-  if (zoneCount || neonCount) {
+  if (neonRegion) {
+    const report = neonSingleRegionCount.safeParse(result).data;
+    if (report) {
+      if (report.neonRegion !== neonRegion) return unavailable;
+      const { matches, total, atLeast } = report;
+      const title = heading + "\n\n";
+      if (!atLeast) return title + "Total · " + matches;
+      // No match in a bounded prefix does not rule out later projects.
+      if (!matches)
+        return (
+          title +
+          (hi
+            ? `Sirf pehle ${total} projects check hue. Inmein koi match nahi mila.`
+            : `No match in the first ${total} projects. More projects may exist.`)
+        );
+      return (
+        title +
+        (hi
+          ? `Kam se kam ${matches}. Sirf pehle ${total} projects check hue.`
+          : `At least ${matches}. Only the first ${total} projects were checked.`)
+      );
+    }
+  } else if (zoneCount || neonCount) {
     const schema = zoneCount
       ? cloudflareZoneCount
       : search === undefined

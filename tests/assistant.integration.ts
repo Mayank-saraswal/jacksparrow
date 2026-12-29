@@ -1869,6 +1869,19 @@ const neonTotal = {
   visible: ["Total · 4"],
   args: { neonCount: true },
 } as const;
+const neonSingapore = {
+  ...neonTotal,
+  en: "Count my Neon projects in Singapore",
+  hi: "Singapore mein mere kitne Neon projects hain?",
+  label: "Cloud · Neon project count · aws-ap-southeast-1",
+  payload: {
+    ...neonTotal.payload,
+    neonRegion: "aws-ap-southeast-1",
+    matches: 2,
+  },
+  visible: ["Total · 2"],
+  args: { neonCount: true, neonRegion: "aws-ap-southeast-1" },
+} as const;
 const neonFiltered = {
   ...neonTotal,
   en: 'Count my Neon projects matching "Orchid API"',
@@ -2162,6 +2175,7 @@ it.each([
   neonRegions,
   neonByVersion,
   neonMatchingVersions,
+  neonSingapore,
   neonTotal,
   neonFiltered,
   neonMatchingRegions,
@@ -2409,7 +2423,10 @@ it.each([
       expect(prompt).not.toContain("ns.cloudflare.com");
     if ("zonePauseList" in args)
       expect(prompt).not.toMatch(/orchid\.test|rose\.test/);
-    if ("neonRegionCounts" in args) expect(prompt).not.toContain("aws-us-west-2");
+    if ("neonRegion" in args)
+      expect(prompt).not.toContain("aws-ap-southeast-1");
+    if ("neonRegionCounts" in args)
+      expect(prompt).not.toContain("aws-us-west-2");
     if ("neonVersionCounts" in args)
       expect(prompt).not.toContain("PostgreSQL 17");
     if ("supabaseRegionCounts" in args) expect(prompt).not.toContain("ap-south-1");
@@ -5165,6 +5182,58 @@ it("Cloud · Neon version counts reject lists, regional counts and unverified ke
     const answer = await (await chat(neonByVersion.en)).text();
     expect(answer).toContain("couldn’t verify");
     expect(answer).not.toMatch(/Orchid|private|Total ·|aws-|next 5/);
+  }
+  noFallback();
+});
+
+it("Cloud · One Neon region distinguishes verified zero, unknown totals and lower bounds", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const { label, en, hi, payload } = neonSingapore;
+  list.mockResolvedValueOnce({ ...payload, matches: 0 });
+  expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
+  for (const total of [25, 50]) {
+    const partial = {
+      ...payload,
+      total,
+      atLeast: true,
+      ...(total === 50 && { secondPage: true }),
+    };
+    for (const question of [en, hi]) {
+      list
+        .mockResolvedValueOnce({ ...partial, matches: 0 })
+        .mockResolvedValueOnce(partial);
+      const unknown = await (await chat(question)).text();
+      const minimum = await (await chat(question)).text();
+      expect(unknown).toContain(question === en ? "No match" : "nahi mila");
+      expect(minimum).toContain(
+        question === en ? "At least 2" : "Kam se kam 2",
+      );
+      for (const reply of [unknown, minimum]) {
+        expect(reply).toContain(
+          (question === en ? "first " : "pehle ") + total,
+        );
+        expect(reply).not.toMatch(/Total ·|next 5|Agle 5|least 0|kam 0/);
+      }
+    }
+  }
+  noFallback();
+});
+
+it("Cloud · One Neon region rejects a mismatched or unverified count", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const { payload, en } = neonSingapore;
+  for (const invalid of [
+    neonTotal.payload,
+    neonRegions.payload,
+    { ...payload, neonRegion: "aws-us-east-1" },
+    { ...payload, matches: 5 },
+    { ...payload, total: 25 },
+    { ...payload, org_id: "private-org" },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(/Total ·|private|aws-us-east|At least/);
   }
   noFallback();
 });
@@ -9784,6 +9853,7 @@ it.each([
   { ...neonRegions, text: neonRegions.en },
   { ...neonByVersion, text: neonByVersion.en },
   { ...neonMatchingVersions, text: neonMatchingVersions.en },
+  { ...neonSingapore, text: neonSingapore.en },
   { ...neonTotal, text: neonTotal.en },
   { ...neonFiltered, text: neonFiltered.en },
   { ...neonMatchingRegions, text: neonMatchingRegions.en },

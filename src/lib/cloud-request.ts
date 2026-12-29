@@ -14,6 +14,35 @@ export function isCloudPlugin(value: string): value is CloudPlugin {
   return cloudPlugins.some((plugin) => plugin === value);
 }
 
+// Keep deprecated Azure codes for existing projects. City aliases refer
+// only to the documented AWS locations.
+export const neonRegions = [
+  "aws-us-east-1",
+  "aws-us-east-2",
+  "aws-us-west-2",
+  "aws-eu-central-1",
+  "aws-eu-west-2",
+  "aws-ap-southeast-1",
+  "aws-ap-southeast-2",
+  "aws-sa-east-1",
+  "azure-eastus2",
+  "azure-westus3",
+  "azure-gwc",
+] as const;
+type NeonRegion = (typeof neonRegions)[number];
+const neonLocations = new Map<string, NeonRegion>([
+  ["n. virginia", "aws-us-east-1"],
+  ["northern virginia", "aws-us-east-1"],
+  ["ohio", "aws-us-east-2"],
+  ["oregon", "aws-us-west-2"],
+  ["frankfurt", "aws-eu-central-1"],
+  ["london", "aws-eu-west-2"],
+  ["singapore", "aws-ap-southeast-1"],
+  ["sydney", "aws-ap-southeast-2"],
+  ["são paulo", "aws-sa-east-1"],
+  ["sao paulo", "aws-sa-east-1"],
+]);
+
 export const maxCloudPage = 9999;
 export const cloudflareStatuses = [
   "initializing",
@@ -125,6 +154,7 @@ export type CloudInput = {
   region?: string;
   search?: string;
   neonCount?: true;
+  neonRegion?: NeonRegion;
   neonRegionCounts?: true;
   neonVersionCounts?: true;
   neonVersions?: true;
@@ -186,6 +216,7 @@ export type CloudTurn = { hinglish: boolean } & (
       search?: string;
       next?: true;
       neonCount?: true;
+      neonRegion?: NeonRegion;
       neonRegionCounts?: true;
       neonVersionCounts?: true;
       neonVersions?: true;
@@ -757,6 +788,28 @@ function read(text: string): CloudTurn | undefined {
   }
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320) return;
+  if (/\bneon projects\b/i.test(input) && /^[ -~ãÃ]+$/.test(text)) {
+    const en =
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects in (.+)$/i.exec(
+        input,
+      ) ??
+      /^how many (?:of my )?neon projects(?: do i have| are(?: there)?)? in (.+)$/i.exec(
+        input,
+      );
+    const hi =
+      /^(.+) mein (?:mere )?kitne neon projects hain?$/i.exec(input) ??
+      /^(?:mere )?kitne neon projects (.+) mein hain?$/i.exec(input) ??
+      /^(?:mere )?neon projects ka count (.+) mein (?:batao|dikhao)$/i.exec(
+        input,
+      );
+    const place = (en ?? hi)?.[1]?.toLowerCase();
+    if (place) {
+      const neonRegion =
+        neonLocations.get(place) ?? neonRegions.find((code) => code === place);
+      if (neonRegion)
+        return { plugin: "neon", neonCount: true, neonRegion, hinglish: !!hi };
+    }
+  }
   if (!/^[ -~]+$/.test(input)) {
     if (/[\r\n\u2028\u2029]/.test(text)) return;
     const en =

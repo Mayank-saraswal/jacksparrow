@@ -1789,7 +1789,9 @@ for (const [query, field, first, rest] of [
   );
 }
 
+const oneRegion = { neonCount: true, neonRegion: "aws-us-west-2" } as const;
 const countQueries = [
+  oneRegion,
   regionQuery,
   totalQuery,
   matchQuery,
@@ -1838,6 +1840,10 @@ it.each(countQueries)(
         }),
         ...("neonVersionCounts" in query && {
           versionCounts: { "14": 1, "18": 24, ...(size && { "16": size }) },
+        }),
+        ...("neonRegion" in query && {
+          neonRegion: query.neonRegion,
+          matches: size,
         }),
         ...("neonRegionCounts" in query && {
           counts: {
@@ -1993,6 +1999,9 @@ it.each(countQueries)(
     const request = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", request);
     for (const input of [
+      { ...oneRegion, search: "Orchid" },
+      { ...oneRegion, neonRegion: "unknown" },
+      { ...oneRegion, neonRegionCounts: true },
       { ...regionQuery, search: "" },
       { ...query, search: "db&org_id=other" },
       { ...query, search: token },

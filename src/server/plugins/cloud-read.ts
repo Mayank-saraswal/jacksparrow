@@ -6,6 +6,7 @@ import {
   incidentStatuses,
   matchesSupabaseStatus,
   maxCloudPage,
+  neonRegions,
   pagerDutyStatuses,
   pagerDutyUrgencies,
   sentryRegions,
@@ -162,7 +163,9 @@ const projectRequest = z.union([
   }),
 ]);
 const neonSearch = z.string().refine(validNeonSearch).exactOptional();
+const neonRegion = z.enum(neonRegions);
 const neonRequest = z.union([
+  z.strictObject({ neonCount: z.literal(true), neonRegion }),
   z.strictObject({ neonVersionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
   z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
@@ -288,21 +291,6 @@ const versionedNeon = countedNeon.extend({
     )
     .max(neonCountLimit),
 });
-// These are the only region labels a counts-only reply may display,
-// including the deprecated Azure regions where existing projects may remain.
-const neonRegion = z.enum([
-  "aws-us-east-1",
-  "aws-us-east-2",
-  "aws-us-west-2",
-  "aws-eu-central-1",
-  "aws-eu-west-2",
-  "aws-ap-southeast-1",
-  "aws-ap-southeast-2",
-  "aws-sa-east-1",
-  "azure-eastus2",
-  "azure-westus3",
-  "azure-gwc",
-]);
 export const neonProjectCount = z
   .strictObject({
     total: z
@@ -324,6 +312,9 @@ export function neonSearchDigest(search: string) {
 export const neonMatchCount = neonProjectCount.safeExtend({
   searchDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
+export const neonSingleRegionCount = neonProjectCount
+  .safeExtend({ neonRegion, matches: z.int().nonnegative() })
+  .refine(({ matches, total }) => matches <= total);
 export const neonRegionCounts = neonProjectCount
   .safeExtend({
     counts: z.partialRecord(neonRegion, z.int().positive()),
@@ -764,6 +755,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         neonAnchor,
         neonVersions,
         neonCount,
+        neonRegion: targetRegion,
         neonVersionCounts: countByVersion,
         neonRegionCounts: countByRegion,
       }: CloudInput = neonRequest.parse(input);
@@ -777,6 +769,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         encodeURIComponent(orgId) +
         (search ? "&search=" + encodeURIComponent(search) : "");
       const ids = new Set<string>();
+      let regionMatches = 0;
       const counts: NeonRegionCounts["counts"] = {};
       const versionCounts: Record<string, number> = {};
       const readBatch = async (after?: string) => {
@@ -807,6 +800,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             throw Error("Different project");
           if (counting) {
             const code = neonRegion.parse(p.region_id);
+            if (code === targetRegion) regionMatches++;
             if (countByRegion) counts[code] = (counts[code] ?? 0) + 1;
           }
         }
@@ -861,6 +855,12 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
                 searchDigest: neonSearchDigest(search),
               });
         }
+        if (targetRegion)
+          return neonSingleRegionCount.parse({
+            ...report,
+            neonRegion: targetRegion,
+            matches: regionMatches,
+          });
         if (search !== undefined)
           return neonMatchCount.parse({
             ...report,
@@ -1347,6 +1347,7 @@ export function cloudReader<Id extends CloudPlugin>(id: Id) {
           | z.infer<typeof neonMatchVersionCounts>
           | z.infer<typeof neonMatchRegionCounts>
           | z.infer<typeof neonMatchCount>
+          | z.infer<typeof neonSingleRegionCount>
           | z.infer<typeof neonProjectCount>
           | z.infer<typeof cloudflareAccountZone>
           | z.infer<typeof cloudflareNameservers>

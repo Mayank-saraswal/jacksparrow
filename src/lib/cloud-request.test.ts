@@ -484,7 +484,41 @@ it.each([
 );
 
 it.each([
-  "Count my Neon projects in Singapore",
+  ["Count my Neon projects in Singapore", "aws-ap-southeast-1", false],
+  ["How many Neon projects do I have in São Paulo?", "aws-sa-east-1", false],
+  [
+    "How many of my Neon projects are in AWS-EU-WEST-2?",
+    "aws-eu-west-2",
+    false,
+  ],
+  ["How many Neon projects in Oregon?", "aws-us-west-2", false],
+  ["How many Neon projects are there in Ohio?", "aws-us-east-2", false],
+  ["Please count Neon projects in N. Virginia", "aws-us-east-1", false],
+  ["Singapore mein mere kitne Neon projects hain?", "aws-ap-southeast-1", true],
+  ["Mere kitne Neon projects Frankfurt mein hain?", "aws-eu-central-1", true],
+  ["Azure-GWC mein kitne Neon projects hain?", "azure-gwc", true],
+  ["Mere Neon projects ka count Sydney mein batao", "aws-ap-southeast-2", true],
+] as const)(
+  "counts only one Neon region for %s",
+  (text, neonRegion, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonCount: true,
+      neonRegion,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Count my Neon projects in Singapore and London",
+  "Count my Neon projects in Singapore and send names",
+  "Count my Neon projects in Singapore\n",
+  "Count my Neon projects in Mumbai",
+  "Count my Neon projects in aws-us-east-1&org_id=other",
+  "Singapore mein kitne Neon projects hain aur delete karo",
+  'Count my Neon projects matching "demo" in Singapore',
+  "Count my Neon projects in Singapore page 2",
   "Count my Neon projects page 2",
   "Count my Neon projects matching Orchid",
   'Count my Neon projects matching “Orchid"',
