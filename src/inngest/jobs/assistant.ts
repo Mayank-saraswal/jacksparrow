@@ -1,5 +1,8 @@
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
+import { flushSync } from "@/server/scale/outbox";
+import { boundedRead, trimSlots } from "@/server/scale/capacity";
+import { dueIntents, draining } from "@/server/scale/intent";
 import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -186,6 +189,7 @@ async function checkOpening(task: AssistantTask) {
 }
 
 export async function runDue(id: string, userId: string) {
+  if (draining()) return "skipped";
   const now = new Date();
   const record = await db.assistantTask.findFirst({
     where: { id, userId },
@@ -272,20 +276,22 @@ export async function runDue(id: string, userId: string) {
           data: { session: { ...session, ...usage } },
         });
       };
-      const outcome = graph
-        ? await runWorker(task, graph, active, measure)
-        : await report(
-            {
-              userId,
-              conversationId: task.conversationId ?? undefined,
-              workspace: task.workspace,
-              timeZone: task.timeZone,
-            },
-            task.goal,
-            task.scope,
-            active,
-            measure,
-          );
+      const outcome = await boundedRead(task, "model", task.id, async () =>
+        graph
+          ? runWorker(task, graph, active, measure)
+          : report(
+              {
+                userId,
+                conversationId: task.conversationId ?? undefined,
+                workspace: task.workspace,
+                timeZone: task.timeZone,
+              },
+              task.goal,
+              task.scope,
+              active,
+              measure,
+            ),
+      );
       if (typeof outcome !== "string") {
         if (task.attempts >= task.budget)
           return settle(task, "failed", "Research limit reached.", "budget");
@@ -342,9 +348,11 @@ export async function runDue(id: string, userId: string) {
         baseline = update.baseline;
         if (!update.matched) wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "release") {
-        const update = await checkRelease(
-          scope.repository!,
-          (task.scope as Record<string, string>).baseline,
+        const update = await boundedRead(task, "github", task.id, () =>
+          checkRelease(
+            scope.repository!,
+            (task.scope as Record<string, string>).baseline,
+          ),
         );
         // Only a verified GitHub read advances this pointer. settle() saves
         // it together with the baseline and the matching run's end time.
@@ -515,8 +523,9 @@ export async function sweep() {
   const now = new Date();
   const cutoff = new Date(now.getTime() - approvalTimeoutMs);
   await db.$transaction([
-    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' - 'plan' WHERE kind='work' AND (scope ? 'notes' OR scope ? 'plan') AND "expiresAt" <= ${now}`,
+    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' - 'plan' WHERE id IN (SELECT id FROM assistant_tasks WHERE kind='work' AND (scope ? 'notes' OR scope ? 'plan') AND "expiresAt" <= ${now} LIMIT 200 FOR UPDATE SKIP LOCKED)`,
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         kind: ciRecheckKind,
         state: { in: ["waiting_for_event", "running"] },
@@ -525,6 +534,7 @@ export async function sweep() {
       data: { ...closeCiRecheck, state: "canceled", result: "Expired" },
     }),
     db.assistantRun.updateMany({
+      limit: 200,
       where: {
         endedAt: null,
         state: "running",
@@ -533,6 +543,7 @@ export async function sweep() {
       data: { state: "canceled", endedAt: now },
     }),
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         kind: { not: "approval" },
         state: "verifying",
@@ -541,6 +552,7 @@ export async function sweep() {
       data: { state: "canceled", result: "Expired", version: { increment: 1 } },
     }),
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         expiresAt: { lte: now },
         state: {
@@ -555,6 +567,7 @@ export async function sweep() {
       data: { state: "canceled", result: "Expired", version: { increment: 1 } },
     }),
     db.pendingAction.updateMany({
+      limit: 200,
       where: {
         status: { in: ["pending", "approved"] },
         expiresAt: { lte: now },
@@ -562,6 +575,7 @@ export async function sweep() {
       data: { status: "expired", resolvedAt: now },
     }),
     db.assistantRun.updateMany({
+      limit: 200,
       where: {
         state: "verifying",
         startedAt: { lt: cutoff },
@@ -570,6 +584,7 @@ export async function sweep() {
       data: { state: "failed", endedAt: now },
     }),
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         kind: "approval",
         state: "verifying",
@@ -590,20 +605,37 @@ export async function sweep() {
     // Keep the immutable claim while a receipt check is due or in flight.
     // PendingAction.taskId has no Prisma relation, so join on owner as well.
     db.$executeRaw`UPDATE pending_actions AS a SET status='uncertain', resolved_at=${now}
-      WHERE a.status='executing' AND a.claimed_at < ${cutoff}
+      WHERE a.id IN (SELECT a.id FROM pending_actions a WHERE a.status='executing' AND a.claimed_at < ${cutoff}
       AND NOT EXISTS (SELECT 1 FROM assistant_tasks t
-        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying')`,
+        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying') LIMIT 200 FOR UPDATE SKIP LOCKED)`,
   ]);
-  return db.assistantTask.findMany({
-    where: due(now),
-    select: { id: true, userId: true },
-    orderBy: { wakeAt: "asc" },
-    take: 200,
-  });
+  // Match due(now) at selection and again at atomic claim. Age eventually
+  // outranks priority, with one head per tenant and then per user.
+  return db.$queryRaw<{ id: string; userId: string }[]>`WITH eligible AS (
+    SELECT id,user_id,coalesce(workspace,user_id) tenant,
+    (CASE WHEN state IN ('queued','waiting_for_event') THEN "wakeAt" ELSE "leaseUntil" END)
+    - CASE WHEN kind='approval' THEN interval '90 seconds' WHEN kind='reminder' THEN interval '30 seconds' ELSE interval '0' END AS priority
+    FROM assistant_tasks WHERE NOT paused AND "expiresAt">${now} AND (
+    (state IN ('queued','waiting_for_event') AND "wakeAt"<=${now}) OR
+    (state IN ('running','verifying') AND "leaseUntil"<=${now} AND
+    (kind!='approval' OR (state='verifying' AND
+    ((attempts=1 AND budget>=2) OR (attempts=2 AND budget>=3 AND scope#>'{receipt,requested}'='true'::jsonb)))))
+    )), ranked AS (SELECT *, row_number() OVER(PARTITION BY tenant,user_id ORDER BY priority,id) u FROM eligible),
+    fair AS (SELECT *, row_number() OVER(PARTITION BY tenant ORDER BY u,priority,id) t FROM ranked)
+    SELECT id,user_id AS "userId" FROM fair ORDER BY t,priority,id LIMIT 200`;
 }
 export const assistantClock = inngest.createFunction(
   { id: "assistant-clock", triggers: { cron: "* * * * *" } },
   async ({ step }) => {
+    if (draining()) return;
+    await step.run("trim-slots", trimSlots);
+    await step.run("sync-outbox", flushSync);
+    const turns = await step.run("turn-outbox", dueIntents);
+    if (turns.length)
+      await step.sendEvent(
+        "resume-turns",
+        turns.map((data) => ({ name: "assistant/turn", data })),
+      );
     const tasks = await step.run("due", sweep);
     if (tasks.length)
       await step.sendEvent(

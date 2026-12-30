@@ -1,0 +1,271 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { db } from "@/server/db";
+import type { Prisma } from "../../../generated/prisma";
+import { inngest } from "@/inngest/client";
+import { z } from "zod";
+import { zone } from "@/lib/goal";
+
+export const content = z
+  .object({
+    text: z.string().min(1).max(16000),
+    attachment: z.string().max(24000).optional(),
+    timeZone: zone.optional(),
+    draftRef: z.string().uuid().optional(),
+  })
+  .strict();
+export type Content = z.infer<typeof content>;
+export type Owner = { userId: string; workspace: string | null };
+export type Intent = {
+  id: string;
+  owner_id: string;
+  workspace: string | null;
+  conversation: string | null;
+  channel: string;
+  link_id: string | null;
+  version: number;
+  phase: string;
+  state: string;
+  attempts: number;
+  input: unknown;
+  digest: string;
+  seq: bigint;
+  unchanged: boolean;
+};
+export type Fence = {
+  id: string;
+  version: number;
+  resume: boolean;
+  signal: AbortSignal;
+  startModel?: () => Promise<void>;
+  modelError?: (error: unknown) => void;
+};
+type Tx = Prisma.TransactionClient;
+export const hash = (...fields: unknown[]) =>
+  createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+export class AdmissionError extends Error {
+  constructor(readonly status: number) {
+    super("Request unavailable");
+  }
+}
+export const draining = () => process.env.HEDWIGS_DRAIN === "1";
+export async function dispatchIntent(id: string, userId: string) {
+  // Losing the hint is safe. The indexed row is the outbox.
+  await Promise.race([
+    inngest
+      .send({ name: "assistant/turn", data: { id, userId } })
+      .catch(() => undefined),
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 350).unref();
+    }),
+  ]);
+}
+export async function admit(
+  owner: Owner,
+  id: string,
+  input: Content,
+  conversationId?: string,
+  linked?: {
+    channel: "telegram" | "whatsapp";
+    linkId: string;
+    envelope: unknown;
+  },
+) {
+  const { userId, workspace } = owner;
+  const channel = linked?.channel ?? "web",
+    link = linked?.linkId ?? null;
+  const stored = linked?.envelope ?? input;
+  const digest = hash(
+    userId,
+    workspace,
+    channel,
+    conversationId ?? null,
+    link,
+    stored,
+  );
+  return db.$transaction(async (tx) => {
+    // Transaction locks work on a pooled Neon connection. Always use this order.
+    await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`;
+    const [prior] = await tx.$queryRaw<
+      Intent[]
+    >`SELECT * FROM assistant_intents WHERE id=${id}`;
+    if (prior) {
+      if (
+        prior.owner_id !== userId ||
+        prior.workspace !== workspace ||
+        prior.digest !== digest ||
+        !prior.conversation
+      )
+        throw new AdmissionError(409);
+      return { fresh: false, id, conversation: prior.conversation };
+    }
+    if (workspace) {
+      await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${workspace},512))`;
+      await tx.membership.findFirstOrThrow({
+        where: { userId, orgId: workspace },
+      });
+    }
+    await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},513))`;
+    const [count] = await tx.$queryRaw<
+      { mine: number; shared: number }[]
+    >`SELECT
+ count(*) FILTER(WHERE owner_id=${userId})::int mine,count(*)::int shared
+ FROM assistant_intents WHERE state IN ('queued','running') AND (owner_id=${userId} OR workspace=${workspace})`;
+    if (count!.mine >= 16 || count!.shared >= 80) throw new AdmissionError(429);
+    if (link)
+      await tx.channelLink.findFirstOrThrow({
+        where: { id: link, userId, channel },
+      });
+    if (!conversationId || linked)
+      await tx.user.upsert({
+        where: { id: userId },
+        update: {},
+        create: { id: userId },
+      });
+    let conversation = conversationId;
+    if (linked) {
+      conversation = conversationId!;
+      await tx.chatConversation.upsert({
+        where: { id: conversation, userId, workspace },
+        create: {
+          id: conversation,
+          userId,
+          workspace,
+          title: "channel:" + channel,
+        },
+        update: {},
+      });
+    } else if (conversation) {
+      const c = await tx.chatConversation.findFirst({
+        where: { id: conversation, userId, workspace },
+      });
+      if (
+        !c ||
+        c.title.startsWith("channel:") ||
+        c.id.startsWith("tg-") ||
+        c.id.startsWith("wa-")
+      )
+        throw new AdmissionError(404);
+    } else
+      conversation = (
+        await tx.chatConversation.create({
+          data: { userId, workspace, title: input.text.slice(0, 60) },
+        })
+      ).id;
+    await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants)
+ VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,assistant_grants(${userId},${workspace}))`;
+    return { fresh: true, id, conversation };
+  });
+}
+
+export async function claimIntent(id: string, userId: string) {
+  if (draining()) return;
+  return db.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<
+      Intent[]
+    >`SELECT *, grants=assistant_grants(owner_id,workspace) AS unchanged FROM assistant_intents
+ WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running') AND available_at<=now()
+ AND (state='queued' OR lease_until<=now()) FOR UPDATE SKIP LOCKED`;
+    if (!row) return;
+    const revoked =
+      !row.unchanged ||
+      !row.conversation ||
+      (row.workspace !== null &&
+        !(await tx.membership.findFirst({
+          where: { orgId: row.workspace, userId },
+        }))) ||
+      (row.link_id !== null &&
+        !(await tx.channelLink.findFirst({
+          where: { id: row.link_id, userId, channel: row.channel },
+        })));
+    const interrupted = !["accepted", "generation"].includes(row.phase);
+    if (revoked || interrupted || row.attempts >= 3) {
+      await tx.$executeRaw`UPDATE assistant_intents SET state=${interrupted ? "review" : "failed"},reason=${revoked ? "revoked" : interrupted ? "uncertain" : "attempt_limit"},input=null,ended_at=now(),version=version+1 WHERE id=${id}`;
+      return;
+    }
+    if (row.workspace)
+      await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${row.workspace},516))`;
+    await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},514))`;
+    const [task] = await tx.$queryRaw<
+      Intent[]
+    >`UPDATE assistant_intents a SET state='running',attempts=attempts+1,
+ lease_until=clock_timestamp()+interval '75 seconds',started_at=clock_timestamp(),version=version+1
+ WHERE id=${id} AND expires_at>clock_timestamp()
+ AND NOT EXISTS(SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running'))
+ AND (SELECT count(*) FROM assistant_intents b WHERE b.owner_id=a.owner_id AND b.state='running' AND b.lease_until>now())<3
+ AND (a.workspace IS NULL OR (SELECT count(*) FROM assistant_intents b WHERE b.workspace=a.workspace AND b.state='running' AND b.lease_until>now())<8)
+ RETURNING *`;
+    return task;
+  });
+}
+
+export async function checkpoint(
+  f: Fence,
+  phase:
+    | "executing"
+    | "generation"
+    | "read"
+    | "tool"
+    | "delivery"
+    | "complete"
+    | "active",
+  tx: Tx = db,
+  tokens?: number,
+  toolName?: string,
+) {
+  f.signal.throwIfAborted();
+  const done = phase === "complete";
+  const increment = phase === "tool" || phase === "read" ? 1 : 0;
+  if (toolName && !/^[A-Za-z0-9_]{1,80}$/.test(toolName))
+    throw Error("Unregistered operation");
+  const changed = await tx.$executeRaw`UPDATE assistant_intents SET
+ state=case when ${done} then 'completed' else state end,
+ phase=case when ${done || phase === "active" || phase === "read"} then phase else ${phase} end,
+ tools=CASE WHEN ${toolName ?? null}::text IS NULL THEN tools ELSE array_append(tools,${toolName ?? null}::text) END,
+ calls=calls+${increment}, tokens=COALESCE(${tokens ?? null}::int,tokens),
+ ended_at=case when ${done} then clock_timestamp() else ended_at end,
+ input=case when ${done} then null else input end,version=version+${done ? 1 : 0}
+ WHERE id=${f.id} AND version=${f.version} AND state='running' AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()
+ AND conversation IS NOT NULL AND (workspace IS NULL OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))
+ AND (link_id IS NULL OR EXISTS (SELECT 1 FROM channel_links l WHERE l.user_id=owner_id AND l.id=link_id AND l.channel=assistant_intents.channel))
+ AND grants=assistant_grants(owner_id,workspace) AND calls+${increment}<=10`;
+  if (!changed) throw Error("Turn no longer current");
+}
+
+export async function dueIntents() {
+  if (draining()) return [];
+  await db.$executeRaw`UPDATE assistant_intents SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
+ version=version+1,reason='expiry',ended_at=now(),input=null WHERE id IN (SELECT id FROM assistant_intents
+ WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL) LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+  // Keep a compact replay tombstone after erasing sensitive inputs.
+  await db.$executeRaw`DELETE FROM assistant_intents WHERE id IN (SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days' LIMIT 200)`;
+  return db.$queryRaw<{ id: string; userId: string }[]>`WITH due AS (
+ SELECT a.id,owner_id AS "userId",seq,row_number() over(partition by coalesce(workspace,owner_id) order by seq) AS n
+ FROM assistant_intents a WHERE state IN ('queued','running') AND (state='queued' OR lease_until<=now())
+ AND available_at<=now() AND expires_at>now() AND NOT EXISTS(
+ SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running')))
+ SELECT id,"userId" FROM due ORDER BY n,seq LIMIT 100`;
+}
+
+export async function status(owner: Owner, id: string) {
+  const [row] = await db.$queryRaw<
+    {
+      conversation: string;
+      state: string;
+      version: number;
+      content: string | null;
+    }[]
+  >`
+ SELECT a.conversation,a.state,a.version,m.content FROM assistant_intents a
+ JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.workspace IS NOT DISTINCT FROM a.workspace
+ LEFT JOIN chat_messages m ON m.id='out-'||a.id AND m.conversation_id=c.id AND m.role='assistant' AND a.state='completed'
+ WHERE a.id=${id} AND a.owner_id=${owner.userId} AND a.workspace IS NOT DISTINCT FROM ${owner.workspace}::text AND a.channel='web'
+ AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships b WHERE b.user_id=a.owner_id AND b.org_id=a.workspace))`;
+  return row;
+}
+export async function cancelIntent({ userId, workspace }: Owner, id: string) {
+  return db.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='user',ended_at=now(),version=version+1,input=null
+ WHERE id=${id} AND owner_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text AND channel='web'
+ AND (state='queued' OR (state='running' AND phase IN ('accepted','generation')))
+ AND (workspace IS NULL OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))`;
+}

@@ -1,3 +1,5 @@
+import { status } from "@/server/scale/intent";
+import { z } from "zod";
 import { auth } from "@clerk/nextjs/server";
 import { subscribe } from "@/server/live";
 import { db } from "@/server/db";
@@ -12,6 +14,27 @@ export async function GET(request: Request) {
     orgId && (await db.membership.findFirst({ where: { userId, orgId } }))
       ? "org:" + orgId
       : null;
+  const requestId = new URL(request.url).searchParams.get("requestId");
+  if (requestId) {
+    if (!z.string().uuid().safeParse(requestId).success || (orgId && !org))
+      return new Response(null, { status: 404 });
+    const row = await status({ userId, workspace: orgId ?? null }, requestId);
+    if (!row) return new Response(null, { status: 404 });
+    // A versioned one-shot SSE hint. Only the authenticated status route returns content.
+    const cursor = String(row.version);
+    return new Response(
+      "retry: 2000\n\n" +
+        (request.headers.get("last-event-id") === cursor
+          ? ": unchanged\n\n"
+          : "id: " + cursor + "\ndata: assistant\n\n"),
+      {
+        headers: {
+          "content-type": "text/event-stream",
+          "cache-control": "private, no-store",
+        },
+      },
+    );
+  }
   const encoder = new TextEncoder();
   let stop: () => void = () => undefined;
   const body = new ReadableStream<Uint8Array>({

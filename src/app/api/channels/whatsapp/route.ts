@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { queueLinked } from "@/server/scale/linked";
 import { env } from "@/env";
 import { inngest } from "@/inngest/client";
 import { verifyWhatsappSignature } from "@/server/channels/whatsapp";
@@ -66,11 +67,11 @@ export async function POST(req: NextRequest) {
         });
       }
     } else if (m.type === "text" && m.text?.body) {
-      await inngest.send({
-        id: m.id,
-        name: "channel/message.received",
-        data: { channel: "whatsapp", externalChatId: from, text: m.text.body },
-      });
+      if (m.id)
+        await queueLinked(
+          { channel: "whatsapp", externalChatId: from, text: m.text.body },
+          m.id,
+        );
     }
   }
 

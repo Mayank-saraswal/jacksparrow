@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { queueLinked } from "@/server/scale/linked";
 import { telegramIngress } from "@/server/channels/telegram-proof";
 import { inngest } from "@/inngest/client";
 import {
@@ -60,16 +61,16 @@ export async function POST(req: NextRequest) {
     const telegram = await telegramIngress(update.message);
     await sendTelegramTyping(chatId).catch(() => undefined);
 
-    await inngest.send({
-      id: update.update_id ? "telegram:" + update.update_id : undefined,
-      name: "channel/message.received",
-      data: {
+    if (!update.update_id) return NextResponse.json({ ok: true });
+    await queueLinked(
+      {
         channel: "telegram",
         externalChatId: String(chatId),
         text,
         telegram: telegram ?? null,
       },
-    });
+      String(update.update_id),
+    );
   }
   return NextResponse.json({ ok: true });
 }

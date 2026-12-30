@@ -1,3 +1,5 @@
+import { duePages } from "@/server/scale/mail-page";
+import { draining } from "@/server/scale/intent";
 import { cachedReplyHeader } from "@/server/mail/gmail-reply";
 import { inngest } from "../client";
 import { db } from "@/server/db";
@@ -59,5 +61,11 @@ export const recoverReplies = inngest.createFunction(
     retries: 2,
     triggers: { cron: "*/5 * * * *" },
   },
-  async ({ step }) => step.run("match-cached-replies", recover),
+  async ({ step }) => {
+    if (draining()) return { checked: 0, matched: 0 };
+    const matched = await step.run("match-cached-replies", recover);
+    if (process.env.HEDWIGS_GMAIL_RECONCILE === "1")
+      await step.run("watch-metadata", duePages);
+    return matched;
+  },
 );

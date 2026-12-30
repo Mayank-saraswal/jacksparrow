@@ -1,4 +1,5 @@
 import "server-only";
+import { checkpoint, type Fence } from "@/server/scale/intent";
 import {
   telegramIds,
   type TelegramAdmission,
@@ -435,6 +436,8 @@ export async function report(
 
 export async function turn(args: {
   draftRef?: string;
+  fence?: Fence;
+  linkedFence?: Fence;
   telegram?: TelegramAdmission;
   userId: string;
   workspace?: string | null;
@@ -528,9 +531,29 @@ export async function turn(args: {
     personal && existing && !attachment
       ? await summaryContinuation(identity, text)
       : undefined;
-  const incoming = await db.chatMessage.create({
-    data: { id: ids?.incoming, conversationId, role: "user", content: text },
-  });
+  const fence = args.fence;
+  const incoming = fence
+    ? await db.$transaction(async (tx) => {
+        const id = "in-" + fence.id;
+        if (fence.resume) {
+          await checkpoint(fence, "active", tx);
+          return tx.chatMessage.findFirstOrThrow({
+            where: { id, role: "user", conversationId, content: text },
+          });
+        }
+        await checkpoint(fence, "executing", tx);
+        return tx.chatMessage.create({
+          data: { id, conversationId, role: "user", content: text },
+        });
+      })
+    : await db.chatMessage.create({
+        data: {
+          id: ids?.incoming,
+          conversationId,
+          role: "user",
+          content: text,
+        },
+      });
   type Reply = string | { text: string; cursor: string };
   async function reply(
     result: Reply,
@@ -556,7 +579,13 @@ export async function turn(args: {
         (calendarChat && result.cursor.startsWith(rangeTag)))
         ? result.cursor
         : undefined;
-    const saved = await saveAnswer(identity, answer, cursor, guard?.requestId);
+    const saved = await saveAnswer(
+      identity,
+      answer,
+      cursor,
+      guard?.requestId,
+      fence,
+    );
     return {
       conversationId,
       drafts,
@@ -579,6 +608,7 @@ export async function turn(args: {
     workspace === (args.workspace ?? null) &&
     (personal || Boolean(workspace)) &&
     !conversation.title.startsWith("channel:");
+  if (fence?.resume) return generate();
   if (telegram?.unsafe)
     return reply(
       "I can’t verify a forwarded, edited or quoted message. Request a new review here.",
@@ -1280,49 +1310,95 @@ export async function turn(args: {
         ". You can follow it in Activity and leave this chat.",
     );
   }
-  if (!aiAvailable)
-    return reply(
-      "AI is unavailable. Timed reminders and saved memory still work.",
-    );
-  const config = await options(
-    identity,
-    text,
-    channel,
-    false,
-    (id) => drafts.push(id),
-    attachment,
-  );
-  let suffix = "";
-  const stream = streamText({
-    ...config,
-    onError: () => undefined,
-    onFinish: async ({ text }) => {
-      const ask =
-        drafts.length && canReview
-          ? await question(identity, drafts)
-          : undefined;
-      if (ask) suffix = (text ? "\n\n" : "") + ask.text;
-      await saveAnswer(
-        identity,
-        text + suffix || "I couldn’t verify a final answer. Check Activity.",
-        ask?.cursor,
+  return generate();
+  async function generate() {
+    if (!aiAvailable)
+      return reply(
+        "AI is unavailable. Timed reminders and saved memory still work.",
       );
-    },
-  });
-  const response = stream.toTextStreamResponse();
-  if (!response.body || !canReview) return { conversationId, drafts, response };
-  return {
-    conversationId,
-    drafts,
-    response: new Response(
-      response.body.pipeThrough(
-        new TransformStream<Uint8Array, Uint8Array>({
-          flush(c) {
-            if (suffix) c.enqueue(new TextEncoder().encode(suffix));
-          },
-        }),
+    const config = await options(
+      identity,
+      text,
+      channel,
+      false,
+      (id) => drafts.push(id),
+      attachment,
+    );
+    const guard = fence ?? args.linkedFence;
+    if (guard) {
+      await checkpoint(guard, fence ? "generation" : "active");
+      await guard.startModel?.();
+      await checkpoint(guard, "active");
+      config.abortSignal = AbortSignal.any([config.abortSignal, guard.signal]);
+      for (const [name, tool] of Object.entries(config.tools)) {
+        const execute = tool.execute;
+        if (execute)
+          tool.execute = async (input, opts) => {
+            const policy = registry[name as keyof typeof registry];
+            if (!policy) throw Error("Unknown operation");
+            await checkpoint(
+              guard,
+              policy.mode === "read" ? "read" : "tool",
+              db,
+              undefined,
+              name,
+            );
+            const result: unknown = await execute(input, opts);
+            return result;
+          };
+      }
+    }
+    let suffix = "";
+    const stream = streamText({
+      ...config,
+      onError: ({ error }) => guard?.modelError?.(error),
+      ...(guard && {
+        prepareStep: async () => {
+          await checkpoint(guard, "active");
+          return {};
+        },
+      }),
+      onFinish: async ({ text, totalUsage, finishReason }) => {
+        if (guard && (finishReason === "error" || finishReason === "length"))
+          return;
+        if (args.linkedFence)
+          await checkpoint(
+            args.linkedFence,
+            "active",
+            db,
+            totalUsage?.totalTokens,
+          );
+        const ask =
+          drafts.length && canReview
+            ? await question(identity, drafts)
+            : undefined;
+        if (ask) suffix = (text ? "\n\n" : "") + ask.text;
+        await saveAnswer(
+          identity,
+          text + suffix || "I couldn’t verify a final answer. Check Activity.",
+          ask?.cursor,
+          undefined,
+          fence,
+          totalUsage?.totalTokens,
+        );
+      },
+    });
+    const response = stream.toTextStreamResponse();
+    if (!response.body || !canReview)
+      return { conversationId, drafts, response };
+    return {
+      conversationId,
+      drafts,
+      response: new Response(
+        response.body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            flush(c) {
+              if (suffix) c.enqueue(new TextEncoder().encode(suffix));
+            },
+          }),
+        ),
+        { headers: response.headers },
       ),
-      { headers: response.headers },
-    ),
-  };
+    };
+  }
 }

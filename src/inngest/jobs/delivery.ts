@@ -1,3 +1,4 @@
+import { draining } from "@/server/scale/intent";
 import { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
 import { sendChannelText } from "@/server/channels/dispatch";
@@ -27,13 +28,13 @@ export async function dueNotifications() {
       (SELECT e.id, t.user_id, e."createdAt" - CASE WHEN t.kind='reply' THEN interval '5 minutes' ELSE interval '0 minutes' END AS "createdAt"
        FROM assistant_events e, ${source}
        WHERE e."taskId" = t.id AND e.delivery = 'queued' AND ${eligible()}
-       ORDER BY 3, e.id LIMIT 100)
+       ORDER BY 3, e.id)
       UNION ALL
       (SELECT DISTINCT ON (t.user_id) e.id, t.user_id, e."createdAt"
        FROM assistant_events e, ${source}
        WHERE e."taskId" = t.id AND e.delivery = 'summary_queued' AND ${eligible()}
        ORDER BY t.user_id, e."createdAt", e.id)
-    ) due ORDER BY "createdAt", id LIMIT 100`;
+    ) due ORDER BY row_number() over(partition by user_id order by "createdAt",id),"createdAt", id LIMIT 100`;
   // Preserve the outbox checkpoint shape across Inngest replays.
   return rows.map(({ id, userId }) => ({ id, task: { userId } }));
 }
@@ -119,6 +120,7 @@ async function deliverSummary(id: string, userId: string) {
 // Recheck on the actual claim. A queued wake may have crossed a time
 // boundary, a read, a cancellation, or a change of destination.
 export async function deliver(id: string, userId: string) {
+  if (draining()) return "skipped";
   const [claim] = await db.$queryRaw<
     {
       delivery: string;

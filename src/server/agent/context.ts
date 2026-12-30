@@ -1,4 +1,5 @@
 import "server-only";
+import { checkpoint, type Fence } from "@/server/scale/intent";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { retryTimeRequest } from "@/lib/retry-time-request";
@@ -170,6 +171,8 @@ export async function saveAnswer(
   text: string,
   summaryAfterId?: string,
   ifCurrentRequest?: string,
+  fence?: Fence,
+  tokens?: number,
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text) return false;
@@ -193,10 +196,22 @@ export async function saveAnswer(
       updatedAt: new Date(),
       summary,
       messages: {
-        create: { role: "assistant", content: text, summaryAfterId },
+        create: {
+          id: fence ? "out-" + fence.id : undefined,
+          role: "assistant",
+          content: text,
+          summaryAfterId,
+        },
       },
     },
   };
+  if (fence && !ifCurrentRequest) {
+    return db.$transaction(async (tx) => {
+      await checkpoint(fence, "complete", tx, tokens);
+      await tx.chatConversation.update(update);
+      return true;
+    });
+  }
   if (!ifCurrentRequest) {
     await db.chatConversation.update(update);
     return true;
@@ -218,6 +233,7 @@ export async function saveAnswer(
         latest[0].id !== ifCurrentRequest
       )
         return false;
+      if (fence) await checkpoint(fence, "complete", tx, tokens);
       await tx.chatConversation.update(update);
       return true;
     },

@@ -1,3 +1,4 @@
+import { syncRevision } from "@/server/scale/outbox";
 import {
   isIncomingGmail,
   possibleReplyHeaders,
@@ -31,6 +32,7 @@ const SYNCED_PLUGINS = new Set(["gmail", "outlook", "googlecalendar", "slack"]);
  */
 
 interface WebhookReceivedData {
+  revision?: string;
   tenantId: string;
   plugin: string;
   action: string | null;
@@ -227,38 +229,42 @@ export const corsairWebhookReceived = inngest.createFunction(
     id: "corsair-webhook-received",
     retries: 3,
     triggers: { event: "corsair/webhook.received" },
-    onFailure: async ({ error }) => {
+    onFailure: async () => {
       // Dead-lettered sync event: alert on-call + record in Sentry.
-      captureException(error, { fn: "corsair-webhook-received" });
-      await pageOnCall(
-        `corsair-webhook-received exhausted retries: ${error.message}`,
-        "error",
-      );
+      captureException(Error("Sync exhausted retries"), {
+        fn: "corsair-webhook-received",
+      });
+      await pageOnCall(`corsair-webhook-received exhausted retries`, "error");
     },
   },
   async ({ event, step }) => {
-    const { tenantId, plugin, corsairEntityId } =
+    const { tenantId, plugin, corsairEntityId, revision } =
       event.data as WebhookReceivedData;
     // The Corsair tenant id is either the Clerk user id or `org:{orgId}`.
     const ref = parseTenantId(tenantId);
     const userId = tenantId;
     const orgId = ref.kind === "org" ? ref.orgId : null;
 
-    const entity = await step.run("load-entity", async () => {
+    if (!tenantId || !plugin || !corsairEntityId) return { skipped: "invalid" };
+    // Re-read on each invocation. Do not serialize email content into step history.
+    const load = async () => {
       const row = await db.corsairEntity.findFirst({
         where: {
           id: corsairEntityId,
           account: { tenantId, integration: { name: plugin } },
         },
+        include: { account: { select: { updatedAt: true, tenantId: true } } },
       });
-      if (!row) return null;
+      if (!row || (revision !== undefined && revision !== syncRevision(row)))
+        return null;
       return {
         accountId: row.accountId,
         entityType: row.entityType,
         entityId: row.entityId,
         data: row.data as Record<string, unknown>,
       };
-    });
+    };
+    const entity = await load();
 
     if (!entity) return { skipped: "entity-not-found" };
 
@@ -297,42 +303,62 @@ export const corsairWebhookReceived = inngest.createFunction(
       entity.data,
     );
 
-    await step.run("upsert-sync-item", async () => {
-      await db.user.upsert({
-        where: { id: userId },
-        create: { id: userId },
-        update: {},
-      });
-      await db.syncItem.upsert({
-        where: { userId_corsairEntityId: { userId, corsairEntityId } },
-        create: {
-          userId,
-          orgId,
-          corsairEntityId,
-          type: meta.type,
-          title: meta.title,
-          snippet: meta.snippet,
-          threadId: meta.threadId || null,
-          fromName: meta.fromName || null,
-          fromEmail: meta.fromEmail || null,
-          unread: meta.unread,
-          starred: meta.starred,
-          timestamp: meta.timestamp,
-        },
-        update: {
-          orgId,
-          type: meta.type,
-          title: meta.title,
-          snippet: meta.snippet,
-          threadId: meta.threadId || null,
-          fromName: meta.fromName || null,
-          fromEmail: meta.fromEmail || null,
-          unread: meta.unread,
-          starred: meta.starred,
-          timestamp: meta.timestamp,
-        },
-      });
-    });
+    const current = await step.run("upsert-sync-item", async () =>
+      db.$transaction(async (tx) => {
+        if (revision) {
+          const [row] = await tx.$queryRaw<
+            { updated_at: Date; version: string; account_at: Date }[]
+          >`SELECT e.updated_at,e.version,a.updated_at AS account_at FROM corsair_entities e JOIN corsair_accounts a ON a.id=e.account_id WHERE e.id=${corsairEntityId} AND a.id=${entity.accountId} AND a.tenant_id=${tenantId} FOR SHARE OF e,a`;
+          if (
+            !row ||
+            syncRevision({
+              id: corsairEntityId,
+              accountId: entity.accountId,
+              account: { tenantId, updatedAt: row.account_at },
+              version: row.version,
+              updatedAt: row.updated_at,
+            }) !== revision
+          )
+            return false;
+        }
+        await tx.user.upsert({
+          where: { id: userId },
+          create: { id: userId },
+          update: {},
+        });
+        await tx.syncItem.upsert({
+          where: { userId_corsairEntityId: { userId, corsairEntityId } },
+          create: {
+            userId,
+            orgId,
+            corsairEntityId,
+            type: meta.type,
+            title: meta.title,
+            snippet: meta.snippet,
+            threadId: meta.threadId || null,
+            fromName: meta.fromName || null,
+            fromEmail: meta.fromEmail || null,
+            unread: meta.unread,
+            starred: meta.starred,
+            timestamp: meta.timestamp,
+          },
+          update: {
+            orgId,
+            type: meta.type,
+            title: meta.title,
+            snippet: meta.snippet,
+            threadId: meta.threadId || null,
+            fromName: meta.fromName || null,
+            fromEmail: meta.fromEmail || null,
+            unread: meta.unread,
+            starred: meta.starred,
+            timestamp: meta.timestamp,
+          },
+        });
+        return true;
+      }),
+    );
+    if (current === false) return { skipped: "stale" };
 
     if (plugin === "gmail" && !orgId && meta.possibleReply) {
       await step.run("match-watches", () =>

@@ -1,4 +1,5 @@
 import "server-only";
+import type { Fence } from "@/server/scale/intent";
 import type { TelegramAdmission } from "./telegram-proof";
 import { turn } from "@/server/agent/runtime";
 import { db } from "@/server/db";
@@ -52,11 +53,15 @@ export async function runChannelAgent(
   text: string,
   channelLinkId?: string,
   telegram?: TelegramAdmission,
+  conversationId?: string,
+  linkedFence?: Fence,
 ) {
   const result = await turn({
     userId,
     channel,
     channelLinkId,
+    linkedFence,
+    conversationId,
     telegram,
     text: text.slice(0, 16000),
   });

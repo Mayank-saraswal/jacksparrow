@@ -1,3 +1,4 @@
+import { wakeTurn } from "@/server/scale/worker";
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
 import { assistantDelivery } from "@/inngest/jobs/delivery";
 import { scheduledReceipt } from "@/inngest/jobs/scheduled-receipt";
@@ -45,6 +46,7 @@ export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [
     wakeAssistant,
+    wakeTurn,
     assistantClock,
     recoverReplies,
     assistantDelivery,

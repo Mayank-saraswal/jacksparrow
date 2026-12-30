@@ -1,0 +1,129 @@
+import "server-only";
+import { db } from "@/server/db";
+import { turn } from "@/server/agent/runtime";
+import { inngest } from "@/inngest/client";
+import {
+  checkpoint,
+  claimIntent,
+  content,
+  dispatchIntent,
+  type Intent,
+  type Fence,
+} from "./intent";
+import { runLinked } from "./linked";
+import { reserve } from "./capacity";
+import { TemporaryReadFailure, retryAfterFromError } from "@/server/rate-limit";
+
+async function fail(task: Intent, reason: string, delay = 0) {
+  const next = new Date(
+    Date.now() +
+      Math.min(
+        86400000,
+        Math.max(
+          delay,
+          1000 * 2 ** task.attempts + Math.floor(Math.random() * 500),
+        ),
+      ),
+  );
+  return db.$executeRaw`UPDATE assistant_intents SET
+ state=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason}!='revoked' then 'queued'
+ when phase IN ('accepted','generation') then 'failed' else 'review' end,
+ reason=case when phase IN ('accepted','generation') then ${reason} else 'uncertain' end,
+ ended_at=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason}!='revoked' then null else now() end,
+ input=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason}!='revoked' then input else null end,
+ version=version+1,available_at=${next},lease_until=null
+ WHERE id=${task.id} AND version=${task.version} AND state='running' AND lease_until>now()`;
+}
+
+export async function runIntent(id: string, userId: string) {
+  const task = await claimIntent(id, userId);
+  if (!task?.conversation) return "skipped";
+  const abort = new AbortController();
+  const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60000)]);
+  const fence: Fence = {
+    id,
+    version: task.version,
+    resume: task.phase === "generation",
+    signal,
+  };
+  let finish: Awaited<ReturnType<typeof reserve>> | undefined,
+    modelError: unknown;
+  fence.startModel = async () => {
+    finish = await reserve({ userId, workspace: task.workspace }, "model", id);
+  };
+  fence.modelError = (error) => {
+    modelError = error;
+  };
+  let checking = false;
+  const alive = setInterval(() => {
+    if (!checking) {
+      checking = true;
+      void checkpoint(fence, "active")
+        .catch(() => abort.abort())
+        .finally(() => {
+          checking = false;
+        });
+    }
+  }, 3000);
+  let linked: unknown;
+  try {
+    const execute = async () => {
+      if (task.channel !== "web") {
+        linked = await runLinked(task, fence);
+        return;
+      }
+      const { response } = await turn({
+        ...content.parse(task.input),
+        userId,
+        workspace: task.workspace,
+        channel: "web",
+        personalSession: !task.workspace,
+        conversationId: task.conversation!,
+        fence,
+      });
+      // Fully drain the SDK stream inside the worker, independent of the caller.
+      await response.text();
+    };
+    await Promise.race([
+      execute(),
+      new Promise<never>((_, reject) =>
+        signal.addEventListener("abort", () => reject(Error("Stopped")), {
+          once: true,
+        }),
+      ),
+    ]);
+    // A response without a committed answer cannot be reported as success.
+    if (await fail(task, "incomplete", retryAfterFromError(modelError) ?? 0))
+      modelError ??= Error("Incomplete");
+  } catch (error) {
+    modelError ??= error;
+    await fail(
+      task,
+      signal.aborted ? "stopped" : "interrupted",
+      error instanceof TemporaryReadFailure
+        ? error.retryAfterMs
+        : (retryAfterFromError(error) ?? 0),
+    );
+  } finally {
+    clearInterval(alive);
+    abort.abort();
+    await finish?.(modelError);
+  }
+  const [next] = await db.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM assistant_intents WHERE conversation=${task.conversation} AND seq>${task.seq} AND state='queued' ORDER BY seq LIMIT 1`;
+  if (next) await dispatchIntent(next.id, userId);
+  return linked ?? "checked";
+}
+export const wakeTurn = inngest.createFunction(
+  {
+    id: "assistant-turn",
+    retries: 2,
+    concurrency: { limit: 3, key: "event.data.userId" },
+    triggers: { event: "assistant/turn" },
+  },
+  async ({ event, step }) => {
+    const { id, userId } = event.data as { id: string; userId: string };
+    return step.run("consume-intent", () => runIntent(id, userId));
+  },
+);

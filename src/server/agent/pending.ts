@@ -1,7 +1,8 @@
 import "server-only";
 
 import { getTenant, getOrgTenant } from "@/server/corsair";
-import { accountKey } from "./binding";
+import { z } from "zod";
+import { accountKey, actionBinding } from "./binding";
 import { sendEmail } from "@/server/agent/execute";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
@@ -125,7 +126,14 @@ export async function executePendingAction(
   calls?: { writes: number; reads: number },
 ): Promise<{ summary: string }> {
   const tenant = getTenant(userId);
-
+  async function authorized() {
+    if (
+      deadline <= new Date() ||
+      (await actionBinding(userId, kind, payload)) !== binding ||
+      deadline <= new Date()
+    )
+      throw Error("Authorization changed");
+  }
   switch (kind) {
     case "send_email": {
       if (deadline <= new Date()) throw Error("Approval expired");
@@ -233,38 +241,80 @@ export async function executePendingAction(
       return { summary: `Deleted event ${p.eventId}` };
     }
     case "respond_invite": {
-      const p = respondInviteSchema.parse(payload);
+      const p = respondInviteSchema.strict().parse(payload);
+      await authorized();
       let eventId = p.eventId;
       if (!eventId && p.iCalUID) {
+        if (calls) calls.reads++;
         const found = await tenant.googlecalendar.api.events.getMany({
           calendarId: p.calendarId,
           iCalUID: p.iCalUID,
         });
-        eventId = (found.items ?? [])[0]?.id ?? undefined;
+        if (
+          found.items?.length !== 1 ||
+          found.nextPageToken ||
+          found.items[0]?.iCalUID !== p.iCalUID
+        )
+          throw Error("Ambiguous invitation");
+        eventId = found.items[0]?.id ?? undefined;
       }
       if (!eventId) throw new Error("Event not found for RSVP");
 
+      await authorized();
+      if (calls) calls.reads++;
       const existing = await tenant.googlecalendar.api.events.get({
         calendarId: p.calendarId,
         id: eventId,
       });
+      const own = existing.attendees?.filter((a) => a.self);
+      if (
+        existing.id !== eventId ||
+        existing.status === "cancelled" ||
+        own?.length !== 1 ||
+        (p.iCalUID && existing.iCalUID !== p.iCalUID)
+      )
+        throw Error("Invitation changed");
+      if (own[0]?.responseStatus === p.response)
+        return { summary: "RSVP already matches" };
       const attendees = (existing.attendees ?? []).map((a) =>
         a.self ? { ...a, responseStatus: p.response } : a,
       );
-      await tenant.googlecalendar.api.events.update({
+      await authorized();
+      if (calls) calls.writes++;
+      try {
+        await tenant.googlecalendar.api.events.update({
+          calendarId: p.calendarId,
+          id: eventId,
+          sendUpdates: "all",
+          event: {
+            summary: existing.summary,
+            description: existing.description,
+            location: existing.location,
+            start: existing.start,
+            end: existing.end,
+            attendees,
+          },
+        });
+      } catch {
+        /* Read back once. Never replay a possibly committed update. */
+      }
+      await authorized();
+      if (calls) calls.reads++;
+      const check = await tenant.googlecalendar.api.events.get({
         calendarId: p.calendarId,
         id: eventId,
-        sendUpdates: "all",
-        event: {
-          summary: existing.summary,
-          description: existing.description,
-          location: existing.location,
-          start: existing.start,
-          end: existing.end,
-          attendees,
-        },
       });
-      return { summary: `RSVP "${p.response}" sent` };
+      const self = check.attendees?.filter((a) => a.self);
+      if (
+        check.id !== eventId ||
+        check.status === "cancelled" ||
+        check.iCalUID !== existing.iCalUID ||
+        self?.length !== 1 ||
+        self[0]?.responseStatus !== p.response
+      )
+        throw Error("RSVP unverified");
+      await authorized();
+      return { summary: "RSVP verified · " + p.response };
     }
     case "shared_reply": {
       const p = sharedReplySchema.parse(payload);
@@ -305,18 +355,25 @@ export async function executePendingAction(
       return { summary: `Replied from shared inbox to ${p.to.join(", ")}` };
     }
     case "slack_reply": {
-      const p = slackReplySchema.parse(payload);
+      const p = slackReplySchema.strict().parse(payload);
       const member = await db.membership.findUnique({
         where: { orgId_userId: { orgId: p.orgId, userId } },
         select: { id: true },
       });
       if (!member) throw new Error("Not a member of this organization");
       const orgTenant = getOrgTenant(p.orgId);
-      await orgTenant.slack.api.messages.post({
+      await authorized();
+      if (calls) calls.writes++;
+      const posted = await orgTenant.slack.api.messages.post({
         channel: p.channel,
         text: p.text,
         ...(p.threadTs ? { thread_ts: p.threadTs } : {}),
       });
+      z.object({
+        ok: z.literal(true),
+        channel: z.literal(p.channel),
+        ts: z.string().regex(/^\d+\.\d+$/),
+      }).parse(posted);
       return { summary: "Slack message sent" };
     }
     case "bulk_archive": {
@@ -496,11 +553,14 @@ export async function executePendingAction(
         },
         children,
       };
+      await authorized();
+      if (calls) calls.writes++;
       const res = (await userTenant.notion.api.pages.createPage(
         arg as unknown as Parameters<
           typeof userTenant.notion.api.pages.createPage
         >[0],
       )) as { id?: string; url?: string };
+      z.object({ id: z.string().uuid() }).parse(res);
       return {
         summary: `Created Notion page "${p.title}"${res.url ? ` — ${res.url}` : ""}`,
       };
@@ -510,11 +570,19 @@ export async function executePendingAction(
       const userTenant = getTenant(userId);
       const children = markdownToBlocks(p.contentMarkdown);
       const arg = { block_id: p.pageId, children };
-      await userTenant.notion.api.blocks.appendBlock(
+      await authorized();
+      if (calls) calls.writes++;
+      const added = await userTenant.notion.api.blocks.appendBlock(
         arg as unknown as Parameters<
           typeof userTenant.notion.api.blocks.appendBlock
         >[0],
       );
+      z.object({
+        results: z
+          .array(z.object({ id: z.string().uuid() }))
+          .length(children.length)
+          .min(1),
+      }).parse(added);
       return { summary: `Appended content to Notion page ${p.pageId}` };
     }
     case "linear_create_issue": {

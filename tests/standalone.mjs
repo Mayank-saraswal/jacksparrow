@@ -161,6 +161,11 @@ try {
       ),
     );
     await delay(5100);
+    const noIntent = await fetch(origin + "/api/health");
+    assert.equal(noIntent.status,503);
+    console.log("Readiness refused missing scale tables.");
+    await db.exec(readFileSync("prisma/migrations/20261230010000_scale/migration.sql","utf8"));
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
