@@ -16,7 +16,10 @@ export const EMBEDDING_DIMENSIONS = EMBED_DIMENSIONS;
  * Embeds text with OpenAI via the Vercel AI SDK. Returns null when no
  * model key is configured so callers can degrade gracefully.
  */
-export async function embedText(text: string): Promise<number[] | null> {
+export async function embedText(
+  text: string,
+  abortSignal?: AbortSignal,
+): Promise<number[] | null> {
   if (!aiAvailable) return null;
   const value = text.trim();
   if (!value) return null;
@@ -24,6 +27,7 @@ export async function embedText(text: string): Promise<number[] | null> {
   const { embedding } = await embed({
     model: llm.textEmbeddingModel(EMBED_MODEL),
     maxRetries: 0,
+    abortSignal,
     value,
   });
   return embedding;

@@ -3,6 +3,7 @@ import { deliverReview } from "@/server/channels/telegram-review";
 import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { env } from "@/env";
+import { assertEvidence } from "@/server/memory/recall";
 import { resolveOrLink, runChannelAgent } from "@/server/channels/agent";
 import { sendChannelText } from "@/server/channels/dispatch";
 const handoff = () =>
@@ -185,6 +186,7 @@ export async function handleLinked(
     throw error;
   });
   if (!agent) return { skipped: true };
+  await assertEvidence(db, agent.selection);
   if (bound) await checkpoint(bound.fence, "delivery");
   if (telegram) {
     if (
@@ -207,6 +209,7 @@ export async function handleLinked(
   }
 
   if (agent.text) {
+    await assertEvidence(db, agent.selection);
     await sendChannelText(channel, externalChatId, agent.text);
   }
   if (agent.pending.length)

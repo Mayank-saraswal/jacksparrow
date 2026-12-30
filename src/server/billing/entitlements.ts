@@ -148,13 +148,14 @@ export async function reserveBotAction(
   tx: Prisma.TransactionClient,
   userId: string,
   workspace: string | null,
+  metric: "embedding" | "ai_action" = "ai_action",
 ) {
   const owner = ownerForContext(userId, workspace);
   const plan = effectivePlan(await getSubscriptionSnapshot(owner, tx));
   const key = {
     ...owner,
     userId,
-    metric: "ai_action",
+    metric,
     periodStart: monthlyPeriodStart(),
   };
   const row = await tx.usageRecord.upsert({
@@ -163,7 +164,7 @@ export async function reserveBotAction(
     update: { count: { increment: 1 } },
     select: { count: true },
   });
-  if (row.count > planLimits(plan).metricLimits.ai_action)
+  if (row.count > planLimits(plan).metricLimits[metric])
     throw new TRPCError({ code: "FORBIDDEN", message: "limit_exceeded" });
 }
 

@@ -179,6 +179,15 @@ try {
     console.log("Repeated primary backfill, linked history and migration rollback passed.");
     await db.exec(bots);
     await delay(5100);
+    assert.equal((await fetch(origin+"/api/health",{signal:AbortSignal.timeout(8000)})).status,503);
+    const memory=readFileSync("prisma/migrations/20261230030000_memory/migration.sql","utf8");
+    await db.exec("BEGIN");
+    await db.exec(memory);
+    await db.exec("ROLLBACK");
+    assert.equal((await db.query("SELECT to_regclass('public.memory_index') AS rel")).rows[0].rel,null);
+    console.log("Missing memory schema refused and memory rollback passed.");
+    await db.exec(memory);
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),

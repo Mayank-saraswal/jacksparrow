@@ -1,4 +1,13 @@
 import "server-only";
+import { omitMemory } from "@/server/agent/recall";
+import { rememberFrom, memoryIntent } from "@/server/memory/records";
+import {
+  recall,
+  selectEvidence,
+  assertEvidence,
+  type Selection,
+  type Fact,
+} from "@/server/memory/recall";
 import { generateText } from "ai";
 import { db } from "@/server/db";
 import { routeBots, type BotProfile } from "@/lib/bot-contract";
@@ -39,7 +48,14 @@ type Member = Pick<
   BotProfile,
   "id" | "name" | "role" | "revision" | "reminders"
 > & { gmail_key: string | null };
-type Root = { task: Intent; owner: Owner; fence: Fence; room: string };
+type Root = {
+  task: Intent;
+  owner: Owner;
+  fence: Fence;
+  room: string;
+  facts?: Fact[];
+  selected?: Selection;
+};
 type Work = {
   root: string;
   room: string;
@@ -80,6 +96,7 @@ async function guarded<T>(r: Root, fn: (tx: Tx) => Promise<T>) {
     AND bot_current(id) AND EXISTS (SELECT 1 FROM bot_turns t WHERE t.id=assistant_intents.id AND t.deadline>clock_timestamp())
     FOR UPDATE`;
     if (!ok) throw new RoomError();
+    await assertEvidence(tx, r.selected);
     return fn(tx);
   });
 }
@@ -157,11 +174,11 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
     SELECT result,evidence FROM bot_work WHERE id=${work.key} AND root=${work.root}
      AND recipient=${bot.id} AND profile_revision=${bot.revision} AND state='complete'`;
     if (prior) return { cached: prior };
-    // No shared user facts or other threads. Exclude connector output and
+    // The root projects only authorized evidence. Exclude connector output and
     // previous action receipts even from the Bot's own model projection.
-    const history = await tx.$queryRaw<
-      { id: string; question: string; answer: string }[]
-    >`
+    const history = omitMemory.test(work.goal)
+      ? []
+      : await tx.$queryRaw<{ id: string; question: string; answer: string }[]>`
     SELECT t.id,left(q.content,400) AS question,left(a.content,500) AS answer
     FROM bot_turns t JOIN chat_messages q ON q.id='in-'||t.id AND q.conversation_id=t.room
     JOIN chat_messages a ON a.id='out-'||t.id AND a.conversation_id=t.room
@@ -195,6 +212,7 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
     instruction[bot.role];
   const prompt = JSON.stringify({
     context: selected.history,
+    evidence: r.facts?.length ? r.facts : undefined,
     currentRequest: work.goal,
   });
   try {
@@ -268,10 +286,22 @@ export async function runRoom(task: Intent, fence: Fence) {
   const speaker = person(route.speaker),
     goal = route.goal;
   const direct = room.kind === "direct" && task.workspace === null;
+  const space = {
+    ...r.owner,
+    conversationId: r.room,
+    revision: room.revision,
+    channel: "web",
+  };
   let kind = "local";
   const results: Result[] = [];
   let reminder: Awaited<ReturnType<typeof prepareReminder>> | undefined;
   async function answer() {
+    if (memoryIntent.test(goal)) {
+      kind = "memory";
+      return input.text === goal
+        ? ""
+        : "To save a note for this room, start with “Remember that” without a mention.";
+    }
     if (/^(hi|hello|hey|namaste|status|who are you|kaun ho)[.!?]?$/i.test(goal))
       return (
         "I’m " +
@@ -323,6 +353,9 @@ export async function runRoom(task: Intent, fence: Fence) {
     }
     if (!aiAvailable)
       return "Text generation is unavailable right now. I didn’t take action.";
+    await guarded(r, async () => undefined);
+    r.facts = await recall(space, goal);
+    r.selected = await selectEvidence(space, r.facts, task.id);
     const settled = await Promise.allSettled(
       route.recipients.map((id) =>
         child(
@@ -350,15 +383,19 @@ export async function runRoom(task: Intent, fence: Fence) {
           : Error("Incomplete work");
       results.push(item.value);
     }
-    kind = "text";
+    kind = r.facts.length || omitMemory.test(goal) ? "memory" : "text";
     return results.length === 1
       ? results[0]!.text
       : results
           .map((x) => person(x.recipient).name + " · " + x.text)
           .join("\n\n");
   }
-  const text = await answer();
+  const response = await answer();
   await guarded(r, async (tx) => {
+    const text =
+      kind === "memory" && memoryIntent.test(goal) && input.text === goal
+        ? await rememberFrom(tx, space, "in-" + task.id, input.text)
+        : response;
     let taskId: string | undefined;
     if (reminder) {
       if (!reminder.wakeAt || reminder.wakeAt.getTime() <= Date.now())

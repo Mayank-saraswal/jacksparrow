@@ -34,6 +34,11 @@ async function ready() {
             WHERE table_schema='public' AND table_name='chat_messages' AND column_name='summary_after_id')
           AND EXISTS (SELECT 1 FROM information_schema.columns
             WHERE table_schema='public' AND table_name='assistant_runs' AND column_name='session' AND data_type='jsonb')
+          AND to_regclass('public.memory_sources') IS NOT NULL
+          AND to_regclass('public.memory_authorized') IS NOT NULL
+          AND to_regclass('public.memory_index') IS NOT NULL
+          AND to_regclass('public.memory_sessions') IS NOT NULL
+          AND to_regclass('public.memory_outputs') IS NOT NULL
           AND to_regclass('public.bot_profiles') IS NOT NULL
           AND to_regclass('public.bot_rooms') IS NOT NULL
           AND to_regclass('public.bot_turns') IS NOT NULL

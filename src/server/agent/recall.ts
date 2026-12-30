@@ -5,9 +5,9 @@ import type { AssistantMemory } from "../../../generated/prisma";
 export const rememberCommand =
   /^(?:remember (?:that )?|(?:mujhe )?yaad (?:rakhna|rakho) (?:ki )?)(.{1,500})$/i;
 export const omitMemory =
-  /\b(?:without|skip|ignore|avoid|no|do not use|don['’]?t use) (?:my |saved |my saved )?(?:memories|memory|personalization|personal context)\b/i;
+  /\b(?:without|skip|ignore|avoid|no|do not use|don['’]?t use) (?:my |saved |my saved )?(?:memories|memory|personalization|personal context)\b|\b(?:memory|yaadein) (?:mat (?:use karo|istemal karo|karna)|skip karo)\b/i;
 
-const stopWords = new Set(
+export const stopWords = new Set(
   "the this that are for when where give show please find will against those and into now any has does whom use get also just want need what which about from how can could tell have should your you with remember hai hain kya mera meri mujhe aur batao".split(
     " ",
   ),
@@ -54,5 +54,8 @@ export async function personalRecall(userId: string, query: string) {
 // Chat transcripts retain the original message. Do not re-inject a previous
 // "remember" command after the underlying fact has been edited or removed.
 export function isContextMessage(message: { role: string; content: string }) {
-  return message.role !== "user" || !rememberCommand.test(message.content);
+  return (
+    message.role !== "user" ||
+    !/^(?:remember\b|(?:mujhe )?yaad (?:rakhna|rakho)\b)/i.test(message.content)
+  );
 }

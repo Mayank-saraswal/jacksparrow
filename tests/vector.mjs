@@ -17,6 +17,7 @@ for (const file of [
   "prisma/migrations/20261230000000_worker_session/migration.sql",
   "prisma/migrations/20261230010000_scale/migration.sql",
   "prisma/migrations/20261230020000_bots/migration.sql",
+  "prisma/migrations/20261230030000_memory/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
@@ -57,6 +58,16 @@ assert.deepEqual(
   ["match", "other"],
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
+const undoMemory=readFileSync("prisma/rollback-memory.sql","utf8");
+await db.exec("INSERT INTO memory_sources(id,owner_id) VALUES ('seen','alice')");
+await assert.rejects(db.exec(undoMemory),/Preserve scoped memory/);
+await db.exec("ROLLBACK");
+assert.equal((await db.query("SELECT id FROM memory_sources")).rows[0].id,"seen");
+await db.exec("DELETE FROM memory_sources WHERE id='seen'");
+await db.exec(undoMemory);
+assert.equal((await db.query("SELECT to_regclass('public.memory_index') AS rel")).rows[0].rel,null);
+await db.exec(readFileSync("prisma/migrations/20261230030000_memory/migration.sql","utf8"));
+console.log("Scoped memory rollback refused replay guards, preserved legacy owners and reapplied cleanly");
 const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
 await db.exec(
   "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",

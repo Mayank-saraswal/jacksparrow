@@ -19,7 +19,30 @@ import { watchBriefPrefix } from "@/lib/brief-request";
 import { reminderStatusPrefix } from "@/lib/reminder-status";
 import { db } from "@/server/db";
 import { searchMemories } from "@/server/memory/mem0";
-import { personalRecall, isContextMessage, omitMemory } from "./recall";
+import { isContextMessage, omitMemory } from "./recall";
+import { randomUUID } from "node:crypto";
+import { lockOwner } from "@/server/bots/rooms";
+import { safeEvidence } from "@/server/memory/records";
+import {
+  recall,
+  selectEvidence,
+  assertEvidence,
+  type Selection,
+} from "@/server/memory/recall";
+export type MemoryTurn = {
+  root?: string;
+  link?: string;
+  channel: string;
+  disabled: boolean;
+  selected?: Selection;
+};
+async function transcript<T extends { id: string }>(rows: T[]) {
+  if (!rows.length) return rows;
+  const derived = await db.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM memory_outputs WHERE id=ANY(${rows.map((m) => m.id)}::text[])`;
+  return rows.filter((m) => !derived.some((d) => d.id === m.id));
+}
 import { ciDeliveryMarker, lockPersonalChat } from "./follow-up";
 import type { Identity } from "./goals";
 import { mailReviewPrefix } from "./attention";
@@ -88,10 +111,22 @@ function modelHistory(messages: { role: string; content: string }[]) {
     .reverse();
 }
 
-export async function contextFor(identity: Identity, query: string) {
+export async function contextFor(
+  identity: Identity,
+  query: string,
+  turn?: MemoryTurn,
+) {
   const { userId, conversationId, workspace = null, timeZone } = identity;
+  const skip = Boolean(turn?.disabled) || omitMemory.test(query);
+  const space = {
+    userId,
+    workspace,
+    conversationId,
+    channel: turn?.channel ?? "web",
+    link: turn?.link,
+  };
   const [conversation, facts, tasks, prefs] = await Promise.all([
-    conversationId
+    conversationId && !skip
       ? db.chatConversation.findFirstOrThrow({
           where: { id: conversationId, userId, workspace },
           include: {
@@ -103,35 +138,53 @@ export async function contextFor(identity: Identity, query: string) {
           },
         })
       : null,
-    omitMemory.test(query) ? [] : personalRecall(userId, query),
-    db.assistantTask.findMany({
-      where: {
-        ...excludeSummaryReminders,
-        kind: { not: ciRecheckKind },
-        userId,
-        workspace,
-        state: {
-          in: [
-            "queued",
-            "waiting_for_event",
-            "waiting_for_approval",
-            "running",
-          ],
-        },
-        paused: false,
-        expiresAt: { gt: new Date() },
-      },
-      select: { goal: true, state: true, wakeAt: true },
-      take: 8,
-      orderBy: { updatedAt: "desc" },
-    }),
+    skip ? [] : recall(space, query),
+    skip
+      ? []
+      : db.assistantTask.findMany({
+          where: {
+            ...excludeSummaryReminders,
+            OR: [
+              { conversationId: null },
+              { conversationId: { not: { startsWith: "bot-" } } },
+            ],
+            kind: { not: ciRecheckKind },
+            userId,
+            workspace,
+            state: {
+              in: [
+                "queued",
+                "waiting_for_event",
+                "waiting_for_approval",
+                "running",
+              ],
+            },
+            paused: false,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true, goal: true, state: true, wakeAt: true },
+          take: 8,
+          orderBy: { updatedAt: "desc" },
+        }),
     db.userPreference.findUnique({ where: { userId } }),
   ]);
   const recalled =
-    prefs?.recall && !omitMemory.test(query)
-      ? await searchMemories(userId, query)
+    prefs?.recall &&
+    !skip &&
+    !workspace &&
+    !space.link &&
+    space.channel === "web" &&
+    safeEvidence(query)
+      ? (await searchMemories(userId, query)).filter(safeEvidence).slice(0, 2)
       : [];
-  const recent = modelHistory(conversation?.messages ?? []);
+  if (turn)
+    turn.selected = await selectEvidence(
+      space,
+      facts,
+      turn.root,
+      recalled.length > 0,
+    );
+  const recent = modelHistory(await transcript(conversation?.messages ?? []));
   const last = recent.at(-1);
   if (last?.role === "user" && last.content === query) recent.pop();
   return {
@@ -173,6 +226,7 @@ export async function saveAnswer(
   ifCurrentRequest?: string,
   fence?: Fence,
   tokens?: number,
+  selected?: Selection,
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text) return false;
@@ -183,13 +237,14 @@ export async function saveAnswer(
     skip: 13,
   });
   const summary = recent.length
-    ? modelHistory(recent)
+    ? modelHistory(await transcript(recent))
         .map(
           (m) =>
             m.role + " · " + m.content.split(/\n|[.!?] /)[0]!.slice(0, 160),
         )
         .join("\n")
     : undefined;
+  const answerId = fence ? "out-" + fence.id : randomUUID();
   const update = {
     where: { id: conversationId, userId },
     data: {
@@ -197,7 +252,7 @@ export async function saveAnswer(
       summary,
       messages: {
         create: {
-          id: fence ? "out-" + fence.id : undefined,
+          id: answerId,
           role: "assistant",
           content: text,
           summaryAfterId,
@@ -205,10 +260,16 @@ export async function saveAnswer(
       },
     },
   };
-  if (fence && !ifCurrentRequest) {
+  if ((selected || fence) && !ifCurrentRequest) {
     return db.$transaction(async (tx) => {
-      await checkpoint(fence, "complete", tx, tokens);
+      if (selected) {
+        await lockOwner(tx, selected.space);
+        await assertEvidence(tx, selected);
+      }
+      if (fence) await checkpoint(fence, "complete", tx, tokens);
       await tx.chatConversation.update(update);
+      if (selected)
+        await tx.$executeRaw`INSERT INTO memory_outputs(id) VALUES(${answerId})`;
       return true;
     });
   }

@@ -1,3 +1,4 @@
+import { editMemory, memories, forget } from "@/server/memory/records";
 import { z } from "zod";
 import {
   createTRPCRouter,
@@ -365,19 +366,27 @@ export const assistantRouter = createTRPCRouter({
       });
     }),
   memories: user.query(({ ctx }) =>
-    ctx.db.assistantMemory.findMany({
-      where: {
-        userId: ctx.userId,
-        ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
-      },
-      orderBy: { updatedAt: "desc" },
-    }),
+    memories({ userId: ctx.userId, workspace: ctx.orgId ?? null }),
   ),
+  memoryScope: user.query(({ ctx }) => ({ workspace: Boolean(ctx.orgId) })),
   remember: user
     .input(
       z.object({
         id: z.string().optional(),
-        kind: z.enum(["fact", "preference", "project", "interest", "decision"]),
+        kind: z.enum([
+          "fact",
+          "preference",
+          "project",
+          "interest",
+          "decision",
+          "episode",
+          "procedure",
+        ]),
+        version: z.number().int().nonnegative().optional(),
+        audience: z.enum(["personal", "shared", "workspace"]).optional(),
+        days: z.number().int().min(0).max(365).optional(),
+        candidate: z.boolean().optional(),
+        semantic: z.boolean().optional(),
         text,
       }),
     )
@@ -394,6 +403,8 @@ export const assistantRouter = createTRPCRouter({
           select: { scope: true, text: true },
         });
         const { scope } = current;
+        if (!calendarScopes.includes(scope))
+          return editMemory({ userId, workspace: ctx.orgId ?? null }, input);
         if (scope === daysOffScope) {
           const dates = parseDaysOff(input.text);
           if (!dates)
@@ -427,20 +438,20 @@ export const assistantRouter = createTRPCRouter({
           data,
         });
       }
-      await ctx.db.user.upsert({
-        where: { id: userId },
-        create: { id: userId },
-        update: {},
-      });
-      return ctx.db.assistantMemory.create({ data: { userId, ...data } });
+      return editMemory({ userId, workspace: ctx.orgId ?? null }, input);
     }),
-  forget: user.input(z.string()).mutation(({ ctx, input }) =>
-    ctx.db.assistantMemory.deleteMany({
-      where: {
-        id: input,
-        userId: ctx.userId,
-        ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
-      },
-    }),
-  ),
+  forget: user
+    .input(
+      z.union([
+        z.string(),
+        z.object({ id: z.string(), version: z.number().int().nonnegative() }),
+      ]),
+    )
+    .mutation(({ ctx, input }) =>
+      forget(
+        { userId: ctx.userId, workspace: ctx.orgId ?? null },
+        typeof input === "string" ? input : input.id,
+        typeof input === "string" ? undefined : input.version,
+      ),
+    ),
 });

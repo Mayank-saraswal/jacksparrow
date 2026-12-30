@@ -55,10 +55,8 @@ export async function searchMemories(
       .map((r) => r.memory)
       .filter((m): m is string => typeof m === "string" && m.length > 0)
       .slice(0, limit);
-  } catch (err) {
-    logger.warn("mem0.search error", {
-      error: err instanceof Error ? err.message : "unknown",
-    });
+  } catch {
+    logger.warn("mem0.search error");
     return [];
   }
 }
@@ -81,10 +79,8 @@ export async function addMemories(
     if (!res.ok) {
       logger.warn("mem0.add failed", { status: res.status });
     }
-  } catch (err) {
-    logger.warn("mem0.add error", {
-      error: err instanceof Error ? err.message : "unknown",
-    });
+  } catch {
+    logger.warn("mem0.add error");
   }
 }
 

@@ -1,3 +1,4 @@
+import {drainMemory} from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
 import { flushSync } from "@/server/scale/outbox";
@@ -678,5 +679,6 @@ export const assistantClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+    await step.run("memory-enrichment",drainMemory);
   },
 );

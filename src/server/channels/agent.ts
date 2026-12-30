@@ -72,6 +72,7 @@ export async function runChannelAgent(
     where: { userId, channel, status: "pending", id: { in: result.drafts } },
   });
   return {
+    selection:"selection" in result?result.selection:undefined,
     text:
       answer ||
       (pending.length

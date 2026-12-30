@@ -18,16 +18,8 @@ const vector = (
   await db.query("SELECT 1 FROM pg_available_extensions WHERE name='vector'")
 ).rowCount;
 if (!vector)
-  console.warn(
-    "No pgvector installed. Substituting real[] in isolated fixture only. Vector search is excluded.",
-  );
-await db.query(
-  vector
-    ? baseline
-    : baseline
-        .replace("CREATE EXTENSION IF NOT EXISTS vector;", "")
-        .replaceAll("vector(1536)", "real[]"),
-);
+  throw Error("The memory integration suite requires pgvector on the isolated test server.");
+await db.query(baseline);
 await db.query(
   readFileSync(
     "prisma/migrations/20261223000000_assistant/migration.sql",
@@ -85,4 +77,5 @@ await db.query(
 await db.query(readFileSync("prisma/migrations/20261230000000_worker_session/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20261230010000_scale/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20261230020000_bots/migration.sql","utf8"));
+await db.query(readFileSync("prisma/migrations/20261230030000_memory/migration.sql","utf8"));
 await db.end();
