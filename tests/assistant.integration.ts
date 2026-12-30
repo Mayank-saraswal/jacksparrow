@@ -2044,6 +2044,16 @@ const nsWithStatus = {
   args: { ...exactZone.args, zoneNameservers: "withStatus" },
   payload: { ...nsCheck.payload, status: "pending" },
 } as const;
+const zoneSetup = {
+  ...nsCheck,
+  en: "Show my Cloudflare zone status, pause state and nameservers for orchid.test",
+  hi: "Cloudflare zone orchid.test ka status, pause state aur nameservers batao",
+  label:
+    "Cloud · Cloudflare zone status, pause state and assigned nameservers · pending",
+  args: { ...exactZone.args, zoneNameservers: "withStatusAndPause" },
+  payload: { ...nsWithStatus.payload, paused: true },
+  visible: [...nsCheck.visible, "DNS"],
+} as const;
 const pauseCheck = {
   plugin: "cloudflare",
   en: "Is Cloudflare paused for orchid.test?",
@@ -2251,6 +2261,7 @@ it.each([
   exactZone,
   nsCheck,
   nsWithStatus,
+  zoneSetup,
   pauseCheck,
   pauseWithStatus,
   pausedZones,
@@ -2519,7 +2530,8 @@ it.each([
     expect(prompt).not.toMatch(/ACTIVE_HEALTHY|ACTIVE_UNHEALTHY/);
     expect(prompt).not.toContain(cloudRequestId);
     expect(prompt).not.toContain(stripeProductId);
-    if ("higgsfieldExpiry" in args) expect(prompt).not.toMatch(/Higgsfield|2099/);
+    if ("higgsfieldExpiry" in args)
+      expect(prompt).not.toMatch(/Higgsfield|2099/);
     if ("zoneAccountId" in args) expect(prompt).not.toContain(zoneAccountId);
     if ("zoneNameservers" in args)
       expect(prompt).not.toContain("ns.cloudflare.com");
@@ -2532,7 +2544,8 @@ it.each([
       expect(prompt).not.toContain("aws-us-west-2");
     if ("neonVersionCounts" in args)
       expect(prompt).not.toContain("PostgreSQL 17");
-    if ("supabaseRegionCounts" in args) expect(prompt).not.toContain("ap-south-1");
+    if ("supabaseRegionCounts" in args)
+      expect(prompt).not.toContain("ap-south-1");
     expect(prompt).not.toContain(en);
     expect(prompt).not.toContain(hi);
   },
@@ -5783,7 +5796,7 @@ it("Cloud · Cloudflare pause checks require the exact scope and a verified bool
   noFallback();
 });
 
-it.each([nsCheck, nsWithStatus])(
+it.each([nsCheck, nsWithStatus, zoneSetup])(
   "$label requires an exact account for duplicate zones and never implies live delegation",
   async (check) => {
     const { list, noFallback } = await readerFixture("cloudflare");
@@ -5797,6 +5810,7 @@ it.each([nsCheck, nsWithStatus])(
       name: "orchid.test",
       type: "full",
       status: "pending",
+      paused: index === 0,
       name_servers: index
         ? ["other.ns.cloudflare.com", "private.ns.cloudflare.com"]
         : nsCheck.visible,
@@ -5829,7 +5843,7 @@ it.each([nsCheck, nsWithStatus])(
       ).text();
       expect(reply).toContain(check.label);
       for (const host of check.visible) expect(reply).toContain(host);
-      if (check.args.zoneNameservers === "withStatus")
+      if (check.args.zoneNameservers !== true)
         expect(reply).toContain(lang === "hi" ? "compare karo" : "Compare");
       expect(reply).toContain(lang === "hi" ? "verify nahi" : "not verified");
       expect(reply).not.toMatch(/other|private|legacy|[0-9a-f]{32}/i);
@@ -5838,6 +5852,45 @@ it.each([nsCheck, nsWithStatus])(
     noFallback();
   },
 );
+
+it("Cloud · Cloudflare setup withholds all three fields unless the exact zone and every field are verified", async () => {
+  const { list, noFallback } = await readerFixture("cloudflare");
+  const { payload, en } = zoneSetup;
+  for (const bad of [
+    nsWithStatus.payload,
+    pauseWithStatus.payload,
+    { ...payload, status: null },
+    { ...payload, nameservers: null },
+    { ...payload, paused: null },
+    { ...payload, paused: "false" },
+    { ...payload, zoneName: "other.test" },
+    { ...payload, zoneAccountId },
+    { ...payload, token: "private" },
+  ]) {
+    list.mockResolvedValueOnce(bad);
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(
+      /private|pending|active|paused|ns\.cloudflare|[a-f0-9]{32}/,
+    );
+  }
+  list.mockResolvedValueOnce({
+    ...exactZone.args,
+    status: null,
+    nameservers: null,
+    paused: null,
+  });
+  expect(await (await chat(en)).text()).toContain("No matching zone");
+  for (const paused of [true, false]) {
+    list.mockResolvedValueOnce({ ...payload, status: "active", paused });
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain(" · active");
+    expect(reply).toContain(paused ? "is paused" : "is not paused");
+    expect(reply).toContain("Registrar delegation not verified");
+    expect(reply).not.toMatch(/Compare|traffic is proxied/i);
+  }
+  noFallback();
+});
 
 it("Cloud · Cloudflare status and nameservers require both verified fields from the same zone", async () => {
   const { list, noFallback } = await readerFixture("cloudflare");
@@ -11170,6 +11223,7 @@ it.each([
   { ...accountZone, text: accountZone.en },
   { ...nsCheck, text: nsCheck.en },
   { ...nsWithStatus, text: nsWithStatus.en },
+  { ...zoneSetup, text: zoneSetup.en },
   { ...pauseCheck, text: pauseCheck.en },
   { ...pauseWithStatus, text: pauseWithStatus.en },
   { ...pausedZones, text: pausedZones.en },

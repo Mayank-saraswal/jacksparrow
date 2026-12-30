@@ -3097,6 +3097,52 @@ it("gets Cloudflare status and assigned nameservers from one full zone or neithe
   }
 });
 
+it("requires the pause flag, status and assigned servers on the same full Cloudflare zone", async () => {
+  const query = {
+    ...scopedLookup,
+    zoneNameservers: "withStatusAndPause",
+  } as const;
+  const row = {
+    ...scopedZone,
+    type: "full",
+    paused: false,
+    name_servers: advancedSet,
+    original_name_servers: ["legacy.test"],
+  };
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const respond = (result: unknown[]) =>
+    request.mockResolvedValueOnce(Response.json({ success: true, result }));
+  respond([row]);
+  expect(await read("cloudflare", query)).toStrictEqual({
+    ...scopedLookup,
+    status: "active",
+    paused: false,
+    nameservers: advancedSet,
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  respond([]);
+  expect(await read("cloudflare", query)).toStrictEqual({
+    ...scopedLookup,
+    status: null,
+    paused: null,
+    nameservers: null,
+  });
+  for (const change of [
+    { paused: undefined },
+    { paused: "false" },
+    { paused: null },
+    { status: undefined },
+    { type: "partial" },
+    { name_servers: ["only.ns.cloudflare.com"] },
+    { name: "other.test" },
+    { account: { id: "e".repeat(32) } },
+  ]) {
+    respond([{ ...row, ...change }]);
+    await expect(read("cloudflare", query)).rejects.toThrow();
+  }
+});
+
 it("rejects mixed queries and unverifiable Cloudflare nameservers", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);

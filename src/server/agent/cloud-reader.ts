@@ -34,6 +34,7 @@ import {
   cloudflareZoneCount,
   cloudflareNameservers,
   cloudflareNameserversWithStatus,
+  cloudflareZoneSetup,
   cloudflareZonePause,
   cloudflareZonePauseWithStatus,
   cloudflareZonePauseCount,
@@ -326,6 +327,16 @@ function nextPageHint(subject: string, hi: boolean) {
     : `For the next five, ask “Show the next 5 ${subject}” as your next message within 15 minutes.`;
 }
 
+function zonePauseAnswer(paused: boolean, hi: boolean) {
+  if (paused)
+    return hi
+      ? "Cloudflare paused hai. Is zone ki setting DNS-only hai."
+      : "Cloudflare is paused. The zone is set to DNS only.";
+  return hi
+    ? "Is zone par Cloudflare paused nahi hai."
+    : "Cloudflare is not paused for this zone.";
+}
+
 function statusComparison(previous: string, current: string, hi: boolean) {
   if (previous === current)
     return hi
@@ -595,8 +606,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneNameservers = plugin === "cloudflare" && request.zoneNameservers;
   const zonePause = plugin === "cloudflare" && request.zonePause;
+  const zoneSetup = zoneNameservers === "withStatusAndPause";
   const withStatus =
-    zoneNameservers === "withStatus" || zonePause === "withStatus";
+    zoneSetup || zoneNameservers === "withStatus" || zonePause === "withStatus";
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const zonePauseCount = plugin === "cloudflare" && request.zonePauseCount;
@@ -787,7 +799,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     subject = withStatus
       ? "Cloudflare zone status and pause state"
       : "Cloudflare zone pause";
-  if (zoneNameservers)
+  if (zoneSetup)
+    subject = "Cloudflare zone status, pause state and assigned nameservers";
+  else if (zoneNameservers)
     subject = withStatus
       ? "Cloudflare zone status and assigned nameservers"
       : "Cloudflare assigned nameservers";
@@ -958,9 +972,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       ? " · Is connection se koi matching zone nahi mila."
       : " · No matching zone visible to this connection.");
   if (zoneNameservers) {
-    const schema = withStatus
-      ? cloudflareNameserversWithStatus
-      : cloudflareNameservers;
+    const schema = zoneSetup
+      ? cloudflareZoneSetup
+      : withStatus
+        ? cloudflareNameserversWithStatus
+        : cloudflareNameservers;
     const report = schema.safeParse(result).data;
     if (report) {
       if (
@@ -984,6 +1000,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
           : "";
       return [
         status ? heading + " · " + status : heading,
+        "paused" in report && typeof report.paused === "boolean"
+          ? zonePauseAnswer(report.paused, hi)
+          : "",
         report.nameservers.join("\n"),
         guidance,
         note,
@@ -1007,13 +1026,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         "status" in report && typeof report.status === "string"
           ? report.status
           : null;
-      const answer = report.paused
-        ? hi
-          ? "Cloudflare paused hai. Is zone ki setting DNS-only hai."
-          : "Cloudflare is paused. The zone is set to DNS only."
-        : hi
-          ? "Is zone par Cloudflare paused nahi hai."
-          : "Cloudflare is not paused for this zone.";
+      const answer = zonePauseAnswer(report.paused, hi);
       return status
         ? heading + " · " + status + "\n\n" + answer
         : heading + " · " + answer;
@@ -1354,9 +1367,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       problem.failure === "ambiguous_zone"
     ) {
       const field = zonePause ? "pause state" : "nameservers";
+      const status = zoneSetup ? "status, pause state" : "status";
       const example = hi
-        ? `Cloudflare account <ID> mein zone <domain> ${withStatus ? "ka status aur" : "ke"} ${field} batao`
-        : `Show Cloudflare ${withStatus ? "status and " : ""}${field} for <domain> in account <ID>`;
+        ? `Cloudflare account <ID> mein zone <domain> ${withStatus ? `ka ${status} aur` : "ke"} ${field} batao`
+        : `Show Cloudflare ${withStatus ? status + " and " : ""}${field} for <domain> in account <ID>`;
       return (
         heading +
         " · " +

@@ -145,7 +145,7 @@ export type CloudInput = {
   zoneName?: string;
   zoneAccountId?: string;
   zonePause?: true | "withStatus";
-  zoneNameservers?: true | "withStatus";
+  zoneNameservers?: true | "withStatus" | "withStatusAndPause";
   projectName?: string;
   projectRef?: string;
   projectStatus?: SupabaseProjectFilter;
@@ -206,7 +206,7 @@ export type CloudTurn = { hinglish: boolean } & (
       zoneLabel?: string;
       zoneAccountId?: string;
       zonePause?: true | "withStatus";
-      zoneNameservers?: true | "withStatus";
+      zoneNameservers?: CloudInput["zoneNameservers"];
     }
   | {
       plugin: "supabase";
@@ -644,14 +644,14 @@ function read(text: string): CloudTurn | undefined {
   if (/\bcloudflare\b/i.test(text) && / name ?servers /i.test(command)) {
     if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
     const en =
-      /^(?:show|list|check|what are) (?:(?:my|the) )?cloudflare (?<status>(?:zone )?status and )?name ?servers for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
+      /^(?:show|list|check|what are) (?:(?:my|the) )?cloudflare (?<status>(?:zone )?status(?<pause>,? pause state,?)? and )?name ?servers for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
         command,
       );
     const hi =
-      /^cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) (?:ke|ka (?<status>status aur)) name ?servers (?:batao|dikhao)$/i.exec(
+      /^cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) (?:ke|ka (?<status>status(?<pause>,? pause state)? aur)) name ?servers (?:batao|dikhao)$/i.exec(
         command,
       ) ??
-      /^(?<zone>\S+) (?:ke cloudflare|ka cloudflare (?<status>status aur)) name ?servers (?:batao|dikhao)$/i.exec(
+      /^(?<zone>\S+) (?:ke cloudflare|ka cloudflare (?<status>status(?<pause>,? pause state)? aur)) name ?servers (?:batao|dikhao)$/i.exec(
         command,
       );
     const scope = (en ?? hi)?.groups;
@@ -663,7 +663,11 @@ function read(text: string): CloudTurn | undefined {
     if (!zoneName) return;
     return {
       plugin: "cloudflare",
-      zoneNameservers: scope.status ? "withStatus" : true,
+      zoneNameservers: scope.pause
+        ? "withStatusAndPause"
+        : scope.status
+          ? "withStatus"
+          : true,
       zoneName,
       ...(scope.id && { zoneAccountId: scope.id.toLowerCase() }),
       hinglish: !!hi,

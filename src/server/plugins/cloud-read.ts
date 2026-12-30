@@ -83,6 +83,9 @@ export const cloudflareNameserversWithStatus = cloudflareNameservers
   .refine(
     ({ status, nameservers }) => (status === null) === (nameservers === null),
   );
+export const cloudflareZoneSetup = cloudflareNameserversWithStatus
+  .safeExtend({ paused: z.boolean().nullable() })
+  .refine(({ status, paused }) => (status === null) === (paused === null));
 export const cloudflareZonePause = z.strictObject({
   zoneName: exactZoneName,
   zoneAccountId: accountId.exactOptional(),
@@ -124,7 +127,7 @@ const zoneRequest = z.union([
   z.strictObject({
     zoneName: exactZoneName,
     zoneAccountId: accountId.exactOptional(),
-    zoneNameservers: z.literal([true, "withStatus"]),
+    zoneNameservers: z.literal([true, "withStatus", "withStatusAndPause"]),
   }),
   z.strictObject({
     zoneName: exactZoneName,
@@ -1038,6 +1041,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         // Only verified, distinct accounts justify asking for an ID. Never
         // disclose the account list or choose a status based on row order.
         const scoped = accountZones.parse(data);
+        const needsPause =
+          zonePause !== undefined || zoneNameservers === "withStatusAndPause";
         if (
           next !== null ||
           hasMoreZones(1, scoped, true) ||
@@ -1045,7 +1050,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             (row) =>
               row.name.toLowerCase() !== zoneName ||
               (zonePause !== true && !row.status) ||
-              (zonePause && typeof row.paused !== "boolean"),
+              (needsPause && typeof row.paused !== "boolean"),
           )
         )
           throw Error("Unverified account zone");
@@ -1073,14 +1078,20 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
             )
           )
             throw Error("Invalid nameserver label");
-          return {
+          const report = {
             zoneName,
             ...(zoneAccountId && { zoneAccountId }),
             nameservers,
-            ...(zoneNameservers === "withStatus" && {
-              status: match?.status ?? null,
-            }),
           };
+          if (zoneNameservers === true) return report;
+          const status = match?.status ?? null;
+          return zoneNameservers === "withStatusAndPause"
+            ? cloudflareZoneSetup.parse({
+                ...report,
+                status,
+                paused: match ? match.paused : null,
+              })
+            : { ...report, status };
         }
         // A zone can be active and paused. Only an empty result means no match.
         if (zonePause) {

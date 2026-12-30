@@ -1663,6 +1663,67 @@ it.each([
 });
 
 it.each([
+  [
+    "Cloudflare zone orchid.test ka status pause state aur nameservers batao",
+    true,
+  ],
+  ["Show Cloudflare status pause state and nameservers for orchid.test", false],
+  [
+    "Show my Cloudflare zone status, pause state and nameservers for Orchid.test",
+    false,
+  ],
+  [
+    "Check Cloudflare status, pause state, and name servers for orchid.test",
+    false,
+  ],
+  [
+    "Cloudflare zone orchid.test ka status, pause state aur nameservers batao",
+    true,
+  ],
+  [
+    "Orchid.test ka Cloudflare status, pause state aur nameservers dikhao",
+    true,
+  ],
+] as const)(
+  "requests all three Cloudflare zone fields for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneName: "orchid.test",
+      zoneNameservers: "withStatusAndPause",
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  [
+    `Show Cloudflare status, pause state and nameservers for मुंबई.test in account ${zoneAccountId}`,
+    false,
+  ],
+  [
+    `Cloudflare account ID ${zoneAccountId} mein zone मुंबई.test ka status, pause state aur nameservers dikhao`,
+    true,
+  ],
+] as const)(
+  "retains the requested Cloudflare account and zone for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "cloudflare",
+      zoneName: "xn--i1bm1ig9g.test",
+      zoneNameservers: "withStatusAndPause",
+      zoneAccountId,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Show Cloudflare status, pause state and nameservers for orchid.test and unpause it",
+  "Show Cloudflare status, pause state and nameservers for orchid.test and rose.test",
+  "Check Cloudflare status, pause state and nameservers for https://orchid.test",
+  "Check Cloudflare status, pause state and nameservers for orchid.test in account bad",
+  "Cloudflare zone orchid.test ka status, pause state aur nameservers badlo",
   "Show Cloudflare status and nameservers for orchid.test and update DNS",
   "Show Cloudflare status and nameservers for orchid.test and rose.test",
   "Check Cloudflare status and nameservers for https://orchid.test",
