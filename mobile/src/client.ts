@@ -63,7 +63,15 @@ export type Account = {
   memories: Memory[];
   apps: { plugin: string; state: string }[];
 };
+import type { Roster, Timeline, BotChange } from "../../src/lib/bot-contract";
+export type BotService = {
+  list: () => Promise<Roster>;
+  history: (id: string, before?: string, result?: string) => Promise<Timeline>;
+  change: (body: BotChange) => Promise<{ id: string }>;
+  stop: (id: string) => Promise<void>;
+};
 export type Turn = {
+  audience?: number;
   requestId?: string;
   onAccepted?: (id: string) => void;
   reconnect?: boolean;
@@ -86,6 +94,7 @@ export type MailPage = {
   nextCursor: string | null;
 };
 export type Service = {
+  bots?: BotService;
   reviewMail(before?: string, filter?: ReviewFilter): Promise<MailPage>;
   setMailReview(input: {
     id: string;
@@ -152,7 +161,45 @@ export function service(
   });
   const query = <T>(name: string, input?: unknown) =>
     rpc.query(name, input) as Promise<T>;
+  async function botRequest<T>(
+    path: string,
+    method = "GET",
+    body?: BotChange,
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const r = await request(url + path, {
+        method,
+        headers: { ...(await headers()), "Content-Type": "application/json" },
+        redirect: "error",
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+      if (
+        !r.ok &&
+        !(method === "DELETE" && r.headers.get("x-turn-state") === "canceled")
+      )
+        throw Error("Check chat access and refresh.");
+      return (method === "DELETE" ? undefined : await r.json()) as T;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   return {
+    bots: {
+      list: () => botRequest("/api/bots"),
+      change: (body) => botRequest("/api/bots", "POST", body),
+      history: (id, before, result) =>
+        botRequest(
+          "/api/bots?room=" +
+            encodeURIComponent(id) +
+            (before ? "&before=" + encodeURIComponent(before) : "") +
+            (result ? "&result=" + encodeURIComponent(result) : ""),
+        ),
+      stop: (id) =>
+        botRequest("/api/chat?requestId=" + encodeURIComponent(id), "DELETE"),
+    },
     async load() {
       const [feed, drafts, history] = await Promise.all([
         query<Feed>("assistant.list"),
@@ -188,6 +235,7 @@ export function service(
       {
         requestId,
         onAccepted,
+        audience,
         reconnect,
         conversationId,
         text,
@@ -234,6 +282,7 @@ export function service(
                   },
                   body: JSON.stringify({
                     requestId,
+                    audience,
                     messages: [{ role: "user", content: text }],
                     conversationId,
                     attachment,

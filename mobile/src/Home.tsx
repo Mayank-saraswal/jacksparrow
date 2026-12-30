@@ -29,6 +29,7 @@ import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import type { Service, Account, Data, Message } from "./client";
 import { Label, Card, s, Field, Action, usePalette } from "./theme";
+import { BotDesk } from "./BotDesk";
 import { ChatWelcome } from "./ChatWelcome";
 import { Calendar } from "./Calendar";
 import { MailReview } from "./MailReview";
@@ -127,6 +128,29 @@ export function Home({
     [when, setWhen] = useState("");
   const [memory, save] = useState("");
   const [review, setReview] = useState(false);
+  const [botRoom, setBotRoom] = useState<string>();
+  useEffect(() => {
+    if (!api.bots || preview) return;
+    let valid = true;
+    const open = (url: string | null | undefined) => {
+      const id =
+        url &&
+        /^hedwigs:\/\/bots\/(bot-[a-f0-9-]{36}(?:\/[a-f0-9-]{36})?)$/.exec(
+          url,
+        )?.[1];
+      if (valid && id) setBotRoom(id);
+    };
+    void Linking.getInitialURL()
+      .then(open)
+      .catch(() => undefined);
+    const listener = Linking.addEventListener("url", (event) =>
+      open(event.url),
+    );
+    return () => {
+      valid = false;
+      listener.remove();
+    };
+  }, [api, preview]);
   const closeReview = useCallback(() => setReview(false), []);
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null),
@@ -377,6 +401,16 @@ export function Home({
         issue("Open Connectors on the web."),
       );
   };
+  if (botRoom && api.bots && active && !preview)
+    return (
+      <BotDesk
+        key={botRoom}
+        api={api.bots}
+        chat={api.chat}
+        initial={botRoom}
+        close={() => setBotRoom(undefined)}
+      />
+    );
   if (review && active)
     return <MailReview api={api} close={closeReview} offline={preview} />;
   return (
@@ -412,6 +446,13 @@ export function Home({
                 ? "Automations"
                 : tab}
         </Text>
+        {tab === "Chat" && api.bots && !preview && (
+          <Action
+            name="Bots"
+            disabled={pending}
+            onPress={() => setBotRoom("roster")}
+          />
+        )}
         {tab === "Chat" && (
           <Action
             name="New chat"

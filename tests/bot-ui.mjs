@@ -1,0 +1,223 @@
+import { build } from "vite";
+import { chromium } from "playwright";
+import { resolve } from "node:path";
+import { mkdirSync, existsSync } from "node:fs";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+const output = await build({
+  configFile: false,
+  oxc: { jsx: { runtime: "automatic" } },
+  publicDir: false,
+  logLevel: "error",
+  define: { __DEV__: "false" },
+
+  resolve: {
+    dedupe: ["react", "react-dom"],
+    alias: [
+      {
+        find: /^(expo-crypto|react-native-svg)$/,
+        replacement: resolve("tests/bot-native-stubs.js"),
+      },
+      { find: "next/link", replacement: resolve("tests/browser-stubs.jsx") },
+      {
+        find: "react-native",
+        replacement: resolve(
+          "mobile/node_modules/react-native-web/dist/index.js",
+        ),
+      },
+      { find: "@", replacement: resolve("src") },
+    ],
+  },
+  build: {
+    write: false,
+    rollupOptions: { input: "tests/bot-ui.jsx" },
+    cssCodeSplit: false,
+  },
+});
+const js = output.output.find((x) => x.type === "chunk").code;
+const css = output.output.find((x) => x.fileName.endsWith(".css")).source;
+const dir = process.env.SCREEN_DIR ?? "/tmp/bot-ui";
+mkdirSync(dir, { recursive: true });
+const browser = await chromium.launch({
+  executablePath:
+    process.env.CHROMIUM_PATH ??
+    (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+});
+try {
+  for (const [platform, width] of [
+    ["desktop", 1280],
+    ["web", 390],
+    ["expo", 390],
+  ]) {
+    const native = platform === "expo";
+    const p = await browser.newPage({
+      viewport: { width, height: 844 },
+      reducedMotion: "reduce",
+    });
+    p.setDefaultTimeout(20000);
+    const errors = [];
+    p.on("pageerror", (e) => {
+      errors.push(e.message);
+      console.log(e.message);
+    });
+    const roster = {
+      workspace: false,
+      bots: [
+        {
+          id: randomUUID(),
+          name: "Hedwigs",
+          role: "primary",
+          revision: 1,
+          enabled: true,
+        },
+      ],
+      rooms: [],
+    };
+    const turns = [];
+    let posts = 0,
+      polls = 0;
+    await p.route("**/*", async (route) => {
+      const req = route.request(),
+        url = new URL(req.url()),
+        path = url.pathname;
+      if (path === "/app.js")
+        return route.fulfill({
+          contentType: "application/javascript",
+          body: js,
+        });
+      if (path === "/api/bots") {
+        if (native) assert.equal(req.headers().authorization, "Bearer fixture");
+        if (req.method() === "POST") {
+          const c = req.postDataJSON();
+          if (c.action === "seen") return route.fulfill({ json: { id: c.id } });
+          assert.equal(c.action, "create");
+          const id = randomUUID();
+          roster.bots.push({ ...c, id, enabled: true, revision: 1 });
+          roster.rooms.push({
+            id: "bot-" + id,
+            lead: id,
+            members: [id],
+            name: c.name,
+            kind: "direct",
+            revision: 1,
+            open: true,
+          });
+          return route.fulfill({ json: { id: "bot-" + id } });
+        }
+        if (url.searchParams.has("room"))
+          return route.fulfill({ json: { room: roster.rooms[0], turns } });
+        return route.fulfill({ json: roster });
+      }
+      if (path === "/api/chat") {
+        const headers = {
+          "x-conversation-id": roster.rooms[0].id,
+          "x-turn-version": "1",
+        };
+        if (req.method() === "POST") {
+          const c = req.postDataJSON();
+          assert.equal(c.audience, 1);
+          assert.equal(c.conversationId, roster.rooms[0].id);
+          assert.equal(c.draftRef, undefined);
+          posts++;
+          turns.push({
+            id: c.requestId,
+            seq: String(posts),
+            actor: "Mira",
+            text: c.messages[0].content,
+            state: "queued",
+            result: null,
+          });
+          return route.fulfill({ status: 202, headers, body: "Working…" });
+        }
+        const row = turns.find(
+          (t) => t.id === url.searchParams.get("requestId"),
+        );
+        assert(row);
+        if (req.method() === "DELETE") {
+          row.state = "canceled";
+          return route.fulfill({
+            status: 409,
+            headers: { ...headers, "x-turn-state": "canceled" },
+          });
+        }
+        if (!polls++) return route.fulfill({ status: 304, headers });
+        if (row.state === "canceled")
+          return route.fulfill({ status: 409, headers });
+        if (row.text === "Wait for me")
+          return route.fulfill({ status: 202, headers });
+        row.result = "A scoped reply";
+        row.state = "completed";
+        return route.fulfill({ headers, body: row.result });
+      }
+      if (req.resourceType() === "document")
+        return route.fulfill({
+          contentType: "text/html",
+          body:
+            '<!doctype html><meta name="viewport" content="width=device-width"><style>' +
+            css +
+            ' html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}</style><div id="root"></div><script type="module" src="/app.js"></script>',
+        });
+      return route.abort();
+    });
+    const button = (name) => p.getByRole("button", { name, exact: true });
+    const capture = async (label) => {
+      assert(await p.evaluate(() => document.body.scrollWidth <= innerWidth));
+      await p.screenshot({ path: dir + "/" + platform + "-" + label + ".png" });
+    };
+    await p.goto(
+      "http://localhost/" + (native ? "expo" : "dashboard?room=roster"),
+    );
+    await button("New Bot").click();
+    await (
+      native
+        ? p.getByPlaceholder("Name")
+        : p.getByRole("textbox", { name: /Name/ })
+    ).fill("Mira");
+    await button("Save").click();
+    await button("Manage Mira").waitFor();
+    await capture("roster");
+    await (
+      native ? button("Mira") : p.getByRole("link", { name: /Mira/ })
+    ).click();
+    const field = p.getByPlaceholder("Message Mira");
+    await field.fill("Plan the week");
+    if (native) await button("Send").click();
+    else await field.press("Enter");
+    await p.getByText("A scoped reply", { exact: true }).waitFor();
+    assert.equal(posts, 1);
+    await field.fill("Wait for me");
+    await button(native ? "Send" : "Send message").click();
+    await button("Stop").waitFor();
+    await capture("waiting");
+    await button("Stop").click();
+    await p.getByText("Stopped.", { exact: true }).waitFor();
+    assert.equal(posts, 2);
+    assert.deepEqual(errors, []);
+    if (!native) {
+      await p.reload();
+      await p.getByText("A scoped reply", { exact: true }).waitFor();
+    }
+    await button(native ? "Send" : "Send message").waitFor();
+    await capture("complete");
+    if (native)
+      await p.goto(
+        "http://localhost/expo?room=" + roster.rooms[0].id + "/" + turns[0].id,
+      );
+    else await p.getByRole("link", { name: "Open reply" }).click();
+    await p.getByText("A scoped reply", { exact: true }).waitFor();
+    assert.equal(await field.count(), 0);
+    await (
+      native
+        ? button("Open full chat")
+        : p.getByRole("link", { name: "Open full chat" })
+    ).click();
+    await field.waitFor();
+    console.log(
+      platform,
+      "create, open, send, 304 reconciliation, result, cancel and overflow checks passed",
+    );
+    await p.close();
+  }
+} finally {
+  await browser.close();
+}

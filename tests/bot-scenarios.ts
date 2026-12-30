@@ -99,7 +99,7 @@ export function botScenarios(
         { bot_id: string }[]
       >`SELECT bot_id FROM bot_legacy_threads WHERE user_id=${u}`;
       expect(mapped).toHaveLength(2);
-      expect(mapped.every((r) => r.bot_id === rows[0]!.bots[0]!.id)).toBe(true);
+      expect(mapped.every((r) => r.bot_id === rows[0].bots[0]!.id)).toBe(true);
     });
     it("roster authenticates chat ingress, orders devices and commits one durable reminder", async () => {
       const u = fresh(),
@@ -429,6 +429,20 @@ export function botScenarios(
       });
       expect(await runIntent(otherKey, original)).toBe("skipped");
       expect((await GET(lookup(otherKey))).ok).toBe(false);
+      expect((await list(room.id + "&result=" + id)).status).toBe(404);
+      // A cosmetic edit cannot silently transfer a grant to a different binding.
+      const edit = {
+        ...profile(name),
+        action: "edit",
+        id: grant.id,
+        revision: 1,
+        enabled: true,
+      };
+      expect((await mutate({ ...edit, gmail: true })).status).toBe(409);
+      expect((await mutate(edit)).status).toBe(200);
+      expect((await mutate({ ...edit, gmail: true, revision: 2 })).status).toBe(
+        200,
+      );
       expect((await GET(lookup(id))).status).toBe(404);
       expect(
         (await history(room.id)).turns.some((t) =>
@@ -437,6 +451,70 @@ export function botScenarios(
       ).toBe(false);
     });
 
+    it("roster Expo and web share a durable audience and recover a lost response", async () => {
+      const u = fresh(),
+        { direct } = await team();
+      const { service } = await import("../mobile/src/client");
+      let posts = 0;
+      const api = service(
+        "https://fixture.test",
+        async () => "fixture",
+        async (input, init) => {
+          const req = new Request(input, init);
+          expect(req.headers.get("authorization")).toBe("Bearer fixture");
+          if (req.url.includes("/api/bots"))
+            return req.method === "POST" ? manage(req) : directory(req);
+          if (req.method === "GET") return GET(req);
+          if (req.method === "DELETE") return DELETE(req);
+          posts++;
+          const r = await POST(req);
+          expect(r.status).toBe(202);
+          await runIntent(r.headers.get("x-request-id")!, u);
+          throw Error("lost");
+        },
+      );
+      expect((await api.bots!.list()).bots[0]!.name).toBe("Hedwigs");
+      const requestId = randomUUID();
+      let reply = "";
+      await api.chat(
+        {
+          text: "namaste",
+          requestId,
+          conversationId: direct.id,
+          audience: direct.revision,
+        },
+        (s) => {
+          reply = s;
+        },
+      );
+      expect(reply).toContain("Mira");
+      expect(await (await GET(lookup(requestId))).text()).toBe(reply);
+      expect(posts).toBe(1);
+      const linked = await api.bots!.history(direct.id, undefined, requestId);
+      expect(linked.turns.map((t) => t.result)).toEqual([reply]);
+      const suffix = "&result=" + requestId;
+      expect((await list(direct.id + suffix + "&before=9")).status).toBe(400);
+      expect((await list(direct.id + "&result=fake")).status).toBe(400);
+      expect((await list(direct.id + "&result=" + randomUUID())).status).toBe(
+        404,
+      );
+      fake.user = other;
+      expect((await list(direct.id + suffix)).status).toBe(404);
+      fake.user = u;
+      const page = await api.bots!.history(direct.id);
+      expect(page.room.unread).toBe(true);
+      await api.bots!.change({
+        action: "seen",
+        id: direct.id,
+        revision: direct.revision,
+        seq: page.turns[0]!.seq,
+      });
+      expect((await api.bots!.history(direct.id)).room.unread).toBe(false);
+      const stopped = randomUUID();
+      await ask(direct, "status", stopped);
+      await api.bots!.stop(stopped);
+      expect(await runIntent(stopped, u)).toBe("skipped");
+    });
     if (process.env.HEDWIGS_BOT_PROFILE === "loopback")
       it("bot load and idle registry", async () => {
         const u = fresh(),
@@ -451,7 +529,7 @@ export function botScenarios(
           },
         );
         function pct(a: number[]) {
-          const v = a.toSorted((a, b) => a - b);
+          const v = [...a].sort((a, b) => a - b);
           return {
             n: v.length,
             ...Object.fromEntries(

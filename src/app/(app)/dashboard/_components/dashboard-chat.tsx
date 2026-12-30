@@ -138,6 +138,11 @@ export function DashboardChat({
   }
   return (
     <main id="tour-chat" className="flex h-full min-h-0 flex-col">
+      <nav aria-label="Assistant" className="px-5 pt-3 text-sm md:px-8">
+        <Link href="/dashboard?room=roster" className="inline-flex min-h-10 items-center gap-2 rounded-full border px-4 font-medium hover:bg-muted">
+         <span className="bg-primary size-2 rounded-full" aria-hidden="true"/> Hedwigs · Bots
+        </Link>
+      </nav>
       {(!empty || !!working || !!waiting.length) && (
         <header className="text-muted-foreground flex items-center justify-between px-5 py-3 text-xs md:px-8 md:py-5">
           <span>{empty ? "New chat" : "Conversation"}</span>

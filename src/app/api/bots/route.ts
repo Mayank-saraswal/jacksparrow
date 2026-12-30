@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/server/db";
 import {
@@ -31,10 +32,18 @@ async function handle(req: Request, write: boolean) {
     const q = new URL(req.url).searchParams;
     if (!q.has("room")) return respond(await roster(o));
     const key = roomId.safeParse(q.get("room")),
-      before = q.get("before");
+      before = q.get("before"),
+      result = q.get("result");
+    if (
+      result !== null &&
+      (before !== null || !z.string().uuid().safeParse(result).success)
+    )
+      return respond(null, 400);
     if (!key.success || (before !== null && !/^\d{1,18}$/.test(before)))
       return respond(null, 400);
-    return respond(await history(o, key.data, before ?? undefined));
+    return respond(
+      await history(o, key.data, before ?? undefined, result ?? undefined),
+    );
   } catch (e) {
     return respond(
       null,

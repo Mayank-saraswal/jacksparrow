@@ -129,6 +129,7 @@ export async function history(
   o: Owner,
   key: string,
   before?: string,
+  result?: string,
 ): Promise<Timeline> {
   return db.$transaction(async (tx) => {
     const room = await roomFor(tx, o, key);
@@ -143,10 +144,12 @@ export async function history(
    LEFT JOIN chat_messages m ON m.id='out-'||t.id AND m.conversation_id=r.id
    LEFT JOIN assistant_intents a ON a.id=t.id AND a.owner_id=r.owner_id
    WHERE r.id=${key} AND r.owner_id=${o.userId} AND r.scope=${scope(o)}
+    AND (${result ?? null}::text IS NULL OR (t.id=${result ?? null} AND t.audience=r.revision AND t.completed_at IS NOT NULL))
     AND (t.receipt->>'kind' IS DISTINCT FROM 'priority' OR bot_current(t.id))
     AND bot_room_open(r) AND r.revision=${room.revision} AND (t.audience=r.revision OR r.kind='direct')
     AND t.seq<coalesce(${before ?? null}::bigint,9223372036854775807)
    ORDER BY t.seq DESC LIMIT 40`;
+    if (result && turns.length !== 1) throw new RoomError(404);
     return { room, turns: turns.reverse() };
   });
 }
@@ -188,7 +191,8 @@ export async function change(o: Owner, c: z.infer<typeof changes>) {
         const changed =
           await tx.$executeRaw`UPDATE bot_profiles SET name=${c.name},role=${c.role},revision=revision+1,
        gmail_key=${binding},reminders=${c.reminders},enabled=${c.enabled}
-       WHERE id=${c.id} AND owner_id=${u} AND scope=${s} AND role<>'primary' AND revision=${c.revision}`;
+       WHERE id=${c.id} AND owner_id=${u} AND scope=${s} AND role<>'primary' AND revision=${c.revision}
+       AND (gmail_key IS NULL OR ${binding}::text IS NULL OR gmail_key=${binding})`;
         if (changed !== 1) throw new RoomError();
         affected =
           await tx.$queryRaw`UPDATE bot_rooms SET revision=revision+1,updated_at=clock_timestamp(),
