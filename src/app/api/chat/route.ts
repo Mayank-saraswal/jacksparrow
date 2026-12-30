@@ -9,6 +9,7 @@ const body = z.object({
   conversationId: z.string().min(1).max(128).optional(),
   timeZone: zone.optional(),
   messages: z.array(z.unknown()).min(1),
+  draftRef: z.string().uuid().optional(),
   attachment: z.string().max(24000).optional(),
 });
 const latest = z.object({
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
       text: msg.data.content,
       conversationId: parsed.data.conversationId,
       timeZone: parsed.data.timeZone,
+      draftRef: parsed.data.draftRef,
       attachment: parsed.data.attachment,
     });
     response.headers.set("x-conversation-id", conversationId);

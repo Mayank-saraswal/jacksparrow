@@ -8,7 +8,6 @@ import { api } from "@/trpc/react";
 import { ChatWelcome, ChatShortcuts } from "./chat-home";
 import "./chat-home.css";
 import { takeLandingDraft } from "@/lib/landing-draft";
-import { Reviews } from "@/app/_components/review";
 
 interface Msg {
   role: "user" | "assistant";
@@ -78,6 +77,12 @@ export function DashboardChat({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: [user],
+          draftRef:
+            messages.at(-1)?.role === "assistant"
+              ? messages
+                  .at(-1)
+                  ?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
+              : undefined,
           attachment: file?.text,
           conversationId: thread,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -141,7 +146,14 @@ export function DashboardChat({
                 </div>
               ) : (
                 <div key={i} className="prose-answer mb-7 text-[15px]">
-                  {m.content ? (
+                  {m.content.includes("Draft for review ·") ? (
+                    <div
+                      role="status"
+                      className="[overflow-wrap:anywhere] whitespace-pre-wrap"
+                    >
+                      {m.content.replace(/\n\nDraft ref [a-f0-9-]{36}$/, "")}
+                    </div>
+                  ) : m.content ? (
                     <Markdown
                       remarkPlugins={[gfm]}
                       components={{
@@ -166,7 +178,7 @@ export function DashboardChat({
                 </div>
               ),
             )}
-            <Reviews conversationId={thread} />
+
             {waiting.some(
               (t) => t.kind !== "approval" && t.conversationId === thread,
             ) && (

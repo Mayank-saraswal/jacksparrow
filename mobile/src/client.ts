@@ -34,6 +34,8 @@ export type Task = {
   };
 };
 export type Draft = {
+  conversationId?: string | null;
+  channel?: string;
   id: string;
   summary: string;
   account: string;
@@ -64,6 +66,7 @@ export type Account = {
 export type Turn = {
   text: string;
   conversationId?: string;
+  draftRef?: string;
   attachment?: string;
 };
 export type ReviewState = { reviewedAt: Date | null; reviewVersion: number };
@@ -177,7 +180,7 @@ export function service(
       ).messages;
     },
     mutate: (name, input) => rpc.mutation(name, input),
-    async chat({ conversationId, text, attachment }, onText) {
+    async chat({ conversationId, text, attachment, draftRef }, onText) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 42000);
       try {
@@ -190,6 +193,7 @@ export function service(
             messages: [{ role: "user", content: text }],
             conversationId,
             attachment,
+            draftRef,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           }),
         });

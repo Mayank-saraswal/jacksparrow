@@ -81,7 +81,7 @@ try {
   await page.getByText("$73.96").waitFor();
   await page.waitForTimeout(810);
   await page.getByText("Activity", { exact: true }).last().click();
-  await page.getByText("Approve", { exact: true }).waitFor();
+  await page.getByText("Discard draft", { exact: true }).waitFor();
   await capture("activity");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const latest = page.getByText("Proposed times for Friday");

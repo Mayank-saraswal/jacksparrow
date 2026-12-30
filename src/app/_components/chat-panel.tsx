@@ -54,6 +54,12 @@ export function ChatPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: next.slice(-1),
+          draftRef:
+            messages.at(-1)?.role === "assistant"
+              ? messages
+                  .at(-1)
+                  ?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
+              : undefined,
           orgId,
           conversationId: thread.current,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -116,7 +122,8 @@ export function ChatPanel({
                   : "bg-muted text-foreground",
               )}
             >
-              {m.content || (busy ? "…" : "")}
+              {m.content.replace(/\n\nDraft ref [a-f0-9-]{36}$/, "") ||
+                (busy ? "…" : "")}
             </div>
           ))}
         </div>

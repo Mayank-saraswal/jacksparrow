@@ -252,7 +252,17 @@ export function Home({
     write("");
     try {
       const id = await api.chat(
-        { conversationId: thread, text: content, attachment: file?.text },
+        {
+          conversationId: thread,
+          text: content,
+          draftRef:
+            messages.at(-1)?.role === "assistant"
+              ? messages
+                  .at(-1)
+                  ?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
+              : undefined,
+          attachment: file?.text,
+        },
         (answer) => update([...items, { role: "assistant", content: answer }]),
       );
       attach(undefined);
@@ -481,7 +491,13 @@ export function Home({
                     : { paddingVertical: 6 }
                 }
               >
-                <Content text={m.content} />
+                {m.content.includes("Draft for review ·") ? (
+                  <Text selectable style={{ color: p.ink }}>
+                    {m.content.replace(/\n\nDraft ref [a-f0-9-]{36}$/, "")}
+                  </Text>
+                ) : (
+                  <Content text={m.content} />
+                )}
               </View>
             ))}
             {pending && <ActivityIndicator />}
@@ -541,21 +557,16 @@ export function Home({
                     </Label>
                   ))}
                 <View style={s.wrap}>
+                  {d.conversationId && d.channel === "web" ? (
+                    <Action
+                      name="Open chat and ask “review draft”"
+                      onPress={() => openConversation(d.conversationId!)}
+                    />
+                  ) : (
+                    <Label>Open Hedwigs to review this draft.</Label>
+                  )}
                   <Action
-                    primary
-                    name="Approve"
-                    disabled={
-                      pending || !d.expiresAt || +d.expiresAt <= Date.now()
-                    }
-                    onPress={() =>
-                      confirm(
-                        "Approve this exact action on " + d.account + "?",
-                        () => void mutate("pending.approve", { id: d.id }),
-                      )
-                    }
-                  />
-                  <Action
-                    name="Reject"
+                    name="Discard draft"
                     disabled={pending}
                     onPress={() => void mutate("pending.reject", { id: d.id })}
                   />

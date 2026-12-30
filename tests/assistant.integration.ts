@@ -27612,3 +27612,60 @@ it("release retry status never widens a target or discloses a personal watch to 
   );
   expect(provider).toHaveBeenCalledTimes(1);
 });
+
+it("chat binds explicit permission to one displayed revision and tenant",async()=>{
+ const setup=async()=>{
+ const c=await db.chatConversation.create({data:{userId}})
+ const a=await draft(c.id)
+ const preview=await (await chat("review draft",c.id)).text()
+ for(const field of ["person@example.test","Example","Hello","haan bhej do"])expect(preview).toContain(field)
+ const draftRef=preview.split("Draft ref ")[1]
+ const reply=(content:string,ref=draftRef)=>POST(new Request("http://localhost/api/chat",{method:"POST",body:JSON.stringify({conversationId:c.id,draftRef:ref,messages:[{role:"user",content}]})}))
+ return {a,c,reply,draftRef}
+ }
+ for(const word of ["haan bhej do","yes, send it","no, cancel","mat bhejo"]){
+ const {a,reply}=await setup()
+ expect(await (await reply(word)).text()).toMatch(/Approved|Canceled/)
+ expect(await (await reply(word)).text()).toContain("can’t match")
+ expect((await get(a.taskId!)).state).toBe(["mat bhejo","no, cancel"].includes(word)?"canceled":"queued")
+ }
+ for(const word of ["yes","yes, send it but edit","“haan bhej do”","send it?","what's my day","expired","edited","tenant","multiple","collision","account"]){
+ const {a,c,reply}=await setup()
+ if(word==="expired")vi.useFakeTimers({toFake:["Date"]}).setSystemTime(Date.now()+90000000)
+ if(word==="edited")await pending.updateDraft({id:a.id,draftPayload:{...mail,subject:"changed"}})
+ if(word==="multiple")await draft(c.id)
+ if(word==="account")fake.connected=false
+ if(word==="tenant")fake.user=other
+ try{
+ if(word==="collision"){
+ await Promise.all([reply("yes, send it"),reply("no, cancel")])
+ expect(["queued","canceled","waiting_for_approval"]).toContain((await get(a.taskId!)).state)
+ continue
+ }
+ await reply(["expired","edited","tenant","multiple","account"].includes(word)?"haan bhej do":word)
+ expect((await get(a.taskId!)).state).not.toBe("queued")
+ }finally{vi.useRealTimers();fake.connected=true;fake.user=userId}
+ }
+})
+it("streams a real proposal through chat then executes one verified mock send", async()=>{
+ fake.send.mockClear().mockResolvedValue({id:"receipt"})
+ fake.stream.mockImplementationOnce(({tools,onFinish}:{tools:ToolSet;onFinish:(v:{text:string})=>Promise<void>})=>({
+ toTextStreamResponse:()=>new Response(new ReadableStream({async start(c){
+ await tools.sendEmail!.execute!(mail,{toolCallId:"test",messages:[]})
+ c.enqueue(new TextEncoder().encode("Ready"))
+ await onFinish({text:"Ready"})
+ c.close()
+ }}))
+ }))
+ const res=await chat("Draft an email to person@example.test")
+ const conversationId=res.headers.get("x-conversation-id")!
+ const preview=await res.text()
+ expect(preview).toContain("person@example.test")
+ const draftRef=preview.split("Draft ref ")[1]
+ const answer=await POST(new Request("http://localhost/api/chat",{method:"POST",body:JSON.stringify({conversationId,draftRef,messages:[{role:"user",content:"haan bhej do"}]})}))
+ expect(await answer.text()).toContain("Approved")
+ const a=await db.pendingAction.findFirstOrThrow({where:{userId,conversationId}})
+ await Promise.all([runDue(a.taskId!,userId),runDue(a.taskId!,userId)])
+ expect(fake.send).toHaveBeenCalledTimes(1)
+ expect((await get(a.taskId!)).state).toBe("completed")
+})

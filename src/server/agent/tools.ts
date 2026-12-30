@@ -88,7 +88,7 @@ export function buildAgentTools(
     });
     onDraft?.(action.id);
     const summary = summarizePendingAction(kind, payload);
-    return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
+    return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; the server supplies the exact review question. Do not request a button click.`;
   }
 
   const tenant = getTenant(userId);

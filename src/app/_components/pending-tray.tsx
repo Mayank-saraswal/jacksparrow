@@ -2,7 +2,7 @@
 import { Preview } from "./review";
 
 import * as React from "react";
-import { Check, X as XIcon, PencilSimple } from "@phosphor-icons/react";
+import { X as XIcon, PencilSimple } from "@phosphor-icons/react";
 
 import { api } from "@/trpc/react";
 import { Badge } from "@/components/ui/badge";
@@ -35,7 +35,6 @@ export function PendingTray({
   });
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState<EmailDraft>({});
-  const [error, setError] = React.useState<string | null>(null);
 
   const refresh = async () => {
     await Promise.all([
@@ -44,11 +43,8 @@ export function PendingTray({
     ]);
   };
 
-  const approve = api.pending.approve.useMutation({
-    onSuccess: refresh,
-    onError: (e) => setError(e.message),
-  });
   const reject = api.pending.reject.useMutation({ onSuccess: refresh });
+  const error = reject.error?.message;
   const update = api.pending.updateDraft.useMutation({
     onSuccess: async () => {
       setEditingId(null);
@@ -149,17 +145,14 @@ export function PendingTray({
 
                 {!isEditing && (
                   <div className="mt-2.5 flex items-center gap-1.5">
-                    <Button
-                      size="xs"
-                      onClick={() => approve.mutate({ id: item.id })}
-                      disabled={
-                        approve.isPending ||
-                        !item.expiresAt ||
-                        item.expiresAt <= new Date()
-                      }
-                    >
-                      <Check /> Approve
-                    </Button>
+                    {item.conversationId && item.channel === "web" && (
+                      <a
+                        className="underline"
+                        href={"/dashboard/c/" + item.conversationId}
+                      >
+                        Ask “review draft” in chat
+                      </a>
+                    )}
                     {item.kind === "send_email" && (
                       <Button
                         size="xs"
@@ -178,7 +171,7 @@ export function PendingTray({
                       onClick={() => reject.mutate({ id: item.id })}
                       disabled={reject.isPending}
                     >
-                      <XIcon /> Reject
+                      <XIcon /> Discard draft
                     </Button>
                   </div>
                 )}

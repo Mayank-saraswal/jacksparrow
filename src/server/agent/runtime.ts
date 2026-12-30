@@ -93,6 +93,7 @@ import {
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
+import { permissionReply, question } from "./permission";
 import { contextFor, saveAnswer } from "./context";
 import {
   restrictsAccess,
@@ -381,6 +382,7 @@ export async function report(identity: Identity, goal: string, scope: unknown) {
 }
 
 export async function turn(args: {
+  draftRef?: string;
   userId: string;
   workspace?: string | null;
   channel: string;
@@ -457,11 +459,23 @@ export async function turn(args: {
     prefix = "",
     guard?: { requestId: string; staleReply: string },
   ) {
+    if (drafts.length && canReview) {
+      const ask = await question(identity, drafts);
+      result = {
+        ...ask,
+        text:
+          (typeof result === "string" ? result : result.text) +
+          "\n\n" +
+          ask.text,
+      };
+    }
     const answer = prefix + (typeof result === "string" ? result : result.text);
     const cursor =
       !attachment &&
       typeof result !== "string" &&
-      (personal || (calendarChat && result.cursor.startsWith(rangeTag)))
+      (result.cursor.startsWith("permission/") ||
+        personal ||
+        (calendarChat && result.cursor.startsWith(rangeTag)))
         ? result.cursor
         : undefined;
     const saved = await saveAnswer(identity, answer, cursor, guard?.requestId);
@@ -481,6 +495,22 @@ export async function turn(args: {
         : "A newer message arrived. Check the latest reply. Nothing booked.",
     });
   }
+  const canReview =
+    channel === "web" &&
+    attachment === undefined &&
+    workspace === (args.workspace ?? null) &&
+    (personal || Boolean(workspace)) &&
+    !conversation.title.startsWith("channel:");
+  const decision = await permissionReply(
+    identity,
+    incoming.id,
+    text,
+    args.draftRef,
+    canReview,
+  );
+  if (decision) return reply(decision);
+  if (canReview && /^review draft$/i.test(text))
+    return reply(await question(identity));
   const ci = ciRecheckCommand(text);
   if (ci) {
     const { hinglish } = ci;
@@ -1167,15 +1197,37 @@ export async function turn(args: {
     (id) => drafts.push(id),
     attachment,
   );
+  let suffix = "";
   const stream = streamText({
     ...config,
     onError: () => undefined,
     onFinish: async ({ text }) => {
+      const ask =
+        drafts.length && canReview
+          ? await question(identity, drafts)
+          : undefined;
+      if (ask) suffix = (text ? "\n\n" : "") + ask.text;
       await saveAnswer(
         identity,
-        text || "I couldn’t verify a final answer. Check Activity.",
+        text + suffix || "I couldn’t verify a final answer. Check Activity.",
+        ask?.cursor,
       );
     },
   });
-  return { conversationId, drafts, response: stream.toTextStreamResponse() };
+  const response = stream.toTextStreamResponse();
+  if (!response.body || !canReview) return { conversationId, drafts, response };
+  return {
+    conversationId,
+    drafts,
+    response: new Response(
+      response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          flush(c) {
+            if (suffix) c.enqueue(new TextEncoder().encode(suffix));
+          },
+        }),
+      ),
+      { headers: response.headers },
+    ),
+  };
 }

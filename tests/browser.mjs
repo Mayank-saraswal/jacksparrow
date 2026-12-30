@@ -53,6 +53,7 @@ try {
     page.on("pageerror", (error) => failures.push(error.message));
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if(path==="/api/chat" && route.request().postDataJSON().messages[0].content==="Draft email")return route.fulfill({body:"Draft for review · gmail\n\nto · person@example.test\n\nShould I send this email?\n\nDraft ref 11111111-1111-4111-8111-111111111111",headers:{"x-conversation-id":"fixture"}})
       if (path === "/api/chat")
         return route.fulfill({
           body: "Reminder set for Dec 18, 2026, 9:00 AM (UTC).",
@@ -243,6 +244,15 @@ try {
     );
     await page.keyboard.press("Enter");
     await page.getByText(/Reminder set for/).waitFor();
+    await composer.fill("Draft email")
+    await composer.press("Enter")
+    await page.getByText(/Should I send this email/).waitFor()
+    assert.equal(await page.getByRole("button",{name:/^(Approve|Reject)$/}).count(),0)
+    await capture("chat-permission")
+    await composer.fill("haan bhej do")
+    const request=page.waitForRequest("**/api/chat")
+    await composer.press("Enter")
+    assert.equal((await request).postDataJSON().draftRef,"11111111-1111-4111-8111-111111111111")
     if (width < 600) {
       await page.getByLabel("Menu", { exact: true }).click();
       await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();
@@ -360,7 +370,7 @@ try {
       .getByLabel("Public GitHub repository link")
       .fill("https://github.com/sample/project");
     await page.goto("http://fixture.test/activity");
-    await page.getByRole("button", { name: "Approve" }).waitFor();
+    await page.getByRole("button", { name: "Discard draft" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await page.getByText("Review the launch plan").waitFor();
     await capture("activity");

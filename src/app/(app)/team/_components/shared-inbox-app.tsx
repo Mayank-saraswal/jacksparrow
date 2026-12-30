@@ -99,7 +99,7 @@ export function SharedInboxApp() {
       void utils.pending.count.invalidate();
       toast({
         title: "Reply drafted",
-        description: "Approve it in the actions tray to send.",
+        description: "Open Activity and ask “review draft” in the linked chat.",
       });
     },
   });

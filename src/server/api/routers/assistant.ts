@@ -67,6 +67,7 @@ export const assistantRouter = createTRPCRouter({
         delete safe.account;
         delete safe.accounts;
         delete safe.notes;
+        delete safe.revision;
         delete safe.watchKey;
         delete safe.baseline;
         delete safe.lastReleaseCheck;

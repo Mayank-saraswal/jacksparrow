@@ -50,9 +50,8 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
       utils.assistant.list.invalidate(),
     ]);
   };
-  const approve = api.pending.approve.useMutation({ onSettled: refresh });
   const reject = api.pending.reject.useMutation({ onSettled: refresh });
-  const error = approve.error ?? reject.error;
+  const error = reject.error;
   return (
     <>
       {list.data
@@ -69,18 +68,16 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
             </h3>
             <Preview item={item} />
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={
-                  approve.isPending ||
-                  reject.isPending ||
-                  !item.expiresAt ||
-                  item.expiresAt <= new Date()
-                }
-                onClick={() => approve.mutate({ id: item.id })}
-              >
-                Approve
-              </Button>
+              {item.conversationId && item.channel === "web" ? (
+                <a
+                  className="text-primary underline"
+                  href={"/dashboard/c/" + item.conversationId}
+                >
+                  Ask “review draft” in chat
+                </a>
+              ) : (
+                <p>Open draft details to review.</p>
+              )}
               {item.kind === "send_email" && (
                 <Button
                   size="sm"
@@ -93,10 +90,10 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={approve.isPending || reject.isPending}
+                disabled={reject.isPending}
                 onClick={() => reject.mutate({ id: item.id })}
               >
-                Reject
+                Discard draft
               </Button>
             </div>
           </article>
@@ -107,7 +104,6 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
           {error.message}
         </p>
       )}
-      {approve.data && <p role="status">{approve.data.summary}</p>}
     </>
   );
 }

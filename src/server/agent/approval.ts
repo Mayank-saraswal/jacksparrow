@@ -1,4 +1,5 @@
 import "server-only";
+import { fingerprint } from "./revision";
 import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
@@ -48,6 +49,19 @@ export async function propose({
   const binding = await actionBinding(userId, kind, draftPayload);
   const goal = summarizePendingAction(kind, draftPayload);
   return db.$transaction(async (tx) => {
+    if (!conversationId && data.channel === "web") {
+      conversationId = (
+        await tx.chatConversation.create({
+          data: {
+            userId,
+            workspace,
+            title: "Review " + kind.replaceAll("_", " "),
+          },
+        })
+      ).id;
+    } else if (conversationId) {
+      await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
+    }
     if (calendarOffer) {
       // Consume the exact assistant offer and stage its draft atomically.
       // A competing turn or an account change must never retarget a hold.
@@ -134,12 +148,21 @@ export async function decide(
   id: string,
   decision: "approve" | "reject",
   channel?: string,
+  proof?: {
+    workspace: string | null;
+    conversationId: string;
+    incoming: string;
+    cursor: string;
+    digest: string;
+  },
 ) {
   const action = await db.pendingAction.findFirst({
     where: { id, userId, status: "pending", channel },
   });
   if (!action || !["approve", "reject"].includes(decision))
     throw new Error("Action no longer available");
+  if (proof && fingerprint(action, proof.workspace) !== proof.digest)
+    throw Error("Changed draft");
   const { kind, taskId } = action;
   const reject = decision === "reject";
   const current = reject
@@ -157,13 +180,42 @@ export async function decide(
     ? "Canceled"
     : "Approval expired or connection changed. Please draft again.";
   await db.$transaction(async (tx) => {
+    if (proof) {
+      const { conversationId, workspace } = proof;
+      await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
+      const [last, question] = await tx.chatMessage.findMany({
+        where: { conversationId, conversation: { userId, workspace } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 2,
+      });
+      if (
+        last?.id !== proof.incoming ||
+        question?.role !== "assistant" ||
+        question.summaryAfterId !== proof.cursor ||
+        (await tx.pendingAction.count({
+          where: { conversationId, userId, status: "pending" },
+        })) !== 1
+      )
+        throw Error("Stale question");
+      await tx.chatMessage.update({
+        where: { id: question.id, summaryAfterId: proof.cursor },
+        data: { summaryAfterId: null },
+      });
+    }
     await tx.pendingAction.update({
       where: {
         id,
+        channel: action.channel,
+        taskId,
+        kind,
+        conversationId: action.conversationId,
+        draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
         userId,
         status: "pending",
         binding: action.binding,
-        ...(!blocked && { expiresAt: { gt: now } }),
+        ...(!blocked && {
+          expiresAt: { equals: action.expiresAt, gt: new Date() },
+        }),
       },
       data: blocked
         ? {
@@ -175,10 +227,22 @@ export async function decide(
     });
     if (taskId)
       await tx.assistantTask.update({
-        where: { id: taskId, userId, state: "waiting_for_approval" },
+        where: {
+          id: taskId,
+          userId,
+          state: "waiting_for_approval",
+          ...(proof && {
+            workspace: proof.workspace,
+            conversationId: proof.conversationId,
+            paused: false,
+            kind: "approval",
+            expiresAt: { gt: new Date() },
+          }),
+        },
         data: {
           state: reject ? "canceled" : invalid ? "failed" : "queued",
           result: blocked ? reason : null,
+          ...(!blocked && proof && { scope: { revision: proof.digest } }),
           ...(!blocked && {
             wakeAt: now,
             version: { increment: 1 },
@@ -225,7 +289,12 @@ export async function runApproved(taskId: string, userId: string) {
     () => null,
   );
   const now = new Date();
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { id: taskId, userId },
+  });
+  const revision = (task.scope as { revision?: string }).revision;
   const authorized = Boolean(
+    (!revision || revision === fingerprint(action, task.workspace)) &&
     binding &&
     binding === action.binding &&
     action.expiresAt &&
@@ -268,7 +337,15 @@ export async function runApproved(taskId: string, userId: string) {
     });
     if (!result.count) return false;
     await tx.pendingAction.update({
-      where: { id, userId, status: "approved" },
+      where: {
+        id,
+        userId,
+        taskId,
+        kind,
+        binding: action.binding,
+        draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
+        status: "approved",
+      },
       data: valid
         ? { status: "executing", claimedAt: now }
         : {
