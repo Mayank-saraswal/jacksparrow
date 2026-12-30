@@ -40,7 +40,7 @@ async function ready() {
           AND to_regclass('public.bot_work') IS NOT NULL
           AND to_regprocedure('public.bot_current(text)') IS NOT NULL
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='bot_stopped'
-            AND tgrelid='public.assistant_intents'::regclass AND tgenabled IN ('O','A'))
+            AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
           AND to_regclass('public.assistant_slots') IS NOT NULL
           AND to_regclass('public.assistant_capacity') IS NOT NULL
