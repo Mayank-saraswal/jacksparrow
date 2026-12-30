@@ -49,7 +49,7 @@ export function routineKey(
     .digest("hex");
 }
 
-export async function schedule(
+async function prepareSchedule(
   identity: Identity,
   input: Goal & { cityAlert?: CityAlert },
   review = false,
@@ -194,6 +194,31 @@ export async function schedule(
       ? ("waiting_for_approval" as const)
       : ("waiting_for_event" as const),
   };
+  return data;
+}
+
+// The atomic chat writer must use the same validation, scope, expiry and
+// activity budget as ordinary reminder creation. Never accepts a tool spec.
+export function prepareReminder(identity: Identity, goal: string, at: Date) {
+  return prepareSchedule(identity, {
+    kind: "reminder",
+    goal,
+    at: at.toISOString(),
+  });
+}
+
+export async function schedule(
+  identity: Identity,
+  input: Goal & { cityAlert?: CityAlert },
+  review = false,
+  fromCityWatch?: { id: string; version: number },
+) {
+  const { userId } = identity;
+  const data = await prepareSchedule(identity, input, review, fromCityWatch);
+  const {
+    kind,
+    scope: { watchKey },
+  } = data;
   if (kind !== "briefing" && !watchKey)
     return db.assistantTask.create({ data });
   return db.$transaction(async (tx) => {

@@ -1,11 +1,31 @@
 import { z } from "zod";
 
+// A reminder validates the zone at several trust boundaries and then
+// resolves local wall time. Reuse only formatters, never dates or offsets.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function localFormatter(timeZone: string) {
+  const cached = formatters.get(timeZone);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  if (formatters.size >= 32) formatters.delete(formatters.keys().next().value!);
+  formatters.set(timeZone, formatter);
+  return formatter;
+}
+
 export const zone = z
   .string()
   .max(80)
   .refine((value) => {
     try {
-      new Intl.DateTimeFormat("en", { timeZone: value });
+      localFormatter(value);
       return true;
     } catch {
       return false;
@@ -315,15 +335,7 @@ export type Goal = z.infer<typeof goalInput>;
 
 export function localParts(date: Date, timeZone: string) {
   const values = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
+    localFormatter(timeZone)
       .formatToParts(date)
       .map((p) => [p.type, Number(p.value)]),
   );

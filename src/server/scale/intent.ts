@@ -1,7 +1,7 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
-import type { Prisma } from "../../../generated/prisma";
+import { Prisma } from "../../../generated/prisma";
 import { inngest } from "@/inngest/client";
 import { z } from "zod";
 import { zone } from "@/lib/goal";
@@ -15,6 +15,20 @@ export const content = z
   })
   .strict();
 export type Content = z.infer<typeof content>;
+// Narrow subset of the explicit one-shot grammar. No references, attachments,
+// relative replies, links, multiple lines or inferred time zones.
+export function morningLabel(input: Content) {
+  if (
+    !input.timeZone ||
+    input.draftRef !== undefined ||
+    input.attachment !== undefined
+  )
+    return;
+  return /^remind me tomorrow morning to ([a-z0-9][a-z0-9 '.-]{0,179})$/i.exec(
+    input.text,
+  )?.[1];
+}
+const ownerLimit = 16;
 export type Owner = { userId: string; workspace: string | null };
 export type Intent = {
   id: string;
@@ -60,6 +74,49 @@ export async function dispatchIntent(id: string, userId: string) {
     }),
   ]);
 }
+// Batch only the new personal one-shot path. Preserve lock order and take
+// a NEW snapshot after both locks. A replay or full queue writes nothing.
+async function admitMorning(
+  userId: string,
+  id: string,
+  input: Content,
+  digest: string,
+) {
+  const conversation = randomUUID();
+  const [, , rows] = await db.$transaction([
+    db.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`,
+    db.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},513))`,
+    db.$queryRaw<{ fresh: boolean; conversation: string | null }[]>`
+      WITH prior AS (
+        SELECT CASE WHEN owner_id=${userId} AND workspace IS NULL AND channel='web'
+          AND digest=${digest} THEN conversation END AS conversation
+        FROM assistant_intents WHERE id=${id}
+      ), allowed AS (
+        SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM prior)
+          AND (SELECT count(*) FROM assistant_intents
+            WHERE owner_id=${userId} AND state IN ('queued','running')) < ${ownerLimit}
+      ), ensure_owner AS (
+        INSERT INTO users(id,updated_at) SELECT ${userId},clock_timestamp() FROM allowed
+        ON CONFLICT (id) DO NOTHING
+      ), chat AS (
+        INSERT INTO chat_conversations(id,user_id,title,updated_at)
+        SELECT ${conversation},${userId},${input.text.slice(0, 60)},clock_timestamp() FROM allowed
+        RETURNING id,user_id
+      ), accepted AS (
+        INSERT INTO assistant_intents(id,owner_id,channel,conversation,digest,input,grants)
+        SELECT ${id},user_id,'web',id,${digest},${JSON.stringify(input)}::jsonb,
+          assistant_grants(user_id,NULL) FROM chat
+        RETURNING conversation
+      )
+      SELECT true AS fresh,conversation FROM accepted
+      UNION ALL SELECT false,conversation FROM prior`,
+  ]);
+  const [row] = rows;
+  if (!row) throw new AdmissionError(429);
+  if (!row.conversation) throw new AdmissionError(409);
+  return { fresh: row.fresh, id, conversation: row.conversation };
+}
+
 export async function admit(
   owner: Owner,
   id: string,
@@ -83,12 +140,19 @@ export async function admit(
     link,
     stored,
   );
+  if (
+    workspace === null &&
+    conversationId === undefined &&
+    !linked &&
+    morningLabel(input)
+  )
+    return admitMorning(userId, id, input, digest);
   return db.$transaction(async (tx) => {
     // Transaction locks work on a pooled Neon connection. Always use this order.
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`;
     const [prior] = await tx.$queryRaw<
-      Intent[]
-    >`SELECT * FROM assistant_intents WHERE id=${id}`;
+      Pick<Intent, "owner_id" | "workspace" | "conversation" | "digest">[]
+    >`SELECT owner_id,workspace,conversation,digest FROM assistant_intents WHERE id=${id}`;
     if (prior) {
       if (
         prior.owner_id !== userId ||
@@ -111,7 +175,8 @@ export async function admit(
     >`SELECT
  count(*) FILTER(WHERE owner_id=${userId})::int mine,count(*)::int shared
  FROM assistant_intents WHERE state IN ('queued','running') AND (owner_id=${userId} OR workspace=${workspace})`;
-    if (count!.mine >= 16 || count!.shared >= 80) throw new AdmissionError(429);
+    if (count!.mine >= ownerLimit || count!.shared >= 80)
+      throw new AdmissionError(429);
     if (link)
       await tx.channelLink.findFirstOrThrow({
         where: { id: link, userId, channel },
@@ -199,6 +264,15 @@ export async function claimIntent(id: string, userId: string) {
   });
 }
 
+// Both streamed and single-statement completions must satisfy this fence.
+export function currentTurn(f: Fence, increment: number) {
+  f.signal.throwIfAborted();
+  return Prisma.sql`id=${f.id} AND version=${f.version} AND state='running' AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()
+ AND conversation IS NOT NULL AND (workspace IS NULL OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))
+ AND (link_id IS NULL OR EXISTS (SELECT 1 FROM channel_links l WHERE l.user_id=owner_id AND l.id=link_id AND l.channel=assistant_intents.channel))
+ AND grants=assistant_grants(owner_id,workspace) AND calls+${increment}<=10`;
+}
+
 export async function checkpoint(
   f: Fence,
   phase:
@@ -225,10 +299,7 @@ export async function checkpoint(
  calls=calls+${increment}, tokens=COALESCE(${tokens ?? null}::int,tokens),
  ended_at=case when ${done} then clock_timestamp() else ended_at end,
  input=case when ${done} then null else input end,version=version+${done ? 1 : 0}
- WHERE id=${f.id} AND version=${f.version} AND state='running' AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()
- AND conversation IS NOT NULL AND (workspace IS NULL OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))
- AND (link_id IS NULL OR EXISTS (SELECT 1 FROM channel_links l WHERE l.user_id=owner_id AND l.id=link_id AND l.channel=assistant_intents.channel))
- AND grants=assistant_grants(owner_id,workspace) AND calls+${increment}<=10`;
+ WHERE ${currentTurn(f, increment)}`;
   if (!changed) throw Error("Turn no longer current");
 }
 

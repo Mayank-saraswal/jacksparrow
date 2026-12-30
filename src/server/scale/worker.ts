@@ -10,6 +10,7 @@ import {
   type Intent,
   type Fence,
 } from "./intent";
+import { finishMorning } from "./morning";
 import { runLinked } from "./linked";
 import { reserve } from "./capacity";
 import { TemporaryReadFailure, retryAfterFromError } from "@/server/rate-limit";
@@ -66,14 +67,18 @@ export async function runIntent(id: string, userId: string) {
     }
   }, 3000);
   let linked: unknown;
+  let committed = false;
   try {
     const execute = async () => {
       if (task.channel !== "web") {
         linked = await runLinked(task, fence);
         return;
       }
+      const input = content.parse(task.input);
+      committed = await finishMorning(task, input, fence);
+      if (committed) return;
       const { response } = await turn({
-        ...content.parse(task.input),
+        ...input,
         userId,
         workspace: task.workspace,
         channel: "web",
@@ -93,7 +98,10 @@ export async function runIntent(id: string, userId: string) {
       ),
     ]);
     // A response without a committed answer cannot be reported as success.
-    if (await fail(task, "incomplete", retryAfterFromError(modelError) ?? 0))
+    if (
+      !committed &&
+      (await fail(task, "incomplete", retryAfterFromError(modelError) ?? 0))
+    )
       modelError ??= Error("Incomplete");
   } catch (error) {
     modelError ??= error;
