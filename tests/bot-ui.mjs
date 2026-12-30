@@ -288,6 +288,28 @@ try {
       platform,
       "create, open, send, 304 reconciliation, result link, cancel, create group, two mentions and overflow checks passed",
     );
+    await p.goto("http://localhost/"+(native?"expo":"dashboard")+"?room=memory");
+    const note=p.getByLabel("Memory text",{exact:true});
+    await note.fill("Orchid handover is Thursday");
+    if(native)await button("Hedwigs & linked chats").click();
+    else await p.getByLabel(/Visible to/).selectOption("shared");
+    await p.getByText("Use semantic search",{exact:true}).click();
+    await button("Save memory").click();
+    await p.getByText(/All private Bots .*settings .*v1 .*Semantic search/).waitFor();
+    await button("Edit").click();
+    await note.fill("Orchid handover is Friday");
+    await button("Save memory").click();
+    await p.getByText(/All private Bots .*settings .*v2 .*Semantic search/).waitFor();
+    await p.getByText("Orchid handover is Friday",{exact:true}).waitFor();
+    await capture("memory");
+    p.once("dialog",d=>d.dismiss());
+    await button("Forget").click();
+    await button("Edit").waitFor();
+    p.once("dialog",d=>d.accept());
+    await button("Forget").click();
+    await p.getByText("No saved notes here yet.",{exact:true}).waitFor();
+    assert.deepEqual(errors,[]);
+    console.log(platform,"memory scope, opt-in, revision, edit, canceled and confirmed local deletion passed");
     await p.close();
   }
 } finally {

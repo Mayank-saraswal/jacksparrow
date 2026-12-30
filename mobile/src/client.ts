@@ -52,7 +52,7 @@ export type Feed = {
     deliveryLinkId: string | null;
   } | null;
 };
-export type Memory = { id: string; text: string; kind: string; source: string };
+export type Memory = import("../../src/lib/memory-contract").MemoryRow;
 export type Data = {
   feed: Feed;
   drafts: Draft[];
@@ -61,6 +61,7 @@ export type Data = {
 export type Account = {
   links: { id: string; channel: string; externalChatId: string }[];
   memories: Memory[];
+  workspace?: boolean;
   apps: { plugin: string; state: string }[];
 };
 import type { Roster, Timeline, BotChange } from "../../src/lib/bot-contract";
@@ -216,12 +217,13 @@ export function service(
         ...(filter === "needsReview" && { filter }),
       }),
     async settings() {
-      const [links, memories, apps] = await Promise.all([
+      const [links, memories, apps, scope] = await Promise.all([
         query<Account["links"]>("channels.links"),
         query<Memory[]>("assistant.memories"),
         query<Account["apps"]>("integrations.status"),
+        query<{ workspace: boolean }>("assistant.memoryScope"),
       ]);
-      return { links, memories, apps };
+      return { links, memories, apps, workspace: scope.workspace };
     },
     async history(conversationId) {
       return (

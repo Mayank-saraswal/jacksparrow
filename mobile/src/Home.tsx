@@ -24,7 +24,7 @@ import MessagesSquare from "lucide-react-native/icons/messages-square";
 import Paperclip from "lucide-react-native/icons/paperclip";
 import Plus from "lucide-react-native/icons/plus";
 import Radio from "lucide-react-native/icons/radio";
-import Trash2 from "lucide-react-native/icons/trash-2";
+import { MemoryPane } from "./MemoryPane";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
 import type { Service, Account, Data, Message } from "./client";
@@ -126,7 +126,6 @@ export function Home({
     [goal, setGoal] = useState(""),
     [value, setValue] = useState(""),
     [when, setWhen] = useState("");
-  const [memory, save] = useState("");
   const [review, setReview] = useState(false);
   const [botRoom, setBotRoom] = useState<string>();
   useEffect(() => {
@@ -260,7 +259,9 @@ export function Home({
       return issue("Preview only. Connect your account to save changes.");
     if (!begin()) return;
     try {
-      await api.mutate(path, input);
+      const result = await api.mutate(path, input);
+      if (path === "assistant.forget" && !(result as { count?: number })?.count)
+        return issue("That memory changed. Check the latest version.");
       after?.();
     } catch {
       issue("Couldn’t confirm the change. Check Activity before trying again.");
@@ -954,44 +955,18 @@ export function Home({
                   })
                 }
               />
-              {settings?.memories.map((m) => (
-                <View key={m.id} style={s.row}>
-                  <View style={s.fill}>
-                    <Label>{m.text}</Label>
-                    <Label muted style={s.small}>
-                      {m.kind} · {m.source.split("/")[0]}
-                    </Label>
-                  </View>
-                  <Action
-                    name="Forget"
-                    onPress={() =>
-                      confirm(
-                        "Remove this saved memory?",
-                        () => void mutate("assistant.forget", m.id),
-                      )
-                    }
-                  >
-                    <Trash2 size={18} color={p.err} />
-                  </Action>
-                </View>
-              ))}
-              <Field
-                placeholder="A fact to remember"
-                value={memory}
-                onChangeText={save}
-                maxLength={500}
-              />
-              <Action
-                name="Save memory"
-                disabled={!memory.trim()}
-                onPress={() =>
-                  void mutate(
-                    "assistant.remember",
-                    { text: memory, kind: "fact" },
-                    () => save(""),
-                  )
-                }
-              />
+              {settings ? (
+                <MemoryPane
+                  key={String(settings.workspace)}
+                  rows={settings.memories}
+                  pending={pending}
+                  workspace={Boolean(settings.workspace)}
+                  confirm={confirm}
+                  mutate={mutate}
+                />
+              ) : (
+                <Label muted>Loading your memories…</Label>
+              )}
             </Card>
             <Label style={s.heading}>Offline notifications</Label>
             <Card>
