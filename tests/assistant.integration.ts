@@ -20436,7 +20436,15 @@ it("summary details limit the result after filtering and report an unavailable r
   expect(unavailable).not.toMatch(/private data store|No unread/);
   const sqlTemplates = () =>
     read.mock.calls
-      .map(([sql]) => ("strings" in sql ? sql.strings : sql).join(" "))
+      // Audience filters are composed SQL fragments. Inspect their templates
+      // as well as the outer query, without inspecting bound user values.
+      .flatMap(([sql, ...bindings]) => [
+        ("strings" in sql ? sql.strings : sql).join(" "),
+        ...bindings.flatMap((part: unknown) =>
+          part && typeof part === "object" && "strings" in part &&
+          Array.isArray(part.strings) ? [part.strings.join(" ")] : [],
+        ),
+      ])
       .join(" ");
   expect(sqlTemplates()).toContain("assistant_latest_summaries");
   read.mockClear();

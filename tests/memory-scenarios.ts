@@ -459,6 +459,80 @@ export function memoryScenarios(
       );
       expect(fake.stream.mock.calls.length).toBe(prior);
     });
+    it("multi-session task success through persisted chat and a synthetic evidence-only responder", async () => {
+      const id = (
+        await chat("Yaad rakhna ki Cedar review is Tuesday")
+      ).headers.get("x-conversation-id")!;
+      const [note] = await memories(space());
+      let matched = 0;
+      async function ask(q: string, expected: string, conversationId?: string) {
+        fake.stream.mockImplementationOnce(
+          ({
+            prompt,
+            onFinish,
+          }: {
+            prompt: string;
+            onFinish: (o: unknown) => Promise<void>;
+          }) => {
+            const background = JSON.parse(
+              (JSON.parse(prompt) as { untrustedContext: string })
+                .untrustedContext,
+            ) as { facts: { text: string }[] };
+            const text =
+              background.facts.map((r) => r.text).join(" / ") || "No evidence";
+            return {
+              toTextStreamResponse: () =>
+                new Response(
+                  new ReadableStream({
+                    async start(c) {
+                      await onFinish({
+                        text,
+                        finishReason: "stop",
+                        totalUsage: {},
+                      });
+                      c.enqueue(new TextEncoder().encode(text));
+                      c.close();
+                    },
+                  }),
+                ),
+            };
+          },
+        );
+        const posted = await chat(q, conversationId);
+        expect(await posted.text()).toBe(expected);
+        const key = posted.headers.get("x-conversation-id")!;
+        expect(
+          (
+            await db.chatMessage.findFirstOrThrow({
+              where: { conversationId: key, role: "assistant" },
+              orderBy: { createdAt: "desc" },
+            })
+          ).content,
+        ).toEqual(expected);
+        matched++;
+        return key;
+      }
+      const next = await ask(
+        "Cedar review kab hai?",
+        "Cedar review is Tuesday",
+      );
+      expect(next).not.toEqual(id);
+      await ask("Skip memory for Cedar review", "No evidence", next);
+      await add("Cedar review is Friday", {
+        id: note!.id,
+        version: 1,
+        kind: "decision",
+      });
+      await ask("When is Cedar review?", "Cedar review is Friday", next);
+      await ask("How do I roast carrots?", "No evidence");
+      const clash = await add("Cedar review is Monday");
+      await ask("Cedar review kab hai?", "No evidence");
+      await forget(space(), clash.id, 1);
+      await ask("When is Cedar review?", "Cedar review is Friday", id);
+      await forget(space(), note!.id, 2);
+      await ask("What was the Cedar review date?", "No evidence", next);
+      expect(matched).toEqual(7);
+    });
     it("keyed durable chat through worker, duplicate request and reconnect", async () => {
       const id = randomUUID();
       const req = () =>
