@@ -29622,3 +29622,41 @@ if (process.env.HEDWIGS_SCALE_FIXTURE === "loopback") {
     console.log("SCALE_PARALLEL", JSON.stringify({ result, peak }));
   }, 90000);
 }
+
+it("scale a revoked linked turn cannot become a pairing request for another account", async () => {
+  const { handleLinked } = await import("@/server/scale/linked");
+  const { admit } = await import("@/server/scale/intent");
+  const externalChatId = randomUUID(),
+    channel = "whatsapp";
+  const link = await db.channelLink.create({
+    data: { userId, channel, externalChatId },
+  });
+  const code = randomUUID().slice(0, 8).toUpperCase();
+  await db.linkCode.create({
+    data: { userId: other, code, channel, expiresAt: new Date(future()) },
+  });
+  const id = "whatsapp-" + randomUUID();
+  const envelope = { channel, externalChatId, text: code };
+  await admit(
+    { userId, workspace: null },
+    id,
+    { text: code },
+    "wa-" + link.id,
+    { channel, linkId: link.id, envelope },
+  );
+  const task = (await claimIntent(id, userId))!;
+  await db.channelLink.delete({ where: { id: link.id } });
+  const fence = {
+    id,
+    version: task.version,
+    resume: false,
+    signal: new AbortController().signal,
+  };
+  expect(await handleLinked(envelope, { task, fence })).toEqual({
+    skipped: true,
+  });
+  expect(
+    await db.channelLink.count({ where: { channel, externalChatId } }),
+  ).toBe(0);
+  expect(await db.linkCode.count({ where: { code } })).toBe(1);
+});

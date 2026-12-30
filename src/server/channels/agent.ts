@@ -17,12 +17,14 @@ export async function resolveOrLink(
   channel: string,
   externalChatId: string,
   text: string,
+  allowLink = true,
 ): Promise<ResolveResult> {
   const link = await db.channelLink.findUnique({
     where: { channel_externalChatId: { channel, externalChatId } },
   });
   if (link) return { userId: link.userId, justLinked: false, linkId: link.id };
 
+  if (!allowLink) return { userId: null, justLinked: false };
   const code = text
     .replace(/^\/(link|start)\s+/i, "")
     .trim()

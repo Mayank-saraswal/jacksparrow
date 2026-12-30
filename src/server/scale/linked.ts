@@ -95,7 +95,9 @@ export async function handleLinked(
     }))
   )
     return { skipped: true };
-  const resolved = await resolveOrLink(channel, externalChatId, text);
+  // Never reinterpret queued text as a pairing code if the link was
+  // revoked between the claim and this second identity check.
+  const resolved = await resolveOrLink(channel, externalChatId, text, !bound);
 
   if (
     !bound &&
