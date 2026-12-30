@@ -42,6 +42,7 @@ import { openingKey, parseJobLink, renewal } from "@/lib/goal";
 import type { ToolSet } from "ai";
 import type * as AI from "ai";
 
+import { memoryScenarios } from "./memory-scenarios";
 const fake = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
   if (
@@ -52,6 +53,7 @@ const fake = vi.hoisted(() => {
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;
   return {
     sql: {} as import("./reminder-sql").Counts,
+    memoryEmbed: vi.fn(),
     dispatch: 0,
     notify: vi.fn(),
     telegram: vi.fn(),
@@ -222,7 +224,7 @@ vi.mock("@/server/billing/entitlements", async (importOriginal) => ({
   incrementUsage: () => undefined,
 }));
 vi.mock("@/inngest/jobs/shared", () => ({ scoreThread: () => null }));
-vi.mock("@/server/embeddings", () => ({ embedText: () => null }));
+vi.mock("@/server/embeddings", () => ({ embedText: fake.memoryEmbed }));
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof AI>()),
   generateText: fake.answer,
@@ -29855,3 +29857,4 @@ it("scale a revoked linked turn cannot become a pairing request for another acco
 });
 
 botScenarios(fake, userId, other);
+memoryScenarios(fake, userId, chat);

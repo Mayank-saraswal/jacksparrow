@@ -83,6 +83,88 @@ export function botScenarios(
       if (saved) fake.answer.mockImplementation(saved);
     });
     const fresh = () => (fake.user = randomUUID());
+    it("memory V2 private and shared facts reach only their intended Bots, group removal invalidates both workers", async () => {
+      const u = fresh(),
+        { direct, writer, group } = await team();
+      const { editMemory, memories } = await import("@/server/memory/records");
+      const owner = { userId: u, workspace: null };
+      const run = async (room: Room, text: string) => {
+        const id = randomUUID();
+        expect((await ask(room, text, id)).status).toBe(202);
+        await runIntent(id, u);
+        return (await GET(lookup(id))).text();
+      };
+      await editMemory(owner, { kind: "fact", text: "Launch primary is Iris" });
+      await editMemory(owner, {
+        kind: "fact",
+        text: "Launch shared is Lily",
+        audience: "shared",
+      });
+      expect(
+        await run(direct, "Remember that Launch direct is Cedar"),
+      ).toContain("Saved");
+      expect(
+        await run(group, "Yaad rakhna ki Launch group is Amber"),
+      ).toContain("Saved");
+      fake.answer.mockResolvedValue({ text: "Result" });
+      const prompt = () =>
+        (fake.answer.mock.calls.at(-1)![0] as { prompt: string }).prompt;
+      await run(direct, "Launch details?");
+      expect(prompt()).toMatch(/Cedar/);
+      expect(prompt()).toContain("Lily");
+      expect(prompt()).not.toMatch(/Iris|Amber/);
+      await run(writer, "Launch details?");
+      expect(prompt()).toContain("Lily");
+      expect(prompt()).not.toMatch(/Iris|Amber|Cedar/);
+      await run(group, "@Mira @Kavi Launch ke details?");
+      for (const [arg] of fake.answer.mock.calls.slice(-2)) {
+        const text = (arg as { prompt: string }).prompt;
+        expect(text).toContain("Amber");
+        expect(text).not.toMatch(/Cedar|Iris|Lily/);
+      }
+      await run(group, "@Mira Launch skip memory");
+      expect(prompt()).not.toMatch(/Amber|Result/);
+      await create({
+        action: "members",
+        id: group.id,
+        revision: group.revision,
+        members: [direct.lead],
+      });
+      const changed = (await history(group.id)).room;
+      await run(changed, "Launch details?");
+      expect(prompt()).not.toMatch(/Amber|Lily|Iris|Cedar/);
+      expect(
+        (await memories(owner)).find((x) => x.audience === "group")?.available,
+      ).toBe(false);
+    });
+    it("memory V2 suppresses a late worker result when evidence is forgotten during generation", async () => {
+      const u = fresh(),
+        { direct } = await team();
+      const { editMemory, forget } = await import("@/server/memory/records");
+      const owner = { userId: u, workspace: null };
+      const n = await editMemory(owner, {
+        kind: "decision",
+        text: "Handover is Sunday",
+        audience: "shared",
+      });
+      const id = randomUUID();
+      fake.answer.mockImplementationOnce(async () => {
+        await forget(owner, n.id, 1);
+        return { text: "LATE_EVIDENCE" };
+      });
+      expect((await ask(direct, "Handover?", id)).status).toBe(202);
+      await runIntent(id, u);
+      expect(await memoriesCount()).toBe(0);
+      async function memoriesCount() {
+        return db.assistantMemory.count({ where: { userId: u } });
+      }
+      expect(await db.chatMessage.count({ where: { id: "out-" + id } })).toBe(
+        0,
+      );
+      expect(
+        await db.$queryRaw`SELECT 1 FROM bot_work WHERE root=${id} AND state='complete'`,
+      ).toEqual([]);
+    });
     it("roster maps legacy and linked chats without copying and serializes primary creation", async () => {
       const u = fresh();
       const rows = await Promise.all([roster(), roster(), roster()]);
