@@ -250,6 +250,30 @@ it.each([
 );
 
 it.each([
+  ["Has my PagerDuty incident status changed?", false],
+  ["Did the Pager Duty incident status change?", false],
+  ["Recheck PagerDuty incident status", false],
+  ["Mere PagerDuty incident ka status badla kya?", true],
+  ["Kya PagerDuty incident ka status change hua hai?", true],
+  ["PagerDuty incident ka status dobara check karo", true],
+] as const)(
+  "requests one PagerDuty status comparison for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "pagerduty",
+      recheckIncident: true,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Has my PagerDuty incident status changed? Resolve it",
+  "Recheck PagerDuty incident status and acknowledge it",
+  "Recheck PagerDuty incident status for #1763",
+  "Recheck PagerDuty incident status\n",
+  "PagerDuty incident ka status badla",
+  "PagerDuty incident ka status badla kya aur title dikhao",
   "Check PagerDuty incident #0",
   "Check PagerDuty incident #01763",
   "Check PagerDuty incident #-1763",

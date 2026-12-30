@@ -334,7 +334,9 @@ function statusComparison(previous: string, current: string, hi: boolean) {
   return hi ? `Pichhli baar ${previous} tha.` : `Changed from ${previous}.`;
 }
 
+type IncidentState = (typeof pagerDutyStatuses)[number];
 type Continuation =
+  | { plugin: "pagerdutyIncident"; anchor: IncidentState }
   | { plugin: "supabaseRef"; anchor: SupabaseProjectState }
   | { plugin: "supabase"; anchor: string; scope: CloudInput }
   | { plugin: "cloudflare"; anchor: string }
@@ -353,6 +355,7 @@ const pendingTags = {
   stripe: "stripe-next:v1:",
   sentry: "sentry-next:v1:",
   pagerduty: "pagerduty-next:v1:",
+  pagerdutyIncident: "pagerduty-incident:v1:",
 };
 
 // Bind the pending reply to the original question and current connection.
@@ -412,6 +415,7 @@ async function claimPendingRequest(
       day?: NoteDay;
       previousStatus?: PreviousHiggsfield;
       previousProjectStatus?: SupabaseProjectState;
+      previousIncidentStatus?: IncidentState;
     }
   | undefined
 > {
@@ -426,7 +430,12 @@ async function claimPendingRequest(
   )
     return;
   const original = cloudTurn(last.requestContent ?? "");
-  const expectedPlugin = plugin === "supabaseRef" ? "supabase" : plugin;
+  const expectedPlugin =
+    plugin === "supabaseRef"
+      ? "supabase"
+      : plugin === "pagerdutyIncident"
+        ? "pagerduty"
+        : plugin;
   if (
     !original ||
     !("plugin" in original) ||
@@ -438,7 +447,21 @@ async function claimPendingRequest(
   let day: NoteDay | undefined;
   let previousStatus: PreviousHiggsfield | undefined;
   let previousProjectStatus: SupabaseProjectState | undefined;
-  if (plugin === "supabaseRef") {
+  let previousIncidentStatus: IncidentState | undefined;
+  if (plugin === "pagerdutyIncident") {
+    // A list, even with a single incident, never selects a number to recheck.
+    if (
+      original.plugin !== "pagerduty" ||
+      original.incidentNumber === undefined
+    )
+      return;
+    previousIncidentStatus = z
+      .enum(pagerDutyStatuses)
+      .safeParse(last.cursor.slice(tag.length).split(":", 1)[0]).data;
+    if (!previousIncidentStatus) return;
+    input.incidentNumber = original.incidentNumber;
+    continuation = { plugin, anchor: previousIncidentStatus };
+  } else if (plugin === "supabaseRef") {
     // A count, name or position can never identify the project to recheck.
     if (original.plugin !== "supabase" || !original.projectRef) return;
     previousProjectStatus = supabaseProjectStatus.safeParse(
@@ -532,6 +555,7 @@ async function claimPendingRequest(
       last.requestId,
       input.requestId ??
         input.projectRef ??
+        input.incidentNumber?.toString() ??
         input.search ??
         input.zoneAccountId ??
         "",
@@ -553,7 +577,13 @@ async function claimPendingRequest(
     data: { summaryAfterId: null },
   });
   if (claimed.count === 1)
-    return { input, day, previousStatus, previousProjectStatus };
+    return {
+      input,
+      day,
+      previousStatus,
+      previousProjectStatus,
+      previousIncidentStatus,
+    };
 }
 
 export async function readCloud(chat: Chat, request: CloudTurn) {
@@ -573,8 +603,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const zonePauseList = plugin === "cloudflare" && request.zonePauseList;
   const pauseReport = zonePauseCount ?? zonePauseList;
   const zoneSummary = plugin === "cloudflare" && request.zoneSummary;
-  const incidentNumber =
+  const requestedIncident =
     plugin === "pagerduty" ? request.incidentNumber : undefined;
+  const recheckIncident = plugin === "pagerduty" && request.recheckIncident;
   const stripeProductId =
     plugin === "stripe" ? request.stripeProductId : undefined;
   const countedProjects = plugin === "supabase" && request.countedProjects;
@@ -597,7 +628,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     plugin === "neon" ||
     plugin === "granola" ||
     plugin === "sentry" ||
-    (plugin === "pagerduty" && incidentNumber === undefined) ||
+    (plugin === "pagerduty" &&
+      requestedIncident === undefined &&
+      !recheckIncident) ||
     (plugin === "stripe" && !stripeProductId);
   const nextPage = paged && request.next;
   const restartHints: Partial<Record<keyof typeof cloudSubjects, string>> = {
@@ -639,6 +672,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const personal = userId && userId !== "default" && !userId.startsWith("org:");
   const needsAccount =
     plugin === "higgsfield" ||
+    plugin === "pagerduty" ||
     paged ||
     requestedRef !== undefined ||
     (recheckProject ?? supabaseCount ?? countedProjects);
@@ -650,12 +684,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     account &&
     (countedProjects ||
       recheckProject ||
+      recheckIncident ||
       nextPage ||
       (plugin === "higgsfield" && "recheck" in request))
       ? await claimPendingRequest(
           chat,
           account,
-          recheckProject ? "supabaseRef" : plugin,
+          recheckProject
+            ? "supabaseRef"
+            : recheckIncident
+              ? "pagerdutyIncident"
+              : plugin,
           plugin === "higgsfield" && request.expiry === true,
         )
       : undefined;
@@ -671,7 +710,17 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return hi
       ? "Pichhla status verify nahi hua. Supabase project ref ke saath status dobara poochho."
       : "I couldn’t verify the previous status. Check again with the Supabase project ref.";
+  if (
+    recheckIncident &&
+    (prior?.input.incidentNumber === undefined || !prior.previousIncidentStatus)
+  )
+    return hi
+      ? "Pichhla status verify nahi hua. PagerDuty incident number ke saath status dobara poochho."
+      : "I couldn’t verify the previous status. Check again with the PagerDuty incident number.";
   const input: CloudInput = prior?.input ?? {};
+  const incidentNumber = recheckIncident
+    ? input.incidentNumber
+    : requestedIncident;
   const projectRef = recheckProject ? input.projectRef : requestedRef;
   const sentryRegion =
     plugin === "sentry"
@@ -1358,8 +1407,37 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     return restart;
   if (data.more && !data.items.length) return unavailable;
   if (plugin === "pagerduty") {
-    if (incidentNumber !== undefined && (data.more || data.items.length !== 1))
-      return unavailable;
+    if (incidentNumber !== undefined) {
+      if (!account || data.more || data.items.length !== 1) return unavailable;
+      const state = pagerDutyStatuses.find(
+        (value) => data.items[0] === `#${incidentNumber} · ${value}`,
+      );
+      if (!state) return unavailable;
+      const status = heading + "\n\n• " + data.items[0];
+      if (prior?.previousIncidentStatus)
+        return (
+          status +
+          "\n\n" +
+          statusComparison(prior.previousIncidentStatus, state, hi)
+        );
+      const text =
+        status +
+        "\n\n" +
+        (hi
+          ? "15 minute ke andar agle message mein ek baar “Mere PagerDuty incident ka status badla kya?” poochho."
+          : "For one update, ask “Has my PagerDuty incident status changed?” as your next message within 15 minutes.");
+      return {
+        text,
+        cursor: pendingCursor(
+          chat,
+          chat.incomingId,
+          String(incidentNumber),
+          cloudPrefix + text,
+          account,
+          { plugin: "pagerdutyIncident", anchor: state },
+        ),
+      };
+    }
     const states = incidentStatus
       ? incidentStatuses(incidentStatus)
       : pagerDutyStatuses;
@@ -1369,7 +1447,6 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       if (
         !number ||
         !Number.isSafeInteger(Number(number)) ||
-        (incidentNumber !== undefined && Number(number) !== incidentNumber) ||
         seen.has(number) ||
         !states.some((state) => state === status)
       )

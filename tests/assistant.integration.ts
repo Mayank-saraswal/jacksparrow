@@ -3766,24 +3766,201 @@ it("Cloud · PagerDuty withholds unverified second pages and restarts after deni
   noFallback();
 });
 
-it("Cloud · PagerDuty checks only the requested number, even when the provider returns another incident", async () => {
-  const { list, noFallback } = await readerFixture("pagerduty");
+async function incidentLookupFixture() {
+  const fixture = await readerFixture("pagerduty");
+  const { list } = fixture;
   const items = cloudReader("pagerduty").endpoints.items;
   const key = encodeCloudKey("pagerduty", { token: "synthetic-key" });
   list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
     items.list({ key }, input),
   );
   const provider = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return { ...fixture, provider };
+}
+
+const incidentRecheck = "Has my PagerDuty incident status changed?";
+const incidentRecheckHi = "Mere PagerDuty incident ka status badla kya?";
+
+it("Cloud · PagerDuty compares the same incident once from web to Expo without sharing it with the model", async () => {
+  const { owner, provider, noFallback } = await incidentLookupFixture();
+  for (const status of ["triggered", "acknowledged"])
+    provider.mockResolvedValueOnce(
+      Response.json({
+        incident: { incident_number: 1763, status, title: "Private incident" },
+      }),
+    );
+  const first = await chat(numberedIncident.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const web = await first.text();
+  expect(web).toContain("#1763 · triggered");
+  expect(web).toContain(incidentRecheck);
+  expect(web).toContain("15 minutes");
+  const client = await personalClient(owner);
+  let mobile = "";
+  await client.chat({ conversationId, text: incidentRecheckHi }, (text) => {
+    mobile = text;
+  });
+  expect(mobile).toContain("#1763 · acknowledged");
+  expect(mobile).toContain("Pichhli baar triggered tha.");
+  expect(web + mobile).not.toMatch(/Private incident|synthetic-key/);
+  expect(await (await chat(incidentRecheck, conversationId)).text()).toContain(
+    "incident number",
+  );
+  expect(provider).toHaveBeenCalledTimes(2);
+  for (const [url, init] of provider.mock.calls) {
+    expect(url).toBe("https://api.pagerduty.com/incidents/1763");
+    expect(init?.method).toBe("GET");
+  }
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(/PagerDuty|1763|triggered|acknowledged/);
+});
+
+it("Cloud · PagerDuty compares resolved incidents and withholds mismatched or incomplete updates", async () => {
+  const { list, noFallback } = await readerFixture("pagerduty");
+  const { hi, payload } = numberedIncident;
+  for (const [page, expected] of [
+    [payload, "Same status as the last check."],
+    [{ items: ["#1763 · triggered"], more: false }, "Changed from resolved."],
+    [{ items: ["#1764 · triggered"], more: false }, "couldn’t verify"],
+    [{ items: ["#1763 · unknown"], more: false }, "couldn’t verify"],
+    [{ ...payload, more: true }, "couldn’t verify"],
+  ] as const) {
+    list.mockResolvedValueOnce(payload).mockResolvedValueOnce(page);
+    const first = await chat(hi);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(incidentRecheckHi);
+    const reply = await (await chat(incidentRecheck, id)).text();
+    expect(reply).toContain(expected);
+    if (expected === "couldn’t verify")
+      expect(reply).not.toMatch(/#|resolved|triggered|unknown|last check/);
+    expect(await (await chat(incidentRecheck, id)).text()).toContain(
+      "incident number",
+    );
+  }
+  expect(list).toHaveBeenCalledTimes(10);
+  noFallback();
+});
+
+it.each([
+  "expired",
+  "rotated",
+  "edited number",
+  "edited reply",
+  "other chat",
+  "list",
+  "interrupted",
+])(
+  "Cloud · PagerDuty refuses a status comparison before reading when %s",
+  async (mode) => {
+    const { owner, list, noFallback } = await readerFixture("pagerduty");
+    list.mockResolvedValueOnce(
+      mode === "list"
+        ? { ...incidentFirst, ...urgentIncidents.args }
+        : numberedIncident.payload,
+    );
+    const first = await chat(
+      mode === "list" ? urgentIncidents.en : numberedIncident.en,
+    );
+    const id = first.headers.get("x-conversation-id")!;
+    await first.text();
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "pagerduty" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited number" || mode === "edited reply")
+      await db.chatMessage.updateMany({
+        where: {
+          conversationId: id,
+          role: mode === "edited number" ? "user" : "assistant",
+        },
+        data: {
+          content:
+            mode === "edited number"
+              ? "Check PagerDuty incident #1764"
+              : "Cloud · #1763 · triggered",
+        },
+      });
+    if (mode === "interrupted") await chat(incidentRecheck + " Resolve it", id);
+    const reply = await (
+      await chat(incidentRecheck, mode === "other chat" ? undefined : id)
+    ).text();
+    expect(reply).toContain("incident number");
+    expect(reply).not.toMatch(/#\d|triggered|resolved/);
+    expect(list).toHaveBeenCalledTimes(1);
+    noFallback();
+  },
+);
+
+it("Cloud · PagerDuty rechecks stay personal and cannot open a list", async () => {
+  const { owner, list, noFallback } = await readerFixture("pagerduty");
+  list.mockResolvedValueOnce(numberedIncident.payload);
+  const first = await chat(numberedIncident.en);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(incidentRecheck);
+  for (const channel of ["telegram", "whatsapp"])
+    expect(
+      (await runChannelAgent(owner, channel, incidentRecheck)).text,
+    ).toContain("personal chat");
+  fake.org = randomUUID();
+  expect(await (await chat(incidentRecheck)).text()).toContain("personal chat");
+  fake.org = null;
+  expect(await (await chat(incidentNext, id)).text()).toContain(
+    "PagerDuty incidents again",
+  );
+  expect(list).toHaveBeenCalledTimes(1);
+  noFallback();
+});
+
+it("Cloud · racing PagerDuty comparisons consume one attempt even when access is revoked", async () => {
+  const { readCloud } = await import("@/server/agent/cloud-reader");
+  const { owner, list, noFallback } = await readerFixture("pagerduty");
+  list
+    .mockResolvedValueOnce(numberedIncident.payload)
+    .mockImplementationOnce(async () => {
+      fake.readersConnected = false;
+      return numberedIncident.payload;
+    });
+  const first = await chat(numberedIncident.en);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(incidentRecheck);
+  const incoming = await db.chatMessage.create({
+    data: { role: "user", conversationId, content: incidentRecheck },
+  });
+  const run = () =>
+    readCloud(
+      { userId: owner, conversationId, incomingId: incoming.id },
+      { plugin: "pagerduty", recheckIncident: true, hinglish: false },
+    );
+  const replies = await Promise.all([run(), run()]);
+  expect(replies).toContainEqual(expect.stringContaining("Connectors"));
+  expect(replies).toContainEqual(expect.stringMatching(/previous status/));
+  expect(JSON.stringify(replies)).not.toMatch(/resolved|1763/);
+  fake.readersConnected = true;
+  expect(await run()).toContain("incident number");
+  expect(list.mock.calls).toEqual([
+    [numberedIncident.args],
+    [numberedIncident.args],
+  ]);
+  noFallback();
+});
+
+it("Cloud · PagerDuty checks only the requested number, even when the provider returns another incident", async () => {
+  const { provider, noFallback } = await incidentLookupFixture();
   for (const incident_number of [1763, 1764])
     provider.mockResolvedValueOnce(
       Response.json({
         incident: { incident_number, status: "resolved", title: "private" },
       }),
     );
-  vi.stubGlobal("fetch", provider);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
   const answer = await (await chat(numberedIncident.hi)).text();
   expect(answer).toContain("#1763 · resolved");
   expect(answer).not.toMatch(/private|synthetic-key/);

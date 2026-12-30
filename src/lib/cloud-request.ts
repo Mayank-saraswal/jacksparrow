@@ -238,6 +238,7 @@ export type CloudTurn = { hinglish: boolean } & (
   | {
       plugin: "pagerduty";
       next?: true;
+      recheckIncident?: true;
       incidentStatus?: PagerDutyFilter;
       incidentUrgency?: PagerDutyUrgency;
       incidentNumber?: number;
@@ -1023,6 +1024,22 @@ function read(text: string): CloudTurn | undefined {
       )
     )
       return { plugin: "higgsfield", recheck: true, hinglish: true };
+    if (
+      /^has (?:my |the )?pager ?duty incident status changed$/.test(words) ||
+      /^did (?:my |the )?pager ?duty incident status change$/.test(words) ||
+      /^recheck (?:my |the )?pager ?duty incident status$/.test(words)
+    )
+      return { plugin: "pagerduty", recheckIncident: true, hinglish: false };
+    if (
+      /^(?:mere )?pager ?duty incident ka status (?:dobara|phir se) check k(?:a)?ro$/.test(
+        words,
+      ) ||
+      (questionHi &&
+        /^(?:kya )?(?:mere )?pager ?duty incident ka status (?:badla|change hua)(?: hai)?(?: kya)?$/.test(
+          words,
+        ))
+    )
+      return { plugin: "pagerduty", recheckIncident: true, hinglish: true };
     if (
       /^has (?:my |the )?supabase project status changed$/.test(words) ||
       /^did (?:my |the )?supabase project status change$/.test(words) ||
