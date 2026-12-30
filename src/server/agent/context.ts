@@ -25,12 +25,14 @@ import { lockOwner } from "@/server/bots/rooms";
 import { safeEvidence } from "@/server/memory/records";
 import {
   recall,
+  decisionFollowUp,
   selectEvidence,
   assertEvidence,
   type Selection,
 } from "@/server/memory/recall";
 export type MemoryTurn = {
   root?: string;
+  incomingId?: string;
   link?: string;
   channel: string;
   disabled: boolean;
@@ -138,7 +140,7 @@ export async function contextFor(
           },
         })
       : null,
-    skip ? [] : recall(space, query),
+    skip ? [] : recall({ ...space, incomingId: turn?.incomingId }, query),
     skip
       ? []
       : db.assistantTask.findMany({
@@ -174,6 +176,7 @@ export async function contextFor(
     !workspace &&
     !space.link &&
     space.channel === "web" &&
+    !decisionFollowUp.test(query) &&
     safeEvidence(query)
       ? (await searchMemories(userId, query)).filter(safeEvidence).slice(0, 2)
       : [];

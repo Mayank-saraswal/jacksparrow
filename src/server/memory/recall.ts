@@ -8,7 +8,13 @@ import { reserveBotAction } from "@/server/billing/entitlements";
 import { aiAvailable, EMBED_MODEL } from "@/server/models";
 import { omitMemory } from "@/server/agent/recall";
 import { terms, vector } from "./enrich";
-import { binding, safeEvidence, validateSpace, type Space } from "./records";
+import {
+  binding,
+  correctedChoice,
+  safeEvidence,
+  validateSpace,
+  type Space,
+} from "./records";
 
 export type Fact = {
   id: string;
@@ -46,8 +52,40 @@ function eligible(s: Space, base: Base) {
  AND NOT EXISTS (SELECT FROM conflicts WHERE conflicts.topic=authorized.topic))`;
 }
 
+export const decisionFollowUp =
+  /^(?:what did we (?:settle on|decide|choose|pick)|(?:toh? )?kya (?:decide|final) hua(?: tha)?)[?.!]?$/i;
+
+type ReadSpace = Space & { incomingId?: string };
+
+// A topic-free question cannot select an arbitrary recent note. Only match a
+// verified correction in the preceding user turn of this exact conversation.
+// Read a third ID to detect ties. No fallback to vectors or account-wide hits.
+async function precedingChoice(s: ReadSpace, filter: Prisma.Sql) {
+  if (!s.conversationId || !s.incomingId) return [];
+  const rows = await db.$queryRaw<(Fact & { command: string })[]>`${filter},
+  recent AS MATERIALIZED (
+    SELECT id,created_at FROM chat_messages
+    WHERE conversation_id=${s.conversationId} AND role='user'
+    ORDER BY created_at DESC LIMIT 3
+  )
+  SELECT u.id,u.version,u.kind,u.text,u.source,u."sourceAt",u.audience,q.content AS command
+  FROM usable u JOIN memory_index x ON x.id=u.id
+  JOIN chat_messages q ON q.id=x.source_ref AND q.conversation_id=x.origin
+  JOIN recent prev ON prev.id=q.id JOIN recent cur ON cur.id=${s.incomingId}
+  WHERE x.origin=${s.conversationId} AND x.channel=${s.channel ?? "web"}
+    AND x.link_id IS NOT DISTINCT FROM ${s.link ?? null}::text
+    AND prev.created_at>clock_timestamp()-interval '10 minutes'
+    AND prev.created_at<cur.created_at
+    AND NOT EXISTS(SELECT FROM recent r WHERE r.id NOT IN (cur.id,prev.id)
+      AND r.created_at>=prev.created_at)
+  LIMIT 2`;
+  if (rows.length !== 1) return [];
+  const { command, ...fact } = rows[0]!;
+  return correctedChoice(command) === fact.text ? project(s, [fact]) : [];
+}
+
 export async function recall(
-  s: Space,
+  s: ReadSpace,
   q: string,
   mode: "lexical" | "hybrid" = "hybrid",
 ) {
@@ -62,6 +100,7 @@ export async function recall(
   if (!words.length && !overview && !writing) return [];
   const base = await validateSpace(db, s);
   const filter = eligible(s, base);
+  if (decisionFollowUp.test(query)) return precedingChoice(s, filter);
   let embedding: string | null = null;
   if (mode === "hybrid" && aiAvailable && !overview && safeEvidence(q)) {
     const ready = await db.$queryRaw<
@@ -100,6 +139,10 @@ export async function recall(
  WHERE ${overview} OR lex.id IS NOT NULL OR sem.id IS NOT NULL
  ORDER BY coalesce(1.0/(60+lex.rank),0)+coalesce(1.0/(60+sem.rank),0) DESC,
  (u.version>0) DESC,(u.kind='preference') DESC,u."sourceAt" DESC,u.id LIMIT 24`;
+  return project(s, rows);
+}
+
+function project(s: Space, rows: Fact[]) {
   const chosen: Fact[] = [],
     seen = new Set<string>();
   let remaining = s.revision ? 2200 : 3600;

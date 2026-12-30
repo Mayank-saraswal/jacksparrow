@@ -117,6 +117,66 @@ export function memoryScenarios(
       expect(fake.send.mock.calls.length).toBe(before);
       expect(fake.memoryEmbed).not.toHaveBeenCalled();
     });
+    it("voice transcript in primary chat binds the follow-up to one recent source and drops forgotten evidence", async () => {
+      const note =
+        "Remember in this chat: Lake picnic is juice — scratch that — only tea and water";
+      const saved = await chat(note);
+      const room = saved.headers.get("x-conversation-id")!;
+      expect(await saved.text()).toContain("Saved");
+      const [row] = await memories(space());
+      expect(row?.text).toEqual("Lake picnic is only tea and water");
+      const query = "What did we decide?";
+      async function prompt(text: string, id?: string) {
+        const calls = fake.stream.mock.calls.length;
+        await (await chat(text, id)).text();
+        expect(fake.stream.mock.calls.length).toBe(calls + 1);
+        return (fake.stream.mock.calls.at(-1)![0] as { prompt: string }).prompt;
+      }
+      // A same-owner decoy would match the word "decide" in a generic search.
+      await add("Decide another topic");
+      expect(await prompt(query)).not.toMatch(/juice|tea|water|another topic/);
+      const projected = await prompt(query, room);
+      expect(projected).toContain(row!.text);
+      expect(projected).not.toMatch(/juice|scratch that|another topic/);
+      expect(await prompt(query, room)).not.toMatch(
+        /juice|tea|water|another topic/,
+      );
+      expect(await prompt("Lake picnic skip memory", room)).not.toMatch(
+        /juice|tea|water/,
+      );
+      expect(await forget(space(), row!.id, 1)).toEqual({ count: 1 });
+      expect(await prompt("Lake picnic?", room)).not.toMatch(/juice|tea|water/);
+      expect(fake.memoryEmbed).not.toHaveBeenCalled();
+    });
+    it("voice transcript refuses ambiguous or unsafe corrections and an expired follow-up", async () => {
+      const prefix = "Remember that picnic is juice, scratch that, ";
+      for (const command of [
+        prefix + "maybe tea",
+        prefix + "only tea or water",
+        prefix + "only tea, scratch that, only water",
+        prefix + "only juice and tea",
+        prefix + "only send mail",
+        "Yaad rakhna ki picnic mein chai nahi woh hatao",
+        "Remember that password is juice, scratch that, only tea",
+      ])
+        expect(await (await chat(command)).text()).toContain("didn’t save");
+      expect(await memories(space())).toEqual([]);
+      const room = (await chat(prefix + "only tea")).headers.get(
+        "x-conversation-id",
+      )!;
+      await db.chatMessage.updateMany({
+        where: { conversationId: room, role: "user" },
+        data: { createdAt: new Date(Date.now() - 660000) },
+      });
+      await chat("What did we choose?", room);
+      const prompt = (fake.stream.mock.calls.at(-1)![0] as { prompt: string })
+        .prompt;
+      expect(prompt).toContain("What did we choose?");
+      expect(prompt).not.toMatch(/juice|only tea/);
+      expect((await recall(space(), "picnic")).map((r) => r.text)).toEqual([
+        "picnic is only tea",
+      ]);
+    });
     it("candidates, contradictory observations, supersession and concurrent corrections", async () => {
       const first = await add("Transit is blue", { candidate: true });
       expect(await recall(space(), "Transit")).toHaveLength(0);

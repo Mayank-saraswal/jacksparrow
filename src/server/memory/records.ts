@@ -289,22 +289,65 @@ export async function editMemory(o: Owner, input: Change) {
 }
 export const memoryIntent =
   /^(?:remember\b|(?:mujhe )?yaad (?:rakhna|rakho)\b)/i;
+// A single explicit retraction followed by an exclusive replacement. Never
+// infer a replacement from a pause, bare "no", or a second change of mind.
+const retraction = /\b(?:scratch that|(?:woh|wo|use) hatao)\b/i;
+function savedValue(text: string) {
+  if (!retraction.test(text)) return text;
+  const [before, after, extra] = text.split(retraction);
+  if (!before || !after || extra !== undefined) return;
+  const first = before
+    .replace(/[\s,.!–—-]+$/, "")
+    .replace(/\s*\b(?:no|nahi|nahin)$/i, "")
+    .replace(/[\s,.!–—-]+$/, "");
+  const choice =
+    /^([\p{L}\p{M}\p{N} '-]{1,80}? (?:is|are|mein)) ([\p{L}\p{M}\p{N} '-]{1,80})$/iu.exec(
+      first,
+    );
+  const final = after.replace(/^[\s,.!–—-]+/, "").trim();
+  if (
+    !choice ||
+    !/^(?:only|sirf) [\p{L}\p{N}][\p{L}\p{M}\p{N} '&-]*[.!]?$/iu.test(final) ||
+    /\b(?:or|ya|maybe|shayad|not|no|nahi|nahin|but|lekin|instead|unless|if|agar)\b/i.test(
+      first + " " + final,
+    ) ||
+    /\b(?:is|are|mein)\b/i.test(choice[2]! + " " + final)
+  )
+    return;
+  // An apparent replacement that repeats the withdrawn option is ambiguous.
+  const withdrawn = canonical(choice[2]!);
+  const replacement = canonical(final).replace(/[.!]$/, "");
+  if ((" " + replacement + " ").includes(" " + withdrawn + " ")) return;
+  return choice[1] + " " + final;
+}
+
+const threadNote = /^remember in this chat: (.{1,500})$/i;
+export function correctedChoice(command: string) {
+  const raw = (threadNote.exec(command) ?? rememberCommand.exec(command))?.[1];
+  return raw && retraction.test(raw) && safeEvidence(raw)
+    ? savedValue(raw)?.normalize("NFC")
+    : undefined;
+}
+
 export async function rememberFrom(
   tx: Tx,
   s: Space,
   message: string,
   command: string,
 ) {
-  const thread = /^remember in this chat: (.{1,500})$/i.exec(command);
-  const text = (thread ?? rememberCommand.exec(command))?.[1];
+  const thread = threadNote.exec(command);
+  const raw = (thread ?? rememberCommand.exec(command))?.[1];
   if (
-    !text ||
+    !raw ||
     omitMemory.test(command) ||
-    !safeEvidence(text) ||
+    !safeEvidence(raw) ||
     (s.revision && thread) ||
     (s.channel !== "web" && !s.link)
   )
     return "I didn’t save that. Use a short fact without private credentials, commands or permissions.";
+  const text = savedValue(raw);
+  if (!text || !safeEvidence(text))
+    return "I didn’t save that. Please repeat just the final choice.";
   const item = await save(
     tx,
     s,

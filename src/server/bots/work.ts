@@ -354,7 +354,7 @@ export async function runRoom(task: Intent, fence: Fence) {
     if (!aiAvailable)
       return "Text generation is unavailable right now. I didn’t take action.";
     await guarded(r, async () => undefined);
-    r.facts = await recall(space, goal);
+    r.facts = await recall({ ...space, incomingId: "in-" + task.id }, goal);
     r.selected = await selectEvidence(space, r.facts, task.id);
     const settled = await Promise.allSettled(
       route.recipients.map((id) =>

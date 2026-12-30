@@ -137,6 +137,100 @@ export function botScenarios(
         (await memories(owner)).find((x) => x.audience === "group")?.available,
       ).toBe(false);
     });
+    // Fictional speech transcripts. The model substitute receives only the real
+    // worker prompt and echoes every selected value, including any wrong ones.
+    it.each([
+      {
+        language: "English",
+        transcript:
+          "Remember that Solstice kit is glitter, no, scratch that, only ribbons and paper stars",
+        corrected: "Solstice kit is only ribbons and paper stars",
+        followUp: "What did we settle on?",
+      },
+      {
+        language: "Hinglish",
+        transcript:
+          "Yaad rakhna ki Solstice kit mein glitter, nahi, woh hatao, sirf ribbons aur paper stars",
+        corrected: "Solstice kit mein sirf ribbons aur paper stars",
+        followUp: "Toh kya decide hua tha?",
+      },
+    ])(
+      "memory V2 voice transcript $language withdrawal, follow-up, isolation and forget",
+      async ({ transcript, corrected, followUp }) => {
+        const userId = fresh(),
+          owner = { userId, workspace: null };
+        const { direct, writer } = await team();
+        const { memories, forget } = await import("@/server/memory/records");
+        const sends = fake.send.mock.calls.length;
+        const prompts: string[] = [];
+        fake.answer.mockImplementation(
+          async ({ prompt }: { prompt: string }) => {
+            prompts.push(prompt);
+            const input = JSON.parse(prompt) as {
+              evidence?: { text: string }[];
+            };
+            return {
+              text:
+                input.evidence?.map((row) => row.text).join(" / ") ||
+                "No evidence",
+            };
+          },
+        );
+        async function run(room: Room, question: string) {
+          const id = randomUUID();
+          expect((await ask(room, question, id)).status).toBe(202);
+          await runIntent(id, userId);
+          const result = await GET(lookup(id));
+          expect(result.status).toBe(200);
+          const text = await result.text();
+          expect(
+            (
+              await db.chatMessage.findUniqueOrThrow({
+                where: { id: "out-" + id },
+              })
+            ).content,
+          ).toBe(text);
+          return text;
+        }
+        expect(await run(direct, transcript)).toContain("Saved");
+        const [note] = await memories(owner);
+        expect.soft(note?.text).toBe(corrected);
+        expect(
+          (
+            await db.chatMessage.findUniqueOrThrow({
+              where: { id: note!.source.split("/")[1]! },
+            })
+          ).content,
+        ).toBe(transcript);
+        expect.soft(await run(direct, followUp)).toBe(corrected);
+        expect.soft(await run(direct, "Solstice kit?")).toBe(corrected);
+        expect.soft(prompts.join(" ")).not.toMatch(/glitter/i);
+        expect(await run(writer, "Solstice kit?")).toBe("No evidence");
+        fake.org = randomUUID();
+        await db.organization.create({
+          data: {
+            id: fake.org,
+            name: "Fiction",
+            memberships: { create: { userId } },
+          },
+        });
+        expect((await ask(direct, followUp)).ok).toBe(false);
+        const elsewhere = (await history(await create(profile("Mira")))).room;
+        expect(await run(elsewhere, "Solstice kit?")).toBe("No evidence");
+        expect(
+          await forget({ userId, workspace: fake.org }, note!.id, 1),
+        ).toEqual({ count: 0 });
+        fake.org = null;
+        expect(await forget(owner, note!.id, 1)).toEqual({ count: 1 });
+        expect(await run(direct, followUp)).toBe("No evidence");
+        expect(await run(direct, "Solstice kit?")).toBe("No evidence");
+        expect(prompts).toHaveLength(6);
+        expect(prompts.slice(2).join(" ")).not.toMatch(
+          /glitter|ribbons|paper stars/i,
+        );
+        expect(fake.send.mock.calls.length).toBe(sends);
+      },
+    );
     it("memory V2 suppresses a late worker result when evidence is forgotten during generation", async () => {
       const u = fresh(),
         { direct } = await team();

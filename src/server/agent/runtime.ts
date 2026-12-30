@@ -1376,6 +1376,7 @@ export async function turn(args: {
       );
     const guard = fence ?? args.linkedFence;
     const memory: MemoryTurn = {
+      incomingId: incoming.id,
       channel,
       root: guard?.id,
       link: args.channelLinkId,
