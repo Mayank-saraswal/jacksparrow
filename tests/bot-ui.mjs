@@ -90,6 +90,23 @@ try {
         if (req.method() === "POST") {
           const c = req.postDataJSON();
           if (c.action === "seen") return route.fulfill({ json: { id: c.id } });
+          if (c.action === "group") {
+            assert.deepEqual(
+              c.members,
+              roster.bots.slice(1).map((b) => b.id),
+            );
+            const id = "bot-" + randomUUID();
+            roster.rooms.push({
+              id,
+              lead: roster.bots[0].id,
+              members: roster.bots.map((b) => b.id),
+              name: c.name,
+              kind: "group",
+              open: true,
+              revision: 1,
+            });
+            return route.fulfill({ json: { id } });
+          }
           assert.equal(c.action, "create");
           const id = randomUUID();
           roster.bots.push({ ...c, id, enabled: true, revision: 1 });
@@ -104,25 +121,40 @@ try {
           });
           return route.fulfill({ json: { id: "bot-" + id } });
         }
-        if (url.searchParams.has("room"))
-          return route.fulfill({ json: { room: roster.rooms[0], turns } });
+        if (url.searchParams.has("room")) {
+          const room = roster.rooms.find(
+            (r) => r.id === url.searchParams.get("room"),
+          );
+          assert(room);
+          const id = url.searchParams.get("result");
+          return route.fulfill({
+            json: {
+              room,
+              turns: turns.filter(
+                (t) => t.room === room.id && (!id || id === t.id),
+              ),
+            },
+          });
+        }
         return route.fulfill({ json: roster });
       }
       if (path === "/api/chat") {
+        const current = roster.rooms.at(-1);
         const headers = {
-          "x-conversation-id": roster.rooms[0].id,
+          "x-conversation-id": current.id,
           "x-turn-version": "1",
         };
         if (req.method() === "POST") {
           const c = req.postDataJSON();
           assert.equal(c.audience, 1);
-          assert.equal(c.conversationId, roster.rooms[0].id);
+          assert.equal(c.conversationId, current.id);
           assert.equal(c.draftRef, undefined);
           posts++;
           turns.push({
             id: c.requestId,
+            room: current.id,
             seq: String(posts),
-            actor: "Mira",
+            actor: current.kind === "group" ? "Hedwigs" : "Mira",
             text: c.messages[0].content,
             state: "queued",
             result: null,
@@ -145,7 +177,10 @@ try {
           return route.fulfill({ status: 409, headers });
         if (row.text === "Wait for me")
           return route.fulfill({ status: 202, headers });
-        row.result = "A scoped reply";
+        row.result =
+          current.kind === "group"
+            ? "Mira · Review the deadline.\n\nKavi · Share a short outline."
+            : "A scoped reply";
         row.state = "completed";
         return route.fulfill({ headers, body: row.result });
       }
@@ -212,9 +247,46 @@ try {
         : p.getByRole("link", { name: "Open full chat" })
     ).click();
     await field.waitFor();
+    const back = native
+      ? button("Bots")
+      : p.getByRole("link", { name: "Bots", exact: true });
+    await back.click();
+    const name = native
+      ? p.getByPlaceholder("Name")
+      : p.getByRole("textbox", { name: /Name/ });
+    await button("New Bot").click();
+    await name.fill("Kavi");
+    await button("Save").click();
+    await button("Manage Kavi").waitFor();
+    await button("New group").click();
+    await name.fill("Launch");
+    for (const member of ["Mira", "Kavi"]) {
+      if (native)
+        await p.getByLabel(member, { exact: true }).click({ force: true });
+      else await p.getByRole("checkbox", { name: member }).check();
+    }
+    await button("Save").click();
+    await button("Manage Launch").waitFor();
+    await (
+      native ? button("Launch") : p.getByRole("link", { name: /Launch/ })
+    ).click();
+    const group = p.getByPlaceholder("Message Launch");
+    await group.fill("Plan ka review karo");
+    await button("@Kavi").click();
+    await button("@Mira").click();
+    assert.equal(await group.inputValue(), "@Mira @Kavi Plan ka review karo");
+    await button(native ? "Send" : "Send message").click();
+    await p.getByText(/Mira · Review the deadline/).waitFor();
+    assert.equal(posts, 3);
+    assert.equal(
+      await p.getByText("A scoped reply", { exact: true }).count(),
+      0,
+    );
+    assert.deepEqual(errors, []);
+    await capture("group");
     console.log(
       platform,
-      "create, open, send, 304 reconciliation, result, cancel and overflow checks passed",
+      "create, open, send, 304 reconciliation, result link, cancel, create group, two mentions and overflow checks passed",
     );
     await p.close();
   }

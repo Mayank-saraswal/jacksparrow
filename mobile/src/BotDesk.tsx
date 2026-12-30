@@ -565,9 +565,11 @@ function Thread({
                 </View>
               ) : (
                 <Label>
-                  {t.state === "canceled"
-                    ? "Stopped."
-                    : "No verified result. Check access and retry."}
+                  {t.state === "limit"
+                    ? "Monthly AI allowance reached. Check your plan before retrying."
+                    : t.state === "canceled"
+                      ? "Stopped."
+                      : "No verified result. Check access and retry."}
                 </Label>
               )}
             </View>

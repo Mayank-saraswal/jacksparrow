@@ -1,5 +1,6 @@
 import { it, expect, afterEach, describe, beforeEach, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
+import { monthlyPeriodStart } from "@/lib/entitlements";
 import { db } from "@/server/db";
 import { GET as directory, POST as manage } from "@/app/api/bots/route";
 import { POST, GET, DELETE } from "@/app/api/chat/route";
@@ -385,6 +386,42 @@ export function botScenarios(
       expect(
         await db.$queryRaw`SELECT calls,reserved,units FROM bot_turns WHERE id=${id}`,
       ).toEqual([{ calls: 4, reserved: 0, units: 48000 }]);
+    });
+    it("roster atomically reserves the final monthly action across two parallel rooms", async () => {
+      const u = fresh(),
+        { direct, writer } = await team(),
+        ids = [randomUUID(), randomUUID()] as const;
+      const key = {
+        ownerType: "user",
+        ownerId: u,
+        userId: u,
+        metric: "ai_action",
+        periodStart: monthlyPeriodStart(),
+      };
+      await db.usageRecord.create({ data: { ...key, count: 99 } });
+      const n = fake.answer.mock.calls.length;
+      fake.answer.mockResolvedValue({ text: "Allowed" });
+      await Promise.all([
+        ask(direct, "Plan a walk", ids[0]),
+        ask(writer, "Translate this", ids[1]),
+      ]);
+      await Promise.all(ids.map((id) => runIntent(id, u)));
+      expect(fake.answer.mock.calls.length - n).toBe(1);
+      expect(
+        (await db.usageRecord.findFirstOrThrow({ where: key })).count,
+      ).toBe(100);
+      const states = await db.$queryRaw<
+        { state: string; reason: string | null }[]
+      >`SELECT state,reason FROM assistant_intents WHERE id=ANY(${[...ids]}::text[]) ORDER BY state`;
+      expect(states.map((r) => r.state)).toEqual(["completed", "failed"]);
+      expect(states[1]?.reason).toBe("budget");
+      expect(
+        (await Promise.all([history(direct.id), history(writer.id)]))
+          .map((page) => page.turns[0]?.state)
+          .sort(),
+      ).toEqual(["completed", "limit"]);
+      await Promise.all(ids.map((id) => runIntent(id, u)));
+      expect(fake.answer.mock.calls.length - n).toBe(1);
     });
     it("roster respects quota backoff without blocking another user", async () => {
       const u = fresh(),

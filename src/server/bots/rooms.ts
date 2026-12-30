@@ -137,7 +137,7 @@ export async function history(
       Timeline["turns"]
     >`SELECT t.id,t.seq::text AS seq,i.content AS text,b.name AS actor,
    CASE WHEN t.completed_at IS NOT NULL THEN m.content END AS result,
-   coalesce(a.state,CASE WHEN t.completed_at IS NULL THEN 'failed' ELSE 'completed' END) AS state
+   CASE WHEN a.reason='budget' THEN 'limit' ELSE coalesce(a.state,CASE WHEN t.completed_at IS NULL THEN 'failed' ELSE 'completed' END) END AS state
    FROM bot_turns t JOIN bot_rooms r ON t.room=r.id
    JOIN bot_profiles b ON b.id=t.speaker AND b.owner_id=r.owner_id AND b.scope=r.scope
    JOIN chat_messages i ON i.id='in-'||t.id AND i.conversation_id=r.id

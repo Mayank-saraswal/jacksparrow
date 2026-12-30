@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/server/db";
-import { runRoom } from "@/server/bots/work";
+import { BotBudgetError, runRoom } from "@/server/bots/work";
 import { RoomError } from "@/server/bots/rooms";
 import { turn } from "@/server/agent/runtime";
 import { inngest } from "@/inngest/client";
@@ -29,11 +29,11 @@ async function fail(task: Intent, reason: string, delay = 0) {
       ),
   );
   return db.$executeRaw`UPDATE assistant_intents SET
- state=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason}!='revoked' then 'queued'
+ state=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget') then 'queued'
  when phase IN ('accepted','generation') then 'failed' else 'review' end,
  reason=case when phase IN ('accepted','generation') then ${reason} else 'uncertain' end,
- ended_at=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason}!='revoked' then null else now() end,
- input=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason}!='revoked' then input else null end,
+ ended_at=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget') then null else now() end,
+ input=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget') then input else null end,
  version=version+1,available_at=${next},lease_until=null
  WHERE id=${task.id} AND version=${task.version} AND state='running' AND lease_until>now()`;
 }
@@ -115,7 +115,9 @@ export async function runIntent(id: string, userId: string) {
     await fail(
       task,
       error instanceof RoomError
-        ? "revoked"
+        ? error instanceof BotBudgetError
+          ? "budget"
+          : "revoked"
         : signal.aborted
           ? "stopped"
           : "interrupted",

@@ -666,9 +666,11 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
                 </div>
               ) : (
                 <p>
-                  {t.state === "canceled"
-                    ? "Stopped."
-                    : "No verified result. Check access and try again."}
+                  {t.state === "limit"
+                    ? "Monthly AI allowance reached. Check your plan before retrying."
+                    : t.state === "canceled"
+                      ? "Stopped."
+                      : "No verified result. Check access and try again."}
                 </p>
               )}
             </section>

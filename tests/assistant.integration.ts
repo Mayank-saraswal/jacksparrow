@@ -213,7 +213,10 @@ vi.mock("@/inngest/client", () => ({
     createFunction: (_: unknown, handler: unknown) => handler,
   },
 }));
-vi.mock("@/server/billing/entitlements", () => ({
+vi.mock("@/server/billing/entitlements", async (importOriginal) => ({
+  reserveBotAction: (
+    await importOriginal<typeof import("@/server/billing/entitlements")>()
+  ).reserveBotAction,
   ownerForContext: () => ({}),
   assertWithinLimit: fake.checkLimit,
   incrementUsage: () => undefined,

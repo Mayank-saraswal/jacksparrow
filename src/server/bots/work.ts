@@ -7,11 +7,8 @@ import { accountKey } from "@/server/agent/binding";
 import { priorityMail, priorityRequest } from "@/server/agent/priority-mail";
 import { confirmation } from "@/server/agent/time-choice";
 import { prepareReminder } from "@/server/agent/goals";
-import {
-  assertWithinLimit,
-  incrementUsage,
-  ownerForContext,
-} from "@/server/billing/entitlements";
+import { reserveBotAction } from "@/server/billing/entitlements";
+import { TRPCError } from "@trpc/server";
 import {
   aiAvailable,
   generationOptions,
@@ -30,6 +27,13 @@ import {
   type Owner,
 } from "@/server/scale/intent";
 import { lockOwner, roomFor, RoomError, type Tx } from "./rooms";
+
+// Local plan limits must never trip the upstream provider circuit breaker.
+export class BotBudgetError extends RoomError {
+  constructor() {
+    super(403);
+  }
+}
 
 type Member = Pick<
   BotProfile,
@@ -196,12 +200,16 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
   try {
     if (Buffer.byteLength(prompt + system) > 11000) throw new RoomError();
     const response = await boundedRead(r.owner, "model", work.key, async () => {
-      const owner = ownerForContext(r.owner.userId, r.owner.workspace);
-      await assertWithinLimit(owner, r.owner.userId, "ai_action");
-      await guarded(r, async (tx) =>
-        checkpoint(r.fence, "read", tx, undefined, "botText"),
-      );
-      await incrementUsage(owner, r.owner.userId, "ai_action");
+      await guarded(r, async (tx) => {
+        try {
+          await reserveBotAction(tx, r.owner.userId, r.owner.workspace);
+        } catch (error) {
+          if (error instanceof TRPCError && error.code === "FORBIDDEN")
+            throw new BotBudgetError();
+          throw error;
+        }
+        await checkpoint(r.fence, "read", tx, undefined, "botText");
+      });
       const ms = Math.min(18000, work.deadline.getTime() - Date.now());
       if (ms < 1) throw new RoomError();
       r.fence.signal.throwIfAborted();
