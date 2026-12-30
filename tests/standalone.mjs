@@ -22,12 +22,6 @@ try {
     "prisma/migrations/20261223000100_delivery/migration.sql",
     "prisma/migrations/20261224000000_scheduled_receipts/migration.sql",
     "prisma/migrations/20261224010000_scheduled_mail_alerts/migration.sql",
-    "prisma/migrations/20261224020000_scheduled_mail_reviews/migration.sql",
-    "prisma/migrations/20261225000000_quiet_hours/migration.sql",
-    "prisma/migrations/20261225010000_quiet_summary/migration.sql",
-    "prisma/migrations/20261225020000_latest_summary/migration.sql",
-    "prisma/migrations/20261225030000_summary_continuation/migration.sql",
-    "prisma/migrations/20261230000000_worker_session/migration.sql",
   ])
     await db.exec(readFileSync(file, "utf8"));
   await server.start();
@@ -151,6 +145,18 @@ try {
     await db.exec(
       readFileSync(
         "prisma/migrations/20261225030000_summary_continuation/migration.sql",
+        "utf8",
+      ),
+    );
+    await delay(5100);
+    const noSession = await fetch(origin + "/api/health", {
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(noSession.status, 503);
+    console.log("Readiness correctly refused missing worker sessions.");
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261230000000_worker_session/migration.sql",
         "utf8",
       ),
     );
