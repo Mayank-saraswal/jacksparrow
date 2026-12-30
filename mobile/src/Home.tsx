@@ -571,7 +571,13 @@ export function Home({
                   .filter(([, v]) => v != null && v !== "")
                   .map(([k, v]) => (
                     <Label key={k}>
-                      {k} · {typeof v === "string" ? v : JSON.stringify(v)}
+                      {k} ·{" "}
+                      {typeof v === "string"
+                        ? v
+                        : Array.isArray(v) &&
+                            v.every((item) => typeof item === "string")
+                          ? v.join(", ")
+                          : JSON.stringify(v)}
                     </Label>
                   ))}
                 <View style={s.wrap}>
@@ -581,7 +587,12 @@ export function Home({
                       onPress={() => openConversation(d.conversationId!)}
                     />
                   ) : (
-                    <Label>Open Hedwigs to review this draft.</Label>
+                    <Label>
+                      {d.channel === "telegram" &&
+                      d.conversationId?.startsWith("tg-")
+                        ? "If the original Telegram chat is still linked, ask “review draft” there. Use Reply on the new preview."
+                        : "Discard this draft and request a new one in a private Hedwigs chat."}
+                    </Label>
                   )}
                   <Action
                     name="Discard draft"

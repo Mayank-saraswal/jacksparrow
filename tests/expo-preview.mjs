@@ -92,6 +92,8 @@ try {
   await page.waitForTimeout(810);
   await page.getByText("Activity", { exact: true }).last().click();
   await page.getByText("Discard draft", { exact: true }).waitFor();
+  await page.getByText(/original Telegram chat/).waitFor();
+  assert.equal(await page.getByText(/^(Approve|Reject)$/).count(),0);
   await capture("activity");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const latest = page.getByText("Proposed times for Friday");

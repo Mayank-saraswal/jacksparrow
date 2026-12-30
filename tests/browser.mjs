@@ -386,6 +386,8 @@ try {
     await page.getByRole("button", { name: "Discard draft" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await page.getByText("Review the launch plan").waitFor();
+    await page.getByText(/original Telegram chat/).waitFor();
+    assert.equal(await page.getByRole("button",{name:/^(Approve|Reject)$/}).count(),0);
     await capture("activity");
     const recheck = page.getByRole("button", { name: "Check Calendar again" });
     await recheck.evaluate((el) => el.scrollIntoView({ block: "center" }));

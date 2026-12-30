@@ -74,6 +74,8 @@ export const preview: Service = {
         {
           id: "preview",
           summary: "Send design notes",
+          channel: "telegram",
+          conversationId: "tg-sample",
           account: "Gmail · Studio",
           draftPayload: {
             to: ["studio@example.test"],

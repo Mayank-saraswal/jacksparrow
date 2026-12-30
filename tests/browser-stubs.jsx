@@ -138,6 +138,8 @@ const data = {
       ? [
           {
             id: "9",
+            channel:"telegram",
+            conversationId:"tg-sample",
             account: "Gmail · Studio",
             kind: "send_email",
             draftPayload: {

@@ -40,6 +40,20 @@ export function Preview({
     </div>
   );
 }
+export function LinkedReviewHelp({
+  item,
+}: {
+  item: RouterOutputs["pending"]["list"][number];
+}) {
+  return (
+    <p className="text-sm">
+      {item.channel === "telegram" && item.conversationId?.startsWith("tg-")
+        ? "If the original Telegram chat is still linked, ask “review draft” there. Use Reply on the new preview."
+        : "Discard this draft and request a new one in a private Hedwigs chat."}
+    </p>
+  );
+}
+
 export function Reviews({ conversationId }: { conversationId?: string }) {
   const list = api.pending.list.useQuery();
   const [open, setOpen] = useState(false);
@@ -76,10 +90,7 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
                   Ask “review draft” in chat
                 </a>
               ) : (
-                <p>
-                  For linked chats, discard this draft and request a new one in
-                  private chat.
-                </p>
+                <LinkedReviewHelp item={item} />
               )}
               {item.channel === "web" && item.kind === "send_email" && (
                 <Button
