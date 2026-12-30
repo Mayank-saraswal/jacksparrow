@@ -169,7 +169,15 @@ try {
     response = await fetch(origin + "/api/health", { redirect: "manual", signal: AbortSignal.timeout(8000) });
     assert.equal(response.status,503);
     console.log("Readiness refused missing Bot tables.");
-    await db.exec(readFileSync("prisma/migrations/20261230020000_bots/migration.sql","utf8"));
+    const bots=readFileSync("prisma/migrations/20261230020000_bots/migration.sql","utf8");
+    await db.exec("BEGIN; INSERT INTO users(id,updated_at) VALUES('legacy-bot',now()); INSERT INTO chat_conversations(id,user_id,title,updated_at) VALUES('tg-legacy','legacy-bot','channel:telegram',now()); INSERT INTO chat_messages(id,conversation_id,role,content) VALUES('legacy-msg','tg-legacy','user','hello')");
+    await db.exec(bots);
+    await db.exec("SELECT backfill_bot_owners('',500); SELECT backfill_bot_owners('',500)");
+    assert.equal((await db.query("SELECT 1 FROM bot_legacy_threads t JOIN bot_profiles b ON b.id=t.bot_id JOIN chat_messages m ON m.conversation_id=t.id WHERE t.user_id='legacy-bot' AND m.content='hello'")).rows.length,1);
+    await db.exec("ROLLBACK");
+    assert.equal((await db.query("SELECT to_regclass('public.bot_rooms') AS rel")).rows[0].rel,null);
+    console.log("Repeated primary backfill, linked history and migration rollback passed.");
+    await db.exec(bots);
     await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",

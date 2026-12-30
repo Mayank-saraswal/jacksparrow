@@ -1,5 +1,7 @@
 import "server-only";
 import { db } from "@/server/db";
+import { runRoom } from "@/server/bots/work";
+import { RoomError } from "@/server/bots/rooms";
 import { turn } from "@/server/agent/runtime";
 import { inngest } from "@/inngest/client";
 import {
@@ -74,6 +76,11 @@ export async function runIntent(id: string, userId: string) {
         linked = await runLinked(task, fence);
         return;
       }
+      if (task.conversation?.startsWith("bot-")) {
+        await runRoom(task, fence);
+        committed = true;
+        return;
+      }
       const input = content.parse(task.input);
       committed = await finishMorning(task, input, fence);
       if (committed) return;
@@ -107,7 +114,11 @@ export async function runIntent(id: string, userId: string) {
     modelError ??= error;
     await fail(
       task,
-      signal.aborted ? "stopped" : "interrupted",
+      error instanceof RoomError
+        ? "revoked"
+        : signal.aborted
+          ? "stopped"
+          : "interrupted",
       error instanceof TemporaryReadFailure
         ? error.retryAfterMs
         : (retryAfterFromError(error) ?? 0),

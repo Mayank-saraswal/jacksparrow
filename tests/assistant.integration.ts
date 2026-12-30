@@ -1,3 +1,4 @@
+import { botScenarios } from "./bot-scenarios";
 import { GET as readTurn, DELETE as stopTurn } from "@/app/api/chat/route";
 import {
   status as statusIntent,
@@ -29849,3 +29850,5 @@ it("scale a revoked linked turn cannot become a pairing request for another acco
   ).toBe(0);
   expect(await db.linkCode.count({ where: { code } })).toBe(1);
 });
+
+botScenarios(fake, userId, other);

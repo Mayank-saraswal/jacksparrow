@@ -143,6 +143,7 @@ export async function history(
    LEFT JOIN chat_messages m ON m.id='out-'||t.id AND m.conversation_id=r.id
    LEFT JOIN assistant_intents a ON a.id=t.id AND a.owner_id=r.owner_id
    WHERE r.id=${key} AND r.owner_id=${o.userId} AND r.scope=${scope(o)}
+    AND (t.receipt->>'kind' IS DISTINCT FROM 'priority' OR bot_current(t.id))
     AND bot_room_open(r) AND r.revision=${room.revision} AND (t.audience=r.revision OR r.kind='direct')
     AND t.seq<coalesce(${before ?? null}::bigint,9223372036854775807)
    ORDER BY t.seq DESC LIMIT 40`;
@@ -248,9 +249,12 @@ export async function appendRoom(
   );
   const route = routeBots(people, room.lead, room.kind === "group", text);
   if (!route) throw new RoomError(400);
-  await tx.$executeRaw`INSERT INTO bot_turns(id,room,seq,audience,speaker,recipients,deadline)
- SELECT id,conversation,seq,${revision},${route.speaker},${route.recipients}::text[],least(expires_at,clock_timestamp()+interval '5 minutes')
- FROM assistant_intents WHERE id=${id} AND owner_id=${o.userId} AND conversation=${key}`;
+  await tx.$executeRaw`WITH admitted AS (
+    UPDATE assistant_intents SET expires_at=least(expires_at,clock_timestamp()+interval '5 minutes')
+    WHERE id=${id} AND owner_id=${o.userId} AND conversation=${key}
+    RETURNING id,conversation,seq,expires_at)
+    INSERT INTO bot_turns(id,room,seq,audience,speaker,recipients,deadline)
+ SELECT id,conversation,seq,${revision},${route.speaker},${route.recipients}::text[],expires_at FROM admitted`;
   await tx.chatMessage.create({
     data: { id: "in-" + id, role: "user", content: text, conversationId: key },
   });

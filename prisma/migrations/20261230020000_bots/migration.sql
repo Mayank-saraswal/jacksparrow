@@ -62,6 +62,7 @@ CREATE FUNCTION bot_current(key text) RETURNS boolean LANGUAGE sql STABLE AS $$
  JOIN assistant_intents a ON a.id=t.id AND a.conversation=r.id
  WHERE t.id=key AND t.audience=r.revision AND a.owner_id=r.owner_id
  AND a.workspace IS NOT DISTINCT FROM nullif(r.scope,'') AND a.channel='web'
+ AND (t.receipt->>'kind' IS DISTINCT FROM 'priority' OR a.grants=assistant_grants(a.owner_id,a.workspace))
  AND t.speaker=ANY(r.members) AND t.recipients <@ r.members AND bot_room_open(r))
 $$;
 -- Only scoped rooms need cancellation propagation. No work on ordinary reminders.
