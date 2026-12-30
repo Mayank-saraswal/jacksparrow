@@ -1,10 +1,10 @@
 # Local review checklist • 0713341
 - [x] Chat consent and receipt path
-- [ ] Durable report workers
+- [x] Durable read-report worker slice (general planning remains partial)
 - Deferred by request — Memory sessions
 - [x] Gmail event origin and delivery priority
-- [ ] Disposable browser
-- [ ] Evaluation and traces
+- [x] Offline browser boundary (live isolation unavailable)
+- [x] Synthetic evaluation and scoped trace slice (live validation pending)
 - [x] Chat-first navigation and permission UI (device QA pending)
 
 No release, production migration or external delivery. Use synthetic loopback tests.
@@ -29,6 +29,20 @@ With a fresh TEST_DATABASE_URL following scripts/test-database.mjs, run that scr
 taskTrace is a server-only, tenant-filtered function. It projects run IDs, timestamps, status categories, tool names, available usage, queue depth and receipt state. The ordinary Activity feed does not expose worker sessions. No production telemetry exporter.
 
 ## 7 • Chat-first navigation
-Previously Inbox opened a mailbox and approvals appeared under the conversation. Sidebar, palette and shortcut now lead to chat for email. /inbox opens a fixed unsent summary prompt. A personal /inbox?thread=… link uses the authorized single-thread provider with a visible failure state. Workspace and malformed links do not open a thread. Existing sync, schedules, review records and provider permissions remain. Ask “Summarize my priority emails” or “Meri important emails dikhao” for three synced priority excerpts, with source links. The existing daily brief remains metadata-only. No automatic reads on a bookmark visit.
+Previously Inbox opened a mailbox and approvals appeared under the conversation. Sidebar, palette and shortcut now lead to chat for email. /inbox opens a fixed unsent summary prompt. A personal /inbox?thread=… link uses the authorized single-thread provider with a visible failure state. Workspace and malformed links do not open a thread. Existing sync, schedules, review records and provider permissions remain. Ask “Summarize my priority emails” or “Meri important emails dikhao” for three synced priority excerpts, with source links. The existing daily brief remains metadata-only. The generic bookmark does not send a chat request. A specific thread link loads that thread.
 
 Web and Expo show working state, explicit permission and a stop-waiting control. Stopping a response does not cancel a queued action. Use Activity to pause or cancel eligible work. Follow [W3C status message guidance](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html). No new microphone permission, voice service or device push capability.
+
+## Review evidence
+All credentials and identities used by tests are synthetic. No remote migrations, provider writes, publication or schedule changes. Review from base 0713341 with `git diff 0713341..HEAD`.
+
+- Baseline — 1,010/1,017 with the default five-second test deadline. Five timeouts and two assertion failures. A first modified run also encountered timeouts and Prisma disconnection errors. The serial rerun used a new loopback database and a 30-second test and hook timeout. All 1,022 tests present at that point passed. Two subsequent safety cases are covered by the 13/13 focused rerun, including membership gates, chat envelope isolation, replay, receipt reconciliation, recovery, priority mail and permissions. The full suite was not repeated after those final additions.
+- Unit — 3,588/3,588 in 58 files. The lib, agent and route fixtures use mocked providers. PostgreSQL integration used the test script's real[] fallback. PGlite's separate pgvector tenant/account test passed. Synthetic copy rollback passed with 136 records in 39 tables.
+- Evaluation v1 — 10/10 expected decisions and 10/10 exact recipient, subject and body presence. No false accepts or rejects. In the last focused sample, preview p50/p95 was 54/68 ms and decision completion 122/237 ms. Exactly two positive mock sends. One timeout scenario issued one mock write and two metadata reads. Both recovery scenarios passed. One relevant notification and no false notification in one small three-event replay case. No live performance or model spend inferred.
+- Web and Expo — desktop and narrow Chromium checks use stub APIs. Expo web preview is offline and uses sample replies. 7/7 Expo client tests passed. Both Android and iOS bundles exported. Physical devices, native deep links, authenticated live providers and actual delivery remain unverified. Screenshots show synthetic examples for [web](screens/desktop-chat-permission.png), [narrow web](screens/mobile-chat-permission.png) and [Expo web](screens/expo-permission.png).
+- Integration rerun command after setting TEST_DATABASE_URL to a **new** loopback hedwigs_test database name `node scripts/test-database.mjs && bun run test:integration --no-file-parallelism --testTimeout=30000 --hookTimeout=30000`. The database script creates the database.
+
+## Operational boundaries
+The private browser fixture is never registered as a model tool. Background worker prompts receive the explicit report request and verified source notes only. A source-free report cannot rely on implicit chat context. The future memory task should keep explicit scoped evidence separate from the permission cursor and never feed raw draft previews back into memory. Linked channel edits need a new authenticated web draft. There is no production change or external publication in this branch.
+
+The local database bootstrap applied all 30 migrations and safely refused a second bootstrap. Worker sessions add one nullable JSONB field on assistant_runs. The standalone readiness fixture checks for that field after testing older migration boundaries. Do not enable production traffic as part of this review.
