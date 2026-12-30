@@ -1,5 +1,5 @@
 import "server-only";
-import { generateText, Output, stepCountIs } from "ai";
+import { generateText, NoObjectGeneratedError, Output, stepCountIs } from "ai";
 import { z } from "zod";
 import type { AssistantTask } from "../../../generated/prisma";
 import { db } from "@/server/db";
@@ -35,7 +35,7 @@ const planner = [
   "One independent reader per granted source, or group related sources together (up to 4). Use each exactly once. Readers have no dependencies.",
   "Analysis steps can split or join work. Use one or more analysis roots for a task with no sources. No other step has source scope.",
   "Every branch must lead to a single synthesis. Finish with one verification depending only on synthesis. No orphan steps, cycles, writes or delegation.",
-  "Limit to 3-8 nodes, 4 inputs or consumers per node and 6 levels including verification. Give each step a brief objective, no private data.",
+  "Use 3 to maxNodes nodes, 4 inputs or consumers per node and 6 levels including verification. Give each step a brief objective, no private data.",
 ].join(" ");
 const instructions = {
   reader:
@@ -139,7 +139,12 @@ export async function runWorker(
     request: task.goal,
     selected,
     ...(planning
-      ? { sources, revision: session.revision, reason: session.reason }
+      ? {
+          sources,
+          maxNodes: graph.maxNodes,
+          revision: session.revision,
+          reason: session.reason,
+        }
       : {
           role: child.role,
           objective: child.role === "reader" ? undefined : child.objective,
@@ -212,7 +217,6 @@ export async function runWorker(
       tokens: response.totalUsage?.totalTokens ?? null,
       elapsed: Date.now() - started,
     };
-    await measure(usage);
     await check();
     signal.throwIfAborted();
     if (
@@ -227,7 +231,9 @@ export async function runWorker(
     };
     if (planning) {
       try {
-        return graph.planned(response.output);
+        const plan = graph.planned(response.output);
+        await measure({ ...usage, outcome: "planned" });
+        return plan;
       } catch (error) {
         if (error instanceof InvalidGraph) return revise("invalid_plan");
         throw error;
@@ -259,6 +265,29 @@ export async function runWorker(
       );
     }
     return graph.complete(answer.answer, tools);
+  } catch (error) {
+    // The SDK can reject the structured object before response.output exists.
+    // Never persist raw validation errors or the model's untrusted response.
+    if (NoObjectGeneratedError.isInstance(error)) {
+      await check();
+      const reason = planning ? "invalid_plan" : "insufficient_evidence";
+      await measure({
+        tools,
+        elapsed: Date.now() - started,
+        tokens: error.usage?.totalTokens ?? null,
+        outcome: reason,
+      });
+      return graph.revise(reason);
+    }
+    if (!(error instanceof InvalidGraph)) {
+      await measure({
+        tools,
+        elapsed: Date.now() - started,
+        tokens: null,
+        outcome: deadline.aborted ? "timeout" : "interrupted",
+      });
+    }
+    throw error;
   } finally {
     closed = true;
     clearInterval(poll);

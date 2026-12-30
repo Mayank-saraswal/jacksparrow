@@ -3,6 +3,14 @@ import { z } from "zod";
 
 // The orchestrator can vary the work, never the authorization or resource limits.
 export const wantsGraph = (goal: string) =>
+  (/^(?:please )?(?:research|analy[sz]e|compare|investigate|research karo|pehle)\b/i.test(
+    goal,
+  ) &&
+    /\b(?:then|phir|uske baad|after that|finally)\b/i.test(goal) &&
+    /\b(?:verify|cross[- ]check|summari[sz]e|prioriti[sz]e|synthesi[sz]e|summary banao|verify karo)\b/i.test(
+      goal,
+    ) &&
+    !/\b(?:draft|send|post|book|create|cancel|delete|bhej\w*)\b/i.test(goal)) ||
   /\b(?:plan and (?:execute|research|analy[sz]e)|multi[- ]step (?:research|report|analysis)|step by step research|plan bana(?:o|kar| ke) (?:aur )?(?:research|analy[sz]e|compare|check))\b/i.test(
     goal,
   ) ||
@@ -220,6 +228,10 @@ export function readGraph(
     sources: saved,
   } = parsed.data;
   const { revision, reason, nodes } = plan;
+  // Before calling a model, reserve enough remaining attempts to finish even
+  // the shortest legal plan. Running out after a reclaim cannot skip review.
+  const remaining = task.budget - task.attempts + 1;
+  requireGraph(remaining >= (nodes.length ? nodes.length - notes.length : 4));
   requireGraph(
     (reason === "initial") === (revision === 1) &&
       saved.join() === sources.join() &&
@@ -284,8 +296,11 @@ export function readGraph(
     session,
     notes,
     accounts,
-    planned: (raw: unknown) =>
-      checkpointFor(
+    maxNodes: Math.min(8, remaining - 1),
+    planned: (raw: unknown) => {
+      const validated = validateNodes(raw, sources);
+      requireGraph(validated.length < remaining);
+      return checkpointFor(
         makePlan(
           task,
           sources,
@@ -293,10 +308,11 @@ export function readGraph(
           selected,
           revision,
           reason,
-          validateNodes(raw, sources),
+          validated,
         ),
         [],
-      ),
+      );
+    },
     revise: (why: Exclude<Plan["reason"], "initial">) => {
       requireGraph(revision < 2 && task.attempts + 4 <= task.budget);
       return checkpointFor(

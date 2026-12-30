@@ -1,4 +1,4 @@
-import { InvalidGraph, isGraph } from "@/server/agent/workflow";
+import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
 import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
@@ -226,7 +226,10 @@ export async function runDue(id: string, userId: string) {
   let nextScope = task.scope;
   try {
     if (task.kind === "work") {
-      const graph = isGraph(task.scope) ? nextWorker(task) : undefined;
+      const graph =
+        isGraph(task.scope) || task.budget === graphBudget
+          ? nextWorker(task)
+          : undefined;
       const child = graph?.session ?? workerStep(task.scope);
       const where = {
         taskId: id,

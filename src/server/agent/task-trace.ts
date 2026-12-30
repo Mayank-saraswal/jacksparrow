@@ -15,6 +15,9 @@ const metrics = z.object({
   role: z.enum(["planner", "reader", "analysis", "synthesis", "verification"]),
   outcome: z
     .enum([
+      "planned",
+      "timeout",
+      "interrupted",
       "complete",
       "invalid_plan",
       "verification_failed",
@@ -22,6 +25,8 @@ const metrics = z.object({
       "blocked",
     ])
     .optional(),
+  claimedVersion: z.number().int().optional(),
+  dependsOn: z.array(z.number().int()).max(4).optional(),
   elapsed: z.number().optional(),
   tokens: z.number().nullable().optional(),
   tools: z.array(z.string()).optional(),
@@ -81,6 +86,9 @@ export async function taskTrace(
         step: data?.id,
         revision: data?.revision,
         role: data?.role,
+        claimedVersion: data?.claimedVersion,
+        dependencies: data?.dependsOn,
+        toolResults: data?.tools?.length ?? null,
         tools: data?.tools?.filter((t) => Object.hasOwn(registry, t)),
         modelMs: data?.elapsed ?? null,
         tokens: data?.tokens ?? null,
