@@ -1,4 +1,5 @@
 import "server-only";
+import type { TelegramAdmission } from "./telegram-proof";
 import { turn } from "@/server/agent/runtime";
 import { db } from "@/server/db";
 export interface ResolveResult {
@@ -50,11 +51,13 @@ export async function runChannelAgent(
   channel: string,
   text: string,
   channelLinkId?: string,
+  telegram?: TelegramAdmission,
 ) {
   const result = await turn({
     userId,
     channel,
     channelLinkId,
+    telegram,
     text: text.slice(0, 16000),
   });
   const answer = await result.response.text();

@@ -151,6 +151,7 @@ export async function decide(
   channel?: string,
   proof?: {
     workspace: string | null;
+    linkId?: string;
     conversationId: string;
     incoming: string;
     cursor: string;
@@ -166,6 +167,12 @@ export async function decide(
     throw Error("Changed draft");
   const { kind, taskId } = action;
   const reject = decision === "reject";
+  if (
+    !reject &&
+    action.channel !== "web" &&
+    (action.channel !== "telegram" || !proof?.linkId)
+  )
+    throw Error("Linked proof required");
   const current = reject
     ? null
     : await actionBinding(userId, kind, action.draftPayload).catch(() => null);
@@ -183,6 +190,15 @@ export async function decide(
   await db.$transaction(async (tx) => {
     if (proof) {
       const { conversationId, workspace } = proof;
+      if (action.conversationId !== conversationId)
+        throw Error("Wrong conversation");
+      if (proof.linkId) {
+        const current = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM channel_links WHERE id=${proof.linkId} AND user_id=${userId} AND channel='telegram' FOR SHARE`;
+        if (!current.length || workspace || action.channel !== "telegram")
+          throw Error("Link changed");
+      }
       await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
       const [last, question] = await tx.chatMessage.findMany({
         where: { conversationId, conversation: { userId, workspace } },
@@ -243,7 +259,13 @@ export async function decide(
         data: {
           state: reject ? "canceled" : invalid ? "failed" : "queued",
           result: blocked ? reason : null,
-          ...(!blocked && proof && { scope: { revision: proof.digest } }),
+          ...(!blocked &&
+            proof && {
+              scope: {
+                revision: proof.digest,
+                ...(proof.linkId && { linkId: proof.linkId }),
+              },
+            }),
           ...(!blocked && {
             wakeAt: now,
             version: { increment: 1 },
@@ -293,27 +315,43 @@ export async function runApproved(taskId: string, userId: string) {
   const task = await db.assistantTask.findFirstOrThrow({
     where: { id: taskId, userId },
   });
-  const revision = (task.scope as { revision?: string }).revision;
-  const authorized = Boolean(
-    (!revision || revision === fingerprint(action, task.workspace)) &&
-    binding &&
-    binding === action.binding &&
-    action.expiresAt &&
-    action.expiresAt > now,
-  );
-  const valid = authorized && !blocked;
-  const booking =
-    valid && kind === "create_event" && primaryBooking(action.draftPayload);
-  const reason =
-    authorized && blocked
-      ? blocked
-      : "Approval expired or access changed. Draft again.";
+  const { revision, linkId } = task.scope as {
+    revision?: string;
+    linkId?: string;
+  };
   const claimed = await db.$transaction(async (tx) => {
+    const linked =
+      action.channel === "web" ||
+      (action.channel === "telegram" &&
+        revision &&
+        linkId &&
+        !task.workspace &&
+        (
+          await tx.$queryRaw<
+            { id: string }[]
+          >`SELECT id FROM channel_links WHERE id=${linkId} AND user_id=${userId} AND channel='telegram' FOR SHARE`
+        ).length === 1);
+    const authorized = Boolean(
+      linked &&
+      (!revision || revision === fingerprint(action, task.workspace)) &&
+      binding &&
+      binding === action.binding &&
+      action.expiresAt &&
+      action.expiresAt > now,
+    );
+    const valid = authorized && !blocked;
+    const booking =
+      valid && kind === "create_event" && primaryBooking(action.draftPayload);
+    const reason =
+      authorized && blocked
+        ? blocked
+        : "Approval expired or access changed. Draft again.";
     const result = await tx.assistantTask.updateMany({
       where: {
         id: taskId,
         userId,
         state: "queued",
+        version: task.version,
         attempts: 0,
         kind: "approval",
         paused: false,
@@ -344,6 +382,9 @@ export async function runApproved(taskId: string, userId: string) {
         taskId,
         kind,
         binding: action.binding,
+        channel: action.channel,
+        conversationId: action.conversationId,
+        expiresAt: action.expiresAt,
         draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
         status: "approved",
       },

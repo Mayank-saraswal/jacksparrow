@@ -137,7 +137,8 @@ export function validateNodes(raw: unknown, sources: string[]) {
     const n = [...pending.values()].find((n) =>
       n.dependsOn.every((d) => depth.has(d)),
     );
-    requireGraph(n && new Set(n.dependsOn).size === n.dependsOn.length);
+    requireGraph(n);
+    requireGraph(new Set(n.dependsOn).size === n.dependsOn.length);
     pending.delete(n.id);
     const level = 1 + Math.max(0, ...n.dependsOn.map((d) => depth.get(d)!));
     const children = nodes.filter((c) => c.dependsOn.includes(n.id));
@@ -235,9 +236,9 @@ export function readGraph(
     );
   notes.forEach((e, i) => {
     const n = nodes[i];
+    requireGraph(n);
     requireGraph(
-      n &&
-        e.id === n.id &&
+      e.id === n.id &&
         e.revision === revision &&
         e.attempt < task.attempts &&
         (notes[i - 1]?.attempt ?? 0) < e.attempt &&

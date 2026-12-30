@@ -1,4 +1,8 @@
 import "server-only";
+import {
+  telegramIds,
+  type TelegramAdmission,
+} from "@/server/channels/telegram-proof";
 import { wantsGraph } from "./workflow";
 import { z } from "zod";
 import { reportGroups, reportNotes } from "./report-plan";
@@ -431,6 +435,7 @@ export async function report(
 
 export async function turn(args: {
   draftRef?: string;
+  telegram?: TelegramAdmission;
   userId: string;
   workspace?: string | null;
   channel: string;
@@ -445,19 +450,44 @@ export async function turn(args: {
   let workspace = args.workspace ?? null;
   const prefs = await db.userPreference.findUnique({ where: { userId } });
   const timeZone = zone.parse(args.timeZone ?? prefs?.timeZone ?? "UTC");
-  const existing = args.conversationId
-    ? await db.chatConversation.findFirst({
-        where: {
-          id: args.conversationId,
+  const telegram =
+    channel === "telegram" &&
+    !workspace &&
+    args.telegram &&
+    args.telegram.linkId === args.channelLinkId &&
+    !args.conversationId
+      ? args.telegram
+      : undefined;
+  const ids = telegram && telegramIds(userId, telegram);
+  const existing = ids
+    ? await db.chatConversation.upsert({
+        where: { id: ids.conversationId, userId, workspace: null },
+        create: {
+          id: ids.conversationId,
           userId,
-          OR: [{ workspace: null }, { workspace }],
+          workspace: null,
+          title: "channel:telegram",
         },
+        update: {},
       })
-    : channel === "web"
-      ? null
-      : await db.chatConversation.findFirst({
-          where: { userId, title: "channel:" + channel, workspace },
-        });
+    : args.conversationId
+      ? await db.chatConversation.findFirst({
+          where: {
+            id: args.conversationId,
+            userId,
+            OR: [{ workspace: null }, { workspace }],
+          },
+        })
+      : channel === "web"
+        ? null
+        : await db.chatConversation.findFirst({
+            where: {
+              userId,
+              title: "channel:" + channel,
+              workspace,
+              NOT: { id: { startsWith: "tg-" } },
+            },
+          });
   if (args.conversationId && !existing) throw Error("Conversation unavailable");
   if (existing) workspace = existing.workspace;
   if (!existing)
@@ -499,7 +529,7 @@ export async function turn(args: {
       ? await summaryContinuation(identity, text)
       : undefined;
   const incoming = await db.chatMessage.create({
-    data: { conversationId, role: "user", content: text },
+    data: { id: ids?.incoming, conversationId, role: "user", content: text },
   });
   type Reply = string | { text: string; cursor: string };
   async function reply(
@@ -549,14 +579,24 @@ export async function turn(args: {
     workspace === (args.workspace ?? null) &&
     (personal || Boolean(workspace)) &&
     !conversation.title.startsWith("channel:");
+  if (telegram?.unsafe)
+    return reply(
+      "I can’t verify a forwarded, edited or quoted message. Request a new review here.",
+    );
+  if (telegram && /^review draft$/i.test(text))
+    return reply("Checking the current draft.");
   const decision = await permissionReply(
-    identity,
+    { ...identity, telegram },
     incoming.id,
     text,
-    args.draftRef,
-    canReview,
+    telegram?.ref ?? args.draftRef,
+    canReview || Boolean(telegram?.receipt),
   );
   if (decision) return reply(decision);
+  if (telegram?.receipt)
+    return reply(
+      "I didn’t act. Ask “review draft” for the exact proposal, then use Reply on that message.",
+    );
   if (canReview && /^review draft$/i.test(text))
     return reply(await question(identity));
   if (priorityRequest.test(text))

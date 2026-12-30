@@ -43,6 +43,7 @@ const fake = vi.hoisted(() => {
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;
   return {
     notify: vi.fn(),
+    telegram:vi.fn(),
     user: "",
     org: null as string | null,
     connected: true,
@@ -89,6 +90,8 @@ vi.mock("@/env", () => ({
     DIRECT_URL: process.env.TEST_DATABASE_URL,
     NODE_ENV: "test",
     OPENAI_API_KEY: "fixture",
+    TELEGRAM_WEBHOOK_SECRET:"synthetic-webhook",
+    TELEGRAM_BOT_TOKEN:"999:synthetic",
   },
 }));
 vi.mock("@clerk/nextjs/server", () => ({
@@ -158,7 +161,8 @@ vi.mock("@/server/corsair", () => ({
 }));
 vi.mock("@/inngest/client", () => ({
   inngest: {
-    send: async () => {
+    send: async (event:{name:string}) => {
+      if(event.name==="channel/message.received"){fake.telegram(event);return;}
       throw Error("offline");
     },
     createFunction: (_: unknown, handler: unknown) => handler,
@@ -28036,7 +28040,7 @@ it("core graph joins dependent branches in chat, verifies real read receipts and
         prepareStep: (input: { stepNumber: number }) => Promise<unknown>;
       }) => {
         expect(Object.keys(tools)).toEqual(["listEvents"]);
-        const events = await tools.listEvents!.execute!(
+        const events:unknown = await tools.listEvents!.execute!(
           { timeMin: "2026-12-01", timeMax: "2026-12-31" },
           { toolCallId: "1", messages: [] },
         );
@@ -28228,3 +28232,288 @@ it.each(["pause", "cancel", "lease"] as const)(
     expect(done.events).toHaveLength(1);
   },
 );
+let syntheticChatId = 4000;
+async function telegramFixture(missingReceipt = false) {
+  const { POST: webhook } = await import("@/app/api/channels/telegram/route");
+  const chatId = ++syntheticChatId;
+  const externalChatId = String(chatId);
+  const link = await db.channelLink.create({
+    data: { channel: "telegram", externalChatId, userId },
+  });
+  const run = channelMessageReceived as unknown as (
+    arg: unknown,
+  ) => Promise<unknown>;
+  let serial = 0;
+  const chat = { id: chatId, type: "private" };
+  const date = Math.floor(Date.now() / 1000);
+  const bot = { id: 999, is_bot: true };
+  let preview = { from: bot, chat, message_id: 0, date, text: "" };
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/sendChatAction")) return Response.json({ ok: true });
+    if (!url.endsWith("/sendMessage")) throw Error("External access disabled");
+    if(typeof init.body!=="string")throw Error("Unexpected Telegram request");
+    const data = JSON.parse(init.body) as {
+      text: string;
+      chat_id: string;
+    };
+    expect(data.chat_id).toBe(externalChatId);
+    preview = { ...preview, text: data.text, message_id: ++serial };
+    return Response.json(
+      missingReceipt ? { ok: true } : { ok: true, result: preview },
+    );
+  });
+  vi.stubGlobal("fetch", fetch);
+  onTestFinished(() => {vi.unstubAllGlobals();});
+  const ingress = async (
+    text: string,
+    extra: Record<string, unknown> = {},
+    secret = "synthetic-webhook",
+  ) => {
+    const message = {
+      message_id: ++serial,
+      date,
+      chat,
+      from: { id: chatId, is_bot: false },
+      text,
+      ...extra,
+    };
+    const response = await webhook(
+      new Request("http://local/api/channels/telegram", {
+        method: "POST",
+        headers: { "x-telegram-bot-api-secret-token": secret },
+        body: JSON.stringify({ message, update_id: serial }),
+      }) as Parameters<typeof webhook>[0],
+    );
+    if (secret !== "synthetic-webhook") {
+      expect(response.status).toBe(401);
+      return;
+    }
+    expect(response.status).toBe(200);
+    return fake.telegram.mock.calls.at(-1)?.[0] as {
+      data: Record<string, unknown>;
+    };
+  };
+  fake.stream.mockImplementationOnce(
+    ({
+      tools,
+      onFinish,
+    }: {
+      tools: ToolSet;
+      onFinish: (v: { text: string }) => Promise<void>;
+    }) => ({
+      toTextStreamResponse: () =>
+        new Response(
+          new ReadableStream({
+            async start(c) {
+              await tools.sendEmail!.execute!(mail, {
+                toolCallId: "draft",
+                messages: [],
+              });
+              await onFinish({ text: "Ready" });
+              c.close();
+            },
+          }),
+        ),
+    }),
+  );
+  const initial = await ingress("Draft an email to person@example.test");
+  expect(await run({ event: initial })).toMatchObject({
+    review: !missingReceipt,
+  });
+  const { telegramIds } = await import("@/server/channels/telegram-proof");
+  const { conversationId } = telegramIds(userId, {
+    linkId: link.id,
+    date,
+    messageId: 1,
+    unsafe: false,
+    ref: null,
+    receipt: null,
+  });
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { conversationId, userId, channel: "telegram" },
+  });
+  expect(preview.text).toContain("Use Reply");
+  expect(preview.text).toContain("To · person@example.test");
+  expect(preview.text).toContain("Subject · Example");
+  expect(preview.text).toContain("Body · Hello");
+  return {
+    link,
+    preview,
+    ingress,
+    run,
+    action,
+    id: action.taskId!,
+    latest: () => preview,
+  };
+}
+it.each(["haan bhej do", "yes, send it", "no, cancel", "mat bhejo"])(
+  "core Telegram private reply %s uses the exact preview once via the authenticated webhook",
+  async (text) => {
+    const { preview, ingress, run, id } = await telegramFixture();
+    const before = fake.send.mock.calls.length;
+    const event = await ingress(text, { reply_to_message: preview });
+    expect(JSON.stringify(event)).not.toContain(mail.subject);
+    expect(JSON.stringify(event)).not.toContain(mail.to[0]);
+    await Promise.all([run({ event }), run({ event })]);
+    await run({ event });
+    const denied = ["no, cancel", "mat bhejo"].includes(text);
+    expect((await get(id)).state).toBe(denied ? "canceled" : "queued");
+    await Promise.all([runDue(id, userId), runDue(id, userId)]);
+    expect(fake.send.mock.calls.length - before).toBe(denied ? 0 : 1);
+    expect((await get(id)).state).toBe(denied ? "canceled" : "completed");
+  },
+);
+it.each([
+  "vague",
+  "mixed",
+  "quote",
+  "forward",
+  "edited",
+  "changed text",
+  "wrong bot",
+  "wrong id",
+  "stale",
+  "no reply",
+  "account",
+  "link",
+  "expiry",
+  "ambiguous",
+  "missing receipt",
+  "workspace",
+  "altered envelope",
+  "changed payload",
+  "intervening turn",
+  "wrong sender",
+  "whatsapp",
+  "unverified",
+])("core Telegram fails closed on %s", async (scenario) => {
+  const { link, preview, ingress, run, id, action } = await telegramFixture(
+    scenario === "missing receipt",
+  );
+  const before = fake.send.mock.calls.length;
+  let text = "haan bhej do";
+  const original = { ...preview };
+  const extra: Record<string, unknown> = { reply_to_message: original };
+  switch (scenario) {
+    case "vague":
+      text = "yes";
+      break;
+    case "mixed":
+      text = "haan bhej do, nahi ruk jao";
+      break;
+    case "quote":
+      extra.quote = { text: "haan bhej do" };
+      break;
+    case "forward":
+      extra.forward_origin = { type: "user" };
+      break;
+    case "edited":
+      extra.reply_to_message = { ...original, edit_date: original.date };
+      break;
+    case "wrong bot":
+      original.from = { id: 111, is_bot: true };
+      break;
+    case "wrong sender":
+      extra.from = { id: 222, is_bot: false };
+      break;
+    case "changed text":
+      original.text = original.text.replace("Hello", "Pay now");
+      break;
+    case "wrong id":
+      original.message_id = 1;
+      break;
+    case "stale":
+      extra.date = original.date - 500;
+      break;
+    case "no reply":
+      delete extra.reply_to_message;
+      break;
+    case "account":
+      await db.corsairAccount.update({
+        where: { id: accountId },
+        data: { updatedAt: new Date(Date.now()-91000) },
+      });
+      break;
+    case "workspace":
+      await db.assistantTask.update({
+        where: { id },
+        data: { workspace: "wrong" },
+      });
+      break;
+    case "changed payload":
+      await expect(db.pendingAction.update({
+        where: { id: action.id },
+        data: { draftPayload: { ...mail, subject: "altered" } },
+      })).rejects.toThrow(/new approval revision/);
+      await pending.reject({id:action.id});
+      await propose({
+        conversationId:action.conversationId!,
+        data:{userId,channel:"telegram",status:"pending",kind:"send_email",draftPayload:{...mail,subject:"altered"}},
+      });
+      break;
+    case "expiry":
+      await db.assistantTask.update({
+        where: { id },
+        data: { expiresAt: past() },
+      });
+      break;
+    case "ambiguous":
+      await propose({
+        conversationId: action.conversationId!,
+        data: {
+          userId,
+          kind: "send_email",
+          channel: "telegram",
+          status: "pending",
+          draftPayload: mail,
+        },
+      });
+      break;
+    case "intervening turn":
+      await run({ event: await ingress("review draft") });
+      break;
+  }
+  if (scenario === "unverified") await ingress(text, extra, "incorrect");
+  else {
+    const event = (await ingress(text, extra))!;
+    if (scenario === "link") {
+      await db.channelLink.delete({ where: { id: link.id } });
+      await db.channelLink.create({
+        data: {
+          channel: "telegram",
+          externalChatId: link.externalChatId,
+          userId: other,
+        },
+      });
+    }
+    if (scenario === "altered envelope") event.data.text = "yes, send it";
+    if (scenario === "whatsapp") event.data.channel = "whatsapp";
+    await run({ event });
+  }
+  await runDue(id, userId);
+  expect((await get(id)).state).toBe(scenario==="account"?"failed":scenario==="changed payload"?"canceled":"waiting_for_approval");
+  expect(await db.pendingAction.count({where:{conversationId:action.conversationId,status:"approved"}})).toBe(0);
+  expect(fake.send.mock.calls.length).toBe(before);
+});
+it("core Telegram unlink after consent blocks the provider claim", async () => {
+  const { link, preview, ingress, run, id } = await telegramFixture();
+  const before = fake.send.mock.calls.length;
+  await run({
+    event: await ingress("yes, send it", { reply_to_message: preview }),
+  });
+  expect((await get(id)).state).toBe("queued");
+  await db.channelLink.delete({ where: { id: link.id } });
+  await runDue(id, userId);
+  expect((await get(id)).state).toBe("failed");
+  expect(fake.send.mock.calls.length).toBe(before);
+});
+
+it("core Telegram allows a fresh exact review after an ambiguous reply",async()=>{
+  const {preview,latest,ingress,run,id}=await telegramFixture();
+  await run({event:await ingress("haan",{reply_to_message:preview})});
+  expect((await get(id)).state).toBe("waiting_for_approval");
+  await run({event:await ingress("review draft")});
+  expect(preview.text).not.toBe(latest().text);
+  await run({event:await ingress("nahi, cancel karo",{reply_to_message:latest()})});
+  expect((await get(id)).state).toBe("canceled");
+});

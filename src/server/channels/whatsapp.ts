@@ -51,34 +51,3 @@ export async function sendWhatsappText(
 ): Promise<void> {
   await send({ to, type: "text", text: { body: body.slice(0, 4096) } });
 }
-
-export async function sendWhatsappApproval(
-  to: string,
-  body: string,
-  actionId: string,
-): Promise<void> {
-  await send({
-    to,
-    type: "interactive",
-    interactive: {
-      type: "button",
-      body: { text: body.slice(0, 1024) },
-      action: {
-        buttons: [
-          {
-            type: "reply",
-            reply: { id: `approve:${actionId}`, title: "Approve" },
-          },
-          {
-            type: "reply",
-            reply: { id: `edit:${actionId}`, title: "Edit in app" },
-          },
-          {
-            type: "reply",
-            reply: { id: `reject:${actionId}`, title: "Reject" },
-          },
-        ],
-      },
-    },
-  });
-}

@@ -9,6 +9,7 @@ type Chat = {
   userId: string;
   conversationId: string;
   workspace: string | null;
+  telegram?: { linkId: string; receipt: string | null };
 };
 const unavailable =
   "I can’t match that reply to one current draft. Check Activity and ask “review draft” in the original chat.";
@@ -20,7 +21,7 @@ function phrase(kind: string) {
     ? "yes, send it"
     : "yes, " + kind.replaceAll("_", " ");
 }
-async function single({ userId, conversationId, workspace }: Chat) {
+async function single({ userId, conversationId, workspace, telegram }: Chat) {
   const rows = await db.pendingAction.findMany({
     where: { userId, conversationId, status: "pending" },
     take: 2,
@@ -29,7 +30,7 @@ async function single({ userId, conversationId, workspace }: Chat) {
   if (
     rows.length !== 1 ||
     !a?.taskId ||
-    a.channel !== "web" ||
+    a.channel !== (telegram ? "telegram" : "web") ||
     !a.binding ||
     !a.expiresAt ||
     a.expiresAt <= new Date()
@@ -88,7 +89,9 @@ export async function question(chat: Chat, ids?: string[]) {
         (a.kind === "send_email"
           ? "send this email"
           : a.kind.replaceAll("_", " ")) +
-        "? Reply “" +
+        (chat.telegram
+          ? "? Use Reply on this exact message within 15 minutes. Say “"
+          : "? Reply “") +
         phrase(a.kind) +
         "”" +
         (a.kind === "send_email" ? " or “haan bhej do”" : "") +
@@ -120,7 +123,14 @@ export async function permissionReply(
     return undefined;
   const a = await single(chat);
   if (!a) return unavailable;
-  const cursor = "permission/" + ref + "/" + fingerprint(a, chat.workspace);
+  if (chat.telegram && (!chat.telegram.receipt || chat.workspace))
+    return unavailable;
+  const cursor =
+    (chat.telegram ? "telegram/" + chat.telegram.receipt + "/" : "") +
+    "permission/" +
+    ref +
+    "/" +
+    fingerprint(a, chat.workspace);
   const decision = cancel.test(text)
     ? "reject"
     : (a.kind === "send_email" && send.test(text)) ||
@@ -131,8 +141,10 @@ export async function permissionReply(
     return "I didn’t act. Ask “review draft” to check the exact action again.";
   try {
     return (
-      await decide(chat.userId, a.id, decision, "web", {
-        ...chat,
+      await decide(chat.userId, a.id, decision, a.channel, {
+        linkId: chat.telegram?.linkId,
+        workspace: chat.workspace,
+        conversationId: chat.conversationId,
         incoming,
         cursor,
         digest: fingerprint(a, chat.workspace),
