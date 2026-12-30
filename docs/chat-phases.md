@@ -22,3 +22,8 @@ This supports sequential read reports, not arbitrary generated graphs or recursi
 
 ## 5 • Local browser boundary (partial)
 [Playwright context isolation](https://playwright.dev/docs/browser-contexts) separates test state. Run node tests/catalog.mjs with Node 24 and Chromium. The sole adapter targets a fixed synthetic offline origin, no page supplied by a user. One accessible expand action after re-observation, no coordinates, no login or form handling. No screenshots or page text in logs. Seven Chromium checks cover success, stale state, foreign owner, login handoff, stop, disallowed action and external navigation. A context alone is insufficient tenant isolation for hostile sites. No verified disposable production provider, network sandbox or live browser registration is available. This is deliberately test-only.
+
+## 6 • Evidence (partial)
+With a fresh TEST_DATABASE_URL following scripts/test-database.mjs, run that script and then bun run test:integration -t 'evaluates v1' --testTimeout=30000. The EVALUATION line contains measured local preview and end-to-end decision percentiles, success and false decisions, exact draft field fidelity, mock send and receipt calls and a duplicate/irrelevant notification case. Two asserted recovery scenarios exercise Sent verification and a crashed lease. These synthetic timings include database access. Model cost is unknown. This small suite does not measure live provider latency, semantic fidelity or real notification satisfaction.
+
+taskTrace is a server-only, tenant-filtered function. It projects run IDs, timestamps, status categories, tool names, available usage, queue depth and receipt state. The ordinary Activity feed does not expose worker sessions. No production telemetry exporter.

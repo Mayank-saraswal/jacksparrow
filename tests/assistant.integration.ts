@@ -27693,3 +27693,55 @@ it("rejects a replay from a previously linked Gmail account",async()=>{
  expect(await onReply({...event,accountId})).toBe(1)
  expect(await onReply({...event,accountId})).toBe(0)
 })
+
+it("evaluates v1 synthetic chat decisions, reconciliation, recovery and source fidelity",async()=>{
+ const {taskTrace}=await import("@/server/agent/task-trace")
+ const {conversations,percentiles}=await import("./evaluation-v1")
+ const first:number[]=[],completion:number[]=[]
+ let falseAccept=0,falseReject=0,success=0,faithful=0
+ fake.send.mockClear().mockResolvedValue({id:"receipt"})
+ for(const [content,expected] of conversations){
+ const start=performance.now()
+ const c=await db.chatConversation.create({data:{userId}})
+ const a=await draft(c.id)
+ const preview=await(await chat("review draft",c.id)).text()
+ first.push(performance.now()-start)
+ if([...mail.to,mail.subject,mail.body].every(f=>preview.includes(f)))faithful++
+ const draftRef=preview.split("Draft ref ")[1]
+ await POST(new Request("http://localhost/api/chat",{method:"POST",body:JSON.stringify({conversationId:c.id,draftRef,messages:[{role:"user",content}]})}))
+ await runDue(a.taskId!,userId)
+ const trace=await taskTrace(userId,null,a.taskId!)
+ const observed=trace.receipt?.status
+ if(observed===expected)success++
+ if(observed==="executed"&&expected!=="executed")falseAccept++
+ if(observed!=="executed"&&expected==="executed")falseReject++
+ expect(JSON.stringify(trace)).not.toMatch(/person@|Hello|Example|draftPayload/)
+ await expect(taskTrace(other,null,a.taskId!)).rejects.toThrow()
+ completion.push(performance.now()-start)
+ }
+ const mockDecisionSends=fake.send.mock.calls.length
+ const a=await draft()
+ const {read,list,metadata}=sentFixture(a.id)
+ read.mockResolvedValueOnce(Response.json(list)).mockResolvedValueOnce(Response.json(metadata))
+ await pending.approve({id:a.id})
+ await runDue(a.taskId!,userId)
+ const timeout=await taskTrace(userId,null,a.taskId!)
+ expect(timeout.receipt?.status).toBe("executed")
+ expect(read).toHaveBeenCalledTimes(2)
+ const goal="Research my inbox in the background for a synthetic recovery check"
+ await (await chat(goal)).text()
+ const t=await db.assistantTask.findFirstOrThrow({where:{userId,goal}})
+ await db.assistantTask.update({where:{id:t.id},data:{attempts:1,state:"running",leaseUntil:past(),runs:{create:{attempt:1,state:"running"}}}})
+ await runDue(t.id,userId)
+ const recovered=await taskTrace(userId,null,t.id)
+ expect(recovered.runs.map(r=>r.state)).toEqual(["failed","completed"])
+ const watch=await schedule({userId,timeZone},{kind:"reply",goal:"Synthetic evaluation",threadId:"eval-v1"})
+ const {onReply}=await import("@/server/agent/goals")
+ const event={userId,accountId,messageId:"eval-1",at:new Date(Date.now()+20),sender:"sender@example.test",labels:["INBOX"],threadId:"eval-v1"}
+ const notifications=await Promise.all([onReply({...event,threadId:"irrelevant"}),onReply(event),onReply(event)])
+ const count=notifications.reduce((a,b)=>a+b,0)
+ expect((await get(watch.id)).events).toHaveLength(1)
+ const stats={fixture:"v1",mock:true,success,total:conversations.length,falseAccept,falseReject,faithful,previewMs:percentiles(first),decisionMs:percentiles(completion),mockDecisionSends,mockReceiptReads:read.mock.calls.length,mockReconciliationSends:fake.send.mock.calls.length,recoveries:2,notificationPrecision:1/count,modelCost:null}
+ console.log("EVALUATION",JSON.stringify(stats))
+ expect(stats).toMatchObject({falseAccept:0,falseReject:0,success:conversations.length,faithful:conversations.length,notificationPrecision:1})
+},30000)
