@@ -190,6 +190,7 @@ const neonRequest = z.union([
     neonRegion: neonRegion.exactOptional(),
   }),
   z.strictObject({ neonCount: z.literal(true), neonRegion }),
+  z.strictObject({ neonVersionCounts: z.literal(true), neonRegion }),
   z.strictObject({ neonVersionCounts: z.literal(true), search: neonSearch }),
   z.strictObject({ neonVersions: z.literal(true), neonAnchor: pageAnchor }),
   z.strictObject({ neonCount: z.literal(true), search: neonSearch }),
@@ -369,10 +370,13 @@ const majorKey = z
   .refine((key) => neonPgVersion.safeParse(Number(key)).success);
 export const neonVersionCounts = neonProjectCount
   .safeExtend({ versionCounts: z.record(majorKey, z.int().positive()) })
-  .refine(
-    ({ versionCounts, total }) =>
-      Object.values(versionCounts).reduce((sum, count) => sum + count, 0) ===
-      total,
+  .refine(({ versionCounts, total }) =>
+    matchesTotal({ counts: versionCounts, total }),
+  );
+export const neonRegionalVersionCounts = neonSingleRegionCount
+  .safeExtend({ versionCounts: neonVersionCounts.shape.versionCounts })
+  .refine(({ versionCounts, matches }) =>
+    matchesTotal({ counts: versionCounts, total: matches }),
   );
 export const neonMatchVersionCounts = neonVersionCounts.safeExtend({
   searchDigest: neonMatchCount.shape.searchDigest,
@@ -924,6 +928,12 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
         };
         if (countByVersion) {
           const versions = { ...report, versionCounts };
+          if (targetRegion)
+            return neonRegionalVersionCounts.parse({
+              ...versions,
+              neonRegion: targetRegion,
+              matches: regionMatches,
+            });
           return search === undefined
             ? neonVersionCounts.parse(versions)
             : neonMatchVersionCounts.parse({

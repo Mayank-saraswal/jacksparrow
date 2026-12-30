@@ -2056,7 +2056,27 @@ it("counts Neon projects only when both filters match on the same row", async ()
   expect(request).toHaveBeenCalledTimes(2);
 });
 
+const regionalBreakdown = { ...byVersion, neonRegion: oneRegion.neonRegion };
+it("groups only in-region Neon versions while counting every checked row", async () => {
+  const projects = regionalProjects
+    .slice(0, 4)
+    .map((p, i) => (i === 2 ? p : { ...p, region_id: oneRegion.neonRegion }));
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ projects }));
+  vi.stubGlobal("fetch", request);
+  expect(await read("neon", regionalBreakdown)).toStrictEqual({
+    neonRegion: oneRegion.neonRegion,
+    total: 4,
+    matches: 3,
+    atLeast: false,
+    versionCounts: { "14": 1, "18": 2 },
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 const countQueries = [
+  regionalBreakdown,
   regionalVersion,
   oneVersion,
   oneRegion,
@@ -2107,7 +2127,10 @@ it.each(countQueries)(
             .digest("hex"),
         }),
         ...("neonVersionCounts" in query && {
-          versionCounts: { "14": 1, "18": 24, ...(size && { "16": size }) },
+          versionCounts: {
+            ...(!("neonRegion" in query) && { "14": 1, "18": 24 }),
+            ...(size && { "16": size }),
+          },
         }),
         ...("neonMajor" in query && {
           neonMajor: query.neonMajor,
@@ -2277,6 +2300,9 @@ it.each(countQueries)(
       { ...regionalVersion, neonRegion: undefined },
       { ...regionalVersion, neonMajor: 16.2 },
       { ...regionalVersion, neonVersionCounts: true },
+      { ...regionalBreakdown, search: "Orchid" },
+      { ...regionalBreakdown, neonRegion: "unknown" },
+      { ...regionalBreakdown, neonMajor: 17 },
       { ...oneVersion, ...byVersion },
       { ...oneVersion, neonMajor: 16.2 },
       { ...oneVersion, neonMajor: 20 },

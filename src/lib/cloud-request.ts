@@ -844,7 +844,25 @@ function read(text: string): CloudTurn | undefined {
   const input = command.replace(/[ \t]+/g, " ");
   if (input.length > 320) return;
   if (/\bneon projects\b/i.test(input) && /^[ -~ãÃ]+$/.test(text)) {
+    const breakdownEn =
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects in (?<place>.+) by postgres(?:ql)? version$/i.exec(
+        input,
+      ) ??
+      /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects by postgres(?:ql)? version in (?<place>.+)$/i.exec(
+        input,
+      ) ??
+      /^how many (?:of my )?neon projects in (?<place>.+) use each postgres(?:ql)? version$/i.exec(
+        input,
+      );
+    const breakdownHi =
+      /^(?<place>.+) mein (?:mere )?neon projects ka postgres(?:ql)? version[ -]wise count (?:batao|dikhao)$/i.exec(
+        input,
+      ) ??
+      /^(?<place>.+) mein har postgres(?:ql)? version (?:par|pe) (?:mere )?kitne neon projects hain?$/i.exec(
+        input,
+      );
     const en =
+      breakdownEn ??
       /^(?:(?:can|could) you )?(?:please )?count (?:my )?neon projects in (?<place>.+?)(?: (?:on|using|running) postgres(?:ql)? (?<major>1[4-9]))?$/i.exec(
         input,
       ) ??
@@ -858,8 +876,13 @@ function read(text: string): CloudTurn | undefined {
         input,
       );
     const hi =
-      /^(?<place>.+) mein (?:mere )?kitne neon projects (?:postgres(?:ql)? (?<major>1[4-9]) (?:par|pe) )?hain?$/i.exec(input) ??
-      /^(?:mere )?kitne neon projects (?<place>.+) mein (?:postgres(?:ql)? (?<major>1[4-9]) (?:par|pe) )?hain?$/i.exec(input) ??
+      breakdownHi ??
+      /^(?<place>.+) mein (?:mere )?kitne neon projects (?:postgres(?:ql)? (?<major>1[4-9]) (?:par|pe) )?hain?$/i.exec(
+        input,
+      ) ??
+      /^(?:mere )?kitne neon projects (?<place>.+) mein (?:postgres(?:ql)? (?<major>1[4-9]) (?:par|pe) )?hain?$/i.exec(
+        input,
+      ) ??
       /^(?:mere )?neon projects ka count (?<place>.+) mein (?:batao|dikhao)$/i.exec(
         input,
       );
@@ -868,6 +891,13 @@ function read(text: string): CloudTurn | undefined {
     if (place) {
       const neonRegion =
         neonLocations.get(place) ?? neonRegions.find((code) => code === place);
+      if (neonRegion && (breakdownEn || breakdownHi))
+        return {
+          plugin: "neon",
+          neonVersionCounts: true,
+          neonRegion,
+          hinglish: !!breakdownHi,
+        };
       if (neonRegion)
         return {
           plugin: "neon",
@@ -1563,6 +1593,16 @@ export function cloudTurn(text: string): CloudTurn | undefined {
         clarification: hinglish
           ? 'Koi app access nahi ki. Ek filter ke liye “Mere Neon projects mein "demo" ka Postgres version wise count batao” likho.'
           : 'No apps accessed. Use one filter, like “Count my Neon projects matching "demo" by Postgres version”.',
+      };
+    if (
+      /\b(?:count|how many|kitne)\b/i.test(words) &&
+      /\b(?:in|mein)\b/i.test(words)
+    )
+      return {
+        hinglish,
+        clarification: hinglish
+          ? "Koi app access nahi ki. Ek supported region ke liye “Singapore mein har Postgres version par kitne Neon projects hain?” poochho."
+          : "No apps accessed. Use one supported region, like “Count my Neon projects in Singapore by Postgres version”.",
       };
     if (/\b(?:count|how many|kitne)\b/i.test(words))
       return {

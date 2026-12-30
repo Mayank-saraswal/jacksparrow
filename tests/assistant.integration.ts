@@ -1952,6 +1952,19 @@ const neonByVersion = {
   ],
   args: { neonVersionCounts: true },
 } as const;
+const neonSingaporeVersions = {
+  ...neonByVersion,
+  en: "Count my Neon projects in Singapore by PostgreSQL version",
+  hi: "Singapore mein mere Neon projects ka Postgres version wise count batao",
+  label: neonByVersion.label + " · aws-ap-southeast-1",
+  payload: {
+    ...neonByVersion.payload,
+    neonRegion: neonSingapore.args.neonRegion,
+    matches: 4,
+    total: 6,
+  },
+  args: { ...neonByVersion.args, neonRegion: neonSingapore.args.neonRegion },
+} as const;
 const neonMatchingVersions = {
   ...neonByVersion,
   en: 'Count my Neon projects matching "Orchid API" by Postgres version',
@@ -2224,6 +2237,7 @@ it.each([
   accountBreakdown,
   neonRegions,
   neonByVersion,
+  neonSingaporeVersions,
   neonMatchingVersions,
   neonSingapore,
   neonSixteen,
@@ -5917,6 +5931,7 @@ it("Cloud · Neon version counts reject lists, regional counts and unverified ke
   for (const payload of [
     neonVersions.payload,
     neonMatchingVersions.payload,
+    neonSingaporeVersions.payload,
     neonRegions.payload,
     { total: 0, counts: {}, atLeast: false },
     { ...valid, total: 3 },
@@ -5931,6 +5946,49 @@ it("Cloud · Neon version counts reject lists, regional counts and unverified ke
     const answer = await (await chat(neonByVersion.en)).text();
     expect(answer).toContain("couldn’t verify");
     expect(answer).not.toMatch(/Orchid|private|Total ·|aws-|next 5/);
+  }
+  noFallback();
+});
+
+it("Cloud · Neon regional versions require matching filters, coverage and totals", async () => {
+  const { list, noFallback } = await readerFixture("neon");
+  const { en, hi, label, payload } = neonSingaporeVersions;
+  const empty = { ...payload, matches: 0, versionCounts: {} };
+  list.mockResolvedValueOnce(empty);
+  expect(await (await chat(en)).text()).toBe(label + "\n\nTotal · 0");
+  list.mockResolvedValueOnce({ ...empty, total: 25, atLeast: true });
+  expect(await (await chat(en)).text()).toBe(
+    label + "\n\nNo match in the first 25 projects. More projects may exist.",
+  );
+  list.mockResolvedValueOnce({
+    ...payload,
+    total: 50,
+    secondPage: true,
+    atLeast: true,
+  });
+  expect(await (await chat(hi)).text()).toBe(
+    label +
+      "\n\nKam se kam 4. Sirf pehle 50 projects check hue.\n" +
+      neonSingaporeVersions.visible.slice(1).join("\n"),
+  );
+  for (const invalid of [
+    neonSingapore.payload,
+    neonSingaporeSixteen.payload,
+    neonByVersion.payload,
+    neonMatchingVersions.payload,
+    { ...payload, neonRegion: "aws-us-east-1" },
+    { ...payload, matches: 3 },
+    { ...payload, total: 3 },
+    { ...payload, total: 50, atLeast: true },
+    { ...payload, versionCounts: { "017": 4 } },
+    { ...payload, org_id: "private" },
+  ]) {
+    list.mockResolvedValueOnce(invalid);
+    const reply = await (await chat(en)).text();
+    expect(reply).toContain("couldn’t verify");
+    expect(reply).not.toMatch(
+      /Total ·|PostgreSQL \d|private|aws-us-east|At least/,
+    );
   }
   noFallback();
 });
@@ -10623,6 +10681,7 @@ it.each([
   { ...neonVersions, text: neonVersions.en },
   { ...neonRegions, text: neonRegions.en },
   { ...neonByVersion, text: neonByVersion.en },
+  { ...neonSingaporeVersions, text: neonSingaporeVersions.en },
   { ...neonMatchingVersions, text: neonMatchingVersions.en },
   { ...neonSingapore, text: neonSingapore.en },
   { ...neonSixteen, text: neonSixteen.en },

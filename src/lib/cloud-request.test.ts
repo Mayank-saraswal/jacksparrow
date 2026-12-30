@@ -481,6 +481,51 @@ it("keeps the filter in the example for rejected Neon version queries", () => {
   expect(JSON.stringify(turn)).not.toContain("Orchid");
 });
 
+it.each([
+  [
+    "Count my Neon projects in Singapore by PostgreSQL version",
+    "aws-ap-southeast-1",
+    false,
+  ],
+  ["Count Neon projects by Postgres version in AZURE-GWC", "azure-gwc", false],
+  [
+    "How many of my Neon projects in São Paulo use each Postgres version?",
+    "aws-sa-east-1",
+    false,
+  ],
+  [
+    "Singapore mein mere Neon projects ka Postgres version wise count batao",
+    "aws-ap-southeast-1",
+    true,
+  ],
+  [
+    "Oregon mein har PostgreSQL version par kitne Neon projects hain?",
+    "aws-us-west-2",
+    true,
+  ],
+] as const)(
+  "groups versions only in the requested Neon region for %s",
+  (text, neonRegion, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "neon",
+      neonVersionCounts: true,
+      neonRegion,
+      hinglish,
+    });
+  },
+);
+
+it.each([
+  "Count Neon projects in Singapore and Oregon by Postgres version",
+  "Count Neon projects by Postgres version in Singapore and upgrade them",
+  "Count Neon projects in Singapore by Postgres version\n",
+  "Count Neon projects in aws-ap-southeast-1&org_id=other by Postgres version",
+  'Count Neon projects matching "demo" in Singapore by Postgres version',
+  "Oregon mein har Postgres version par kitne Neon projects hain aur names batao",
+])("refuses mixed or ambiguous Neon breakdowns for %s", (text) => {
+  expect(cloudTurn(text)).toHaveProperty("clarification");
+});
+
 it("clarifies unsupported Neon version counts without suggesting a named list", () => {
   const turn = cloudTurn(
     "Count my Neon projects by Postgres version in Mumbai",
@@ -488,7 +533,7 @@ it("clarifies unsupported Neon version counts without suggesting a named list", 
   expect(turn).toStrictEqual({
     hinglish: false,
     clarification:
-      "No apps accessed. Ask “Count my Neon projects by Postgres version”.",
+      "No apps accessed. Use one supported region, like “Count my Neon projects in Singapore by Postgres version”.",
   });
 });
 

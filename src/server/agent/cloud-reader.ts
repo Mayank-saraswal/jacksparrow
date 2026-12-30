@@ -49,6 +49,7 @@ import {
   neonSingleRegionCount,
   neonSingleVersionCount,
   neonRegionCounts,
+  neonRegionalVersionCounts,
   neonSearchDigest,
   neonVersionCounts,
   stripeProductStatus,
@@ -208,6 +209,25 @@ function projectNamesHint(prompt: string, hi: boolean) {
   return hi
     ? `Matching projects ke naam dekhne ke liye “${prompt}” likho.`
     : `For matching project names, ask “${prompt}”.`;
+}
+
+function formatNeonMatches(
+  {
+    matches,
+    total,
+    atLeast,
+  }: { matches: number; total: number; atLeast: boolean },
+  hi: boolean,
+) {
+  if (!atLeast) return "Total · " + matches;
+  // No match in a bounded prefix does not rule out later projects.
+  if (!matches)
+    return hi
+      ? `Sirf pehle ${total} projects check hue. Inmein koi match nahi mila.`
+      : `No match in the first ${total} projects. More projects may exist.`;
+  return hi
+    ? `Kam se kam ${matches}. Sirf pehle ${total} projects check hue.`
+    : `At least ${matches}. Only the first ${total} projects were checked.`;
 }
 
 function formatProjectSummary(
@@ -930,7 +950,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : neonByVersion
         ? versions
         : regions;
-    const report = schema.safeParse(result).data;
+    const regional = neonRegion
+      ? neonRegionalVersionCounts.safeParse(result).data
+      : undefined;
+    // A failed regional check must never fall back to organization totals.
+    const report = neonRegion ? regional : schema.safeParse(result).data;
     if (report) {
       if (
         search !== undefined &&
@@ -943,11 +967,13 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         report.projectStatus !== (projectStatus ?? null)
       )
         return unavailable;
+      if (regional && regional.neonRegion !== neonRegion) return unavailable;
       const { total } = report;
       const counts =
         "versionCounts" in report ? report.versionCounts : report.counts;
-      const intro =
-        "atLeast" in report && report.atLeast
+      const intro = regional
+        ? formatNeonMatches(regional, hi)
+        : "atLeast" in report && report.atLeast
           ? hi
             ? `Kam se kam ${total} projects hain. Neeche sirf pehle ${total} ka count hai.`
             : `At least ${total} projects. Counts below cover only the first ${total}.`
@@ -1070,7 +1096,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       );
     }
   }
-  if (neonRegion || neonMajor) {
+  if (neonCount && (neonRegion || neonMajor)) {
     const schema = neonMajor ? neonSingleVersionCount : neonSingleRegionCount;
     const report = schema.safeParse(result).data;
     if (report) {
@@ -1079,23 +1105,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ("neonMajor" in report && report.neonMajor !== neonMajor)
       )
         return unavailable;
-      const { matches, total, atLeast } = report;
-      const title = heading + "\n\n";
-      if (!atLeast) return title + "Total · " + matches;
-      // No match in a bounded prefix does not rule out later projects.
-      if (!matches)
-        return (
-          title +
-          (hi
-            ? `Sirf pehle ${total} projects check hue. Inmein koi match nahi mila.`
-            : `No match in the first ${total} projects. More projects may exist.`)
-        );
-      return (
-        title +
-        (hi
-          ? `Kam se kam ${matches}. Sirf pehle ${total} projects check hue.`
-          : `At least ${matches}. Only the first ${total} projects were checked.`)
-      );
+      return heading + "\n\n" + formatNeonMatches(report, hi);
     }
   } else if (zoneCount || neonCount) {
     const schema = zoneCount
