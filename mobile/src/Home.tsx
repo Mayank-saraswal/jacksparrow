@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -245,6 +246,9 @@ export function Home({
     }
   }
   const request = useRef<AbortController | null>(null);
+  const attempt = useRef<{ key: string; id: string; accepted?: string } | null>(
+    null,
+  );
   async function send() {
     const content = text.trim();
     if (!content || !begin()) return;
@@ -253,27 +257,45 @@ export function Home({
     update(items);
     write("");
     try {
+      const turn = {
+        conversationId: thread,
+        text: content,
+        draftRef:
+          messages.at(-1)?.role === "assistant"
+            ? messages.at(-1)?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
+            : undefined,
+        attachment: file?.text,
+      };
+      const key = JSON.stringify(turn);
+      const same =
+        thread &&
+        attempt.current?.accepted === thread &&
+        JSON.stringify({ ...turn, conversationId: undefined }) ===
+          attempt.current.key;
+      if (!same && attempt.current?.key !== key)
+        attempt.current = { key, id: randomUUID() };
+      const activeAttempt = attempt.current!;
       const id = await api.chat(
         {
+          ...turn,
           signal: request.current.signal,
-          conversationId: thread,
-          text: content,
-          draftRef:
-            messages.at(-1)?.role === "assistant"
-              ? messages
-                  .at(-1)
-                  ?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
-              : undefined,
-          attachment: file?.text,
+          requestId: activeAttempt.id,
+          reconnect: Boolean(activeAttempt.accepted),
+          onAccepted(id) {
+            activeAttempt.accepted = id;
+            setThread(id);
+          },
         },
         (answer) => update([...items, { role: "assistant", content: answer }]),
       );
+      attempt.current = null;
       attach(undefined);
       setThread(id);
     } catch {
       issue(
         "I couldn’t confirm this request. Check Activity and recent chats before resending.",
       );
+      update(messages);
       write(content);
     } finally {
       request.current = null;

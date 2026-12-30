@@ -1,4 +1,5 @@
 "use client";
+import { sendTurn, type Attempt } from "@/lib/turn-client";
 
 import * as React from "react";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
@@ -12,7 +13,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@clerk/nextjs";
 
 interface Msg {
   role: "user" | "assistant";
@@ -30,10 +30,10 @@ export function ChatPanel({
   initialPrompt?: string;
   onActivity?: () => void;
 }) {
-  const { orgId } = useAuth();
   const thread = React.useRef<string | undefined>(undefined);
   const [messages, setMessages] = React.useState<Msg[]>([]);
   const [input, setInput] = React.useState("");
+  const attempt = React.useRef<Attempt | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -51,10 +51,8 @@ export function ChatPanel({
     const deadline = setTimeout(() => controller.abort(), 42000);
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
+      const res = await sendTurn(attempt, {
         signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: next.slice(-1),
           draftRef:
@@ -63,7 +61,6 @@ export function ChatPanel({
                   .at(-1)
                   ?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
               : undefined,
-          orgId,
           conversationId: thread.current,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
@@ -86,6 +83,7 @@ export function ChatPanel({
         });
       }
       onActivity?.();
+      attempt.current = null;
     } catch (err) {
       setMessages((m) => {
         const copy = [...m];

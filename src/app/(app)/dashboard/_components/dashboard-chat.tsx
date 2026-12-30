@@ -1,4 +1,5 @@
 "use client";
+import { sendTurn, type Attempt } from "@/lib/turn-client";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUp, Paperclip, X, ArrowUpRight } from "@phosphor-icons/react";
 import Link from "next/link";
@@ -25,6 +26,7 @@ export function DashboardChat({
   const request = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState(initialMessages);
   const [thread, setThread] = useState(initial);
+  const attempt = useRef<Attempt | null>(null);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState("");
@@ -79,10 +81,18 @@ export function DashboardChat({
     setPicked("");
     setMessages([...next, { role: "assistant", content: "" }]);
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
+      const res = await sendTurn(attempt, {
         signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
+        onAccepted(id) {
+          if (!thread) {
+            setThread(id);
+            window.history.replaceState(
+              {},
+              "",
+              "/dashboard/c/" + encodeURIComponent(id),
+            );
+          }
+        },
         body: JSON.stringify({
           messages: [user],
           draftRef:
@@ -112,9 +122,10 @@ export function DashboardChat({
         setMessages([...next, { role: "assistant", content: answer }]);
       }
       if (!answer) throw Error("No response");
+      attempt.current = null;
     } catch {
       setError("Couldn’t confirm a result. Check Activity before retrying.");
-      setMessages(next);
+      setMessages(messages);
       setInput((draft) => draft || content);
     } finally {
       clearTimeout(timeout);

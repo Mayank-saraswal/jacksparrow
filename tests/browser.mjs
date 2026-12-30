@@ -49,10 +49,22 @@ try {
     });
     page.setDefaultTimeout(16000);
     await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
+    let poll=0, key;
     const failures = [];
     page.on("pageerror", (error) => failures.push(error.message));
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if(path==="/api/chat"&&route.request().method()==="GET"){
+        const q=new URL(route.request().url()).searchParams
+        assert.equal(q.get("requestId"),key)
+        assert.equal(q.get("after"),"3")
+        return poll++===0?route.fulfill({status:304}):route.fulfill({body:"Recovered response",headers:{"x-conversation-id":"fixture"}})
+      }
+      if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Fetch result"){
+        key=route.request().postDataJSON().requestId
+        assert.match(key,/^[a-f0-9-]{36}$/)
+        return route.fulfill({status:202,headers:{"x-turn-version":"3"}})
+      }
       if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Slow request"){
         await new Promise(resolve=>setTimeout(resolve,1500))
         return route.abort()
@@ -262,6 +274,10 @@ try {
     await composer.press("Enter")
     assert.equal((await request).postDataJSON().draftRef,"11111111-1111-4111-8111-111111111111")
     await page.getByText(/confirm the outcome in Activity/).waitFor()
+    await composer.fill("Fetch result")
+    await composer.press("Enter")
+    await page.getByText("Recovered response").waitFor()
+    assert.equal(poll,2)
     await composer.fill("Slow request")
     await composer.press("Enter")
     await page.getByRole("button",{name:"Stop waiting"}).click()

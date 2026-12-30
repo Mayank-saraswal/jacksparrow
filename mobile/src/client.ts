@@ -64,6 +64,9 @@ export type Account = {
   apps: { plugin: string; state: string }[];
 };
 export type Turn = {
+  requestId?: string;
+  onAccepted?: (id: string) => void;
+  reconnect?: boolean;
   signal?: AbortSignal;
   text: string;
   conversationId?: string;
@@ -181,26 +184,80 @@ export function service(
       ).messages;
     },
     mutate: (name, input) => rpc.mutation(name, input),
-    async chat({ conversationId, text, attachment, draftRef, signal }, onText) {
+    async chat(
+      {
+        requestId,
+        onAccepted,
+        reconnect,
+        conversationId,
+        text,
+        attachment,
+        draftRef,
+        signal,
+      },
+      onText,
+    ) {
       const controller = new AbortController();
       const stop = () => controller.abort();
       if (signal?.aborted) throw Error("Stopped");
       signal?.addEventListener("abort", stop, { once: true });
       const timer = setTimeout(() => controller.abort(), 42000);
       try {
-        const response = await request(url + "/api/chat", {
-          method: "POST",
-          signal: controller.signal,
-          redirect: "error",
-          headers: { ...(await headers()), "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: [{ role: "user", content: text }],
-            conversationId,
-            attachment,
-            draftRef,
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          }),
-        });
+        let response: Response;
+        const read = (after: string) =>
+          headers().then((auth) =>
+            request(
+              url +
+                "/api/chat?requestId=" +
+                encodeURIComponent(requestId!) +
+                "&after=" +
+                encodeURIComponent(after),
+              {
+                method: "GET",
+                redirect: "error",
+                headers: auth,
+                signal: controller.signal,
+              },
+            ),
+          );
+        try {
+          response =
+            requestId && reconnect
+              ? await read("")
+              : await request(url + "/api/chat", {
+                  method: "POST",
+                  signal: controller.signal,
+                  redirect: "error",
+                  headers: {
+                    ...(await headers()),
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    requestId,
+                    messages: [{ role: "user", content: text }],
+                    conversationId,
+                    attachment,
+                    draftRef,
+                    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                  }),
+                });
+        } catch (e) {
+          if (!requestId || controller.signal.aborted) throw e;
+          response = await read("");
+        }
+        const accepted = response.headers.get("x-conversation-id");
+        if (requestId && accepted && response.status === 202)
+          onAccepted?.(accepted);
+        let version = "";
+        while (
+          requestId &&
+          (response.status === 202 || response.status === 304)
+        ) {
+          version = response.headers.get("x-turn-version") ?? version;
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (controller.signal.aborted) throw Error("Stopped");
+          response = await read(version);
+        }
         const id = response.headers.get("x-conversation-id");
         if (!response.ok || !id) throw Error("Could not confirm the response");
         let textSoFar = "";

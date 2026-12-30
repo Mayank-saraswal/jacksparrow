@@ -140,3 +140,29 @@ test("chat forwards the reviewed revision once and accepts a stop signal", async
     /stopped/,
   );
 });
+test("keyed chat reconnects by authenticated cursor without reposting", async () => {
+  const requestId = "11111111-1111-4111-8111-111111111111";
+  let gets = 0,
+    posts = 0;
+  const api = service(base, token, async (url, opts) => {
+    assert.equal(opts.headers.Authorization, "Bearer test");
+    if (opts.method === "POST") {
+      posts++;
+      assert.equal(JSON.parse(opts.body).requestId, requestId);
+      return new Response("Working", {
+        status: 202,
+        headers: { "x-turn-version": "2" },
+      });
+    }
+    assert.equal(url, base + "/api/chat?requestId=" + requestId + "&after=2");
+    return ++gets === 1
+      ? new Response(null, { status: 304 })
+      : stream(new TextEncoder().encode("Final"));
+  });
+  let result = "";
+  assert.equal(
+    await api.chat({ text: "Hi", requestId }, (s) => (result = s)),
+    "conv",
+  );
+  assert.deepEqual([posts, gets, result], [1, 2, "Final"]);
+});
