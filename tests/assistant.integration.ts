@@ -27962,3 +27962,15 @@ it("rejects old questions, cross-conversation, workspace, attachments and mixed-
     }
   }
 });
+
+it("limits activity preview, editing and discard to the originating workspace", async () => {
+  const a = await draft();
+  const wrong = pendingRouter.createCaller({ ...ctx(userId), orgId: "other-workspace" });
+  expect(await wrong.list()).toEqual([]);
+  expect(await wrong.count()).toBe(0);
+  await expect(wrong.reject({ id: a.id })).rejects.toThrow();
+  await expect(wrong.approve({ id: a.id })).rejects.toThrow();
+  await expect(wrong.updateDraft({ id: a.id, draftPayload: mail })).rejects.toThrow();
+  expect((await pending.list()).some(row => row.id === a.id)).toBe(true);
+  await pending.reject({ id: a.id });
+});
