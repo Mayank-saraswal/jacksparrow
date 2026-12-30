@@ -491,6 +491,7 @@ export async function turn(args: {
               NOT: { id: { startsWith: "tg-" } },
             },
           });
+  if(existing?.id.startsWith("bot-")) throw Error("Conversation unavailable");
   if (args.conversationId && !existing) throw Error("Conversation unavailable");
   if (existing) workspace = existing.workspace;
   if (!existing)

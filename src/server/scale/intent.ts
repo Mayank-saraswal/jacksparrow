@@ -1,4 +1,5 @@
 import "server-only";
+import { appendRoom } from "@/server/bots/rooms";
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { Prisma } from "../../../generated/prisma";
@@ -127,10 +128,20 @@ export async function admit(
     linkId: string;
     envelope: unknown;
   },
+  audience?: number,
 ) {
   const { userId, workspace } = owner;
   const channel = linked?.channel ?? "web",
     link = linked?.linkId ?? null;
+  const scoped = conversationId?.startsWith("bot-") ?? false;
+  if (
+    scoped !== (audience !== undefined) ||
+    (scoped &&
+      (linked ||
+        input.draftRef !== undefined ||
+        input.attachment !== undefined))
+  )
+    throw new AdmissionError(400);
   const stored = linked?.envelope ?? input;
   const digest = hash(
     userId,
@@ -139,6 +150,7 @@ export async function admit(
     conversationId ?? null,
     link,
     stored,
+    ...(scoped ? [audience] : []),
   );
   if (
     workspace === null &&
@@ -206,7 +218,7 @@ export async function admit(
       });
       if (
         !c ||
-        c.title.startsWith("channel:") ||
+        (scoped ? c.title !== "channel:bot" : c.title.startsWith("channel:")) ||
         c.id.startsWith("tg-") ||
         c.id.startsWith("wa-")
       )
@@ -219,6 +231,8 @@ export async function admit(
       ).id;
     await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants)
  VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,assistant_grants(${userId},${workspace}))`;
+    if (audience !== undefined)
+      await appendRoom(tx, owner, conversation, audience, id, input.text);
     return { fresh: true, id, conversation };
   });
 }
@@ -331,6 +345,7 @@ export async function status(owner: Owner, id: string) {
  JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.workspace IS NOT DISTINCT FROM a.workspace
  LEFT JOIN chat_messages m ON m.id='out-'||a.id AND m.conversation_id=c.id AND m.role='assistant' AND a.state='completed'
  WHERE a.id=${id} AND a.owner_id=${owner.userId} AND a.workspace IS NOT DISTINCT FROM ${owner.workspace}::text AND a.channel='web'
+ AND (a.conversation NOT LIKE 'bot-%' OR bot_current(a.id))
  AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships b WHERE b.user_id=a.owner_id AND b.org_id=a.workspace))`;
   return row;
 }

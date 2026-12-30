@@ -7,6 +7,7 @@ export const chatRouter = createTRPCRouter({
     return ctx.db.chatConversation.findMany({
       where: {
         userId: ctx.userId,
+        NOT: { id: { startsWith: "bot-" } },
         OR: [{ workspace: null }, { workspace: ctx.orgId }],
       },
       orderBy: { updatedAt: "desc" },
@@ -21,7 +22,11 @@ export const chatRouter = createTRPCRouter({
 
   // Fetch a specific conversation and its messages
   getConversation: protectedProcedure
-    .input(z.object({ conversationId: z.string() }))
+    .input(
+      z.object({
+        conversationId: z.string().refine((id) => !id.startsWith("bot-")),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
         where: {
@@ -46,7 +51,11 @@ export const chatRouter = createTRPCRouter({
 
   // Optional endpoint to delete a conversation
   deleteConversation: protectedProcedure
-    .input(z.object({ conversationId: z.string() }))
+    .input(
+      z.object({
+        conversationId: z.string().refine((id) => !id.startsWith("bot-")),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
         where: {
@@ -75,7 +84,7 @@ export const chatRouter = createTRPCRouter({
   renameConversation: protectedProcedure
     .input(
       z.object({
-        conversationId: z.string(),
+        conversationId: z.string().refine((id) => !id.startsWith("bot-")),
         title: z.string().min(1).max(255),
       }),
     )

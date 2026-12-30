@@ -24,6 +24,7 @@ const additions = [
   "assistant_latest_summaries",
   "assistant_runs",
   "assistant_memories",
+  "bot_profiles", "bot_rooms", "bot_turns", "bot_work",
   "assistant_intents",
   "assistant_capacity",
   "assistant_slots",

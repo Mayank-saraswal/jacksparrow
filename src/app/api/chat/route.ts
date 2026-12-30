@@ -1,3 +1,4 @@
+import { RoomError } from "@/server/bots/rooms";
 import { health } from "@/server/scale/metrics";
 import {
   admit,
@@ -19,6 +20,7 @@ import { zone } from "@/lib/goal";
 export const maxDuration = 35;
 const body = z.object({
   requestId: z.string().uuid().optional(),
+  audience: z.number().int().positive().optional(),
   conversationId: z.string().min(1).max(128).optional(),
   timeZone: zone.optional(),
   messages: z.array(z.unknown()).min(1),
@@ -59,6 +61,16 @@ export async function POST(req: Request) {
       attachment,
       timeZone,
     } = parsed.data;
+    const scoped = existing?.startsWith("bot-") ?? false;
+    if (
+      scoped !== (parsed.data.audience !== undefined) ||
+      (scoped &&
+        (!requestId ||
+          msg.data.content.length > 2400 ||
+          attachment !== undefined ||
+          draftRef !== undefined))
+    )
+      return new Response("Refresh this chat.", { status: 400 });
     if (requestId) {
       if (orgId && !workspace)
         return new Response("Membership required", { status: 403 });
@@ -69,9 +81,17 @@ export async function POST(req: Request) {
         attachment,
         timeZone,
       });
-      const result = await admit(owner, requestId, input, existing);
+      const result = await admit(
+        owner,
+        requestId,
+        input,
+        existing,
+        undefined,
+        parsed.data.audience,
+      );
       if (result.fresh && !draining()) {
         if (
+          !scoped &&
           !attachment &&
           ((draftRef &&
             /^(yes|no|haan|nahi|send|bhej|cancel|mat|okay|ok|approve|reject)\b/i.test(
@@ -103,6 +123,8 @@ export async function POST(req: Request) {
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   } catch (e) {
+    if (e instanceof RoomError)
+      return new Response("Refresh this chat.", { status: e.status });
     if (e instanceof AdmissionError)
       return new Response(
         e.status === 429

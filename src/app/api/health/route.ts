@@ -34,6 +34,13 @@ async function ready() {
             WHERE table_schema='public' AND table_name='chat_messages' AND column_name='summary_after_id')
           AND EXISTS (SELECT 1 FROM information_schema.columns
             WHERE table_schema='public' AND table_name='assistant_runs' AND column_name='session' AND data_type='jsonb')
+          AND to_regclass('public.bot_profiles') IS NOT NULL
+          AND to_regclass('public.bot_rooms') IS NOT NULL
+          AND to_regclass('public.bot_turns') IS NOT NULL
+          AND to_regclass('public.bot_work') IS NOT NULL
+          AND to_regprocedure('public.bot_current(text)') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='bot_stopped'
+            AND tgrelid='public.assistant_intents'::regclass AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
           AND to_regclass('public.assistant_slots') IS NOT NULL
           AND to_regclass('public.assistant_capacity') IS NOT NULL

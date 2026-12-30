@@ -13,6 +13,7 @@ export default async function ChatConversationPage({
   const { userId, orgId } = await auth();
   if (!userId) redirect("/sign-in");
 
+  if(id.startsWith("bot-")) redirect("/dashboard?room="+encodeURIComponent(id));
   const conversation = await db.chatConversation.findUnique({
     where: {
       id,
