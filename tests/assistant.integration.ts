@@ -27684,3 +27684,12 @@ it("persists scoped worker receipts across pause and a lost wake",async()=>{
  expect(JSON.stringify(saved.runs)).not.toContain("Verified report")
  expect(saved.state).toBe("completed")
 })
+it("rejects a replay from a previously linked Gmail account",async()=>{
+ const {onReply}=await import("@/server/agent/goals")
+ const watch=await schedule({userId,timeZone},{kind:"reply",goal:"Account scoped",threadId:"scoped"})
+ const event={userId,threadId:"scoped",messageId:"synthetic",sender:"test@example.test",at:new Date(Date.now()+50),labels:["INBOX"]}
+ expect(await onReply({...event,accountId:randomUUID()})).toBe(0)
+ expect((await get(watch.id)).events).toHaveLength(0)
+ expect(await onReply({...event,accountId})).toBe(1)
+ expect(await onReply({...event,accountId})).toBe(0)
+})

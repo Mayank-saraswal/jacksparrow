@@ -415,6 +415,7 @@ export async function wakeReport(task: Pick<AssistantTask, "id" | "userId">) {
 }
 
 export async function onReply(input: {
+  accountId: string;
   userId: string;
   threadId: string;
   sender: string;
@@ -423,6 +424,7 @@ export async function onReply(input: {
   labels: string[];
 }) {
   if (
+    !input.accountId ||
     !input.messageId ||
     !input.threadId ||
     !isIncomingGmail(input.sender, input.at, input.labels)
@@ -440,6 +442,16 @@ export async function onReply(input: {
     },
   });
   if (!tasks.length) return 0;
+  // A replay can refer to an entity loaded before a disconnect/relink.
+  const account = await db.corsairAccount.findFirst({
+    where: {
+      id: input.accountId,
+      tenantId: input.userId,
+      integration: { name: "gmail" },
+    },
+    select: { updatedAt: true },
+  });
+  if (!account) return 0;
   const key = await accountKey(input.userId, "gmail").catch(() => null);
   let matched = 0;
   for (const task of tasks) {
@@ -477,6 +489,10 @@ export async function onReply(input: {
         " · https://mail.google.com/mail/u/0/#inbox/" +
         encodeURIComponent(input.threadId),
       "gmail:" + input.messageId,
+      null,
+      undefined,
+      undefined,
+      { id: input.accountId, updatedAt: account.updatedAt },
     );
   }
   return matched;
@@ -490,8 +506,15 @@ export function settle(
   wakeAt: Date | null = null,
   baseline?: string,
   failures?: number,
+  origin?: { id: string; updatedAt: Date },
 ) {
   return db.$transaction(async (tx) => {
+    if (origin) {
+      const match = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM corsair_accounts WHERE id=${origin.id} AND tenant_id=${task.userId} AND date_trunc('milliseconds',updated_at)=${origin.updatedAt} FOR SHARE`;
+      if (!match.length) return 0;
+    }
     const { count } = await tx.assistantTask.updateMany({
       where: {
         id: task.id,

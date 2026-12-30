@@ -20,12 +20,14 @@ const eligible = (at = new Date()) => Prisma.sql`(
 )`;
 
 export async function dueNotifications() {
+  // Give direct reply watches a bounded head start. Older notices age
+  // ahead automatically, and quiet-hour eligibility always wins.
   const rows = await db.$queryRaw<{ id: string; userId: string }[]>`
     SELECT id, user_id AS "userId" FROM (
-      (SELECT e.id, t.user_id, e."createdAt"
+      (SELECT e.id, t.user_id, e."createdAt" - CASE WHEN t.kind='reply' THEN interval '5 minutes' ELSE interval '0 minutes' END AS "createdAt"
        FROM assistant_events e, ${source}
        WHERE e."taskId" = t.id AND e.delivery = 'queued' AND ${eligible()}
-       ORDER BY e."createdAt", e.id LIMIT 100)
+       ORDER BY 3, e.id LIMIT 100)
       UNION ALL
       (SELECT DISTINCT ON (t.user_id) e.id, t.user_id, e."createdAt"
        FROM assistant_events e, ${source}

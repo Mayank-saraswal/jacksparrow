@@ -5,6 +5,7 @@ import { onReply } from "@/server/agent/goals";
 import { parseAddress } from "@/lib/email";
 
 type Candidate = {
+  accountId: string;
   userId: string;
   threadId: string;
   messageId: string;
@@ -23,7 +24,7 @@ async function recover() {
        CASE WHEN scope->>'activeSince' ~ '^[0-9]{13}$' THEN (scope->>'activeSince')::bigint ELSE 0 END) AS since
   FROM assistant_tasks WHERE kind='reply' AND state='waiting_for_event' AND NOT paused AND "expiresAt">now()
  )
- SELECT DISTINCT ON (w.id) w.user_id AS "userId", w.thread AS "threadId", e.entity_id AS "messageId",
+ SELECT DISTINCT ON (w.id) a.id AS "accountId", w.user_id AS "userId", w.thread AS "threadId", e.entity_id AS "messageId",
     header.value AS sender, e.data->>'internalDate' AS at
  FROM watches w
  JOIN corsair_accounts a ON a.tenant_id=w.user_id

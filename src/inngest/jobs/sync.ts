@@ -253,6 +253,7 @@ export const corsairWebhookReceived = inngest.createFunction(
       });
       if (!row) return null;
       return {
+        accountId: row.accountId,
         entityType: row.entityType,
         entityId: row.entityId,
         data: row.data as Record<string, unknown>,
@@ -336,6 +337,7 @@ export const corsairWebhookReceived = inngest.createFunction(
     if (plugin === "gmail" && !orgId && meta.possibleReply) {
       await step.run("match-watches", () =>
         onReply({
+          accountId: entity.accountId,
           userId,
           threadId: meta.threadId,
           sender: meta.fromEmail,
