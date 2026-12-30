@@ -1,3 +1,4 @@
+import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { inngest } from "../client";
@@ -223,6 +224,37 @@ export async function runDue(id: string, userId: string) {
   let nextScope = task.scope;
   try {
     if (task.kind === "work") {
+      const child = workerStep(task.scope);
+      const where = {
+        taskId: id,
+        attempt: task.attempts,
+        endedAt: null,
+        task: {
+          userId,
+          workspace: task.workspace,
+          version: task.version,
+          state: "running" as const,
+          paused: false,
+        },
+      };
+      const session = { ...child, claimedVersion: task.version };
+      const opened = await db.assistantRun.updateMany({
+        where,
+        data: { session },
+      });
+      if (!opened.count) return "superseded";
+      const active = async () => {
+        const now = new Date();
+        await db.assistantTask.findFirstOrThrow({
+          where: {
+            id,
+            ...where.task,
+            leaseUntil: { gt: now },
+            expiresAt: { gt: now },
+          },
+          select: { id: true },
+        });
+      };
       const outcome = await report(
         {
           userId,
@@ -232,6 +264,13 @@ export async function runDue(id: string, userId: string) {
         },
         task.goal,
         task.scope,
+        active,
+        async (usage) => {
+          await db.assistantRun.updateMany({
+            where,
+            data: { session: { ...session, ...usage } },
+          });
+        },
       );
       if (typeof outcome !== "string") {
         if (task.attempts >= task.budget)
@@ -562,7 +601,10 @@ export const assistantClock = inngest.createFunction(
           data: { id: row.id, userId: row.task.userId },
         })),
       );
-    const interrupted = await step.run("interrupted-mail", dueScheduledReceipts);
+    const interrupted = await step.run(
+      "interrupted-mail",
+      dueScheduledReceipts,
+    );
     if (interrupted.length)
       await step.sendEvent(
         "verify-scheduled",

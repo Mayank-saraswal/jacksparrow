@@ -775,6 +775,18 @@ export function Home({
                           onPress={() => openConversation(conversation)}
                         />
                       )}
+                      {t.kind === "work" &&
+                        t.wakeAt &&
+                        ["queued", "running", "waiting_for_event"].includes(
+                          t.state,
+                        ) && (
+                          <Action
+                            name={t.paused ? "Resume" : "Pause"}
+                            onPress={() =>
+                              change(t.paused ? "resume" : "pause")
+                            }
+                          />
+                        )}
                       {watch &&
                         !question &&
                         t.state === "waiting_for_event" && (

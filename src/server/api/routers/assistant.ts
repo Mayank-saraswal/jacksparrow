@@ -10,7 +10,7 @@ import {
 import { nextReminder } from "@/lib/routine";
 import { ciRecheckKind } from "@/lib/developer-request";
 import { goalInput, zone } from "@/lib/goal";
-import { clearReportNotes } from "@/server/agent/report-plan";
+import { compilePlan, clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
 import {
   daysOffLabel,
@@ -67,6 +67,7 @@ export const assistantRouter = createTRPCRouter({
         delete safe.account;
         delete safe.accounts;
         delete safe.notes;
+        delete safe.plan;
         delete safe.revision;
         delete safe.watchKey;
         delete safe.baseline;
@@ -156,6 +157,46 @@ export const assistantRouter = createTRPCRouter({
         throw Error("Review the exact draft instead.");
       if (current.kind === "reminder" && !current.wakeAt && action !== "cancel")
         throw Error("Answer the time question in chat.");
+      if (
+        current.kind === "work" &&
+        (action === "pause" || action === "resume") &&
+        current.wakeAt &&
+        ["running", "waiting_for_event", "queued"].includes(current.state)
+      ) {
+        return ctx.db.$transaction(async (tx) => {
+          const scope = current.scope as Record<string, string>;
+          const sources = z.array(z.string()).parse(scope.sources ?? []);
+          const row = await tx.assistantTask.update({
+            where: {
+              ...where,
+              state: current.state,
+              paused: action === "resume",
+            },
+            data: {
+              ...(action === "resume" && {
+                scope: {
+                  ...scope,
+                  plan: compilePlan(sources, current.version + 1),
+                },
+              }),
+              state: "waiting_for_event",
+              paused: action === "pause",
+              leaseUntil: null,
+              wakeAt:
+                action === "resume"
+                  ? new Date(Math.max(Date.now(), current.wakeAt!.getTime()))
+                  : current.wakeAt,
+              version: { increment: 1 },
+            },
+            select: { id: true },
+          });
+          await tx.assistantRun.updateMany({
+            where: { taskId: id, endedAt: null },
+            data: { endedAt: new Date(), state: "canceled" },
+          });
+          return row;
+        });
+      }
       if (current.kind === "work" && action !== "cancel")
         throw Error("Only cancellation is available for reports.");
       if (action === "cancel") {

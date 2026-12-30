@@ -27669,3 +27669,18 @@ it("streams a real proposal through chat then executes one verified mock send", 
  expect(fake.send).toHaveBeenCalledTimes(1)
  expect((await get(a.taskId!)).state).toBe("completed")
 })
+
+it("persists scoped worker receipts across pause and a lost wake",async()=>{
+ const goal="Research my inbox in the background for pause recovery"
+ await (await chat(goal)).text()
+ const t=await db.assistantTask.findFirstOrThrow({where:{userId,goal}})
+ await api.change({id:t.id,version:t.version,action:"pause"})
+ expect(await runDue(t.id,userId)).toBe("skipped")
+ const paused=await get(t.id)
+ await api.change({id:t.id,version:paused.version,action:"resume"})
+ await runDue(t.id,userId)
+ const saved=await get(t.id)
+ expect(saved.runs.at(-1)?.session).toMatchObject({role:"reader",scope:["mail"],tools:["listThreads"]})
+ expect(JSON.stringify(saved.runs)).not.toContain("Verified report")
+ expect(saved.state).toBe("completed")
+})

@@ -17,7 +17,7 @@ import {
   type Goal,
 } from "@/lib/goal";
 import { nextLocalRun, nextReminder } from "@/lib/routine";
-import { reportGroups, clearReportNotes } from "./report-plan";
+import { compilePlan, reportGroups, clearReportNotes } from "./report-plan";
 import {
   reportBindings,
   type ReportChoice,
@@ -377,6 +377,7 @@ export async function enqueue(
       sources,
       accounts,
       stop: "one report",
+      plan: compilePlan(sources, choice ? choice.task.version + 2 : 1),
       steps,
       progress: 0,
       selected: choice?.selected,

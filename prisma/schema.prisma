@@ -794,6 +794,7 @@ model AssistantTask {
 }
 
 model AssistantRun {
+  session Json?
   id String @id @default(cuid())
   taskId String
   task AssistantTask @relation(fields:[taskId],references:[id],onDelete:Cascade)

@@ -363,6 +363,19 @@ export function Work({ automations = false }: { automations?: boolean }) {
                         Answer in chat
                       </Link>
                     )}
+                  {t.kind === "work" &&
+                    t.wakeAt &&
+                    ["queued", "running", "waiting_for_event"].includes(
+                      t.state,
+                    ) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => act(t.paused ? "resume" : "pause")}
+                      >
+                        {t.paused ? "Resume" : "Pause"}
+                      </Button>
+                    )}
                   {watch && !needsTime && t.state === "waiting_for_event" && (
                     <>
                       <Button
