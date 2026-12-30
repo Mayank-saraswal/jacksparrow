@@ -14,6 +14,7 @@ for (const file of [
   "prisma/migrations/20261225010000_quiet_summary/migration.sql",
   "prisma/migrations/20261225020000_latest_summary/migration.sql",
   "prisma/migrations/20261225030000_summary_continuation/migration.sql",
+  "prisma/migrations/20261230000000_worker_session/migration.sql",
 ]) {
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);

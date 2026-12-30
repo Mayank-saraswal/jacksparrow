@@ -18,6 +18,7 @@ try {
     "20261225010000_quiet_summary",
     "20261225020000_latest_summary",
     "20261225030000_summary_continuation",
+    "20261230000000_worker_session",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),

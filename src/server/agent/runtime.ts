@@ -321,7 +321,8 @@ export async function report(
     if (execute && active)
       tool.execute = async (input, options) => {
         await active();
-        return execute(input, options);
+        const verified: unknown = await execute(input, options);
+        return verified;
       };
   }
   const started = Date.now();
