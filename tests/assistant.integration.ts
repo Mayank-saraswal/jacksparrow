@@ -404,9 +404,23 @@ function calendarMail(mimeType: string, method: "REPLY" | "REQUEST") {
 }
 const alternativeRsvp = calendarMail("multipart/alternative", "REPLY");
 const withInvite = calendarMail("multipart/mixed", "REQUEST");
+const deliveryReport =
+  'Multipart/Report;\r\n\treport-type="delivery-status"; boundary=sample';
+const readReceipt = {
+  mimeType: "multipart/report",
+  parts: [
+    { mimeType: "text/plain" },
+    { mimeType: "message/disposition-notification" },
+  ],
+};
+const withReport = { ...withInvite, parts: [...withInvite.parts, readReceipt] };
+type MailParts =
+  | ReturnType<typeof calendarMail>
+  | typeof readReceipt
+  | typeof withReport;
 
 it.each(["webhook", "replay"])(
-  "keeps watching past automatic mail and calendar responses during Gmail %s",
+  "keeps watching past automatic mail, reports and calendar responses during Gmail %s",
   async (path) => {
     const threadId = randomUUID(),
       sender = "ravi@example.test";
@@ -448,7 +462,7 @@ it.each(["webhook", "replay"])(
         labels?: string[];
         duplicateFrom?: boolean;
         contentType?: string;
-        multipart?: ReturnType<typeof calendarMail>;
+        multipart?: MailParts;
       } = {},
     ) {
       const headers = [
@@ -503,6 +517,9 @@ it.each(["webhook", "replay"])(
     await receive(["auto-replied"], { raw: true });
     await receive([], { duplicateFrom: true });
     await receive([], { labels: ["SENT", "INBOX"] });
+    await receive([], { contentType: deliveryReport, raw: true });
+    await receive([], { contentType: deliveryReport });
+    const receipt = await receive(["no"], { multipart: readReceipt });
     await receive([], { contentType: attendance });
     await receive([], { contentType: attendance, raw: true });
     await receive([], { multipart: alternativeRsvp });
@@ -514,6 +531,11 @@ it.each(["webhook", "replay"])(
       expect(
         await db.syncItem.count({
           where: { userId, corsairEntityId: first.id },
+        }),
+      ).toBe(1);
+      expect(
+        await db.syncItem.count({
+          where: { userId, corsairEntityId: receipt.id },
         }),
       ).toBe(1);
       expect((await legacy()).status).toBe("watching");
@@ -528,7 +550,7 @@ it.each(["webhook", "replay"])(
         new Error("Embedding budget exhausted"),
       );
     const reply = await receive([" NO ; source=manual"], {
-      multipart: withInvite,
+      multipart: withReport,
     });
     await db.$disconnect();
     await Promise.all([replay(), replay()]);
@@ -12493,7 +12515,7 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
       ids?: string[];
       parents?: string[];
       contentType?: string;
-      multipart?: ReturnType<typeof calendarMail>;
+      multipart?: MailParts;
       labels?: string[];
       foreign?: boolean;
       shared?: boolean;
@@ -12559,6 +12581,8 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
   await add("duplicate", { auto: ["no", "no"] });
   await add("calendar-response", { contentType: attendance });
   await add("alternative-response", { multipart: alternativeRsvp });
+  await add("read-receipt", { multipart: readReceipt });
+  await add("delivery-report", { contentType: deliveryReport });
   const previous = fake.user;
   const calls = () =>
     [fake.stream, fake.search, fake.send, fake.answer].map(
@@ -12610,13 +12634,20 @@ it("links only the matching guest inbox thread on explicit personal meeting requ
       { parents: [id + " <other@example.test>"] },
       { auto: ["auto-replied"] },
       { multipart: alternativeRsvp },
+      { multipart: readReceipt },
+      { contentType: deliveryReport },
     ])
       await add("latest", { ...sent, ...invalid });
     const unconfirmed = await read();
     expect(unconfirmed).toContain("#inbox/latest");
     expect(unconfirmed).not.toMatch(/reply|replied|unanswered/i);
     await add("latest", { ...sent, minutes: 45 });
-    await add("latest", { ...sent, minutes: 30, parents: [" " + id + " "] });
+    await add("latest", {
+      ...sent,
+      minutes: 30,
+      parents: [" " + id + " "],
+      multipart: withReport,
+    });
     const answer = await read();
     expect(answer).toContain("10:30 AM–11:15 AM");
     expect(answer).toContain(

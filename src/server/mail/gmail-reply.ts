@@ -32,19 +32,25 @@ const calendarReply = new RegExp(
 );
 const alternative = /^\s*multipart\/alternative\s*(?:;|$)/i;
 
+// RFC 6522. A report can come from the expected sender without an
+// Auto-Submitted header. A forwarded report inside a reply is independent.
+const mailReport = /^\s*multipart\/report\s*(?:;|$)/i;
+
 export function possibleReplyHeaders(
   headers: readonly { name: string; value: string }[],
   payload?: GmailPayload,
 ) {
-  let alternatives =
-    typeof payload?.mimeType === "string" && alternative.test(payload.mimeType);
+  const mimeType =
+    typeof payload?.mimeType === "string" ? payload.mimeType : "";
+  if (mailReport.test(mimeType)) return false;
+  let alternatives = alternative.test(mimeType);
   let from = 0,
     submitted = 0;
   for (const { name, value } of headers) {
     const field = name.toLowerCase();
     if (field === "from") from++;
     if (field === "content-type") {
-      if (calendarReply.test(value)) return false;
+      if (mailReport.test(value) || calendarReply.test(value)) return false;
       alternatives ||= alternative.test(value);
     }
     if (field === "auto-submitted") {
@@ -81,9 +87,11 @@ export const cachedReplyHeader = Prisma.sql`
    WHERE lower(h->>'name') IN ('from','auto-submitted','content-type')
    HAVING count(*) FILTER (WHERE lower(h->>'name')='from')=1
      AND count(*) FILTER (WHERE lower(h->>'name')='auto-submitted')<=1
+     AND coalesce(e.data#>>'{payload,mimeType}', '') !~* ${mailReport.source}
      AND bool_and(CASE lower(h->>'name')
        WHEN 'auto-submitted' THEN coalesce(h->>'value','') ~* ${manualKeyword}
-       WHEN 'content-type' THEN coalesce(h->>'value','') !~* ${calendarReply.source}
+       WHEN 'content-type' THEN coalesce(h->>'value','') !~* ${mailReport.source}
+         AND coalesce(h->>'value','') !~* ${calendarReply.source}
        ELSE true END)
      AND CASE WHEN e.data#>>'{payload,mimeType}' ~* ${alternative.source}
          OR bool_or(lower(h->>'name')='content-type' AND h->>'value' ~* ${alternative.source})

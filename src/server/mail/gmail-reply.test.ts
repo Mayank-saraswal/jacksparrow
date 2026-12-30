@@ -18,8 +18,34 @@ it.each([
   ["text/calendar; x-method=REPLY", true],
   ['text/calendar; name="note;method=REPLY;copy.ics"; method=REQUEST', true],
   ["text/plain; method=REPLY", true],
+  ["multipart/report", false],
+  ["MULTIPART/Report; report-type=delivery-status; boundary=sample", false],
+  ['  multipart/report \r\n\t; report-type="disposition-notification"', false],
+  ["multipart/reporting; report-type=delivery-status", true],
+  ['text/plain; name="multipart/report"', true],
+  ["multipart/mixed; report-type=disposition-notification", true],
 ] as const)("checks the submission headers for %s", (value, expected) => {
   expect(possibleReplyHeaders([from, type(value)])).toBe(expected);
+});
+
+it("distinguishes a Gmail report from a report forwarded with a reply", () => {
+  const receipt = {
+    mimeType: "multipart/report",
+    headers: [type("multipart/report; report-type=disposition-notification")],
+  };
+  const headers = [from, { name: "Auto-Submitted", value: "no" }];
+  expect(possibleReplyHeaders(headers, receipt)).toBe(false);
+  expect(
+    possibleReplyHeaders([...headers, ...receipt.headers], {
+      mimeType: "text/plain",
+    }),
+  ).toBe(false);
+  expect(
+    possibleReplyHeaders(headers, {
+      mimeType: "multipart/mixed",
+      parts: [{ mimeType: "text/plain" }, receipt],
+    }),
+  ).toBe(true);
 });
 
 const part = {
