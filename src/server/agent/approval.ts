@@ -377,6 +377,7 @@ export async function runApproved(taskId: string, userId: string) {
     Math.min(action.expiresAt.getTime(), Date.now() + executionTimeoutMs),
   );
   let summary: string | undefined;
+  const calls = { writes: 0, reads: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
@@ -387,6 +388,7 @@ export async function runApproved(taskId: string, userId: string) {
         id,
         action.binding,
         deadline,
+        calls,
       ),
       new Promise<never>((_, fail) => {
         timer = setTimeout(
@@ -401,7 +403,7 @@ export async function runApproved(taskId: string, userId: string) {
   } finally {
     clearTimeout(timer);
   }
-  return finishApproval({ id, kind, userId, taskId }, 1, summary);
+  return finishApproval({ id, kind, userId, taskId }, 1, summary, false, calls);
 }
 
 export async function recoverReceipt(taskId: string, userId: string) {
@@ -470,6 +472,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
     },
   });
   let summary: string | undefined;
+  const calls = { writes: 0, reads: 0 };
   if (
     action.binding &&
     action.claimedAt &&
@@ -489,6 +492,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
             action.binding,
             action.draftPayload,
             action.expiresAt,
+            calls,
           ).catch(() => null)
         : draft
           ? await readBooking(userId, action.id, action.binding, draft).catch(
@@ -507,6 +511,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
     claim.attempt,
     summary,
     claim.requested,
+    calls,
   );
 }
 
@@ -520,6 +525,7 @@ async function finishApproval(
   attempt: number,
   confirmed?: string,
   requested = false,
+  calls?: { writes: number; reads: number },
 ) {
   const ok = confirmed !== undefined;
   const summary =
@@ -558,7 +564,22 @@ async function finishApproval(
     });
     await tx.assistantRun.update({
       where: { taskId_attempt: { taskId, attempt } },
-      data: { state, endedAt: new Date() },
+      data: {
+        state,
+        endedAt: new Date(),
+        ...(kind === "send_email" &&
+          calls && {
+            session: {
+              ...calls,
+              provider: "gmail",
+              reason: !ok
+                ? "uncertain"
+                : calls.reads
+                  ? "verified_in_sent"
+                  : "provider_ack",
+            },
+          }),
+      },
     });
     await tx.assistantEvent.upsert({
       where: { taskId_key: { taskId, key: "outcome" } },

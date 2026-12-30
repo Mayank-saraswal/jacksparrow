@@ -23,7 +23,12 @@ export async function POST(req: Request) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return new Response("Invalid message", { status: 400 });
   const msg = latest.safeParse(parsed.data.messages.at(-1));
-  if (!msg.success)
+  if (
+    !msg.success ||
+    (parsed.data.draftRef &&
+      (parsed.data.messages.length !== 1 ||
+        !latest.strict().safeParse(parsed.data.messages[0]).success))
+  )
     return new Response("Enter a message under 16,000 characters.", {
       status: 400,
     });

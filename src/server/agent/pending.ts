@@ -122,13 +122,21 @@ export async function executePendingAction(
   actionId: string,
   binding: string,
   deadline: Date,
+  calls?: { writes: number; reads: number },
 ): Promise<{ summary: string }> {
   const tenant = getTenant(userId);
 
   switch (kind) {
     case "send_email": {
       if (deadline <= new Date()) throw Error("Approval expired");
-      const res = await sendEmail(userId, payload, actionId, binding, deadline);
+      const res = await sendEmail(
+        userId,
+        payload,
+        actionId,
+        binding,
+        deadline,
+        calls,
+      );
       return { summary: res.summary };
     }
     case "create_event": {

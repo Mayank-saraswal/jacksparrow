@@ -3,6 +3,12 @@ import { db } from "@/server/db";
 import { registry } from "./policy";
 import { z } from "zod";
 
+const mail = z.object({
+  provider: z.literal("gmail"),
+  reason: z.enum(["uncertain", "verified_in_sent", "provider_ack"]),
+  writes: z.number(),
+  reads: z.number(),
+});
 const metrics = z.object({
   id: z.number(),
   revision: z.number(),
@@ -60,6 +66,7 @@ export async function taskTrace(
     ...task,
     runs: task.runs.map(({ session, ...run }) => {
       const data = metrics.safeParse(session).data;
+      const gmail = mail.safeParse(session).data;
       return {
         ...run,
         step: data?.id,
@@ -69,12 +76,16 @@ export async function taskTrace(
         modelMs: data?.elapsed ?? null,
         tokens: data?.tokens ?? null,
         cost: null,
+        provider: gmail?.provider,
+        writeAttempts: gmail?.writes,
+        receiptReads: gmail?.reads,
         reason:
-          run.state === "failed"
+          gmail?.reason ??
+          (run.state === "failed"
             ? "failed_or_lease_lost"
             : run.state === "waiting_for_event"
               ? "retry_or_wait"
-              : run.state,
+              : run.state),
       };
     }),
   };

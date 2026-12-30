@@ -27618,135 +27618,347 @@ it("release retry status never widens a target or discloses a personal watch to 
   expect(provider).toHaveBeenCalledTimes(1);
 });
 
-it("chat binds explicit permission to one displayed revision and tenant",async()=>{
- const setup=async()=>{
- const c=await db.chatConversation.create({data:{userId}})
- const a=await draft(c.id)
- const preview=await (await chat("review draft",c.id)).text()
- for(const field of ["person@example.test","Example","Hello","haan bhej do"])expect(preview).toContain(field)
- const draftRef=preview.split("Draft ref ")[1]
- const reply=(content:string,ref=draftRef)=>POST(new Request("http://localhost/api/chat",{method:"POST",body:JSON.stringify({conversationId:c.id,draftRef:ref,messages:[{role:"user",content}]})}))
- return {a,c,reply,draftRef}
- }
- for(const word of ["haan bhej do","yes, send it","no, cancel","mat bhejo"]){
- const {a,reply}=await setup()
- expect(await (await reply(word)).text()).toMatch(/Approved|Canceled/)
- expect(await (await reply(word)).text()).toContain("can’t match")
- expect((await get(a.taskId!)).state).toBe(["mat bhejo","no, cancel"].includes(word)?"canceled":"queued")
- }
- for(const word of ["yes","yes, send it but edit","“haan bhej do”","send it?","what's my day","expired","edited","tenant","multiple","collision","account"]){
- const {a,c,reply}=await setup()
- if(word==="expired")vi.useFakeTimers({toFake:["Date"]}).setSystemTime(Date.now()+90000000)
- if(word==="edited")await pending.updateDraft({id:a.id,draftPayload:{...mail,subject:"changed"}})
- if(word==="multiple")await draft(c.id)
- if(word==="account")fake.connected=false
- if(word==="tenant")fake.user=other
- try{
- if(word==="collision"){
- await Promise.all([reply("yes, send it"),reply("no, cancel")])
- expect(["queued","canceled","waiting_for_approval"]).toContain((await get(a.taskId!)).state)
- continue
- }
- await reply(["expired","edited","tenant","multiple","account"].includes(word)?"haan bhej do":word)
- expect((await get(a.taskId!)).state).not.toBe("queued")
- }finally{vi.useRealTimers();fake.connected=true;fake.user=userId}
- }
-})
-it("streams a real proposal through chat then executes one verified mock send", async()=>{
- fake.send.mockClear().mockResolvedValue({id:"receipt"})
- fake.stream.mockImplementationOnce(({tools,onFinish}:{tools:ToolSet;onFinish:(v:{text:string})=>Promise<void>})=>({
- toTextStreamResponse:()=>new Response(new ReadableStream({async start(c){
- await tools.sendEmail!.execute!(mail,{toolCallId:"test",messages:[]})
- c.enqueue(new TextEncoder().encode("Ready"))
- await onFinish({text:"Ready"})
- c.close()
- }}))
- }))
- const res=await chat("Draft an email to person@example.test")
- const conversationId=res.headers.get("x-conversation-id")!
- const preview=await res.text()
- expect(preview).toContain("person@example.test")
- const draftRef=preview.split("Draft ref ")[1]
- const answer=await POST(new Request("http://localhost/api/chat",{method:"POST",body:JSON.stringify({conversationId,draftRef,messages:[{role:"user",content:"haan bhej do"}]})}))
- expect(await answer.text()).toContain("Approved")
- const a=await db.pendingAction.findFirstOrThrow({where:{userId,conversationId}})
- await Promise.all([runDue(a.taskId!,userId),runDue(a.taskId!,userId)])
- expect(fake.send).toHaveBeenCalledTimes(1)
- expect((await get(a.taskId!)).state).toBe("completed")
-})
+it("chat binds explicit permission to one displayed revision and tenant", async () => {
+  const setup = async () => {
+    const c = await db.chatConversation.create({ data: { userId } });
+    const a = await draft(c.id);
+    const preview = await (await chat("review draft", c.id)).text();
+    for (const field of [
+      "person@example.test",
+      "Example",
+      "Hello",
+      "haan bhej do",
+    ])
+      expect(preview).toContain(field);
+    const draftRef = preview.split("Draft ref ")[1];
+    const reply = (content: string, ref = draftRef) =>
+      POST(
+        new Request("http://localhost/api/chat", {
+          method: "POST",
+          body: JSON.stringify({
+            conversationId: c.id,
+            draftRef: ref,
+            messages: [{ role: "user", content }],
+          }),
+        }),
+      );
+    return { a, c, reply, draftRef };
+  };
+  for (const word of [
+    "haan bhej do",
+    "yes, send it",
+    "no, cancel",
+    "mat bhejo",
+  ]) {
+    const { a, reply } = await setup();
+    expect(await (await reply(word)).text()).toMatch(/Approved|Canceled/);
+    expect(await (await reply(word)).text()).toContain("can’t match");
+    expect((await get(a.taskId!)).state).toBe(
+      ["mat bhejo", "no, cancel"].includes(word) ? "canceled" : "queued",
+    );
+  }
+  for (const word of [
+    "yes",
+    "yes, send it but edit",
+    "“haan bhej do”",
+    "send it?",
+    "what's my day",
+    "expired",
+    "edited",
+    "tenant",
+    "multiple",
+    "collision",
+    "account",
+  ]) {
+    const { a, c, reply } = await setup();
+    if (word === "expired")
+      vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(
+        Date.now() + 90000000,
+      );
+    if (word === "edited")
+      await pending.updateDraft({
+        id: a.id,
+        draftPayload: { ...mail, subject: "changed" },
+      });
+    if (word === "multiple") await draft(c.id);
+    if (word === "account") fake.connected = false;
+    if (word === "tenant") fake.user = other;
+    try {
+      if (word === "collision") {
+        await Promise.all([reply("yes, send it"), reply("no, cancel")]);
+        expect(["queued", "canceled", "waiting_for_approval"]).toContain(
+          (await get(a.taskId!)).state,
+        );
+        continue;
+      }
+      await reply(
+        ["expired", "edited", "tenant", "multiple", "account"].includes(word)
+          ? "haan bhej do"
+          : word,
+      );
+      expect((await get(a.taskId!)).state).not.toBe("queued");
+    } finally {
+      vi.useRealTimers();
+      fake.connected = true;
+      fake.user = userId;
+    }
+  }
+});
+it("streams a real proposal through chat then executes one verified mock send", async () => {
+  fake.send.mockClear().mockResolvedValue({ id: "receipt" });
+  fake.stream.mockImplementationOnce(
+    ({
+      tools,
+      onFinish,
+    }: {
+      tools: ToolSet;
+      onFinish: (v: { text: string }) => Promise<void>;
+    }) => ({
+      toTextStreamResponse: () =>
+        new Response(
+          new ReadableStream({
+            async start(c) {
+              await tools.sendEmail!.execute!(mail, {
+                toolCallId: "test",
+                messages: [],
+              });
+              c.enqueue(new TextEncoder().encode("Ready"));
+              await onFinish({ text: "Ready" });
+              c.close();
+            },
+          }),
+        ),
+    }),
+  );
+  const res = await chat("Draft an email to person@example.test");
+  const conversationId = res.headers.get("x-conversation-id")!;
+  const preview = await res.text();
+  expect(preview).toContain("person@example.test");
+  const draftRef = preview.split("Draft ref ")[1];
+  const answer = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId,
+        draftRef,
+        messages: [{ role: "user", content: "haan bhej do" }],
+      }),
+    }),
+  );
+  expect(await answer.text()).toContain("Approved");
+  const a = await db.pendingAction.findFirstOrThrow({
+    where: { userId, conversationId },
+  });
+  await Promise.all([runDue(a.taskId!, userId), runDue(a.taskId!, userId)]);
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  expect((await get(a.taskId!)).state).toBe("completed");
+});
 
-it("persists scoped worker receipts across pause and a lost wake",async()=>{
- const goal="Research my inbox in the background for pause recovery"
- await (await chat(goal)).text()
- const t=await db.assistantTask.findFirstOrThrow({where:{userId,goal}})
- await api.change({id:t.id,version:t.version,action:"pause"})
- expect(await runDue(t.id,userId)).toBe("skipped")
- const paused=await get(t.id)
- await api.change({id:t.id,version:paused.version,action:"resume"})
- await runDue(t.id,userId)
- const saved=await get(t.id)
- expect(saved.runs.at(-1)?.session).toMatchObject({role:"reader",scope:["mail"],tools:["listThreads"]})
- expect(JSON.stringify(saved.runs)).not.toContain("Verified report")
- expect(saved.state).toBe("completed")
-})
-it("rejects a replay from a previously linked Gmail account",async()=>{
- const {onReply}=await import("@/server/agent/goals")
- const watch=await schedule({userId,timeZone},{kind:"reply",goal:"Account scoped",threadId:"scoped"})
- const event={userId,threadId:"scoped",messageId:"synthetic",sender:"test@example.test",at:new Date(Date.now()+50),labels:["INBOX"]}
- expect(await onReply({...event,accountId:randomUUID()})).toBe(0)
- expect((await get(watch.id)).events).toHaveLength(0)
- expect(await onReply({...event,accountId})).toBe(1)
- expect(await onReply({...event,accountId})).toBe(0)
-})
+it("persists scoped worker receipts across pause and a lost wake", async () => {
+  const goal = "Research my inbox in the background for pause recovery";
+  await (await chat(goal)).text();
+  const t = await db.assistantTask.findFirstOrThrow({
+    where: { userId, goal },
+  });
+  await api.change({ id: t.id, version: t.version, action: "pause" });
+  expect(await runDue(t.id, userId)).toBe("skipped");
+  const paused = await get(t.id);
+  await api.change({ id: t.id, version: paused.version, action: "resume" });
+  await runDue(t.id, userId);
+  const saved = await get(t.id);
+  expect(saved.runs.at(-1)?.session).toMatchObject({
+    role: "reader",
+    scope: ["mail"],
+    tools: ["listThreads"],
+  });
+  expect(JSON.stringify(saved.runs)).not.toContain("Verified report");
+  expect(saved.state).toBe("completed");
+});
+it("rejects a replay from a previously linked Gmail account", async () => {
+  const { onReply } = await import("@/server/agent/goals");
+  const watch = await schedule(
+    { userId, timeZone },
+    { kind: "reply", goal: "Account scoped", threadId: "scoped" },
+  );
+  const event = {
+    userId,
+    threadId: "scoped",
+    messageId: "synthetic",
+    sender: "test@example.test",
+    at: new Date(Date.now() + 50),
+    labels: ["INBOX"],
+  };
+  expect(await onReply({ ...event, accountId: randomUUID() })).toBe(0);
+  expect((await get(watch.id)).events).toHaveLength(0);
+  expect(await onReply({ ...event, accountId })).toBe(1);
+  expect(await onReply({ ...event, accountId })).toBe(0);
+});
 
-it("evaluates v1 synthetic chat decisions, reconciliation, recovery and source fidelity",async()=>{
- const {taskTrace}=await import("@/server/agent/task-trace")
- const {conversations,percentiles}=await import("./evaluation-v1")
- const first:number[]=[],completion:number[]=[]
- let falseAccept=0,falseReject=0,success=0,faithful=0
- fake.send.mockClear().mockResolvedValue({id:"receipt"})
- for(const [content,expected] of conversations){
- const start=performance.now()
- const c=await db.chatConversation.create({data:{userId}})
- const a=await draft(c.id)
- const preview=await(await chat("review draft",c.id)).text()
- first.push(performance.now()-start)
- if([...mail.to,mail.subject,mail.body].every(f=>preview.includes(f)))faithful++
- const draftRef=preview.split("Draft ref ")[1]
- await POST(new Request("http://localhost/api/chat",{method:"POST",body:JSON.stringify({conversationId:c.id,draftRef,messages:[{role:"user",content}]})}))
- await runDue(a.taskId!,userId)
- const trace=await taskTrace(userId,null,a.taskId!)
- const observed=trace.receipt?.status
- if(observed===expected)success++
- if(observed==="executed"&&expected!=="executed")falseAccept++
- if(observed!=="executed"&&expected==="executed")falseReject++
- expect(JSON.stringify(trace)).not.toMatch(/person@|Hello|Example|draftPayload/)
- await expect(taskTrace(other,null,a.taskId!)).rejects.toThrow()
- completion.push(performance.now()-start)
- }
- const mockDecisionSends=fake.send.mock.calls.length
- const a=await draft()
- const {read,list,metadata}=sentFixture(a.id)
- read.mockResolvedValueOnce(Response.json(list)).mockResolvedValueOnce(Response.json(metadata))
- await pending.approve({id:a.id})
- await runDue(a.taskId!,userId)
- const timeout=await taskTrace(userId,null,a.taskId!)
- expect(timeout.receipt?.status).toBe("executed")
- expect(read).toHaveBeenCalledTimes(2)
- const goal="Research my inbox in the background for a synthetic recovery check"
- await (await chat(goal)).text()
- const t=await db.assistantTask.findFirstOrThrow({where:{userId,goal}})
- await db.assistantTask.update({where:{id:t.id},data:{attempts:1,state:"running",leaseUntil:past(),runs:{create:{attempt:1,state:"running"}}}})
- await runDue(t.id,userId)
- const recovered=await taskTrace(userId,null,t.id)
- expect(recovered.runs.map(r=>r.state)).toEqual(["failed","completed"])
- const watch=await schedule({userId,timeZone},{kind:"reply",goal:"Synthetic evaluation",threadId:"eval-v1"})
- const {onReply}=await import("@/server/agent/goals")
- const event={userId,accountId,messageId:"eval-1",at:new Date(Date.now()+20),sender:"sender@example.test",labels:["INBOX"],threadId:"eval-v1"}
- const notifications=await Promise.all([onReply({...event,threadId:"irrelevant"}),onReply(event),onReply(event)])
- const count=notifications.reduce((a,b)=>a+b,0)
- expect((await get(watch.id)).events).toHaveLength(1)
- const stats={fixture:"v1",mock:true,success,total:conversations.length,falseAccept,falseReject,faithful,previewMs:percentiles(first),decisionMs:percentiles(completion),mockDecisionSends,mockReceiptReads:read.mock.calls.length,mockReconciliationSends:fake.send.mock.calls.length,recoveries:2,notificationPrecision:1/count,modelCost:null}
- console.log("EVALUATION",JSON.stringify(stats))
- expect(stats).toMatchObject({falseAccept:0,falseReject:0,success:conversations.length,faithful:conversations.length,notificationPrecision:1})
-},30000)
+it("evaluates v1 synthetic chat decisions, reconciliation, recovery and source fidelity", async () => {
+  const { taskTrace } = await import("@/server/agent/task-trace");
+  const { conversations, percentiles } = await import("./evaluation-v1");
+  const first: number[] = [],
+    completion: number[] = [];
+  let falseAccept = 0,
+    falseReject = 0,
+    success = 0,
+    faithful = 0;
+  fake.send.mockClear().mockResolvedValue({ id: "receipt" });
+  for (const [content, expected] of conversations) {
+    const start = performance.now();
+    const c = await db.chatConversation.create({ data: { userId } });
+    const a = await draft(c.id);
+    const preview = await (await chat("review draft", c.id)).text();
+    first.push(performance.now() - start);
+    if ([...mail.to, mail.subject, mail.body].every((f) => preview.includes(f)))
+      faithful++;
+    const draftRef = preview.split("Draft ref ")[1];
+    await POST(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          conversationId: c.id,
+          draftRef,
+          messages: [{ role: "user", content }],
+        }),
+      }),
+    );
+    await runDue(a.taskId!, userId);
+    const trace = await taskTrace(userId, null, a.taskId!);
+    const observed = trace.receipt?.status;
+    if (observed === expected) success++;
+    if (observed === "executed" && expected !== "executed") falseAccept++;
+    if (observed !== "executed" && expected === "executed") falseReject++;
+    expect(JSON.stringify(trace)).not.toMatch(
+      /person@|Hello|Example|draftPayload/,
+    );
+    await expect(taskTrace(other, null, a.taskId!)).rejects.toThrow();
+    completion.push(performance.now() - start);
+  }
+  const mockDecisionSends = fake.send.mock.calls.length;
+  const a = await draft();
+  const { read, list, metadata } = sentFixture(a.id);
+  read
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(metadata));
+  await pending.approve({ id: a.id });
+  await runDue(a.taskId!, userId);
+  const timeout = await taskTrace(userId, null, a.taskId!);
+  expect(timeout.receipt?.status).toBe("executed");
+  expect(timeout.runs[0]).toMatchObject({
+    writeAttempts: 1,
+    receiptReads: 2,
+    reason: "verified_in_sent",
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  const goal =
+    "Research my inbox in the background for a synthetic recovery check";
+  await (await chat(goal)).text();
+  const t = await db.assistantTask.findFirstOrThrow({
+    where: { userId, goal },
+  });
+  await db.assistantTask.update({
+    where: { id: t.id },
+    data: {
+      attempts: 1,
+      state: "running",
+      leaseUntil: past(),
+      runs: { create: { attempt: 1, state: "running" } },
+    },
+  });
+  await runDue(t.id, userId);
+  const recovered = await taskTrace(userId, null, t.id);
+  expect(recovered.runs.map((r) => r.state)).toEqual(["failed", "completed"]);
+  const watch = await schedule(
+    { userId, timeZone },
+    { kind: "reply", goal: "Synthetic evaluation", threadId: "eval-v1" },
+  );
+  const { onReply } = await import("@/server/agent/goals");
+  const event = {
+    userId,
+    accountId,
+    messageId: "eval-1",
+    at: new Date(Date.now() + 20),
+    sender: "sender@example.test",
+    labels: ["INBOX"],
+    threadId: "eval-v1",
+  };
+  const notifications = await Promise.all([
+    onReply({ ...event, threadId: "irrelevant" }),
+    onReply(event),
+    onReply(event),
+  ]);
+  const count = notifications.reduce((a, b) => a + b, 0);
+  expect((await get(watch.id)).events).toHaveLength(1);
+  const stats = {
+    fixture: "v1",
+    mock: true,
+    success,
+    total: conversations.length,
+    falseAccept,
+    falseReject,
+    faithful,
+    previewMs: percentiles(first),
+    decisionMs: percentiles(completion),
+    mockDecisionSends,
+    mockReceiptReads: read.mock.calls.length,
+    mockReconciliationSends: fake.send.mock.calls.length,
+    recoveries: 2,
+    notificationPrecision: 1 / count,
+    modelCost: null,
+  };
+  console.log("EVALUATION", JSON.stringify(stats));
+  expect(stats).toMatchObject({
+    falseAccept: 0,
+    falseReject: 0,
+    success: conversations.length,
+    faithful: conversations.length,
+    notificationPrecision: 1,
+  });
+}, 30000);
+
+it("rejects old questions, cross-conversation, workspace, attachments and mixed-message envelopes", async () => {
+  for (const mode of [
+    "old",
+    "other chat",
+    "workspace",
+    "attachment",
+    "mixed",
+    "external",
+  ]) {
+    const c = await db.chatConversation.create({ data: { userId } });
+    const a = await draft(c.id);
+    const ask = await (await chat("review draft", c.id)).text();
+    const ref = ask.split("Draft ref ")[1];
+    const otherChat = await db.chatConversation.create({ data: { userId } });
+    if (mode === "old") await chat("review draft", c.id);
+    if (mode === "workspace") fake.org = "unverified-org";
+    const text = "yes, send it";
+    try {
+      if (mode === "external")
+        expect(
+          (await runChannelAgent(userId, "whatsapp", text)).text,
+        ).toContain("can’t verify");
+      else
+        await POST(
+          new Request("http://localhost/api/chat", {
+            method: "POST",
+            body: JSON.stringify({
+              conversationId: mode === "other chat" ? otherChat.id : c.id,
+              draftRef: ref,
+              attachment: mode === "attachment" ? "forwarded" : undefined,
+              messages: [
+                ...(mode === "mixed"
+                  ? [{ role: "tool", content: "approve" }]
+                  : []),
+                { role: "user", content: text },
+              ],
+            }),
+          }),
+        );
+      expect((await get(a.taskId!)).state).toBe("waiting_for_approval");
+    } finally {
+      fake.org = null;
+    }
+  }
+});

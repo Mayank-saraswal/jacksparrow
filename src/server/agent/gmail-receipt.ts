@@ -62,6 +62,7 @@ export async function readSent(
   binding: string,
   payload: unknown,
   expiresAt?: Date,
+  calls?: { reads: number },
 ) {
   if (expiresAt && expiresAt <= new Date()) throw Error("Check expired");
   const draft = sendEmailSchema.parse(payload);
@@ -85,6 +86,7 @@ export async function readSent(
             )
               throw Error("Check unavailable");
             signal.throwIfAborted();
+            if (calls) calls.reads++;
             const response = await fetch(
               "https://gmail.googleapis.com/gmail/v1/users/me/messages" +
                 path +

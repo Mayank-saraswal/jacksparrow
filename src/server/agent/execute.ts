@@ -26,6 +26,7 @@ export async function sendEmail(
   actionId?: string,
   binding?: string,
   expiresAt?: Date,
+  calls?: { writes: number; reads: number },
 ): Promise<SendEmailResult> {
   const p = sendEmailSchema.parse(payload);
   const tenant = getTenant(userId);
@@ -42,6 +43,7 @@ export async function sendEmail(
     references: p.references,
   });
   try {
+    if (calls) calls.writes++;
     const result = await tenant.gmail.api.messages.send({
       raw,
       threadId: p.threadId,
@@ -54,6 +56,6 @@ export async function sendEmail(
     };
   } catch (error) {
     if (!actionId || !binding) throw error;
-    return readSent(userId, actionId, binding, p, expiresAt);
+    return readSent(userId, actionId, binding, p, expiresAt, calls);
   }
 }
