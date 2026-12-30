@@ -76,6 +76,8 @@ The test harness posts through the actual Next route function and real Prisma tr
 
 ### Before and after
 
+For the subsequent matched replay and unique-operation measurements, see [the deterministic reminder follow-up](reminder-performance.md). The original Stage 2 observations below remain as recorded at `14c571a`.
+
 The baseline preceded the changes. The final comparison ran alone after build and regression processes had exited. Each column is one small run. Durability and fairness increased the work per simple request. This is a correctness improvement with a measured latency and throughput cost.
 
 | Synthetic reminder burst | Predecessor | Final isolated | Final with other local jobs |
