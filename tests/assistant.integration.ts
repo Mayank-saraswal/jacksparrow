@@ -28914,6 +28914,167 @@ const keyed = (
   );
 const lookupTurn = (id: string, after = "") =>
   new Request("http://localhost/api/chat?requestId=" + id + "&after=" + after);
+it("scale morning receipt matches the ordinary path and supports an immediate Hinglish cancellation", async () => {
+  const id = randomUUID();
+  const text = "Remind me tomorrow morning to review notes";
+  const first = await keyed(id, text);
+  expect(first.status).toBe(200);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const previous = await db.chatConversation.create({ data: { userId } });
+  const normal = await keyed(randomUUID(), text, previous.id);
+  expect(await first.text()).toBe(await normal.text());
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { conversationId },
+  });
+  const reference = await db.assistantTask.findFirstOrThrow({
+    where: { conversationId: previous.id },
+  });
+  expect(task).toMatchObject({
+    userId,
+    workspace: null,
+    timeZone,
+    version: 0,
+    budget: reference.budget,
+    wakeAt: reference.wakeAt,
+    scope: reference.scope,
+    kind: "reminder",
+    state: "waiting_for_event",
+  });
+  expect(
+    await db.$queryRaw`SELECT 1::int ok FROM assistant_intents a
+    JOIN chat_messages i ON i.id='in-'||a.id AND i.conversation_id=a.conversation
+    JOIN chat_messages o ON o.id='out-'||a.id AND o.conversation_id=a.conversation
+    JOIN chat_conversations c ON c.id=a.conversation
+    WHERE a.id=${id} AND a.attempts=1 AND a.version=3 AND a.input IS NULL
+      AND a.created_at<=a.started_at AND i.created_at=a.started_at AND i.created_at<o.created_at
+      AND o.created_at=a.ended_at AND c.updated_at=a.ended_at
+      AND i.role='user' AND i.content=${text} AND o.role='assistant'`,
+  ).toEqual([{ ok: 1 }]);
+  const cancel = randomUUID();
+  expect(
+    (await keyed(cancel, "ye reminder cancel kar do", conversationId)).status,
+  ).toBe(202);
+  await runIntent(cancel, userId);
+  expect(await (await readTurn(lookupTurn(cancel))).text()).toContain(
+    "cancel kar diya",
+  );
+  expect((await get(task.id)).state).toBe("canceled");
+  expect((await keyed(id, text)).headers.get("x-conversation-id")).toBe(
+    conversationId,
+  );
+  expect((await get(task.id)).state).toBe("canceled");
+  expect((await get(reference.id)).state).toBe("waiting_for_event");
+});
+
+it("scale morning reply insert failure rolls back every effect and a retry wins once", async () => {
+  const id = randomUUID();
+  // Force a real unique violation in the final statement, in another owner's chat.
+  const blocker = await db.chatConversation.create({
+    data: {
+      userId: other,
+      messages: {
+        create: { id: "out-" + id, role: "assistant", content: "unrelated" },
+      },
+    },
+  });
+  const r = await keyed(id);
+  expect(r.status).toBe(202);
+  expect(await r.text()).toBe("Working…");
+  const conversationId = r.headers.get("x-conversation-id")!;
+  expect(await db.chatMessage.count({ where: { conversationId } })).toBe(0);
+  expect(await db.assistantTask.count({ where: { conversationId } })).toBe(0);
+  expect((await readTurn(lookupTurn(id))).status).toBe(202);
+  await db.chatConversation.delete({ where: { id: blocker.id } });
+  expect(
+    await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${id}
+    AND phase='accepted' AND state='queued' AND input IS NOT NULL AND attempts=1`,
+  ).toBe(1);
+  expect(await dueIntents()).toContainEqual({ id, userId });
+  await Promise.all([runIntent(id, userId), runIntent(id, userId), keyed(id)]);
+  expect((await readTurn(lookupTurn(id))).status).toBe(200);
+  expect(await db.chatMessage.count({ where: { conversationId } })).toBe(2);
+  expect(await db.assistantTask.count({ where: { conversationId } })).toBe(1);
+  expect(await runIntent(id, userId)).toBe("skipped");
+});
+
+it.each(["lost claim", "stop", "grant change", "expiry"] as const)(
+  "scale morning fences after claim • %s",
+  async (reason) => {
+    const { finishMorning } = await import("@/server/scale/morning");
+    const { content } = await import("@/server/scale/intent");
+    const id = randomUUID();
+    const r = await (async () => {
+      vi.stubEnv("HEDWIGS_DRAIN", "1");
+      try {
+        return await keyed(id);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    })();
+    expect(r.status).toBe(202);
+    const conversationId = r.headers.get("x-conversation-id")!;
+    const old = (await claimIntent(id, userId))!;
+    const fence = {
+      id,
+      version: old.version,
+      resume: false,
+      signal: new AbortController().signal,
+    };
+    if (reason === "grant change") {
+      await db.corsairAccount.update({
+        where: { id: accountId },
+        data: { updatedAt: new Date(Date.now() + 1000) },
+      });
+    } else if (reason === "stop") await stopTurn(lookupTurn(id));
+    else if (reason === "expiry")
+      await db.$executeRaw`UPDATE assistant_intents SET expires_at=now() WHERE id=${id}`;
+    else
+      await db.$executeRaw`UPDATE assistant_intents SET lease_until=now()-interval '1 second' WHERE id=${id}`;
+    const stale = () => finishMorning(old, content.parse(old.input), fence);
+    await expect(stale()).rejects.toThrow("no longer current");
+    expect(await db.assistantTask.count({ where: { conversationId } })).toBe(0);
+    expect(await db.chatMessage.count({ where: { conversationId } })).toBe(0);
+    if (reason === "grant change")
+      await db.$executeRaw`UPDATE assistant_intents SET lease_until=now()-interval '1 second' WHERE id=${id}`;
+    await dueIntents();
+    await Promise.all([runIntent(id, userId), runIntent(id, userId)]);
+    await expect(stale()).rejects.toThrow("no longer current");
+    const expected = {
+      "lost claim": "completed",
+      stop: "canceled",
+      "grant change": "failed",
+      expiry: "expired",
+    };
+    expect((await readTurn(lookupTurn(id))).headers.get("x-turn-state")).toBe(
+      expected[reason],
+    );
+    expect(await db.assistantTask.count({ where: { conversationId } })).toBe(
+      reason === "lost claim" ? 1 : 0,
+    );
+  },
+);
+
+it("scale morning rejects conflicting concurrent admissions and keeps labels inert", async () => {
+  const id = randomUUID();
+  const commands = [
+    "Remind me tomorrow morning to send it",
+    "Remind me tomorrow morning to haan bhej do",
+  ];
+  const sent = fake.send.mock.calls.length;
+  const results = await Promise.all(commands.map((text) => keyed(id, text)));
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  const winner = results.findIndex((r) => r.ok);
+  const conversationId = results[winner]!.headers.get("x-conversation-id")!;
+  expect(
+    await db.assistantTask.findMany({
+      where: { conversationId },
+      select: { goal: true },
+    }),
+  ).toEqual([
+    { goal: commands[winner]!.slice("Remind me tomorrow morning to ".length) },
+  ]);
+  expect(fake.send.mock.calls.length).toBe(sent);
+});
 it("scale front door serializes races, rejects digest/identity reuse and retrieves only the authorized cursor", async () => {
   const id = randomUUID();
   const race = await Promise.all(Array.from({ length: 6 }, () => keyed(id)));
