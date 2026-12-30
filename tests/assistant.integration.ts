@@ -50,6 +50,8 @@ const fake = vi.hoisted(() => {
     throw Error("Isolated test database required");
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;
   return {
+    sql: {} as import("./reminder-sql").Counts,
+    dispatch: 0,
     notify: vi.fn(),
     telegram: vi.fn(),
     user: "",
@@ -94,6 +96,20 @@ const fake = vi.hoisted(() => {
     answer: vi.fn(),
     stream: vi.fn(),
   };
+});
+vi.mock("@/server/db", async (original) => {
+  if (
+    process.env.HEDWIGS_REMINDER_PROFILE !== "loopback" ||
+    process.env.HEDWIGS_SQL_PROFILE !== "1"
+  )
+    return original();
+  const { PrismaClient } = await import("../generated/prisma");
+  const { countQuery } = await import("./reminder-sql");
+  const client = new PrismaClient({ log: [{ level: "query", emit: "event" }] });
+  client.$on("query", (event) =>
+    countQuery(fake.sql, event.query, event.duration),
+  );
+  return { db: client };
 });
 vi.mock("@/server/channels/dispatch", () => ({ sendChannelText: fake.notify }));
 vi.mock("server-only", () => ({}));
@@ -186,6 +202,7 @@ vi.mock("@/server/corsair", () => ({
 vi.mock("@/inngest/client", () => ({
   inngest: {
     send: async (event: { name: string }) => {
+      if (event.name === "assistant/turn") fake.dispatch++;
       if (event.name === "channel/message.received") {
         fake.telegram(event);
         return;
@@ -28753,6 +28770,17 @@ it("core graph executes the AI SDK tool round and removes access before untruste
     "5 December has one event.\n\nChecked googlecalendar",
   );
 });
+
+if (process.env.HEDWIGS_REMINDER_PROFILE === "loopback") {
+  it("reminder profile through POST and worker drain", async () => {
+    const { profileReminders } = await import("./reminder-profile");
+    await profileReminders(userId, fake.sql, () => ({
+      dispatch: fake.dispatch,
+      model: fake.stream.mock.calls.length + fake.answer.mock.calls.length,
+      send: fake.send.mock.calls.length,
+    }));
+  }, 120000);
+}
 
 if (process.env.HEDWIGS_SCALE_FIXTURE === "loopback") {
   it("scale load on the chat route and scheduler", async () => {
