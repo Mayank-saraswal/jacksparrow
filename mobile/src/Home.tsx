@@ -244,15 +244,18 @@ export function Home({
       void latest.current();
     }
   }
+  const request = useRef<AbortController | null>(null);
   async function send() {
     const content = text.trim();
     if (!content || !begin()) return;
+    request.current = new AbortController();
     const items = [...messages, { role: "user", content }];
     update(items);
     write("");
     try {
       const id = await api.chat(
         {
+          signal: request.current.signal,
           conversationId: thread,
           text: content,
           draftRef:
@@ -273,6 +276,7 @@ export function Home({
       );
       write(content);
     } finally {
+      request.current = null;
       end();
       const n = version.current;
       void api
@@ -500,13 +504,27 @@ export function Home({
                 )}
               </View>
             ))}
-            {pending && <ActivityIndicator />}
-            {!!messages.length && !!drafts.length && (
-              <Action
-                name="Review pending actions"
-                onPress={() => go("Activity")}
-              />
+            {pending && (
+              <View style={s.wrap}>
+                <Text style={{ color: p.sub }} accessibilityLiveRegion="polite">
+                  Working…
+                </Text>
+                {request.current && (
+                  <Action
+                    name="Stop waiting"
+                    onPress={() => request.current?.abort()}
+                  />
+                )}
+              </View>
             )}
+            {!!messages.length &&
+              !!drafts.length &&
+              !messages.at(-1)?.content.includes("Draft for review ·") && (
+                <Action
+                  name="Review pending actions"
+                  onPress={() => go("Activity")}
+                />
+              )}
             {!!activeCount && (
               <Action
                 name={"Working · " + activeCount}

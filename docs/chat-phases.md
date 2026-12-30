@@ -2,10 +2,10 @@
 - [x] Chat consent and receipt path
 - [ ] Durable report workers
 - Deferred by request — Memory sessions
-- [ ] Event inbox and delivery
+- [x] Gmail event origin and delivery priority
 - [ ] Disposable browser
 - [ ] Evaluation and traces
-- [ ] Chat-first navigation and UI
+- [x] Chat-first navigation and permission UI (device QA pending)
 
 No release, production migration or external delivery. Use synthetic loopback tests.
 
@@ -27,3 +27,8 @@ This supports sequential read reports, not arbitrary generated graphs or recursi
 With a fresh TEST_DATABASE_URL following scripts/test-database.mjs, run that script and then bun run test:integration -t 'evaluates v1' --testTimeout=30000. The EVALUATION line contains measured local preview and end-to-end decision percentiles, success and false decisions, exact draft field fidelity, mock send and receipt calls and a duplicate/irrelevant notification case. Two asserted recovery scenarios exercise Sent verification and a crashed lease. These synthetic timings include database access. Model cost is unknown. This small suite does not measure live provider latency, semantic fidelity or real notification satisfaction.
 
 taskTrace is a server-only, tenant-filtered function. It projects run IDs, timestamps, status categories, tool names, available usage, queue depth and receipt state. The ordinary Activity feed does not expose worker sessions. No production telemetry exporter.
+
+## 7 • Chat-first navigation
+Previously Inbox opened a mailbox and approvals appeared under the conversation. Sidebar, palette and shortcut now lead to chat for email. /inbox opens a fixed unsent summary prompt. A personal /inbox?thread=… link uses the authorized single-thread provider with a visible failure state. Workspace and malformed links do not open a thread. Existing sync, schedules, review records and provider permissions remain. Ask “Summarize my priority emails” or “Meri important emails dikhao” for three synced priority excerpts, with source links. The existing daily brief remains metadata-only. No automatic reads on a bookmark visit.
+
+Web and Expo show working state, explicit permission and a stop-waiting control. Stopping a response does not cancel a queued action. Use Activity to pause or cancel eligible work. Follow [W3C status message guidance](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html). No new microphone permission, voice service or device push capability.

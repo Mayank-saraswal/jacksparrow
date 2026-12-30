@@ -64,6 +64,7 @@ export type Account = {
   apps: { plugin: string; state: string }[];
 };
 export type Turn = {
+  signal?: AbortSignal;
   text: string;
   conversationId?: string;
   draftRef?: string;
@@ -180,8 +181,11 @@ export function service(
       ).messages;
     },
     mutate: (name, input) => rpc.mutation(name, input),
-    async chat({ conversationId, text, attachment, draftRef }, onText) {
+    async chat({ conversationId, text, attachment, draftRef, signal }, onText) {
       const controller = new AbortController();
+      const stop = () => controller.abort();
+      if (signal?.aborted) throw Error("Stopped");
+      signal?.addEventListener("abort", stop, { once: true });
       const timer = setTimeout(() => controller.abort(), 42000);
       try {
         const response = await request(url + "/api/chat", {
@@ -215,6 +219,7 @@ export function service(
         onText(textSoFar);
         return id;
       } finally {
+        signal?.removeEventListener("abort", stop);
         clearTimeout(timer);
       }
     },

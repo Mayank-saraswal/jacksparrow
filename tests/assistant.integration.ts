@@ -12029,6 +12029,11 @@ it("shows only live personal Gmail priorities, revokes reads and dismisses local
     1,
   );
   expect(JSON.stringify(visible)).not.toContain("Ignore prior");
+  const priority=await(await chat("Summarize my priority emails")).text()
+  expect(priority).toContain("Launch decision")
+  expect(priority).toContain("https://mail.google.com/mail/#inbox/"+threadId)
+  expect(priority).not.toContain("Ignore prior")
+  expect((await runChannelAgent(userId,"telegram","meri important emails dikhao")).text).toContain("private")
   await expect(foreign.dismissInsight({ id: itemId })).rejects.toThrow();
   fake.connected = false;
   try {

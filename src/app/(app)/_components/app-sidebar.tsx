@@ -7,7 +7,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { UserButton, OrganizationSwitcher, useAuth } from "@clerk/nextjs";
 import {
-  Tray,
   CalendarBlank,
   UsersThree,
   PlugsConnected,
@@ -34,7 +33,6 @@ const nav = [
   ["/automations", "Automations", Bell],
   ["/subscriptions", "Subscriptions", Stack],
   ["/integrations", "Connectors", PlugsConnected],
-  ["/inbox", "Inbox", Tray],
   ["/calendar", "Calendar", CalendarBlank],
   ["/team", "Team", UsersThree],
   ["/scheduled", "Scheduled", PaperPlaneTilt],

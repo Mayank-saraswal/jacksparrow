@@ -139,7 +139,24 @@ export const preview: Service = {
   async mutate() {
     throw Error("Preview only");
   },
-  async chat(_, show) {
+  async chat({ text, draftRef }, show) {
+    // Offline fixture only. No RPC or live permission state exists here.
+    const sample = "11111111-1111-4111-8111-111111111111";
+    if (text === "Preview a draft") {
+      show(
+        "Draft for review · Offline sample\n\nTo · studio@example.test\nSubject · Launch plan\nBody · Can we meet on Friday?\n\nShould I send this email? Reply “haan bhej do” or “no, cancel”.\n\nDraft ref " +
+          sample,
+      );
+      return "preview";
+    }
+    if (draftRef === sample) {
+      show(
+        text === "no, cancel"
+          ? "Sample canceled. Nothing was sent."
+          : "Preview only. No permission was granted and nothing was sent.",
+      );
+      return "preview";
+    }
     show(
       "This is a local preview. Connect your Hedwigs server to run tasks and keep your history.",
     );

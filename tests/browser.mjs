@@ -36,7 +36,7 @@ const browser = await chromium.launch({
     process.env.CHROMIUM_PATH ??
     (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
 });
-const dir = "docs/screens";
+const dir = process.env.SCREEN_DIR??"docs/screens";
 mkdirSync(dir, { recursive: true });
 try {
   for (const [width, height, name] of [
@@ -47,13 +47,18 @@ try {
       viewport: { width, height },
       timezoneId: "UTC",
     });
-    page.setDefaultTimeout(5500);
+    page.setDefaultTimeout(16000);
     await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
     const failures = [];
     page.on("pageerror", (error) => failures.push(error.message));
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      if(path==="/api/chat" && route.request().postDataJSON().messages[0].content==="Draft email")return route.fulfill({body:"Draft for review · gmail\n\nto · person@example.test\n\nShould I send this email?\n\nDraft ref 11111111-1111-4111-8111-111111111111",headers:{"x-conversation-id":"fixture"}})
+      if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Slow request"){
+        await new Promise(resolve=>setTimeout(resolve,1500))
+        return route.abort()
+      }
+      if(path==="/api/chat" && route.request().postDataJSON().messages[0].content==="Draft email")return route.fulfill({body:"Draft for review · gmail · sample\n\nTo · person@example.test\nSubject · Launch plan\nBody · Can we meet on Friday?\n\nExpires 2026-12-18T11:30:00.000Z\n\nShould I send this email? Reply “yes, send it” or “haan bhej do” to confirm, or “no, cancel” to stop.\n\nDraft ref 11111111-1111-4111-8111-111111111111",headers:{"x-conversation-id":"fixture"}})
+      if(path==="/api/chat"&&route.request().postDataJSON().draftRef)return route.fulfill({body:"Approved. I’ll confirm the outcome in Activity.",headers:{"x-conversation-id":"fixture"}})
       if (path === "/api/chat")
         return route.fulfill({
           body: "Reminder set for Dec 18, 2026, 9:00 AM (UTC).",
@@ -185,6 +190,9 @@ try {
       name,
       "original landing, local fonts, section links, FAQ and one-time private chat draft passed",
     );
+    await page.goto("http://fixture.test/dashboard?mail=priorities")
+    await page.waitForFunction(()=>document.querySelector("textarea")?.value==="Summarize my priority emails")
+    assert.equal(await page.locator('a[href="/inbox"]').count(),0)
     await page.goto("http://fixture.test/dashboard");
     await page.getByText("Hello, Mayank.").waitFor();
     const composer = page.getByLabel("Message Hedwigs");
@@ -253,6 +261,11 @@ try {
     const request=page.waitForRequest("**/api/chat")
     await composer.press("Enter")
     assert.equal((await request).postDataJSON().draftRef,"11111111-1111-4111-8111-111111111111")
+    await page.getByText(/confirm the outcome in Activity/).waitFor()
+    await composer.fill("Slow request")
+    await composer.press("Enter")
+    await page.getByRole("button",{name:"Stop waiting"}).click()
+    await page.getByText(/Couldn’t confirm a result/).waitFor()
     if (width < 600) {
       await page.getByLabel("Menu", { exact: true }).click();
       await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();

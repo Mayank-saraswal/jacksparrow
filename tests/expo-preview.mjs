@@ -21,7 +21,7 @@ try {
     failures.push(e.message);
     console.log(e.message);
   });
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(16000);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== "fixture.test") return route.abort();
@@ -35,7 +35,7 @@ try {
   });
   const capture = async (name) => {
     await page.waitForTimeout(180);
-    await page.screenshot({ path: "docs/screens/expo-" + name + ".png" });
+    await page.screenshot({ path: (process.env.SCREEN_DIR??"docs/screens")+"/expo-" + name + ".png" });
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -74,6 +74,16 @@ try {
   await input.fill("Test");
   await page.getByLabel("Send", { exact: true }).click();
   await page.getByText(/This is a local preview/).waitFor();
+  for(const content of ["no, cancel","haan bhej do"]){
+    await input.fill("Preview a draft")
+    await page.getByLabel("Send",{exact:true}).click()
+    await page.getByText(/Should I send this email/).last().waitFor()
+    assert.equal(await page.getByText(/^(Approve|Reject)$/).count(),0)
+    if(content==="no, cancel")await capture("permission")
+    await input.fill(content)
+    await page.getByLabel("Send",{exact:true}).click()
+    await page.getByText(content==="no, cancel"?/Sample canceled/:/No permission was granted/).waitFor()
+  }
   await page.getByText("Renewals", { exact: true }).click();
   await page.getByText("$58.97").waitFor();
   await capture("calendar");

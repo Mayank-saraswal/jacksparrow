@@ -118,3 +118,25 @@ test("leap months, renewal timezone, pauses and expiry", () => {
   assert.deepEqual(rows(new Date(2028, 2, 1)), [31]);
   assert.deepEqual(rows(new Date(2028, 3, 1)), []);
 });
+test("chat forwards the reviewed revision once and accepts a stop signal", async () => {
+  const controller = new AbortController();
+  const api = service(base, token, async (_, opts) => {
+    assert.equal(JSON.parse(opts.body).draftRef, "revision");
+    assert.equal(JSON.parse(opts.body).messages[0].content, "haan bhej do");
+    controller.abort();
+    assert.equal(opts.signal.aborted, true);
+    throw Error("stopped");
+  });
+  await assert.rejects(
+    api.chat(
+      {
+        conversationId: "one",
+        draftRef: "revision",
+        text: "haan bhej do",
+        signal: controller.signal,
+      },
+      () => {},
+    ),
+    /stopped/,
+  );
+});

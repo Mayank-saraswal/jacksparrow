@@ -22,6 +22,7 @@ export function DashboardChat({
   initialMessages?: Msg[];
   conversationId?: string;
 }) {
+  const request = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState(initialMessages);
   const [thread, setThread] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -34,7 +35,10 @@ export function DashboardChat({
     ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (initial) return;
-    const draft = takeLandingDraft();
+    const draft =
+      new URLSearchParams(location.search).get("mail") === "priorities"
+        ? "Summarize my priority emails"
+        : takeLandingDraft();
     if (draft) {
       setInput(draft);
       ta.current?.focus();
@@ -66,6 +70,9 @@ export function DashboardChat({
     if (!content || busy || reading) return;
     const user: Msg = { role: "user", content };
     const next = [...messages, user];
+    const controller = new AbortController();
+    request.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 42000);
     setBusy(true);
     setError("");
     setInput("");
@@ -74,6 +81,7 @@ export function DashboardChat({
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: [user],
@@ -109,6 +117,8 @@ export function DashboardChat({
       setMessages(next);
       setInput((draft) => draft || content);
     } finally {
+      clearTimeout(timeout);
+      request.current = null;
       setBusy(false);
       void utils.chat.invalidate();
       void utils.assistant.list.invalidate();
@@ -122,7 +132,7 @@ export function DashboardChat({
           <span>{empty ? "New chat" : "Conversation"}</span>
           <Link href="/activity" className="flex items-center gap-2">
             {!!working && (
-              <span className="bg-primary size-2 animate-pulse rounded-full" />
+              <span className="bg-primary size-2 rounded-full motion-safe:animate-pulse" />
             )}
             {working
               ? working + " working"
@@ -170,9 +180,9 @@ export function DashboardChat({
                   ) : (
                     <span
                       role="status"
-                      className="text-muted-foreground animate-pulse"
+                      className="text-muted-foreground motion-safe:animate-pulse"
                     >
-                      Thinking…
+                      Working…
                     </span>
                   )}
                 </div>
@@ -262,6 +272,15 @@ export function DashboardChat({
                   }}
                 />
               </label>
+              {busy && (
+                <button
+                  type="button"
+                  className="text-sm underline"
+                  onClick={() => request.current?.abort()}
+                >
+                  Stop waiting
+                </button>
+              )}
               <button
                 aria-label="Send"
                 disabled={busy || reading || !input.trim()}

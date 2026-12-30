@@ -93,6 +93,7 @@ import {
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { rememberCommand } from "./recall";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
+import { priorityRequest, priorityMail } from "./priority-mail";
 import { permissionReply, question } from "./permission";
 import { contextFor, saveAnswer } from "./context";
 import {
@@ -556,6 +557,12 @@ export async function turn(args: {
   if (decision) return reply(decision);
   if (canReview && /^review draft$/i.test(text))
     return reply(await question(identity));
+  if (priorityRequest.test(text))
+    return reply(
+      personal && attachment === undefined
+        ? await priorityMail(userId)
+        : "Ask in a private Hedwigs chat without attachments to see priority emails.",
+    );
   const ci = ciRecheckCommand(text);
   if (ci) {
     const { hinglish } = ci;

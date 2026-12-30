@@ -205,6 +205,7 @@ export function ThreadView({
     );
   }
 
+  if(thread.isError||(!thread.isLoading&&!thread.data))return <p className="p-5" role="alert">I couldn’t open this email. Check your connected account or open the source app.</p>
   if (thread.isLoading || !thread.data) {
     return (
       <div className="flex flex-col gap-4 p-6">
@@ -259,7 +260,7 @@ export function ThreadView({
     <div className="flex h-full flex-col">
       <div className="border-b border-border p-4">
         <h2 className="text-base font-semibold tracking-tight">{subject}</h2>
-        <div className="mt-2 flex items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Button size="xs" variant="outline" onClick={() => replyTo("reply")}>
             <ArrowBendUpLeft /> Reply
           </Button>

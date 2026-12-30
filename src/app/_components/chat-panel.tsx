@@ -47,10 +47,13 @@ export function ChatPanel({
     const next: Msg[] = [...messages, { role: "user", content: text }];
     setMessages([...next, { role: "assistant", content: "" }]);
     setBusy(true);
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 42000);
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: next.slice(-1),
@@ -93,6 +96,7 @@ export function ChatPanel({
         return copy;
       });
     } finally {
+      clearTimeout(deadline);
       setBusy(false);
     }
   };

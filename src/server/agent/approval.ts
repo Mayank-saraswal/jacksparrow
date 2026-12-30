@@ -111,6 +111,7 @@ export async function replaceEmail(userId: string, id: string, input: unknown) {
     id,
     userId,
     kind: "send_email",
+    channel: "web",
     status: "pending",
     expiresAt: { gt: new Date() },
   };

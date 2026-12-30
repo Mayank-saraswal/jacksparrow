@@ -153,7 +153,7 @@ export function PendingTray({
                         Ask “review draft” in chat
                       </a>
                     )}
-                    {item.kind === "send_email" && (
+                    {item.channel === "web" && item.kind === "send_email" && (
                       <Button
                         size="xs"
                         variant="outline"

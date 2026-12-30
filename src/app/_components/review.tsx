@@ -76,9 +76,12 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
                   Ask “review draft” in chat
                 </a>
               ) : (
-                <p>Open draft details to review.</p>
+                <p>
+                  For linked chats, discard this draft and request a new one in
+                  private chat.
+                </p>
               )}
-              {item.kind === "send_email" && (
+              {item.channel === "web" && item.kind === "send_email" && (
                 <Button
                   size="sm"
                   variant="outline"

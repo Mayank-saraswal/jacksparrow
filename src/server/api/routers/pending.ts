@@ -29,9 +29,22 @@ export const pendingRouter = createTRPCRouter({
     });
   }),
 
-  approve: target.mutation(({ ctx, input }) =>
-    decide(ctx.userId, input.id, "approve"),
-  ),
+  approve: target.mutation(async ({ ctx, input }) => {
+    const row = await ctx.db.pendingAction.findFirstOrThrow({
+      where: { userId: ctx.userId, id: input.id, channel: "web" },
+      select: { taskId: true },
+    });
+    if (row.taskId)
+      await ctx.db.assistantTask.findFirstOrThrow({
+        where: {
+          id: row.taskId,
+          userId: ctx.userId,
+          workspace: ctx.orgId ?? null,
+        },
+        select: { id: true },
+      });
+    return decide(ctx.userId, input.id, "approve", "web");
+  }),
   reject: target.mutation(({ ctx, input }) =>
     decide(ctx.userId, input.id, "reject"),
   ),

@@ -56,15 +56,28 @@ export async function question(chat: Chat, ids?: string[]) {
   if (!a || (ids && (ids.length !== 1 || a.id !== ids[0])))
     return { text: unavailable, cursor: "" };
   const ref = randomUUID();
-  const details = Object.entries(a.draftPayload as Record<string, unknown>)
-    .map(
-      ([k, v]) =>
-        k +
-        " · " +
-        JSON.stringify(v).replace(/[\u202a-\u202e\u2066-\u2069]/g, (c) =>
-          JSON.stringify(c.charCodeAt(0)),
-        ),
-    )
+  const display = (value: unknown): string => {
+    if (Array.isArray(value)) return value.map(display).join(", ") || "(none)";
+    if (typeof value !== "string") return JSON.stringify(value);
+    return value
+      .replace(
+        /[\u202a-\u202e\u2066-\u2069\u200b-\u200f]/g,
+        (c) => "\\u" + c.charCodeAt(0).toString(16),
+      )
+      .replace(/\n/g, "\n    ");
+  };
+  const fields = Object.entries(a.draftPayload as Record<string, unknown>);
+  const order = ["to", "cc", "bcc", "subject", "body", "html"];
+  const rank = (key: string) =>
+    order.includes(key) ? order.indexOf(key) : order.length;
+  const details = fields
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([key, value]) => {
+      const label =
+        key.charAt(0).toUpperCase() +
+        key.slice(1).replace(/[A-Z]/g, (c) => " " + c.toLowerCase());
+      return label + " · " + (display(value) || "(empty)");
+    })
     .join("\n");
   return {
     text: [

@@ -67,7 +67,8 @@ function modelHistory(messages: { role: string; content: string }[]) {
       // Delivery preferences and unread items can change in another session.
       if (
         role === "assistant" &&
-        (content.includes("Draft for review ·") ||
+        (content.startsWith("Priority email · ") ||
+          content.includes("Draft for review ·") ||
           content.startsWith(hoursPrefix) ||
           content.startsWith(cloudPrefix) ||
           content.startsWith(microsoftPrefix) ||
