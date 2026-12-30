@@ -140,6 +140,33 @@ export function botScenarios(
           })
         ).status,
       ).toBe(400);
+      const { chatRouter } = await import("@/server/api/routers/chat");
+      const legacy = chatRouter.createCaller({
+        db,
+        userId: u,
+        orgId: null,
+        orgRole: null,
+        ip: null,
+        userAgent: null,
+        strategy: null,
+        headers: new Headers(),
+      });
+      expect(
+        (await legacy.getConversations()).some(
+          (c) => c.id === direct.id || c.id === group.id,
+        ),
+      ).toBe(false);
+      for (const conversationId of [direct.id, group.id]) {
+        await expect(
+          legacy.getConversation({ conversationId }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        await expect(
+          legacy.renameConversation({ conversationId, title: "unscoped" }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        await expect(
+          legacy.deleteConversation({ conversationId }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
       fake.user = other;
       for (const reader of [GET, DELETE])
         expect((await reader(lookup(id))).status).toBe(404);
@@ -235,6 +262,29 @@ export function botScenarios(
       >`SELECT calls,units,reserved FROM bot_turns WHERE id=${last.id}`;
       expect(budget).toEqual({ calls: 2, units: 24000, reserved: 0 });
       expect((await roster()).bots).toHaveLength(3);
+      await create({
+        action: "members",
+        id: group.id,
+        revision: group.revision,
+        members: [direct.lead],
+      });
+      expect((await GET(lookup(last.id))).status).toBe(404);
+      expect((await list(group.id + "&result=" + last.id)).status).toBe(404);
+      expect(
+        (await ask(group, "@Mira @Kavi is plan ko compare karo", last.id)).ok,
+      ).toBe(false);
+      const revised = await history(group.id);
+      expect(revised.turns).toHaveLength(0);
+      expect(await talk(revised.room, "@Mira what did we say?")).toBe(
+        "Bounded answer",
+      );
+      const prompt = (fake.answer.mock.calls.at(-1)?.[0] as { prompt: string })
+        .prompt;
+      expect(JSON.parse(prompt)).toEqual({
+        context: [],
+        currentRequest: "what did we say?",
+      });
+      expect(fake.send.mock.calls.length).toBe(sends);
     });
     it.each([
       "stop",
