@@ -1588,6 +1588,38 @@ it.each([
 });
 
 it.each([
+  ["Show my Cloudflare zone status and pause state for Orchid.test", false],
+  ["Check Cloudflare status and pause state for orchid.test", false],
+  ["Cloudflare zone orchid.test ka status aur pause state batao", true],
+] as const)("requests both Cloudflare fields for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName: "orchid.test",
+    zonePause: "withStatus",
+    hinglish,
+  });
+});
+
+it.each([
+  [
+    `Show Cloudflare status and pause state for मुंबई.test in account ID ${zoneAccountId.toUpperCase()}`,
+    false,
+  ],
+  [
+    `Cloudflare account ${zoneAccountId} mein zone मुंबई.test ka status aur pause state dikhao`,
+    true,
+  ],
+] as const)("keeps both selectors for %s", (text, hinglish) => {
+  expect(cloudTurn(text)).toStrictEqual({
+    plugin: "cloudflare",
+    zoneName: "xn--i1bm1ig9g.test",
+    zoneAccountId,
+    zonePause: "withStatus",
+    hinglish,
+  });
+});
+
+it.each([
   ["Is Cloudflare paused for Orchid.test?", false, "orchid.test"],
   ["Is my Cloudflare zone orchid.test paused?", false, "orchid.test"],
   ["Cloudflare zone Orchid.test paused hai kya?", true, "orchid.test"],
@@ -1625,6 +1657,13 @@ it.each([
 });
 
 it.each([
+  "Show Cloudflare status and pause state for orchid.test and resume it",
+  "Show Cloudflare status and pause state for orchid.test or rose.test",
+  "Show Cloudflare status and pause state for https://orchid.test",
+  "Show Cloudflare status and pause state for orchid.test in account bad",
+  "Show Cloudflare status and pause state for orchid.test\n",
+  "Cloudflare zone orchid.test ka status aur pause state badlo",
+  "Check Cloudflare status and pause orchid.test",
   "Pause Cloudflare for orchid.test",
   "Is Cloudflare paused for https://orchid.test?",
   "Is Cloudflare paused for orchid.test and enable it",

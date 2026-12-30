@@ -34,6 +34,7 @@ import {
   cloudflareNameservers,
   cloudflareNameserversWithStatus,
   cloudflareZonePause,
+  cloudflareZonePauseWithStatus,
   cloudflareZonePauseCount,
   cloudflareZonePauseList,
   cloudflareZoneSummary,
@@ -468,8 +469,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const requestedPage = numbered ? request.page : undefined;
   const zoneName = plugin === "cloudflare" ? request.zoneName : undefined;
   const zoneNameservers = plugin === "cloudflare" && request.zoneNameservers;
-  const withStatus = zoneNameservers === "withStatus";
   const zonePause = plugin === "cloudflare" && request.zonePause;
+  const withStatus =
+    zoneNameservers === "withStatus" || zonePause === "withStatus";
   const zoneStatus = plugin === "cloudflare" ? request.status : undefined;
   const zoneCount = plugin === "cloudflare" && request.zoneCount;
   const zonePauseCount = plugin === "cloudflare" && request.zonePauseCount;
@@ -623,8 +625,11 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (supabaseByRegion) subject = "Supabase projects by region";
   if (projectName !== undefined || projectRef !== undefined)
     subject = "Supabase project status";
-  if (zoneName !== undefined)
-    subject = zonePause ? "Cloudflare zone pause" : "Cloudflare zone status";
+  if (zoneName !== undefined) subject = "Cloudflare zone status";
+  if (zonePause)
+    subject = withStatus
+      ? "Cloudflare zone status and pause state"
+      : "Cloudflare zone pause";
   if (zoneNameservers)
     subject = withStatus
       ? "Cloudflare zone status and assigned nameservers"
@@ -691,7 +696,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   if (requestedPage !== undefined) input.page = requestedPage;
   if (zoneName !== undefined) input.zoneName = zoneName;
   if (zoneNameservers) input.zoneNameservers = zoneNameservers;
-  if (zonePause) input.zonePause = true;
+  if (zonePause) input.zonePause = zonePause;
   if (zoneAccountId !== undefined) input.zoneAccountId = zoneAccountId;
   if (zoneStatus) input.status = zoneStatus;
   if (zoneCount) input.zoneCount = true;
@@ -830,7 +835,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         .join("\n\n");
     }
   } else if (zonePause) {
-    const report = cloudflareZonePause.safeParse(result).data;
+    const schema = withStatus
+      ? cloudflareZonePauseWithStatus
+      : cloudflareZonePause;
+    const report = schema.safeParse(result).data;
     if (report) {
       if (
         report.zoneAccountId !== zoneAccountId ||
@@ -838,14 +846,20 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       )
         return unavailable;
       if (report.paused === null) return noZone();
+      const status =
+        "status" in report && typeof report.status === "string"
+          ? report.status
+          : null;
       const answer = report.paused
         ? hi
-          ? "Cloudflare paused hai. Is zone par sirf Cloudflare DNS chal raha hai."
-          : "Cloudflare is paused. This zone uses Cloudflare for DNS only."
+          ? "Cloudflare paused hai. Is zone ki setting DNS-only hai."
+          : "Cloudflare is paused. The zone is set to DNS only."
         : hi
           ? "Is zone par Cloudflare paused nahi hai."
           : "Cloudflare is not paused for this zone.";
-      return heading + " · " + answer;
+      return status
+        ? heading + " · " + status + "\n\n" + answer
+        : heading + " · " + answer;
     }
   } else if (zoneAccountId !== undefined && zoneName !== undefined) {
     const report = cloudflareAccountZone.safeParse(result).data;
@@ -1165,10 +1179,14 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         (zoneName === undefined || zoneAccountId !== undefined))
     )
       return countedProjects ? recount : nextPage ? restart : unavailable;
-    if (zoneNameservers && problem.failure === "ambiguous_zone") {
+    if (
+      (zoneNameservers || zonePause === "withStatus") &&
+      problem.failure === "ambiguous_zone"
+    ) {
+      const field = zonePause ? "pause state" : "nameservers";
       const example = hi
-        ? `Cloudflare account <ID> mein zone <domain> ${withStatus ? "ka status aur" : "ke"} nameservers batao`
-        : `Show Cloudflare ${withStatus ? "status and " : ""}nameservers for <domain> in account <ID>`;
+        ? `Cloudflare account <ID> mein zone <domain> ${withStatus ? "ka status aur" : "ke"} ${field} batao`
+        : `Show Cloudflare ${withStatus ? "status and " : ""}${field} for <domain> in account <ID>`;
       return (
         heading +
         " · " +

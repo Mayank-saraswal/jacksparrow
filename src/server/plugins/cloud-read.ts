@@ -88,6 +88,9 @@ export const cloudflareZonePause = z.strictObject({
   zoneAccountId: accountId.exactOptional(),
   paused: z.boolean().nullable(),
 });
+export const cloudflareZonePauseWithStatus = cloudflareZonePause
+  .extend({ status: zoneStatus.nullable() })
+  .refine(({ status, paused }) => (status === null) === (paused === null));
 const anchorDigest = z.string().regex(/^[a-f0-9]{64}$/);
 const pageAnchor = anchorDigest.exactOptional();
 const sentryRequest = z.strictObject({
@@ -126,7 +129,7 @@ const zoneRequest = z.union([
   z.strictObject({
     zoneName: exactZoneName,
     zoneAccountId: accountId.exactOptional(),
-    zonePause: z.literal(true).exactOptional(),
+    zonePause: z.literal([true, "withStatus"]).exactOptional(),
   }),
 ]);
 const specificRegion = z.enum(supabaseRegions);
@@ -1031,7 +1034,8 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           scoped.result.some(
             (row) =>
               row.name.toLowerCase() !== zoneName ||
-              (zonePause ? typeof row.paused !== "boolean" : !row.status),
+              (zonePause !== true && !row.status) ||
+              (zonePause && typeof row.paused !== "boolean"),
           )
         )
           throw Error("Unverified account zone");
@@ -1069,12 +1073,19 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
           };
         }
         // A zone can be active and paused. Only an empty result means no match.
-        if (zonePause)
-          return cloudflareZonePause.parse({
+        if (zonePause) {
+          const report = {
             zoneName,
             ...(zoneAccountId && { zoneAccountId }),
             paused: match ? match.paused : null,
-          });
+          };
+          return zonePause === "withStatus"
+            ? cloudflareZonePauseWithStatus.parse({
+                ...report,
+                status: match?.status ?? null,
+              })
+            : cloudflareZonePause.parse(report);
+        }
         return cloudflareAccountZone.parse({
           zoneName,
           zoneAccountId,

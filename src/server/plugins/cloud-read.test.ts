@@ -3141,6 +3141,40 @@ it.each([true, false, null])(
   },
 );
 
+it("requires status and an explicit boolean on the same Cloudflare zone", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  const input = { ...pauseQuery, zonePause: "withStatus" } as const;
+  for (const paused of [true, false, null]) {
+    request.mockResolvedValueOnce(
+      Response.json({
+        success: true,
+        result:
+          paused === null ? [] : [{ ...scopedZone, status: "active", paused }],
+      }),
+    );
+    expect(await read("cloudflare", input)).toStrictEqual({
+      zoneName: zone.name,
+      status: paused === null ? null : "active",
+      paused,
+    });
+  }
+  for (const row of [
+    { ...scopedZone, status: undefined, paused: true },
+    { ...scopedZone, status: "unknown", paused: false },
+    { ...scopedZone, status: "active" },
+    { ...scopedZone, paused: "false" },
+  ]) {
+    request.mockResolvedValueOnce(
+      Response.json({ success: true, result: [row] }),
+    );
+    await expect(read("cloudflare", input)).rejects.toThrow(
+      /^Could not verify cloud reader results$/,
+    );
+  }
+  expect(request).toHaveBeenCalledTimes(7);
+});
+
 it("rejects ambiguous or unverified Cloudflare pause flags without inferring from active status", async () => {
   const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
@@ -3151,6 +3185,8 @@ it("rejects ambiguous or unverified Cloudflare pause flags without inferring fro
     { ...pauseQuery, status: "active" },
     { ...pauseQuery, zoneCount: true },
     { ...pauseQuery, zonePause: false },
+    { ...pauseQuery, zonePause: "withStatus", zoneNameservers: true },
+    { ...pauseQuery, zonePause: "withStatus", page: 1 },
   ])
     await expect(read("cloudflare", input as CloudInput)).rejects.toThrow();
   expect(request).not.toHaveBeenCalled();

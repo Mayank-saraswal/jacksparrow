@@ -144,7 +144,7 @@ export type CloudInput = {
   incidentAnchor?: string;
   zoneName?: string;
   zoneAccountId?: string;
-  zonePause?: true;
+  zonePause?: true | "withStatus";
   zoneNameservers?: true | "withStatus";
   projectName?: string;
   projectRef?: string;
@@ -203,7 +203,7 @@ export type CloudTurn = { hinglish: boolean } & (
       zoneName?: string;
       zoneLabel?: string;
       zoneAccountId?: string;
-      zonePause?: true;
+      zonePause?: true | "withStatus";
       zoneNameservers?: true | "withStatus";
     }
   | {
@@ -665,9 +665,11 @@ function read(text: string): CloudTurn | undefined {
       hinglish: !!hi,
     };
   }
-  // Only a count or an explicit question can read pause flags. Never
-  // turn a request to pause or resume zones into a lookup.
-  if (/\bcloudflare\b/i.test(text) && /\bpaused\b/i.test(text)) {
+  // Never turn a request to pause or resume zones into a lookup.
+  if (
+    /\bcloudflare\b/i.test(text) &&
+    /\b(?:paused|pause state)\b/i.test(text)
+  ) {
     if (/[\r\n\u2028\u2029]/.test(text) || command.length > 360) return;
     const nextHi = /^agle 5 paused cloudflare zones dikhao$/i.test(command);
     if (nextHi || /^show the next 5 paused cloudflare zones$/i.test(command))
@@ -717,10 +719,17 @@ function read(text: string): CloudTurn | undefined {
       };
     }
     const en =
+      /^(?:show|check) (?:(?:my|the) )?cloudflare (?:zone )?(?<status>status and pause state) for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
+        command,
+      ) ??
       /^is cloudflare paused for (?<zone>\S+)(?: in account (?:id )?(?<id>[a-f0-9]+))?$/i.exec(
         command,
-      ) ?? /^is (?:my )?cloudflare zone (?<zone>\S+) paused$/i.exec(command);
+      ) ??
+      /^is (?:my )?cloudflare zone (?<zone>\S+) paused$/i.exec(command);
     const hi =
+      /^cloudflare (?:account (?:id )?(?<id>[a-f0-9]+) mein )?zone (?<zone>\S+) ka (?<status>status aur pause state) (?:batao|dikhao)$/i.exec(
+        command,
+      ) ??
       /^(?:kya )?(?<zone>\S+) (?:par|pe) cloudflare paused hai(?: kya)?$/i.exec(
         command,
       ) ??
@@ -729,7 +738,12 @@ function read(text: string): CloudTurn | undefined {
       );
     const scope = (en ?? hi)?.groups;
     if (scope?.zone) {
-      if (hi && !text.trimEnd().endsWith("?") && !/^kya | kya$/i.test(command))
+      if (
+        hi &&
+        !scope.status &&
+        !text.trimEnd().endsWith("?") &&
+        !/^kya | kya$/i.test(command)
+      )
         return;
       if (scope.id && !validCloudflareAccountId(scope.id)) return;
       const zoneName = validCloudflareZoneName(scope.zone)
@@ -738,7 +752,7 @@ function read(text: string): CloudTurn | undefined {
       if (!zoneName) return;
       return {
         plugin: "cloudflare",
-        zonePause: true,
+        zonePause: scope.status ? "withStatus" : true,
         zoneName,
         ...(scope.id && { zoneAccountId: scope.id.toLowerCase() }),
         hinglish: !!hi,

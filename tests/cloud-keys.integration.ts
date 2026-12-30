@@ -868,30 +868,39 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       { method: "GET", headers: { Authorization: "Bearer " + first.token } },
     ]);
 
-    fetch.mockClear();
-    fetch.mockResolvedValueOnce(
-      Response.json({
-        success: true,
-        result: [
+    for (const zonePause of [true, "withStatus"] as const) {
+      fetch.mockClear();
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          result: [
+            {
+              name: scopedZone.zoneName,
+              status: "active",
+              paused: true,
+              account: { id: zoneAccountId, name: "private" },
+            },
+          ],
+        }),
+      );
+      expect(
+        await zones.api.items.list({ ...scopedZone, zonePause }),
+      ).toStrictEqual({
+        ...scopedZone,
+        paused: true,
+        ...(zonePause === "withStatus" && { status: "active" }),
+      });
+      expect(fetch.mock.calls).toMatchObject([
+        [
+          "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=orchid.test&account.id=" +
+            zoneAccountId,
           {
-            name: scopedZone.zoneName,
-            status: "active",
-            paused: true,
-            account: { id: zoneAccountId, name: "private" },
+            method: "GET",
+            headers: { Authorization: "Bearer " + first.token },
           },
         ],
-      }),
-    );
-    expect(
-      await zones.api.items.list({ ...scopedZone, zonePause: true }),
-    ).toStrictEqual({ ...scopedZone, paused: true });
-    expect(fetch.mock.calls).toMatchObject([
-      [
-        "https://api.cloudflare.com/client/v4/zones?page=1&per_page=5&order=name&direction=asc&name=orchid.test&account.id=" +
-          zoneAccountId,
-        { method: "GET", headers: { Authorization: "Bearer " + first.token } },
-      ],
-    ]);
+      ]);
+    }
 
     fetch.mockClear();
     const nameservers = ["alpha.ns.cloudflare.com", "beta.ns.cloudflare.com"];

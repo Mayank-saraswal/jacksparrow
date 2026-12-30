@@ -2013,6 +2013,14 @@ const pauseCheck = {
   visible: ["DNS"],
   args: { ...exactZone.args, zonePause: true },
 } as const;
+const pauseWithStatus = {
+  ...pauseCheck,
+  en: "Show my Cloudflare zone status and pause state for orchid.test",
+  hi: "Cloudflare zone orchid.test ka status aur pause state batao",
+  label: "Cloud · Cloudflare zone status and pause state · active",
+  args: { ...exactZone.args, zonePause: "withStatus" },
+  payload: { ...pauseCheck.payload, status: "active" },
+} as const;
 const pausedZones = {
   plugin: "cloudflare",
   en: "How many of my Cloudflare zones are paused?",
@@ -2203,6 +2211,7 @@ it.each([
   nsCheck,
   nsWithStatus,
   pauseCheck,
+  pauseWithStatus,
   pausedZones,
   accountPausedZones,
   pausedNames,
@@ -5228,8 +5237,19 @@ it("Cloud · Cloudflare pause checks require the exact scope and a verified bool
   expect(await (await chat(pauseCheck.en)).text()).toContain(
     "No matching zone",
   );
+  list.mockResolvedValueOnce({ ...exactZone.args, status: null, paused: null });
+  expect(await (await chat(pauseWithStatus.en)).text()).toContain(
+    "No matching zone",
+  );
   for (const [question, payload] of [
     [pauseCheck.en, exactZone.payload],
+    [pauseWithStatus.en, { ...pauseWithStatus.payload, zoneName: "other.test" }],
+    [pauseCheck.en, pauseWithStatus.payload],
+    [pauseWithStatus.en, pauseCheck.payload],
+    [pauseWithStatus.en, { ...pauseWithStatus.payload, paused: null }],
+    [pauseWithStatus.en, { ...pauseWithStatus.payload, status: null }],
+    [pauseWithStatus.en, { ...pauseWithStatus.payload, zoneAccountId }],
+    [pauseWithStatus.en, { ...pauseWithStatus.payload, secret: "private" }],
     [pauseCheck.en, { ...pauseCheck.payload, zoneAccountId }],
     [pauseCheck.en, { ...pauseCheck.payload, zoneName: "other.test" }],
     [pauseCheck.en, { ...pauseCheck.payload, paused: "false" }],
@@ -5404,6 +5424,25 @@ it("Cloud · duplicate Cloudflare zones ask for an explicit account without expo
     expect(await (await chat(accountZone[language], id)).text()).toBe(
       accountZone.label,
     );
+    const paired = await chat(pauseWithStatus[language]);
+    const pairedHint = await paired.text();
+    const pairedExample =
+      language === "hi"
+        ? "Cloudflare account <ID> mein zone <domain> ka status aur pause state batao"
+        : "Show Cloudflare status and pause state for <domain> in account <ID>";
+    expect(pairedHint).toContain(pairedExample);
+    expect(pairedHint).not.toMatch(/orchid|[a-f0-9]{32}|DNS|active/i);
+    const scoped = pairedExample
+      .replace("<ID>", zoneAccountId)
+      .replace("<domain>", "orchid.test");
+    const combined = await (
+      await chat(scoped, paired.headers.get("x-conversation-id")!)
+    ).text();
+    expect(combined).toContain(pauseWithStatus.label);
+    expect(combined).toContain(
+      language === "hi" ? "paused nahi hai" : "is not paused",
+    );
+    expect(combined).not.toMatch(/orchid|[a-f0-9]{32}|DNS/i);
     const question = await chat(pauseCheck[language]);
     const hintText = await question.text();
     const example =
@@ -5423,7 +5462,7 @@ it("Cloud · duplicate Cloudflare zones ask for an explicit account without expo
     );
     expect(result).not.toMatch(/orchid|[a-f0-9]{32}|active|DNS/i);
   }
-  expect(provider).toHaveBeenCalledTimes(8);
+  expect(provider).toHaveBeenCalledTimes(12);
   noFallback();
 });
 
@@ -10574,6 +10613,7 @@ it.each([
   { ...nsCheck, text: nsCheck.en },
   { ...nsWithStatus, text: nsWithStatus.en },
   { ...pauseCheck, text: pauseCheck.en },
+  { ...pauseWithStatus, text: pauseWithStatus.en },
   { ...pausedZones, text: pausedZones.en },
   { ...accountPausedZones, text: accountPausedZones.en },
   { ...pausedNames, text: pausedNames.en },
