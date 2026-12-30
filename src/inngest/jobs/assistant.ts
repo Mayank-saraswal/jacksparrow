@@ -1,3 +1,5 @@
+import { InvalidGraph, isGraph } from "@/server/agent/workflow";
+import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
 import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -224,7 +226,8 @@ export async function runDue(id: string, userId: string) {
   let nextScope = task.scope;
   try {
     if (task.kind === "work") {
-      const child = workerStep(task.scope);
+      const graph = isGraph(task.scope) ? nextWorker(task) : undefined;
+      const child = graph?.session ?? workerStep(task.scope);
       const where = {
         taskId: id,
         attempt: task.attempts,
@@ -255,23 +258,31 @@ export async function runDue(id: string, userId: string) {
           select: { id: true },
         });
       };
-      const outcome = await report(
-        {
-          userId,
-          conversationId: task.conversationId ?? undefined,
-          workspace: task.workspace,
-          timeZone: task.timeZone,
-        },
-        task.goal,
-        task.scope,
-        active,
-        async (usage) => {
-          await db.assistantRun.updateMany({
-            where,
-            data: { session: { ...session, ...usage } },
-          });
-        },
-      );
+      const measure = async (usage: {
+        tools: string[];
+        elapsed: number;
+        tokens: number | null;
+        outcome?: string;
+      }) => {
+        await db.assistantRun.updateMany({
+          where,
+          data: { session: { ...session, ...usage } },
+        });
+      };
+      const outcome = graph
+        ? await runWorker(task, graph, active, measure)
+        : await report(
+            {
+              userId,
+              conversationId: task.conversationId ?? undefined,
+              workspace: task.workspace,
+              timeZone: task.timeZone,
+            },
+            task.goal,
+            task.scope,
+            active,
+            measure,
+          );
       if (typeof outcome !== "string") {
         if (task.attempts >= task.budget)
           return settle(task, "failed", "Research limit reached.", "budget");
@@ -284,6 +295,7 @@ export async function runDue(id: string, userId: string) {
               state: "running",
               paused: false,
               expiresAt: { gt: new Date() },
+              leaseUntil: { gt: new Date() },
             },
             data: {
               state: "waiting_for_event",
@@ -292,8 +304,9 @@ export async function runDue(id: string, userId: string) {
               leaseUntil: null,
               scope: {
                 ...(task.scope as Record<string, string>),
-                notes: outcome.notes,
-                progress: outcome.notes.length,
+                ...("plan" in outcome
+                  ? outcome
+                  : { notes: outcome.notes, progress: outcome.notes.length }),
               },
             },
           });
@@ -416,6 +429,7 @@ export async function runDue(id: string, userId: string) {
     if (
       task.attempts >= task.budget ||
       failures >= 3 ||
+      error instanceof InvalidGraph ||
       (task.kind === "opening" && !(error instanceof TemporaryReadFailure)) ||
       task.kind === "document"
     ) {
@@ -464,6 +478,7 @@ export async function runDue(id: string, userId: string) {
       state: "running",
       version: task.version,
       paused: false,
+      ...(task.kind === "work" && { leaseUntil: { gt: new Date() } }),
     },
     data: { state: "verifying" },
   });
@@ -497,7 +512,7 @@ export async function sweep() {
   const now = new Date();
   const cutoff = new Date(now.getTime() - approvalTimeoutMs);
   await db.$transaction([
-    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' WHERE kind='work' AND scope ? 'notes' AND "expiresAt" <= ${now}`,
+    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' - 'plan' WHERE kind='work' AND (scope ? 'notes' OR scope ? 'plan') AND "expiresAt" <= ${now}`,
     db.assistantTask.updateMany({
       where: {
         kind: ciRecheckKind,

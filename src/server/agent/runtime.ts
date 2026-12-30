@@ -1,4 +1,5 @@
 import "server-only";
+import { wantsGraph } from "./workflow";
 import { z } from "zod";
 import { reportGroups, reportNotes } from "./report-plan";
 import { reportBindings, reportChoice, choiceFor } from "./read-grants";
@@ -113,7 +114,7 @@ import {
   REASONING_MODEL,
 } from "@/server/models";
 
-async function options(
+export async function options(
   identity: Identity,
   text: string,
   channel: string,
@@ -1210,9 +1211,10 @@ export async function turn(args: {
   }
   if (
     !attachment &&
-    /\b(in the background|while i.m away|deep research|research and (compare|summarize)|detailed report)\b/i.test(
-      text,
-    )
+    (wantsGraph(text) ||
+      /\b(in the background|while i.m away|deep research|research and (compare|summarize)|detailed report)\b/i.test(
+        text,
+      ))
   ) {
     if (!aiAvailable)
       return reply("AI reports are unavailable until a model is configured.");

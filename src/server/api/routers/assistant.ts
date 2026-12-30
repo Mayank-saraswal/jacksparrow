@@ -10,6 +10,7 @@ import {
 import { nextReminder } from "@/lib/routine";
 import { ciRecheckKind } from "@/lib/developer-request";
 import { goalInput, zone } from "@/lib/goal";
+import { isGraph } from "@/server/agent/workflow";
 import { compilePlan, clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
 import {
@@ -173,12 +174,13 @@ export const assistantRouter = createTRPCRouter({
               paused: action === "resume",
             },
             data: {
-              ...(action === "resume" && {
-                scope: {
-                  ...scope,
-                  plan: compilePlan(sources, current.version + 1),
-                },
-              }),
+              ...(action === "resume" &&
+                !isGraph(scope) && {
+                  scope: {
+                    ...scope,
+                    plan: compilePlan(sources, current.version + 1),
+                  },
+                }),
               state: "waiting_for_event",
               paused: action === "pause",
               leaseUntil: null,

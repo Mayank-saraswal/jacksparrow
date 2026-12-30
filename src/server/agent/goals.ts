@@ -17,6 +17,7 @@ import {
   type Goal,
 } from "@/lib/goal";
 import { nextLocalRun, nextReminder } from "@/lib/routine";
+import { graphBudget, makePlan, wantsGraph } from "./workflow";
 import { compilePlan, reportGroups, clearReportNotes } from "./report-plan";
 import {
   reportBindings,
@@ -365,19 +366,22 @@ export async function enqueue(
     choice?.selected,
   );
   const stages = reportGroups(sources).length;
-  const steps = stages > 1 ? stages + 1 : 1;
+  const graph = wantsGraph(goal);
+  const steps = !graph && stages > 1 ? stages + 1 : 1;
   const data = {
     ...identity,
     kind: "work",
     state: "queued" as const,
-    budget: steps + 2,
+    budget: graph ? graphBudget : steps + 2,
     goal,
     scope: {
       source: sources.join(", ") || "conversation only",
       sources,
       accounts,
       stop: "one report",
-      plan: compilePlan(sources, choice ? choice.task.version + 2 : 1),
+      plan: graph
+        ? makePlan({ ...identity, goal }, sources, accounts, choice?.selected)
+        : compilePlan(sources, choice ? choice.task.version + 2 : 1),
       steps,
       progress: 0,
       selected: choice?.selected,
@@ -522,6 +526,7 @@ export function settle(
         version: task.version,
         paused: false,
         state: task.state,
+        ...(task.kind === "work" && { leaseUntil: { gt: new Date() } }),
         ...(state !== "failed" && { expiresAt: { gt: new Date() } }),
       },
       data: {

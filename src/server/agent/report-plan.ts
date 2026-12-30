@@ -33,6 +33,7 @@ export type ReportNotes = z.infer<typeof reportNotes>;
 export function clearReportNotes(scope: unknown) {
   const clean = { ...(scope as Record<string, string>) };
   delete clean.notes;
+  delete clean.plan;
   return clean;
 }
 

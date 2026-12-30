@@ -12,7 +12,16 @@ const mail = z.object({
 const metrics = z.object({
   id: z.number(),
   revision: z.number(),
-  role: z.enum(["reader", "analysis", "synthesis"]),
+  role: z.enum(["planner", "reader", "analysis", "synthesis", "verification"]),
+  outcome: z
+    .enum([
+      "complete",
+      "invalid_plan",
+      "verification_failed",
+      "insufficient_evidence",
+      "blocked",
+    ])
+    .optional(),
   elapsed: z.number().optional(),
   tokens: z.number().nullable().optional(),
   tools: z.array(z.string()).optional(),
@@ -81,6 +90,7 @@ export async function taskTrace(
         receiptReads: gmail?.reads,
         reason:
           gmail?.reason ??
+          data?.outcome ??
           (run.state === "failed"
             ? "failed_or_lease_lost"
             : run.state === "waiting_for_event"
