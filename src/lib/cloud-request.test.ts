@@ -2289,6 +2289,46 @@ it.each([
 );
 
 it.each([
+  [
+    `Will my Higgsfield request ${id.toUpperCase()} expire within 2 hours?`,
+    false,
+    true,
+    120,
+  ],
+  [
+    `Kya meri Higgsfield request ${id} agle 30 minute mein expire hogi`,
+    true,
+    true,
+    30,
+  ],
+  ["Will my Higgsfield request expire in the next 1 minute?", false, false, 1],
+  [
+    "Meri Higgsfield request agle 2 ghante mein expire hogi kya?",
+    true,
+    false,
+    120,
+  ],
+  ["Will my Higgsfield output links expire within 1 hour?", false, false, 60],
+  [
+    "Mere Higgsfield output links agle 20 minute mein expire honge?",
+    true,
+    false,
+    20,
+  ],
+] as const)(
+  "bounds the Higgsfield expiry check for %s",
+  (text, hinglish, direct, expiryWindowMinutes) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "higgsfield",
+      ...(direct ? { requestId: id } : { recheck: true }),
+      expiry: true,
+      expiryWindowMinutes,
+      hinglish,
+    });
+  },
+);
+
+it.each([
   [`When does my Higgsfield request ${id.toUpperCase()} expire?`, false, true],
   [`Meri Higgsfield request ${id} kab expire hogi?`, true, true],
   [
@@ -2497,6 +2537,15 @@ it.each([
   "Check my Higgsfield status " + id + " again",
   "Recheck Higgsfield status https://example.test/" + id,
   "Higgsfield status dobara mat check karo",
+  `Will my Higgsfield request ${id.slice(1)} expire within 2 hours?`,
+  `Will my Higgsfield request https://private.test/${id} expire within 2 hours?`,
+  `Will my Higgsfield request ${id} expire within 2 hours? Download it`,
+  "Will my Higgsfield request expire within 0 minutes?",
+  "Will my Higgsfield request expire within 1.5 hours?",
+  "Will my Higgsfield request expire within 1000 hours?",
+  "Will my Higgsfield output links expire within 20 minutes?\n",
+  "Meri Higgsfield request agle 2 ghante mein expire hogi.",
+  "Kya mere Higgsfield output links agle 5 minute mein expire honge aur video bhejo",
   `When does my Higgsfield request ${id.slice(1)} expire?`,
   `When does my Higgsfield request https://private.test/${id} expire?`,
   `When does my Higgsfield request ${id} expire? Download it`,

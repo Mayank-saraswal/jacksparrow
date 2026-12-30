@@ -101,7 +101,19 @@ const followUpHiggsfield = higgsfieldStatus.extract([
 ]);
 type PreviousHiggsfield = z.infer<typeof followUpHiggsfield>;
 
-function expiryAnswer(expiresAt: string | null, timeZone: string, hi: boolean) {
+function expirySpan(minutes: number, hi: boolean) {
+  const hours = minutes % 60 === 0;
+  const amount = hours ? minutes / 60 : minutes;
+  if (hi) return amount + (hours ? " ghante" : " minute");
+  return amount + (hours ? " hour" : " minute") + (amount === 1 ? "" : "s");
+}
+
+function expiryAnswer(
+  expiresAt: string | null,
+  timeZone: string,
+  hi: boolean,
+  windowMinutes?: number,
+) {
   if (!expiresAt)
     return hi
       ? "Higgsfield ne abhi expiry time nahi diya hai."
@@ -115,15 +127,42 @@ function expiryAnswer(expiresAt: string | null, timeZone: string, hi: boolean) {
     hour: "numeric",
     minute: "2-digit",
     second: "2-digit",
+    ...(windowMinutes && expiry.getMilliseconds()
+      ? { fractionalSecondDigits: 3 as const }
+      : {}),
     timeZoneName: "shortOffset",
   });
-  if (+expiry <= Date.now())
+  // Compare instants before rounding, even when a local hour repeats.
+  const remaining = +expiry - Date.now();
+  if (remaining <= 0)
     return hi
       ? `Expiry time beet gaya hai (${stamp}).`
       : `The reported expiry time has passed (${stamp}).`;
-  return hi
+  const deadline = hi
     ? `Request data ${stamp} par expire hoga. Uske baad output links kaam nahi karenge.`
     : `Request data expires on ${stamp}. Any output links will stop working then.`;
+  if (!windowMinutes) return deadline;
+  const span = expirySpan(windowMinutes, hi);
+  const within = remaining <= windowMinutes * 60_000;
+  const decision = hi
+    ? within
+      ? `Haan, ${span} ke andar.`
+      : `Nahi, ${span} ke baad.`
+    : within
+      ? `Yes, within ${span}.`
+      : `No, after ${span}.`;
+  return decision + " " + deadline;
+}
+
+function expiryPrompt(hi: boolean, windowMinutes?: number) {
+  if (!windowMinutes)
+    return hi
+      ? "Meri Higgsfield request kab expire hogi?"
+      : "When does my Higgsfield request expire?";
+  const span = expirySpan(windowMinutes, hi);
+  return hi
+    ? `Kya meri Higgsfield request agle ${span} mein expire hogi?`
+    : `Will my Higgsfield request expire within ${span}?`;
 }
 
 const completionAnswers = {
@@ -1333,7 +1372,12 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     const deadline = data.higgsfieldExpiresAt;
     const expiry =
       request.expiry || deadline
-        ? expiryAnswer(deadline ?? null, chat.timeZone ?? "UTC", hi)
+        ? expiryAnswer(
+            deadline ?? null,
+            chat.timeZone ?? "UTC",
+            hi,
+            request.expiryWindowMinutes,
+          )
         : "";
     const answer = [completion, expiry].filter(Boolean).join(" ");
     const result = answer ? status + "\n\n" + answer : status;
@@ -1369,9 +1413,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
         ? "Mere Higgsfield output links kab expire honge?"
         : "When do my Higgsfield output links expire?"
       : request.expiry
-        ? hi
-          ? "Meri Higgsfield request kab expire hogi?"
-          : "When does my Higgsfield request expire?"
+        ? expiryPrompt(hi, request.expiryWindowMinutes)
         : hi
           ? "Higgsfield status dobara check karo"
           : "Recheck Higgsfield status";

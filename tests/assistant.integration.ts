@@ -1738,6 +1738,11 @@ const expiryCheck = {
   },
   visible: ["completed", "2099", "GMT"],
 } as const;
+const expiryWindow = {
+  ...expiryCheck,
+  en: `Will my Higgsfield request ${cloudRequestId} expire within 2 hours?`,
+  hi: `Kya meri Higgsfield request ${cloudRequestId} agle 2 ghante mein expire hogi?`,
+} as const;
 const projectSummary = {
   plugin: "supabase",
   en: "Summarize my Supabase project statuses",
@@ -2214,6 +2219,7 @@ const cloudReads = (
 it.each([
   ...cloudReads,
   expiryCheck,
+  expiryWindow,
   sentryEU,
   neonVersions,
   stripeLookup,
@@ -2961,6 +2967,122 @@ it("Cloud · Higgsfield expiry rejects malformed replies and distinguishes missi
   const past = await (await chat(en)).text();
   expect(past).toContain("has passed");
   expect(past).toContain("Jan 1, 2020, 9:30:00 AM GMT+5:30");
+  noFallback();
+});
+
+it("Cloud · Higgsfield compares elapsed time across DST with an inclusive expiry cutoff", async () => {
+  const { list, noFallback } = await readerFixture("higgsfield");
+  const now = Date.parse("2027-11-07T05:30:00Z"); // 1:30 AM GMT-4
+  vi.useFakeTimers({ toFake: ["Date"], now });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const prompt = expiryWindow.en.replace("2 hours", "1 hour");
+  for (const [delta, expected] of [
+    [3_600_000, "Yes, within 1 hour."],
+    [3_600_001, "No, after 1 hour."],
+    [1, "Yes, within 1 hour."],
+    [0, "has passed"],
+    [null, "expiry time is unavailable"],
+  ] as const) {
+    list.mockResolvedValueOnce({
+      ...expiryCheck.payload,
+      higgsfieldExpiresAt:
+        delta === null ? null : new Date(now + delta).toISOString(),
+    });
+    const text = await (
+      await chat(prompt, undefined, "America/New_York")
+    ).text();
+    expect(text).toContain(expected);
+    if (delta === 3_600_000) expect(text).toContain("1:30:00 AM GMT-5");
+    if (delta === 3_600_001) expect(text).toContain("1:30:00.001 AM GMT-5");
+    if (!delta) expect(text).not.toMatch(/Yes,|No,/);
+  }
+  expect(list).toHaveBeenCalledTimes(5);
+  noFallback();
+});
+
+it("Cloud · Higgsfield keeps a pending expiry window for one personal Expo update", async () => {
+  const { owner, list, noFallback } = await readerFixture("higgsfield");
+  const items = cloudReader("higgsfield").endpoints.items;
+  const key = encodeCloudKey("higgsfield", {
+    token: "synthetic-key:synthetic-secret",
+  });
+  list.mockImplementation((input: Parameters<typeof items.list>[1]) =>
+    items.list({ key }, input),
+  );
+  const job = {
+    request_id: cloudRequestId,
+    video: { url: "https://private.test/output" },
+  };
+  const provider = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        ...job,
+        status: "queued",
+        expires_at: expiryCheck.payload.higgsfieldExpiresAt,
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ...job,
+        status: "completed",
+        expires_at: new Date(Date.now() + 12 * 60_000).toISOString(),
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ ...job, status: "completed" }))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...job,
+        status: "completed",
+        expires_at: expiryCheck.payload.higgsfieldExpiresAt,
+      }),
+    );
+  vi.stubGlobal("fetch", provider);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const first = await chat(expiryWindow.hi.replace("2 ghante", "15 minute"));
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const pending = await first.text();
+  const text = "Kya meri Higgsfield request agle 15 minute mein expire hogi?";
+  expect(pending).toContain(text);
+  expect(pending).toContain("expiry time nahi");
+  expect(pending).not.toMatch(/2099|Haan,|Nahi,/);
+  const mobile = await personalClient(owner);
+  let reply = "";
+  await mobile.chat({ text, conversationId }, (value) => {
+    reply = value;
+  });
+  expect(reply).toContain("Haan, 15 minute ke andar.");
+  expect(reply).toContain("Pichhli baar queued tha");
+  expect(await (await chat(text, conversationId)).text()).toContain("UUID");
+
+  const completed = await chat(higgsfieldCheck);
+  const id = completed.headers.get("x-conversation-id")!;
+  await completed.text();
+  const links = "Will my Higgsfield output links expire within 2 hours?";
+  const answer = await (await chat(links, id)).text();
+  expect(answer).toContain("No, after 2 hours.");
+  expect(answer).toContain("Any output links will stop working then.");
+  expect(answer).toContain("2099");
+  expect(await (await chat(links, id)).text()).toContain("UUID");
+  expect(pending + reply + answer).not.toMatch(/private|https?:|synthetic/);
+  expect(pending + reply + answer).not.toContain(cloudRequestId);
+  expect(list.mock.calls).toEqual([
+    [expiryCheck.args],
+    [expiryCheck.args],
+    [{ requestId: cloudRequestId }],
+    [expiryCheck.args],
+  ]);
+  expect(provider).toHaveBeenCalledTimes(4);
+  for (const [url, init] of provider.mock.calls) {
+    expect(url).toBe(
+      "https://api.higgsfield.ai/requests/" + cloudRequestId + "/status",
+    );
+    expect(init?.method).toBe("GET");
+  }
   noFallback();
 });
 
@@ -10654,6 +10776,7 @@ it.each([
     payload: { items: ["private"], more: false },
   })),
   { ...expiryCheck, text: expiryCheck.en },
+  { ...expiryWindow, text: expiryWindow.en },
   { ...projectSummary, text: projectSummary.en },
   { ...projectTotal, text: projectTotal.en },
   { ...supabaseRegionsWithIssues, text: supabaseRegionsWithIssues.en },

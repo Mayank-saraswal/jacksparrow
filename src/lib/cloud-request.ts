@@ -186,10 +186,12 @@ export type CloudFailure =
   | { failure: "rate_limited" | "unavailable"; retryMinutes?: number };
 export type CloudTurn = { hinglish: boolean } & (
   | { clarification: string }
-  | ({ plugin: "higgsfield"; completion?: true; expiry?: true } & (
-      | { requestId: string }
-      | { recheck: true }
-    ))
+  | ({
+      plugin: "higgsfield";
+      completion?: true;
+      expiry?: true;
+      expiryWindowMinutes?: number;
+    } & ({ requestId: string } | { recheck: true }))
   | { plugin: "stripe"; stripeProductId?: string; next?: true }
   | {
       plugin: "cloudflare";
@@ -940,7 +942,18 @@ function read(text: string): CloudTurn | undefined {
       /^har status mein (?:mere )?kitne cloudflare zones hain?$/.test(words)
     )
       return { plugin: "cloudflare", zoneSummary: true, hinglish: true };
+    const questionHi = text.trimEnd().endsWith("?") || /\bkya\b/.test(words);
+    const windowEn =
+      /^will (?:my |the )?higgsfield (?:request(?: (\S+))?|output links) expire (?:within|in the next) ([1-9]\d{0,2}) (hours?|minutes?)$/.exec(
+        words,
+      );
+    const windowHi = questionHi
+      ? /^(?:kya )?(?:(?:meri )?higgsfield request(?: (\S+))?|(?:mere )?higgsfield (?:ke )?output links) (?:agle|agale) ([1-9]\d{0,2}) (ghante|ghanton|minutes?) (?:mein|me) expire (?:hogi|honge)(?: kya)?$/.exec(
+          words,
+        )
+      : null;
     const expiryEn =
+      windowEn ??
       /^when (?:does|will) (?:my |the )?higgsfield request(?: (\S+))? expire$/.exec(
         words,
       ) ??
@@ -949,17 +962,25 @@ function read(text: string): CloudTurn | undefined {
       ) ??
       /^when do (?:my )?higgsfield output links expire$/.exec(words);
     const expiryHi =
+      windowHi ??
       /^(?:meri )?higgsfield request(?: (\S+))? (?:kab expire hogi|ki expiry kab hai|ke links kab expire honge)$/.exec(
         words,
       ) ??
-      /^(?:mere )?higgsfield (?:ke )?output links kab expire honge$/.exec(words);
+      /^(?:mere )?higgsfield (?:ke )?output links kab expire honge$/.exec(
+        words,
+      );
     if (expiryEn || expiryHi) {
       const requestId = (expiryEn ?? expiryHi)?.[1];
+      const duration = windowEn ?? windowHi;
       if (requestId && !higgsfieldId.test(requestId)) return;
       return {
         plugin: "higgsfield",
         ...(requestId ? { requestId } : { recheck: true as const }),
         expiry: true,
+        ...(duration && {
+          expiryWindowMinutes:
+            Number(duration[2]) * (duration[3]?.startsWith("minute") ? 1 : 60),
+        }),
         hinglish: !!expiryHi,
       };
     }
@@ -972,12 +993,11 @@ function read(text: string): CloudTurn | undefined {
       ) ??
       /^did (?:(?:my|the) )?higgsfield request(?: (\S+))? finish$/.exec(words);
     // A statement like “Meri Higgsfield request complete hui” isn't a question.
-    const completionHi =
-      text.trimEnd().endsWith("?") || /\bkya\b/.test(words)
-        ? /^(?:kya )?(?:meri )?higgsfield request(?: (\S+))? (?:complete|poori) (?:hui|ho gayi)(?: hai)?(?: kya)?$/.exec(
-            words,
-          )
-        : null;
+    const completionHi = questionHi
+      ? /^(?:kya )?(?:meri )?higgsfield request(?: (\S+))? (?:complete|poori) (?:hui|ho gayi)(?: hai)?(?: kya)?$/.exec(
+          words,
+        )
+      : null;
     if (completionEn || completionHi) {
       const requestId = (completionEn ?? completionHi)?.[1];
       // A malformed selector must never fall back to a different pending job.
