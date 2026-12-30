@@ -23,6 +23,7 @@ import {
   type CloudInput,
   type CloudPage,
   type CloudTurn,
+  type SupabaseProjectState,
 } from "@/lib/cloud-request";
 import { zone } from "@/lib/goal";
 import { recapWindow } from "@/lib/reminder-recap";
@@ -325,7 +326,16 @@ function nextPageHint(subject: string, hi: boolean) {
     : `For the next five, ask “Show the next 5 ${subject}” as your next message within 15 minutes.`;
 }
 
+function statusComparison(previous: string, current: string, hi: boolean) {
+  if (previous === current)
+    return hi
+      ? "Pichhli baar bhi yahi status tha."
+      : "Same status as the last check.";
+  return hi ? `Pichhli baar ${previous} tha.` : `Changed from ${previous}.`;
+}
+
 type Continuation =
+  | { plugin: "supabaseRef"; anchor: SupabaseProjectState }
   | { plugin: "supabase"; anchor: string; scope: CloudInput }
   | { plugin: "cloudflare"; anchor: string }
   | { plugin: "stripe"; anchor: string }
@@ -335,6 +345,7 @@ type Continuation =
   | { plugin: "granola"; anchor: string; day?: NoteDay };
 const pendingTags = {
   supabase: "supabase-count:v1:",
+  supabaseRef: "supabase-ref:v1:",
   cloudflare: "cloudflare-paused-next:v1:",
   higgsfield: "higgsfield-pending:v1:",
   neon: "neon-next:v1:",
@@ -396,7 +407,12 @@ async function claimPendingRequest(
   plugin: keyof typeof pendingTags,
   expiry: boolean,
 ): Promise<
-  | { input: CloudInput; day?: NoteDay; previousStatus?: PreviousHiggsfield }
+  | {
+      input: CloudInput;
+      day?: NoteDay;
+      previousStatus?: PreviousHiggsfield;
+      previousProjectStatus?: SupabaseProjectState;
+    }
   | undefined
 > {
   const { userId, conversationId, incomingId } = chat;
@@ -410,13 +426,28 @@ async function claimPendingRequest(
   )
     return;
   const original = cloudTurn(last.requestContent ?? "");
-  if (!original || !("plugin" in original) || original.plugin !== plugin)
+  const expectedPlugin = plugin === "supabaseRef" ? "supabase" : plugin;
+  if (
+    !original ||
+    !("plugin" in original) ||
+    original.plugin !== expectedPlugin
+  )
     return;
   const input: CloudInput = {};
   let continuation: Continuation | undefined;
   let day: NoteDay | undefined;
   let previousStatus: PreviousHiggsfield | undefined;
-  if (original.plugin === "supabase" && original.supabaseCount) {
+  let previousProjectStatus: SupabaseProjectState | undefined;
+  if (plugin === "supabaseRef") {
+    // A count, name or position can never identify the project to recheck.
+    if (original.plugin !== "supabase" || !original.projectRef) return;
+    previousProjectStatus = supabaseProjectStatus.safeParse(
+      last.cursor.slice(tag.length).split(":", 1)[0],
+    ).data;
+    if (!previousProjectStatus) return;
+    input.projectRef = original.projectRef;
+    continuation = { plugin, anchor: previousProjectStatus };
+  } else if (original.plugin === "supabase" && original.supabaseCount) {
     const anchor = last.cursor.slice(tag.length, tag.length + 64);
     if (!digest.safeParse(anchor).success) return;
     input.supabaseAnchor = anchor;
@@ -499,7 +530,11 @@ async function claimPendingRequest(
     pendingCursor(
       chat,
       last.requestId,
-      input.requestId ?? input.search ?? input.zoneAccountId ?? "",
+      input.requestId ??
+        input.projectRef ??
+        input.search ??
+        input.zoneAccountId ??
+        "",
       last.content,
       account,
       continuation,
@@ -517,7 +552,8 @@ async function claimPendingRequest(
     },
     data: { summaryAfterId: null },
   });
-  if (claimed.count === 1) return { input, day, previousStatus };
+  if (claimed.count === 1)
+    return { input, day, previousStatus, previousProjectStatus };
 }
 
 export async function readCloud(chat: Chat, request: CloudTurn) {
@@ -548,7 +584,8 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const supabaseByRegion =
     plugin === "supabase" && request.supabaseRegionCounts;
   const projectName = plugin === "supabase" ? request.projectName : undefined;
-  const projectRef = plugin === "supabase" ? request.projectRef : undefined;
+  const requestedRef = plugin === "supabase" ? request.projectRef : undefined;
+  const recheckProject = plugin === "supabase" && request.recheckProject;
   const neonByRegion = plugin === "neon" && request.neonRegionCounts;
   const neonByVersion = plugin === "neon" && request.neonVersionCounts;
   const neonBreakdown = neonByRegion ?? neonByVersion;
@@ -601,7 +638,10 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
       : undefined;
   const personal = userId && userId !== "default" && !userId.startsWith("org:");
   const needsAccount =
-    plugin === "higgsfield" || paged || (supabaseCount ?? countedProjects);
+    plugin === "higgsfield" ||
+    paged ||
+    requestedRef !== undefined ||
+    (recheckProject ?? supabaseCount ?? countedProjects);
   const account =
     personal && needsAccount
       ? await accountKey(userId, plugin).catch(() => undefined)
@@ -609,12 +649,13 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
   const prior =
     account &&
     (countedProjects ||
+      recheckProject ||
       nextPage ||
       (plugin === "higgsfield" && "recheck" in request))
       ? await claimPendingRequest(
           chat,
           account,
-          plugin,
+          recheckProject ? "supabaseRef" : plugin,
           plugin === "higgsfield" && request.expiry === true,
         )
       : undefined;
@@ -623,7 +664,15 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     ? "Wahi projects verify nahi hue. Supabase ka count dobara poochho."
     : "I couldn’t verify the same projects. Ask for the Supabase count again.";
   if (countedProjects && !prior?.input.supabaseAnchor) return recount;
+  if (
+    recheckProject &&
+    (!prior?.input.projectRef || !prior.previousProjectStatus)
+  )
+    return hi
+      ? "Pichhla status verify nahi hua. Supabase project ref ke saath status dobara poochho."
+      : "I couldn’t verify the previous status. Check again with the Supabase project ref.";
   const input: CloudInput = prior?.input ?? {};
+  const projectRef = recheckProject ? input.projectRef : requestedRef;
   const sentryRegion =
     plugin === "sentry"
       ? nextPage
@@ -941,9 +990,32 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     if (report) {
       if (report.projectRef !== projectRef) return unavailable;
       const { project } = report;
-      return project
-        ? heading + " · " + project.region + " · " + project.status
-        : noProject();
+      if (!project) return noProject();
+      const status = heading + " · " + project.region + " · " + project.status;
+      if (prior?.previousProjectStatus)
+        return (
+          status +
+          "\n\n" +
+          statusComparison(prior.previousProjectStatus, project.status, hi)
+        );
+      if (!account) return unavailable;
+      const text =
+        status +
+        "\n\n" +
+        (hi
+          ? "15 minute ke andar agle message mein ek baar “Mere Supabase project ka status badla kya?” poochho."
+          : "For one update, ask “Has my Supabase project status changed?” as your next message within 15 minutes.");
+      return {
+        text,
+        cursor: pendingCursor(
+          chat,
+          chat.incomingId,
+          projectRef,
+          cloudPrefix + text,
+          account,
+          { plugin: "supabaseRef", anchor: project.status },
+        ),
+      };
     }
   }
   if (supabaseCount) {
@@ -1386,14 +1458,7 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     if (previous === "completed")
       return state === "completed" && request.expiry ? result : unavailable;
     if (previous) {
-      const comparison =
-        previous === state
-          ? hi
-            ? "Pichhli baar bhi yahi status tha."
-            : "Same status as the last check."
-          : hi
-            ? `Pichhli baar ${previous} tha.`
-            : `Changed from ${previous}.`;
+      const comparison = statusComparison(previous, state, hi);
       const next = hi
         ? " Agli baar request ki UUID bhi likho."
         : " Include the request UUID next time.";

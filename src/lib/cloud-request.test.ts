@@ -901,8 +901,33 @@ it.each([
   expect(JSON.stringify(turn)).not.toContain(ref.trim());
 });
 
+it.each([
+  ["Has my Supabase project status changed?", false],
+  ["Did the Supabase project status change?", false],
+  ["Recheck my Supabase project status", false],
+  ["Mere Supabase project ka status badla kya?", true],
+  ["Kya Supabase project ka status change hua hai", true],
+  ["Supabase project ka status dobara check karo", true],
+] as const)(
+  "requests only a Supabase project recheck for %s",
+  (text, hinglish) => {
+    expect(cloudTurn(text)).toStrictEqual({
+      plugin: "supabase",
+      recheckProject: true,
+      hinglish,
+    });
+  },
+);
+
 const byRef = "Check Supabase project ref " + projectRef + " status";
 it.each([
+  "Recheck my Supabase project status in Mumbai",
+  "Has my Supabase project status changed? Restart it",
+  "Has my Supabase project status changed?\n",
+  "Mere Supabase project ka status badla hai.",
+  "Supabase project ka status dobara check mat karo",
+  "Recheck Supabase project status " + projectRef,
+  "Recheck Supabase project ref " + projectRef.slice(1) + " status",
   byRef + " in Mumbai",
   byRef + " page 1",
   byRef + "es",

@@ -4383,6 +4383,182 @@ const projectRef = "abcdefghijklmnopqrst";
 const refQuestion = `Check my Supabase project ref ${projectRef} status`;
 const refQuestionHi = `Supabase project ref ${projectRef} ka status batao`;
 
+const refRecheck = "Has my Supabase project status changed?";
+const refRecheckHi = "Mere Supabase project ka status badla kya?";
+const restoringProject = {
+  projectRef,
+  project: { region: "ap-south-1", status: "RESTORING" },
+};
+
+it("Cloud · Supabase compares the exact ref once across web and Expo despite reordered namesakes", async () => {
+  const row = { ref: projectRef, name: "Orchid", ...restoringProject.project };
+  const rows = [row, { ...row, ref: "z".repeat(20), status: "INACTIVE" }];
+  const { owner, list, provider, noFallback } = await supabaseListFixture(rows);
+  const first = await chat(refQuestion);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  const initial = await first.text();
+  expect(initial).toContain(refRecheck);
+  expect(initial).toContain("15 minutes");
+  const receipt = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId, role: "assistant" },
+    select: { summaryAfterId: true },
+  });
+  expect(receipt.summaryAfterId).toBeTruthy();
+  expect(receipt.summaryAfterId).not.toContain(projectRef);
+  rows.reverse();
+  row.status = "ACTIVE_HEALTHY";
+  const phone = await personalClient(owner);
+  let reply = "";
+  await phone.chat({ text: refRecheckHi, conversationId }, (value) => {
+    reply = value;
+  });
+  expect(reply).toContain("ap-south-1 · ACTIVE_HEALTHY");
+  expect(reply).toContain("Pichhli baar RESTORING tha.");
+  expect(initial + reply).not.toMatch(/Orchid|INACTIVE|abcdefghijklmnopqrst/);
+  expect(await (await chat(refRecheck, conversationId)).text()).toContain(
+    "project ref",
+  );
+  expect(list.mock.calls).toEqual([[{ projectRef }], [{ projectRef }]]);
+  expect(provider).toHaveBeenCalledTimes(2);
+  for (const [url, init] of provider.mock.calls) {
+    expect(url).toBe("https://api.supabase.com/v1/projects");
+    expect(init?.method).toBe("GET");
+  }
+  noFallback();
+  await chat("Tell me something", conversationId);
+  const { prompt } = fake.stream.mock.calls.at(-1)![0] as { prompt: string };
+  expect(prompt).not.toMatch(
+    /Supabase|abcdefghijklmnopqrst|RESTORING|ACTIVE_HEALTHY/,
+  );
+});
+
+it("Cloud · Supabase rechecks report unchanged and missing projects without guessing a transition", async () => {
+  const { list, noFallback } = await readerFixture("supabase");
+  for (const [result, expected] of [
+    [restoringProject, "Same status as the last check."],
+    [{ projectRef, project: null }, "No matching project visible"],
+    [{ ...restoringProject, projectRef: "x".repeat(20) }, "couldn’t verify"],
+  ] as const) {
+    list.mockResolvedValueOnce(restoringProject).mockResolvedValueOnce(result);
+    const first = await chat(refQuestionHi);
+    const id = first.headers.get("x-conversation-id")!;
+    expect(await first.text()).toContain(refRecheckHi);
+    const reply = await (await chat(refRecheck, id)).text();
+    expect(reply).toContain(expected);
+    expect(reply).not.toContain("Changed from");
+    if (result !== restoringProject) expect(reply).not.toContain("RESTORING");
+    expect(await (await chat(refRecheck, id)).text()).toContain("project ref");
+  }
+  expect(list).toHaveBeenCalledTimes(6);
+  noFallback();
+});
+
+it.each([
+  "expired",
+  "rotated",
+  "edited ref",
+  "edited reply",
+  "other chat",
+  "count",
+  "missing",
+  "interrupted",
+])(
+  "Cloud · Supabase refuses a status comparison before reading when %s",
+  async (mode) => {
+    const { list, owner, noFallback } = await readerFixture("supabase");
+    list.mockResolvedValueOnce(
+      mode === "count"
+        ? projectTotal.payload
+        : mode === "missing"
+          ? { projectRef, project: null }
+          : restoringProject,
+    );
+    const first = await chat(mode === "count" ? projectTotal.en : refQuestion);
+    const id = first.headers.get("x-conversation-id")!;
+    await first.text();
+    if (mode === "expired")
+      await db.$executeRaw`UPDATE chat_messages SET created_at=created_at-interval '16 minutes' WHERE conversation_id=${id}`;
+    if (mode === "rotated")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "supabase" } },
+        data: { updatedAt: past() },
+      });
+    if (mode === "edited ref")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "user" },
+        data: { content: refQuestion.replace(projectRef, "z".repeat(20)) },
+      });
+    if (mode === "edited reply")
+      await db.chatMessage.updateMany({
+        where: { conversationId: id, role: "assistant" },
+        data: {
+          content: "Cloud · Supabase project status · us-east-1 · INACTIVE",
+        },
+      });
+    if (mode === "interrupted") await chat(refRecheck + " Restart it", id);
+    const reply = await (
+      await chat(refRecheck, mode === "other chat" ? undefined : id)
+    ).text();
+    expect(reply).toContain("project ref");
+    expect(reply).not.toMatch(/RESTORING|INACTIVE|abcdefghijklmnopqrst/);
+    expect(list).toHaveBeenCalledTimes(1);
+    noFallback();
+  },
+);
+
+it("Cloud · a Supabase recheck stays in personal chat and cannot open a project list", async () => {
+  const { owner, list, noFallback } = await readerFixture("supabase");
+  list.mockResolvedValueOnce(restoringProject);
+  const first = await chat(refQuestion);
+  const id = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(refRecheck);
+  for (const channel of ["telegram", "whatsapp"])
+    expect((await runChannelAgent(owner, channel, refRecheck)).text).toContain(
+      "personal chat",
+    );
+  fake.org = randomUUID();
+  expect(await (await chat(refRecheck)).text()).toContain("personal chat");
+  fake.org = null;
+  expect(await (await chat(countedProjects.en, id)).text()).toContain(
+    "count again",
+  );
+  expect(list).toHaveBeenCalledTimes(1);
+  noFallback();
+});
+
+it("Cloud · Supabase recheck spends one attempt even when a concurrent read loses access", async () => {
+  const { readCloud } = await import("@/server/agent/cloud-reader");
+  const { owner, list, noFallback } = await readerFixture("supabase");
+  list
+    .mockResolvedValueOnce(restoringProject)
+    .mockImplementationOnce(async () => {
+      fake.readersConnected = false;
+      return restoringProject;
+    });
+  const first = await chat(refQuestion);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toContain(refRecheck);
+  const incoming = await db.chatMessage.create({
+    data: { role: "user", conversationId, content: refRecheck },
+  });
+  const run = () =>
+    readCloud(
+      { userId: owner, conversationId, incomingId: incoming.id },
+      { plugin: "supabase", recheckProject: true, hinglish: false },
+    );
+  const replies = await Promise.all([run(), run()]);
+  for (const reply of replies) {
+    expect(reply).toBeTypeOf("string");
+    expect(reply).not.toContain("RESTORING");
+  }
+  expect(replies).toContainEqual(expect.stringContaining("project ref"));
+  expect(replies).toContainEqual(expect.stringContaining("Connectors"));
+  fake.readersConnected = true;
+  expect(await run()).toContain("project ref");
+  expect(list).toHaveBeenCalledTimes(2);
+  noFallback();
+});
+
 it("Cloud · Supabase project ref resolves a same-region duplicate across web and Expo", async () => {
   const common = { name: "Orchid", region: "ap-south-1" };
   const { owner, list, provider, noFallback } = await supabaseListFixture([
@@ -4410,10 +4586,12 @@ it("Cloud · Supabase project ref resolves a same-region duplicate across web an
       mobile = text;
     },
   );
-  for (const reply of [web, mobile])
-    expect(reply).toBe(
+  for (const reply of [web, mobile]) {
+    expect(reply.split("\n")[0]).toBe(
       "Cloud · Supabase project status · ap-south-1 · ACTIVE_HEALTHY",
     );
+    expect(reply).not.toMatch(/Orchid|INACTIVE|abcdefghijklmnopqrst/);
+  }
   expect(list.mock.calls).toEqual([
     [{ projectName: common.name, region: common.region }],
     [{ projectRef }],

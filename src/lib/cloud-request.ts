@@ -217,6 +217,7 @@ export type CloudTurn = { hinglish: boolean } & (
       supabaseRegionCounts?: true;
       supabaseCount?: true;
       countedProjects?: true;
+      recheckProject?: true;
       statuses?: true;
       summary?: true;
       region?: string;
@@ -1022,6 +1023,22 @@ function read(text: string): CloudTurn | undefined {
       )
     )
       return { plugin: "higgsfield", recheck: true, hinglish: true };
+    if (
+      /^has (?:my |the )?supabase project status changed$/.test(words) ||
+      /^did (?:my |the )?supabase project status change$/.test(words) ||
+      /^recheck (?:my |the )?supabase project status$/.test(words)
+    )
+      return { plugin: "supabase", recheckProject: true, hinglish: false };
+    if (
+      /^(?:mere )?supabase project ka status (?:dobara|phir se) check k(?:a)?ro$/.test(
+        words,
+      ) ||
+      (questionHi &&
+        /^(?:kya )?(?:mere )?supabase project ka status (?:badla|change hua)(?: hai)?(?: kya)?$/.test(
+          words,
+        ))
+    )
+      return { plugin: "supabase", recheckProject: true, hinglish: true };
     if (
       /^(?:please )?(?:show(?: me)?|list) those supabase projects$/.test(words)
     )
