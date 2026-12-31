@@ -12,13 +12,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { changeConfirmedReminder } from "@/server/agent/change-reminder";
 import { recheckDeveloper } from "@/server/agent/personal-reader";
-import { POST } from "@/app/api/chat/route";
+import { POST as rawPost } from "@/app/api/chat/route";
 import { GET } from "@/app/api/live/route";
 import { runChannelAgent } from "@/server/channels/agent";
 import { encodeCloudKey } from "@/server/plugins/cloud-key";
 import { cloudReader } from "@/server/plugins/cloud-read";
 import { developerReaders } from "@/server/plugins/developer-read";
 import { assistantDelivery, deliver } from "@/inngest/jobs/delivery";
+import { queueLinked } from "@/server/scale/linked";
+import { telegramIngress } from "@/server/channels/telegram-proof";
 import { channelMessageReceived } from "@/inngest/jobs/channels";
 import * as insights from "@/inngest/jobs/insight";
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
@@ -123,6 +125,7 @@ vi.mock("@/env", () => ({
     OPENAI_API_KEY: "fixture",
     TELEGRAM_WEBHOOK_SECRET: "synthetic-webhook",
     TELEGRAM_BOT_TOKEN: "999:synthetic",
+    WHATSAPP_TOKEN: "synthetic", WHATSAPP_PHONE_NUMBER_ID:"111",
   },
 }));
 vi.mock("@clerk/nextjs/server", () => ({
@@ -246,6 +249,20 @@ const ctx = (id: string) => ({
 });
 const api = assistantRouter.createCaller(ctx(userId));
 const pending = pendingRouter.createCaller(ctx(userId));
+// Older scenario helpers supply only text. Act as their client and local
+// queue runner, using the same keyed endpoint, worker and reconnect route.
+// Explicit-key tests keep full control over dispatch, races and replay.
+async function POST(request: Request) {
+  const input = await request.clone().json() as Record<string, unknown>;
+  if (input.requestId) return rawPost(request);
+  const requestId = randomUUID();
+  const result = await rawPost(new Request(request.url, {
+    method:"POST",headers:request.headers,body:JSON.stringify({...input,requestId}),
+  }));
+  if (result.status !== 202) return result;
+  await runIntent(requestId,fake.user);
+  return readTurn(new Request(request.url+"?requestId="+requestId));
+}
 const chat = (content: string, conversationId?: string, zone = timeZone) =>
   POST(
     new Request("http://localhost/api/chat", {
@@ -322,8 +339,14 @@ beforeAll(async () => {
     ],
     finishReason: "stop",
   });
-  fake.stream.mockImplementation(() => ({
-    toTextStreamResponse: () => new Response("hello"),
+  fake.stream.mockImplementation(({onFinish}:{onFinish:(result:{text:string})=>Promise<void>}) => ({
+    toTextStreamResponse: () => new Response(new ReadableStream({
+      async start(controller) {
+        await onFinish({text:"hello"});
+        controller.enqueue(new TextEncoder().encode("hello"));
+        controller.close();
+      }
+    })),
   }));
 });
 afterAll(() => db.$disconnect());
@@ -1055,7 +1078,8 @@ it("P0 revocation between claim and adapter dispatch never sends or rearms", asy
   await approveThroughChat(a.id);
   fake.gmailAccess.mockReturnValueOnce(true).mockReturnValueOnce(false);
   try {
-    expect(await runDue(id, userId)).toBe("uncertain");
+    expect(await runDue(id, userId)).toBe("blocked");
+    expect(await get(id)).toMatchObject({state:"failed",scope:{}});
     expect(await runDue(id, userId)).toBe("skipped");
     expect((await get(id)).runs[0]?.session).toMatchObject({
       provider: "gmail",
@@ -1398,33 +1422,40 @@ async function historicalChannel(id: string, channel: string) {
     where,
     data: { title: "channel:" + channel },
   });
-  onTestFinished(async () => {
+  const restore=async () => {
     await db.chatConversation.update({ where, data: { title } });
-  });
+  };
+  onTestFinished(restore);
+  return restore;
 }
 
 it.each(["web", "telegram", "whatsapp"])(
   "limits the %s Sent check to the original chat without a model call",
   async (channel) => {
-    // Import an already uncertain outcome into a legacy channel transcript.
-    // Only the original, personal web turn can authorize the mock write.
+    // Retagging the web transcript must not authorize a linked recheck.
+    // Restore the original audience and prove the read-only retry still works.
     const cid = (await chat("Kya pending hai?")).headers.get("x-conversation-id")!;
     const { task, read, list, metadata } = await lateEmail(cid);
-    if (channel !== "web") await historicalChannel(cid, channel);
+    const restore=channel!=="web"?await historicalChannel(cid,channel):undefined;
     const before = fake.stream.mock.calls.length;
     expect(await (await chat("Recheck my sent email")).text()).toContain(
       "Activity",
     );
-    expect(await (await chat("Recheck my booking", cid)).text()).toContain(
-      "Activity",
-    );
+    const wrongKind=await chat("Recheck my booking",cid);
+    if(channel==="web") expect(await wrongKind.text()).toContain("Activity");
+    else expect(wrongKind.status).toBe(404);
     expect((await get(task.id)).state).toBe("failed");
     const reply =
       channel === "web"
         ? await (await chat("Sent email dobara check karo", cid)).text()
         : (await runChannelAgent(userId, channel, "Recheck my sent email", undefined, undefined, cid))
             .text;
-    expect(reply).toContain("Gmail Sent");
+    if(restore){
+      expect(reply).toContain("no longer available");
+      expect((await get(task.id)).state).toBe("failed");
+      await restore();
+      expect(await (await chat("Recheck my sent email",cid)).text()).toContain("Gmail Sent");
+    }else expect(reply).toContain("Gmail Sent");
     expect(fake.stream.mock.calls.length).toBe(before);
     read
       .mockResolvedValueOnce(Response.json(list))
@@ -1875,11 +1906,29 @@ it("asks for a usable reminder time without scheduling invalid work", async () =
   expect(await db.assistantTask.count({ where: { userId } })).toBe(before);
 });
 
-it("bounds Drive, Docs and Sheets reads to this turn and validates data before presentation", async () => {
-  const read = async (text: string) => {
-    await (await chat(text)).text();
-    return (fake.stream.mock.calls.at(-1)![0] as { tools: ToolSet }).tools;
+// Keep the synthetic model turn open while the test invokes tools. A tool
+// reference from an already completed or canceled worker must fail closed.
+function toolSession() {
+  let close: (() => Promise<void>) | undefined;
+  onTestFinished(async () => { await close?.(); });
+  return async (text:string) => {
+    await close?.();
+    let open!: (tools:ToolSet)=>void,release!:()=>void;
+    const entered = new Promise<ToolSet>(resolve=>{open=resolve;});
+    const released = new Promise<void>(resolve=>{release=resolve;});
+    fake.stream.mockImplementationOnce(({tools,onFinish}:{tools:ToolSet;onFinish:(r:{text:string})=>Promise<void>})=>({
+      toTextStreamResponse:()=>new Response(new ReadableStream({
+        async start(c) {open(tools); await released; await onFinish({text:"Checked"});c.close();}
+      })),
+    }));
+    const response=chat(text);
+    close=async()=>{release();expect((await response).status).toBe(200);};
+    return Promise.race([entered,response.then(()=>{throw Error("Tool session unavailable");})]);
   };
+}
+
+it("bounds Drive, Docs and Sheets reads to this turn and validates data before presentation", async () => {
+  const read=toolSession();
   const run = async (
     tools: ToolSet,
     name: string,
@@ -2139,8 +2188,7 @@ it("asks for one mailbox and constructs the report source list from provider res
 });
 
 it("limits Google Contacts lookup to a user-named person and excludes unrelated actions", async () => {
-  await (await chat("Find Priya's email address in Google Contacts")).text();
-  const { tools } = fake.stream.mock.calls.at(-1)![0] as { tools: ToolSet };
+  const tools=await toolSession()("Find Priya's email address in Google Contacts");
   expect(Object.keys(tools)).toEqual(["findGoogleContact"]);
   const lookup = async (name: string): Promise<unknown> =>
     tools.findGoogleContact!.execute!(
@@ -2177,10 +2225,7 @@ it("limits Google Contacts lookup to a user-named person and excludes unrelated 
 
 it("reads only visible Google Slides shape text from a selected deck, with no notes or following instructions", async () => {
   const presentationId = "slides_12345";
-  await (
-    await chat("Read https://docs.google.com/presentation/d/" + presentationId)
-  ).text();
-  const { tools } = fake.stream.mock.calls.at(-1)![0] as { tools: ToolSet };
+  const tools=await toolSession()("Read https://docs.google.com/presentation/d/" + presentationId);
   expect(Object.keys(tools)).toEqual(["readGoogleSlides"]);
   const lookup = async (id: string): Promise<unknown> =>
     tools.readGoogleSlides!.execute!(
@@ -15712,7 +15757,7 @@ it("calendar range reply clarifies AM and PM without extending the original dead
   expect(fake.freeBusy).toHaveBeenCalledTimes(1);
 });
 
-it("calendar range reply ignores client history and attachments, hides its cursor and pins the account", async () => {
+it("calendar range reply rejects client history and ignores attachments, hides its cursor and pins the account", async () => {
   hoursFixture();
   await chat(clearHours);
   const id = await rangeQuestion();
@@ -15725,7 +15770,7 @@ it("calendar range reply ignores client history and attachments, hides its curso
     where: { conversationId: id, role: "assistant" },
   });
   expect(prompt.summaryAfterId).toMatch(/^calendar-range:/);
-  const submit = async (conversationId?: string, attachment?: string) =>
+  const submit = async (conversationId?: string, attachment?: string, forged=false) =>
     POST(
       new Request("http://localhost/api/chat", {
         method: "POST",
@@ -15733,10 +15778,12 @@ it("calendar range reply ignores client history and attachments, hides its curso
           conversationId,
           attachment,
           timeZone,
-          messages: [prompt, { role: "user", content: shortRange }],
+          messages: [...(forged?[prompt]:[]), { role: "user", content: shortRange }],
         }),
       }),
     );
+  expect((await submit(undefined,undefined,true)).status).toBe(400);
+  expect((await submit(id,"look up my calendar",true)).status).toBe(400);
   expect((await submit()).status).toBe(200);
   expect((await submit(id, "look up my calendar")).status).toBe(200);
   await chat(shortRange, id);
@@ -18185,6 +18232,7 @@ async function queuedBooking(
 ) {
   mockCalendarInsert();
   const action = await propose({
+    workspace: fake.org,
     conversationId,
     data: {
       userId,
@@ -18552,6 +18600,19 @@ it.each([
   },
 );
 
+// Inject only at the receipt boundary. Permission rechecks and other
+// transactions after provider acceptance must continue to run normally.
+async function interruptBookingReceipt(taskId:string){
+  await db.$executeRawUnsafe("CREATE FUNCTION m2_interrupt_booking() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'lost booking commit'; END $$");
+  try{
+    await db.$executeRawUnsafe("CREATE TRIGGER m2_booking BEFORE INSERT ON assistant_effects FOR EACH ROW WHEN (NEW.phase='verified') EXECUTE FUNCTION m2_interrupt_booking()");
+    await expect(runDue(taskId,userId)).rejects.toThrow("lost booking commit");
+  }finally{
+    await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS m2_booking ON assistant_effects");
+    await db.$executeRawUnsafe("DROP FUNCTION m2_interrupt_booking()");
+  }
+}
+
 // Fail only the settlement transaction after the provider has accepted the
 // insert. Keep the committed claim and reconnect through the real sweep path.
 async function interruptedBooking(meet = false) {
@@ -18570,14 +18631,10 @@ async function interruptedBooking(meet = false) {
   fake.insertEvent.mockImplementationOnce(
     ({ event }: { event: { id: string } }) => {
       accepted = event.id;
-      const fail = vi
-        .spyOn(db, "$transaction")
-        .mockRejectedValueOnce(Error("lost commit"));
-      onTestFinished(() => fail.mockRestore());
       return receipt(accepted);
     },
   );
-  await expect(runDue(taskId, userId)).rejects.toThrow("lost commit");
+  await interruptBookingReceipt(taskId);
   expect(accepted).toBeTruthy();
   await db.$disconnect();
   expect((await get(taskId)).state).toBe("verifying");
@@ -18679,14 +18736,9 @@ it("limits an interrupted Calendar recovery to one read even if settlement fails
   expect(await sweep()).toContainEqual({ id: taskId, userId });
   fake.getEvent.mockImplementationOnce(async () => {
     expect(await sweep()).not.toContainEqual({ id: taskId, userId });
-    vi.spyOn(db, "$transaction").mockRejectedValueOnce(
-      Error("lost verification commit"),
-    );
     return receipt(accepted);
   });
-  await expect(runDue(taskId, userId)).rejects.toThrow(
-    "lost verification commit",
-  );
+  await interruptBookingReceipt(taskId);
   await db.$disconnect();
   expect(await runDue(taskId, userId)).toBe("skipped");
   vi.setSystemTime(Date.now() + 6 * 60000);
@@ -18883,14 +18935,12 @@ it("permits a final Calendar recheck after automatic crash recovery was inconclu
 });
 
 it("stops a queued Calendar recheck when workspace access is revoked", async () => {
-  const { task, command } = await uncertainMeeting();
   const orgId = randomUUID();
   await db.organization.create({ data: { id: orgId, name: "Calendar check" } });
   const member = await db.membership.create({ data: { orgId, userId } });
-  await db.assistantTask.update({
-    where: { id: task.id },
-    data: { workspace: orgId },
-  });
+  fake.org=orgId;
+  const {task,command}=await uncertainMeeting().finally(()=>{fake.org=null});
+  expect(task.workspace).toBe(orgId);
   await expect(api.change(command)).rejects.toThrow();
   const scoped = assistantRouter.createCaller({ ...ctx(userId), orgId });
   await scoped.change(command);
@@ -18915,11 +18965,11 @@ it("refuses a Calendar recheck after the original approval expires", async () =>
 it.each(["web", "telegram", "whatsapp"])(
   "scopes a %s Calendar recheck to one explicit request in the original chat",
   async (channel) => {
-    // Import an already uncertain outcome into a legacy channel transcript.
-    // Only the original, personal web turn can authorize the mock write.
+    // Retagging the web transcript must not authorize a linked recheck.
+    // Restore the original audience and prove the read-only retry still works.
     const cid = (await chat("Kya pending hai?")).headers.get("x-conversation-id")!;
     const { task, accepted } = await uncertainMeeting(cid);
-    if (channel !== "web") await historicalChannel(cid, channel);
+    const restore=channel!=="web"?await historicalChannel(cid,channel):undefined;
     const before = fake.stream.mock.calls.length;
     expect(await (await chat("Recheck my booking")).text()).toContain(
       "Activity",
@@ -18930,6 +18980,12 @@ it.each(["web", "telegram", "whatsapp"])(
         ? await (await chat("Booking dobara check karo", cid)).text()
         : (await runChannelAgent(userId, channel, "Recheck my booking", undefined, undefined, cid)).text;
     expect(message).toContain("Activity");
+    if(restore){
+      expect(message).toContain("no longer available");
+      expect((await get(task.id)).state).toBe("failed");
+      await restore();
+      expect(await (await chat("Recheck my booking",cid)).text()).toContain("Google Calendar");
+    }
     expect(fake.stream.mock.calls.length).toBe(before);
     expect(await sweep()).toContainEqual({ id: task.id, userId });
     fake.getEvent.mockResolvedValueOnce(receipt(accepted));
@@ -19996,13 +20052,21 @@ it("reminder recap reads one persisted wake across web and Expo without clearing
   expect(prompt).not.toMatch(/call Mira|Reminder recap/);
 });
 
+let fixtureChatSerial=410000000;
+async function ingressFixture(channel:string,externalChatId:string,text:string){
+  const id=Number(externalChatId);
+  const telegram=channel==="telegram"?await telegramIngress({message_id:++fixtureChatSerial,chat:{id,type:"private"},from:{id,is_bot:false},text,date:Math.floor(Date.now()/1000)}):undefined;
+  await queueLinked({channel:channel==="telegram"?"telegram":"whatsapp",externalChatId,text,telegram},randomUUID());
+  return fake.telegram.mock.calls.at(-1)![0];
+}
+
 it.each(["telegram", "whatsapp"])(
   "reminder recap in %s is limited to unread reminders already sent to the active link",
   async (channel) => {
     const { owner, account } = await recapOwner();
     const link = async () =>
       db.channelLink.create({
-        data: { userId: owner, channel, externalChatId: randomUUID() },
+        data: { userId: owner, channel, externalChatId:String(++fixtureChatSerial),linkedAt:new Date("2025-01-01") },
       });
     const chosen = await link(),
       alternate = await link();
@@ -20014,7 +20078,7 @@ it.each(["telegram", "whatsapp"])(
     const ask = async (externalChatId: string) => {
       const n = fake.notify.mock.calls.length;
       await worker({
-        event: { data: { channel, externalChatId, text: recapHindi } },
+        event: await ingressFixture(channel,externalChatId,recapHindi),
       });
       expect(fake.notify).toHaveBeenCalledTimes(n + 1);
       return String(fake.notify.mock.calls.at(-1)?.[2]);
@@ -20157,6 +20221,8 @@ it("reminder recap filters before limiting, preserves ties and stays private in 
   );
   expect(await (await chat(recapQuestion)).text()).toContain("personal chat");
   fake.user = other;
+  expect((await chat(recapQuestion,id)).status).toBe(403);
+  fake.org=null;
   expect((await chat(recapQuestion, id)).status).toBe(404);
 });
 
@@ -20213,7 +20279,7 @@ const quietCommand = "Set quiet hours from 10 PM to 7 AM";
 async function linkedOwner(channel = "telegram") {
   const { owner, account } = await recapOwner();
   const link = await db.channelLink.create({
-    data: { userId: owner, channel, externalChatId: randomUUID() },
+    data: { userId: owner, channel, externalChatId:String(++fixtureChatSerial),linkedAt:new Date("2025-01-01") },
   });
   await account.preferences({ deliveryLinkId: link.id, timeZone });
   return { owner, account, link };
@@ -20469,15 +20535,7 @@ it("quiet summary gives one count after restart, without exposing reminder text 
   const worker = channelMessageReceived as unknown as (
     args: unknown,
   ) => Promise<unknown>;
-  await worker({
-    event: {
-      data: {
-        channel: "telegram",
-        externalChatId: link.externalChatId,
-        text: recapQuestion,
-      },
-    },
-  });
+  await worker({event:await ingressFixture("telegram",link.externalChatId,recapQuestion)});
   expect(fake.notify).toHaveBeenCalledTimes(before + 2);
   expect(fake.notify.mock.calls.at(-1)?.[2]).not.toContain("call Mira");
   expect(fake.stream).toHaveBeenCalledTimes(calls);
@@ -20849,6 +20907,20 @@ it("summary details recheck personal scope and task status, neutralize provider 
   expect(await db.pendingAction.count({ where: { userId: owner } })).toBe(0);
 });
 
+// Fault injection concerns the actual product query. Keyed clients also
+// poll the turn before and after a worker runs. Keep those queries real.
+function observeProductReads(){
+  const original=db.$queryRaw.bind(db);
+  const product=vi.fn(original);
+  const spy=vi.spyOn(db,"$queryRaw").mockImplementation((sql,...args)=>{
+    const query=("strings" in sql?sql.strings:sql).join(" ");
+    if(/assistant_intents|assistant_replays|pg_advisory_xact_lock/.test(query))return original(sql,...args);
+    return product(sql,...args);
+  });
+  onTestFinished(()=>{spy.mockRestore()});
+  return product;
+}
+
 it("summary details limit the result after filtering and report an unavailable read honestly", async () => {
   const { owner, link } = await summaryOwner();
   const first = await fireReminder(owner);
@@ -20875,7 +20947,7 @@ it("summary details limit the result after filtering and report an unavailable r
   ).text();
   expect(evening).toContain("subah ki nahi");
   expect(evening).not.toContain("item 7");
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -20998,7 +21070,7 @@ it("summary continuation cannot be supplied by another user, unrelated topic, or
     .createCaller(ctx(owner))
     .getConversation({ conversationId: thread });
   expect(history.messages.some((m) => "summaryAfterId" in m)).toBe(false);
-  const lookup = vi.spyOn(db, "$queryRaw");
+  const lookup = observeProductReads();
   onTestFinished(() => {
     lookup.mockRestore();
   });
@@ -21597,7 +21669,8 @@ it("blocks a confirmed reminder move from a different user, topic, linked channe
       }),
     }),
   );
-  expect(await fakeHistory.text()).toContain("Activity");
+  expect(fakeHistory.status).toBe(400);
+  expect(await (await chat(moveEnglish)).text()).toContain("Activity");
   fake.org = randomUUID();
   expect(await (await chat(moveEnglish, thread)).text()).toContain(
     "personal chat",
@@ -21923,7 +21996,8 @@ it("reminder cancellation keeps an unresolved time change separate and never tru
       }),
     }),
   );
-  expect(await forged.text()).toContain("Activity");
+  expect(forged.status).toBe(400);
+  expect(await (await chat(cancelEnglish,thread)).text()).toContain("Activity");
   expect(await tasks()).toEqual(before);
 });
 
@@ -22548,7 +22622,7 @@ it("next personal reminder excludes other users, workspace reminders and restric
   const empty = await (await chat(upcomingEn)).text();
   expect(empty).toContain("No upcoming");
   expect(empty).not.toMatch(/hidden label|private summary/);
-  const reads = vi.spyOn(db, "$queryRaw");
+  const reads = observeProductReads();
   onTestFinished(() => {
     reads.mockRestore();
   });
@@ -22580,7 +22654,7 @@ it("next personal reminder excludes other users, workspace reminders and restric
 it("next personal reminder distinguishes a database outage from an empty schedule and leaves no stale answer in model history", async () => {
   const { account, add } = await upcomingFixture();
   const task = await add("old label", 5);
-  const reads = vi.spyOn(db, "$queryRaw");
+  const reads = observeProductReads();
   onTestFinished(() => {
     reads.mockRestore();
   });
@@ -22786,7 +22860,7 @@ it("tomorrow agenda distinguishes empty and unavailable schedules without exposi
   expect(empty).toContain("No personal reminders");
   expect(empty).not.toContain("private follow-up");
 
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23008,7 +23082,7 @@ it("today agenda distinguishes retries and unavailable reads from an empty day",
   const answer = await (await chat(todayEn)).text();
   expect(answer).toContain("couldn’t verify");
   expect(answer).not.toMatch(/retrying|No more/);
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23025,7 +23099,7 @@ it("today agenda discards a snapshot that crossed midnight and rechecks the new 
   const midnight = new Date(at(390));
   vi.setSystemTime(new Date(+midnight - 90000));
   const query = db.$queryRaw.bind(db);
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23211,7 +23285,7 @@ it("week agenda caps visible occurrences and distinguishes failed reads from emp
   const answer = await (await chat(weekEn)).text();
   expect(answer.match(/check stock/g)).toHaveLength(6);
   expect(answer).toContain("Automations");
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23431,7 +23505,7 @@ it("weekly renewals cap the list and withhold totals on invalid or unavailable d
   expect(partial).toContain("Plan 1");
   expect(partial).toContain("couldn’t verify");
   expect(partial).not.toMatch(/Estimated total|Broken/);
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23497,7 +23571,7 @@ it("weekly renewals report a missing local hour and discard a read that crosses 
   await plan("New week", "2027-03-15T04:01:00Z");
   vi.setSystemTime(new Date("2027-03-15T03:59:59Z"));
   const query = db.$queryRaw.bind(db);
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23593,7 +23667,7 @@ it("renewal brief recalculates on Expo after a pause, reconnect and edit without
 it("renewal brief blocks financial reads in linked and resumed channel threads, attachments and workspaces", async () => {
   const { owner, at, plan } = await subscriptionFixture();
   await plan("Keep private", at(2100), 4900);
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23630,7 +23704,7 @@ it("renewal brief honors an explicit exclusion and never extends a one-time requ
     await chat("Give me my morning brief with weekly subscription renewals")
   ).text();
   expect(enabled).toMatch(/Estimated total \(2\).*\$99\.00/);
-  const read = vi.spyOn(db, "$queryRaw");
+  const read = observeProductReads();
   onTestFinished(() => {
     read.mockRestore();
   });
@@ -23682,7 +23756,7 @@ it("renewal brief keeps local commitments when the total is unknown, empty or in
     );
   };
   assertPartial(await read());
-  const query = vi.spyOn(db, "$queryRaw");
+  const query = observeProductReads();
   onTestFinished(() => {
     query.mockRestore();
   });
@@ -23738,7 +23812,7 @@ it("renewal brief discards mismatched days during a slow read at local Monday mi
   await add("Old day", 2);
   await plan("Next bill", "2027-03-15T03:30:00Z", 2540);
   const original = db.$queryRaw.bind(db);
-  const query = vi.spyOn(db, "$queryRaw");
+  const query = observeProductReads();
   onTestFinished(() => {
     query.mockRestore();
   });
@@ -23889,7 +23963,7 @@ it("watch brief on Expo shows a closure and the newest release once, then respec
 
 it("watch brief rejects attachments, linked threads and organization sessions before reading events", async () => {
   const { owner } = await watchedChanges();
-  const query = vi.spyOn(db, "$queryRaw");
+  const query = observeProductReads();
   onTestFinished(() => {
     query.mockRestore();
   });
@@ -24016,7 +24090,7 @@ it("watch brief rejects mismatched destinations and retains independent sections
   expect(broken).toContain("couldn’t verify");
   expect(broken).toContain("Orbit");
   expect(broken).not.toMatch(/untrusted|steal|orbit\/tools|No unread/);
-  const query = vi.spyOn(db, "$queryRaw");
+  const query = observeProductReads();
   onTestFinished(() => {
     query.mockRestore();
   });
@@ -25203,7 +25277,7 @@ it("saved Lever lookup reaches an older watch and binds the selection to its boa
 it("saved Lever choices reject a bare URL, missing or ambiguous links and non-personal sessions", async () => {
   const { owner, link, tasks, provider } = await cityChoiceFixture();
   const before = fake.stream.mock.calls.length;
-  const sql = vi.spyOn(db, "$queryRaw");
+  const sql = observeProductReads();
   onTestFinished(() => {
     sql.mockRestore();
   });
@@ -26094,7 +26168,7 @@ it("job retry list refuses linked, workspace, attached and targeted requests bef
     "Koi verified job retry pending nahi hai.",
   );
   fake.user = owner;
-  const reads = vi.spyOn(db, "$queryRaw");
+  const reads = observeProductReads();
   onTestFinished(() => {
     reads.mockRestore();
   });
@@ -26627,7 +26701,7 @@ it("release status requires the owner's personal chat and a single bound reposit
   expect(
     await status("Release watch status for https://github.com/Orbit/Other"),
   ).toContain("No current release watch");
-  const reads = vi.spyOn(db, "$queryRaw");
+  const reads = observeProductReads();
   onTestFinished(() => {
     reads.mockRestore();
   });
@@ -27053,7 +27127,7 @@ it("release retry list refuses linked, workspace, attachment and targeted reads 
     "Koi verified GitHub release retry pending nahi hai",
   );
   fake.user = owner;
-  const reads = vi.spyOn(db, "$queryRaw");
+  const reads = observeProductReads();
   onTestFinished(() => {
     reads.mockRestore();
   });
@@ -27399,7 +27473,7 @@ it("linked job retry guards personal scope and rejects invalid or multiple links
   expect([foreign, ...denied, invalid, many].join(" ")).not.toMatch(
     /Orbit|Pune|https:|scheduled|Mar 12|5:31/i,
   );
-  const reads = vi.spyOn(db, "$queryRaw");
+  const reads = observeProductReads();
   onTestFinished(() => {
     reads.mockRestore();
   });
@@ -28859,9 +28933,11 @@ async function telegramFixture(missingReceipt = false) {
     }),
   );
   const initial = await ingress("Draft an email to person@example.test");
-  expect(await run({ event: initial })).toMatchObject({
-    review: !missingReceipt,
-  });
+  if(missingReceipt){
+    await run({event:initial});
+    const [row]=await db.$queryRaw<{state:string}[]>`SELECT state FROM assistant_intents WHERE id=${initial!.data.turnId}`;
+    expect(row?.state).toBe("review");
+  } else expect(await run({event:initial})).toMatchObject({review:true});
   const { telegramIds } = await import("@/server/channels/telegram-proof");
   const { conversationId } = telegramIds(userId, {
     linkId: link.id,
@@ -30361,3 +30437,708 @@ it("scale a revoked linked turn cannot become a pairing request for another acco
 
 botScenarios(fake, userId, other);
 memoryScenarios(fake, userId, chat);
+
+it("M2 legacy unkeyed writes require a client key before any mutation", async () => {
+  const before = await db.assistantTask.count({ where: { userId } });
+  for (let i = 0; i < 2; i++) {
+    const res = await rawPost(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          timeZone,
+          messages: [
+            { role: "user", content: "Remind me tomorrow morning to measure" },
+          ],
+        }),
+      }),
+    );
+    expect(res.status).toBe(428);
+  }
+  expect(await db.assistantTask.count({ where: { userId } })).toBe(before);
+});
+it("M2 compacted request IDs refuse replay even after the intent row is gone", async () => {
+  const id = randomUUID();
+  const first = await keyed(id);
+  expect(first.status).toBe(200);
+  const conversationId = first.headers.get("x-conversation-id")!;
+  await db.$executeRaw`UPDATE assistant_intents SET ended_at=now()-interval '31 days' WHERE id=${id}`;
+  await dueIntents();
+  expect((await readTurn(lookupTurn(id))).status).toBe(410);
+  expect((await keyed(id)).status).toBe(410);
+  expect((await keyed(id, "changed payload")).status).toBe(409);
+  fake.user = other;
+  try {
+    expect((await readTurn(lookupTurn(id))).status).toBe(404);
+    expect((await keyed(id)).status).toBe(409);
+  } finally {
+    fake.user = userId;
+  }
+  expect(await db.assistantTask.count({ where: { conversationId } })).toBe(1);
+  const next = await keyed(randomUUID());
+  expect(next.status).toBe(200);
+  expect(next.headers.get("x-conversation-id")).not.toBe(conversationId);
+});
+
+async function ledger(action: string) {
+  return db.$queryRaw<
+    {
+      phase: string;
+      attempt: number;
+      provider_ref: string | null;
+      operation: string;
+      evidence: string | null;
+    }[]
+  >`SELECT phase,attempt,provider_ref,operation,evidence
+    FROM assistant_effects WHERE action_id=${action} ORDER BY recorded_at,attempt`;
+}
+
+async function newEffect(slack: boolean) {
+  const orgId = randomUUID();
+  if (slack)
+    await db.organization.create({
+      data: {
+        id: orgId,
+        name: "Synthetic",
+        memberships: { create: { userId } },
+      },
+    });
+  const tenantId = slack ? "org:" + orgId : userId;
+  const name = slack ? "slack" : "notion";
+  if (
+    !(await db.corsairAccount.findFirst({
+      where: { tenantId, integration: { name } },
+    }))
+  )
+    await db.corsairAccount.create({
+      data: {
+        id: randomUUID(),
+        tenantId,
+        integration: { create: { id: randomUUID(), name } },
+      },
+    });
+  fake.org = slack ? orgId : null;
+  try {
+    const action = await propose({
+      workspace: fake.org,
+      data: {
+        userId,
+        kind: slack ? "slack_reply" : "notion_create_page",
+        channel: "web",
+        status: "pending",
+        draftPayload: slack
+          ? { orgId, channel: "C123", text: "Synthetic private body" }
+          : { title: "Synthetic private body" },
+      },
+    });
+    await approveThroughChat(action.id);
+    return {
+      action,
+      task: action.taskId!,
+      mock: slack ? fake.postSlack : fake.page,
+      orgId,
+    };
+  } finally {
+    fake.org = null;
+  }
+}
+it.each([
+  "before effect",
+  "after effect",
+  "bad receipt",
+  "valid receipt",
+] as const)(
+  "M2 Slack %s survives racing wakes, restart and replay",
+  async (scenario) => {
+    const { task, action, mock } = await newEffect(true);
+    const before = mock.mock.calls.length;
+    let delivered = 0;
+    mock.mockImplementationOnce(async () => {
+      if (scenario === "before effect") throw Error("timeout");
+      delivered++;
+      if (scenario === "after effect") throw Error("timeout");
+      return {
+        ok: true,
+        channel: scenario === "bad receipt" ? "C321" : "C123",
+        ts: "12345.678",
+      };
+    });
+    await Promise.all([
+      runDue(task, userId),
+      runDue(task, userId),
+      runDue(task, other),
+    ]);
+    await db.$disconnect();
+    await runDue(task, userId);
+    const ok = scenario === "valid receipt";
+    expect(mock.mock.calls.length - before).toBe(1);
+    expect(delivered).toBe(scenario === "before effect" ? 0 : 1);
+    const saved = await get(task);
+    expect(saved.state).toBe(ok ? "completed" : "failed");
+    if (!ok) expect(saved.result).toContain("uncertain");
+    const rows = await ledger(action.id);
+    expect(rows.map((r) => r.phase)).toEqual([
+      "claimed",
+      "dispatch",
+      ok ? "acknowledged" : "intervention",
+    ]);
+    expect(new Set(rows.map((r) => r.operation)).size).toBe(1);
+    expect(JSON.stringify(rows)).not.toContain("Synthetic");
+    expect(rows.at(-1)?.provider_ref).toBe(ok ? "12345.678" : null);
+    await expect(
+      db.$executeRaw`UPDATE assistant_effects SET evidence=null WHERE action_id=${action.id}`,
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      db.$executeRaw`DELETE FROM assistant_effects WHERE action_id=${action.id}`,
+    ).rejects.toThrow(/immutable/);
+    await expect(db.$executeRaw`INSERT INTO assistant_effects(action_id,task_id,operation,phase,attempt)
+    SELECT action_id,task_id,operation,'dispatch',2 FROM assistant_effects WHERE action_id=${action.id} AND phase='dispatch'`).rejects.toThrow();
+    expect(await ledger(action.id)).toEqual(rows);
+  },
+);
+
+it.each(["receipt", "projection", "revoked", "mutated"] as const)(
+  "M2 Notion crash at %s never repeats create",
+  async (point) => {
+    const { task, action, mock } = await newEffect(false);
+    const ref = randomUUID(),
+      before = mock.mock.calls.length;
+    mock.mockResolvedValueOnce({ id: ref });
+    // Fail just the named boundary in this disposable, serial integration DB.
+    const ack = point === "receipt",
+      table = ack ? "assistant_effects" : "assistant_events";
+    const when = ack ? "NEW.phase='acknowledged'" : "NEW.key='outcome'";
+    await db.$executeRawUnsafe(
+      "CREATE FUNCTION m2_interrupt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic interruption'; END $$",
+    );
+    try {
+      await db.$executeRawUnsafe(
+        "CREATE TRIGGER m2_fault BEFORE INSERT ON " +
+          table +
+          " FOR EACH ROW WHEN (" +
+          when +
+          ") EXECUTE FUNCTION m2_interrupt()",
+      );
+      await expect(runDue(task, userId)).rejects.toThrow(
+        /synthetic interruption/,
+      );
+    } finally {
+      await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS m2_fault ON " + table);
+      await db.$executeRawUnsafe("DROP FUNCTION m2_interrupt()");
+    }
+    expect((await get(task)).state).toBe("verifying");
+    await db.$disconnect();
+    if (ack) {
+      const old = new Date(Date.now() - 360000);
+      await db.assistantTask.update({
+        where: { id: task },
+        data: { updatedAt: old },
+      });
+      await db.pendingAction.update({
+        where: { id: action.id },
+        data: { claimedAt: old },
+      });
+      await sweep();
+    }
+    if (point === "mutated")
+      await expect(
+        db.pendingAction.update({
+          where: { id: action.id },
+          data: { draftPayload: { title: "redirect" } },
+        }),
+      ).rejects.toThrow(/new approval revision/);
+    if (point === "revoked")
+      await db.chatConversation.update({
+        where: { id: action.conversationId! },
+        data: { title: "channel:other" },
+      });
+    await Promise.all([runDue(task, userId), runDue(task, userId)]);
+    await runDue(task, userId);
+    const rows = await ledger(action.id);
+    const saved = await get(task);
+    expect(mock.mock.calls.length - before).toBe(1);
+    expect(rows.filter((r) => r.phase === "dispatch")).toHaveLength(1);
+    expect(rows.find((r) => r.phase === "acknowledged")?.provider_ref).toBe(
+      ack ? undefined : ref,
+    );
+    expect(saved.state).toBe(
+      point === "projection" || point === "mutated" ? "completed" : "failed",
+    );
+    if (point === "projection" || point === "mutated") {
+      expect(saved.events.filter((e) => e.key === "outcome")).toHaveLength(1);
+      expect(saved.result).toMatch(/acknowledged/);
+    } else {
+      expect(saved.result).toMatch(/uncertain/i);
+      expect(rows.at(-1)?.phase).toBe("intervention");
+    }
+  },
+);
+
+it.each(["lease", "exhausted", "cancel", "revoked", "stale"] as const)(
+  "M2 before dispatch recovers only a current approval after %s",
+  async (scenario) => {
+    const { reserveEffect, sealDispatch } =
+      await import("@/server/agent/effects");
+    const { fingerprint } = await import("@/server/agent/revision");
+    const { hash } = await import("@/server/scale/intent");
+    const { task, action, mock, orgId } = await newEffect(true);
+    const before = mock.mock.calls.length;
+    const t = await get(task);
+    const a = await db.pendingAction.findUniqueOrThrow({
+      where: { id: action.id },
+    });
+    const op = fingerprint(a, t.workspace);
+    const n = scenario === "exhausted" ? 3 : 1;
+    await db.$executeRaw`INSERT INTO assistant_effects(action_id,task_id,operation,phase,attempt,recorded_at,evidence)
+    SELECT ${a.id},${task},${op},'claimed',i,clock_timestamp()-interval '80 seconds'*(4-i),${hash(t.version, t.scope)}
+    FROM generate_series(1,${n}::int) i`;
+    if (scenario === "cancel") {
+      const scoped = assistantRouter.createCaller({ ...ctx(userId), orgId });
+      await scoped.change({ id: task, version: t.version, action: "cancel" });
+    }
+    if (scenario === "revoked")
+      await db.membership.deleteMany({ where: { orgId, userId } });
+    if (scenario === "stale") {
+      await expect(
+        db.pendingAction.update({
+          where: { id: a.id },
+          data: { draftPayload: { orgId, channel: "C666", text: "redirect" } },
+        }),
+      ).rejects.toThrow(/new approval revision/);
+      await db.assistantTask.update({
+        where: { id: task },
+        data: { version: { increment: 1 } },
+      });
+    }
+    if (scenario === "lease")
+      mock.mockResolvedValueOnce({ ok: true, channel: "C123", ts: "234.567" });
+    await Promise.all([runDue(task, userId), runDue(task, userId)]);
+    await expect(
+      db.$transaction((tx) =>
+        sealDispatch(
+          tx,
+          a,
+          { operation: op, attempt: 1, exhausted: false },
+          false,
+        ),
+      ),
+    ).rejects.toThrow(/lease lost/);
+    expect(await reserveEffect(a, t)).toBeUndefined();
+    const saved = await get(task);
+    expect(saved.state).toBe(
+      scenario === "lease"
+        ? "completed"
+        : scenario === "cancel"
+          ? "canceled"
+          : "failed",
+    );
+    expect(mock.mock.calls.length - before).toBe(scenario === "lease" ? 1 : 0);
+    const rows = await ledger(a.id);
+    expect(rows.filter((r) => r.phase === "dispatch").length).toBe(
+      scenario === "lease" ? 1 : 0,
+    );
+    if (scenario === "lease")
+      expect(rows.map((r) => r.attempt)).toEqual([1, 2, 2, 2]);
+  },
+);
+
+it.each(["recover", "revoke", "timeout", "edited"] as const)(
+  "M2 linked saved answer %s never re-runs the turn or retries a send",
+  async (scenario) => {
+    const externalChatId = randomUUID(),
+      channel = "whatsapp",
+      text = "Give me a lunch idea";
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId },
+    });
+    const externalId = randomUUID();
+    const envelope = { channel, externalChatId, text } as const;
+    const sends = fake.notify.mock.calls.length,
+      models = fake.stream.mock.calls.length,
+      wakes = fake.telegram.mock.calls.length;
+    const consume = channelMessageReceived as unknown as (
+      args: unknown,
+    ) => Promise<unknown>;
+    await consume({ event: { data: envelope } });
+    expect(fake.stream).toHaveBeenCalledTimes(models);
+    await Promise.all([
+      queueLinked(envelope, externalId),
+      queueLinked(envelope, externalId),
+    ]);
+    expect(fake.telegram).toHaveBeenCalledTimes(wakes + 1);
+    const event = fake.telegram.mock.calls.at(-1)![0] as {
+      data: { turnId: string };
+    };
+    const id = event.data.turnId;
+    const task = (await claimIntent(id, userId))!;
+    const fence = {
+      id,
+      version: task.version,
+      signal: new AbortController().signal,
+      resume: false,
+    };
+    await runChannelAgent(
+      userId,
+      channel,
+      text,
+      link.id,
+      undefined,
+      task.conversation!,
+      fence,
+    );
+    const [saved] = await db.$queryRaw<
+      { progress: { delivery: { answer: string } } }[]
+    >`SELECT progress FROM assistant_intents WHERE id=${id}`;
+    expect(saved?.progress.delivery.answer).toBe("out-" + id);
+    expect(JSON.stringify(saved)).not.toContain("hello");
+    await db.$executeRaw`UPDATE assistant_intents SET lease_until=now()-interval '1 second' WHERE id=${id}`;
+    if (scenario === "revoke")
+      await db.channelLink.delete({ where: { id: link.id } });
+    if (scenario === "timeout")
+      fake.notify.mockRejectedValueOnce(Error("lost response"));
+    if (scenario === "edited")
+      await db.chatMessage.update({
+        where: { id: "out-" + id },
+        data: { content: "Injected body" },
+      });
+    await db.$disconnect();
+    await Promise.all([consume({ event }), consume({ event })]);
+    await expect(checkpoint(fence, "delivery")).rejects.toThrow();
+    await consume({ event });
+    const delivered = scenario === "recover" || scenario === "timeout";
+    expect(fake.notify.mock.calls.length - sends).toBe(delivered ? 1 : 0);
+    if (delivered)
+      expect(fake.notify.mock.calls.at(-1)).toEqual([
+        channel,
+        externalChatId,
+        "hello",
+      ]);
+    expect(fake.stream.mock.calls.length - models).toBe(1);
+    const [final] = await db.$queryRaw<
+      { state: string; progress: unknown }[]
+    >`SELECT state,progress FROM assistant_intents WHERE id=${id}`;
+    if (scenario === "edited") expect(final?.state).not.toBe("completed");
+    else
+      expect(final).toEqual({
+        state:
+          scenario === "recover"
+            ? "completed"
+            : scenario === "timeout"
+              ? "review"
+              : "failed",
+        progress: null,
+      });
+  },
+);
+
+it.each(["same", "changed input", "nonempty", "revoked"] as const)(
+  "M2 generation retry with %s Calendar observation",
+  async (scenario) => {
+    const id = randomUUID(),
+      calls = fake.calendar.mock.calls.length;
+    const window = {
+      timeMin: "2027-01-01T08:00:00Z",
+      timeMax: "2027-01-01T09:00:00Z",
+    };
+    const read = async (tools: ToolSet, input: typeof window) => {
+      const result: unknown = await tools.listEvents!.execute!(input, {
+        toolCallId: "fixture",
+        messages: [],
+      });
+      return result;
+    };
+    const results: unknown[] = [];
+    fake.calendar.mockResolvedValueOnce({
+      items:
+        scenario === "nonempty"
+          ? [
+              {
+                id: "ev1",
+                summary: "Sensitive observation",
+                start: { dateTime: window.timeMin },
+                end: { dateTime: window.timeMax },
+              },
+            ]
+          : [],
+    });
+    if (scenario === "changed input" || scenario === "nonempty")
+      fake.calendar.mockResolvedValueOnce({ items: [] });
+    const stream =
+      (attempt: number) =>
+      ({
+        tools,
+        onFinish,
+      }: {
+        tools: ToolSet;
+        onFinish: (x: { text: string }) => Promise<void>;
+      }) => ({
+        toTextStreamResponse: () =>
+          new Response(
+            new ReadableStream({
+              async start(c) {
+                const input =
+                  attempt === 2 && scenario === "changed input"
+                    ? { ...window, timeMax: "2027-01-01T10:00:00Z" }
+                    : window;
+                results.push(await read(tools, input));
+                if (attempt === 1) throw Error("Worker interrupted");
+                await onFinish({ text: "Observed" });
+                c.close();
+              },
+            }),
+          ),
+      });
+    fake.stream
+      .mockImplementationOnce(stream(1))
+      .mockImplementationOnce(stream(2));
+    expect(
+      (await keyed(id, "What is on my Google Calendar for the next sprint?"))
+        .status,
+    ).toBe(202);
+    await runIntent(id, userId);
+    const [first] = await db.$queryRaw<
+      { progress: unknown; state: string; delayed: boolean }[]
+    >`SELECT progress,state,available_at>now() AS delayed FROM assistant_intents WHERE id=${id}`;
+    expect(first?.state).toBe("queued");
+    expect(first?.delayed).toBe(true);
+    expect(Boolean(first?.progress)).toBe(scenario !== "nonempty");
+    expect(JSON.stringify(first)).not.toContain("Sensitive observation");
+    await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${id}`;
+    await db.$disconnect();
+    if (scenario === "revoked") fake.calendarConnected = false;
+    try {
+      await runIntent(id, userId);
+    } finally {
+      fake.calendarConnected = true;
+    }
+    expect(results).toHaveLength(2);
+    if (scenario === "revoked") expect(results[1]).toHaveProperty("error");
+    else expect(results[1]).toEqual([]);
+    expect(fake.calendar.mock.calls.length - calls).toBe(
+      scenario === "same" || scenario === "revoked" ? 1 : 2,
+    );
+    expect(await (await readTurn(lookupTurn(id))).text()).toBe("Observed");
+    expect(
+      await db.$queryRaw`SELECT calls,progress,attempts FROM assistant_intents WHERE id=${id}`,
+    ).toEqual([{ calls: 2, progress: null, attempts: 2 }]);
+  },
+);
+
+it("M2 generation retries stop at three starts and reconnect is terminal", async () => {
+  const id = randomUUID();
+  const before = fake.stream.mock.calls.length;
+  await keyed(id, "Give me a lunch idea");
+  for (let i = 1; i <= 3; i++) {
+    fake.stream.mockImplementationOnce(() => {
+      throw Error("interrupted");
+    });
+    await runIntent(id, userId);
+    const status = await readTurn(lookupTurn(id));
+    expect(status.headers.get("x-turn-state")).toBe(
+      i === 3 ? "failed" : "queued",
+    );
+    expect(await runIntent(id, userId)).toBe("skipped");
+    await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${id}`;
+  }
+  expect(await runIntent(id, userId)).toBe("skipped");
+  expect(fake.stream.mock.calls.length - before).toBe(3);
+});
+
+it("M2 normalized request IDs, owner-only legacy status, explicit expiry and bounded erasure", async () => {
+  const id = randomUUID(),
+    before = fake.stream.mock.calls.length;
+  await Promise.all([keyed(id.toUpperCase()), keyed(id)]);
+  const response = await readTurn(lookupTurn(id.toUpperCase()));
+  expect(response.status).toBe(200);
+  const tasks = await db.assistantTask.findMany({
+    where: { conversationId: response.headers.get("x-conversation-id")! },
+  });
+  expect(tasks).toHaveLength(1);
+  const legacy = () =>
+    rawPost(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          messages: [
+            { role: "user", content: "Task ka status #" + tasks[0]!.id },
+          ],
+        }),
+      }),
+    );
+  expect((await legacy()).status).toBe(200);
+  fake.user = other;
+  try {
+    expect((await legacy()).status).toBe(404);
+  } finally {
+    fake.user = userId;
+  }
+  expect(fake.stream).toHaveBeenCalledTimes(before);
+  await db.$executeRaw`UPDATE assistant_intents SET ended_at=now()-interval '89 days' WHERE id=${id}`;
+  await dueIntents();
+  expect((await keyed(id)).status).toBe(410);
+  await db.$executeRaw`UPDATE assistant_replays SET forget_at=now()-interval '1 second' WHERE key_hash=sha256(convert_to(${id}::text,'UTF8'))`;
+  await dueIntents();
+  expect((await readTurn(lookupTurn(id))).status).toBe(404);
+  const late = randomUUID();
+  await keyed(late, "Give me a lunch idea");
+  await db.$executeRaw`UPDATE assistant_intents SET expires_at=now() WHERE id=${late}`;
+  await dueIntents();
+  expect((await readTurn(lookupTurn(late))).status).toBe(410);
+  expect(await runIntent(late, userId)).toBe("skipped");
+});
+
+it.each(["telegram", "whatsapp"])(
+  "M2 %s transport needs matching acknowledgment and never resends on receipt loss",
+  async (channel) => {
+    const { sendTelegramText } = await import("@/server/channels/telegram");
+    const { sendWhatsappText } = await import("@/server/channels/whatsapp");
+    const send = channel === "telegram" ? sendTelegramText : sendWhatsappText;
+    const receipt = (to: string) =>
+      channel === "telegram"
+        ? { ok: true, result: { message_id: 25, chat: { id: Number(to) } } }
+        : { messages: [{ id: "synthetic" }], contacts: [{ input: to }] };
+    const transport = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json(receipt("555111")))
+      .mockResolvedValueOnce(Response.json(receipt("555999")));
+    vi.stubGlobal("fetch", transport);
+    try {
+      await expect(send("555999", "test")).rejects.toThrow();
+      await expect(send("555999", "test")).rejects.toThrow();
+      await expect(send("555999", "test")).resolves.toBeUndefined();
+      expect(transport).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each(["restart", "cancel", "rotate"] as const)(
+  "M2 Cloud read lease loss and %s never publishes an old answer or falls back to a model",
+  async (scenario) => {
+    const { owner, list, noFallback } = await readerFixture("neon");
+    const id = randomUUID();
+    const response = await keyed(id, "Show my Neon projects");
+    const conversation = response.headers.get("x-conversation-id")!;
+    list.mockImplementationOnce(async () => {
+      await db.$executeRaw`UPDATE assistant_intents SET lease_until=now() WHERE id=${id}`;
+      return { items: ["“Old” · aws-us-east-1"], more: false };
+    });
+    await runIntent(id, owner);
+    const [step] = await db.$queryRaw<
+      { phase: string; progress: unknown }[]
+    >`SELECT phase,progress FROM assistant_intents WHERE id=${id}`;
+    expect(step).toMatchObject({
+      phase: "executing",
+      progress: { reader: "cloud" },
+    });
+    if (scenario === "cancel") await stopTurn(lookupTurn(id));
+    if (scenario === "rotate")
+      await db.corsairAccount.updateMany({
+        where: { tenantId: owner, integration: { name: "neon" } },
+        data: { updatedAt: past() },
+      });
+    if (scenario === "restart")
+      list.mockResolvedValueOnce({
+        items: ["“Orchid” · aws-us-east-1"],
+        more: false,
+      });
+    await db.$disconnect();
+    await Promise.all([runIntent(id, owner), runIntent(id, owner)]);
+    const answer = await readTurn(lookupTurn(id));
+    expect(answer.headers.get("x-turn-state")).toBe(
+      scenario === "restart"
+        ? "completed"
+        : scenario === "cancel"
+          ? "canceled"
+          : "failed",
+    );
+    if (scenario === "restart") expect(await answer.text()).toContain("Orchid");
+    expect(list).toHaveBeenCalledTimes(scenario === "restart" ? 2 : 1);
+    expect(
+      await db.chatMessage.count({
+        where: { conversationId: conversation, content: { contains: "Old" } },
+      }),
+    ).toBe(0);
+    expect(
+      await db.chatMessage.count({
+        where: { conversationId: conversation, role: "user" },
+      }),
+    ).toBe(1);
+    noFallback();
+  },
+);
+
+it.each(["immediate", "requested"])(
+  "M2 %s Gmail search drops the old membership before reading metadata",
+  async (source) => {
+    const orgId = randomUUID();
+    await db.organization.create({
+      data: { id: orgId, name: "Fixture", memberships: { create: { userId } } },
+    });
+    fake.org = orgId;
+    try {
+      const a = await propose({
+        workspace: orgId,
+        data: {
+          userId,
+          kind: "send_email",
+          draftPayload: mail,
+          channel: "web",
+          status: "pending",
+        },
+      });
+      const { read, list, metadata } = sentFixture(a.id);
+      await approveThroughChat(a.id);
+      const task = a.taskId!;
+      if (source === "requested") {
+        read.mockResolvedValueOnce(Response.json({}));
+        await runDue(task, userId);
+        const { requestReceiptCheck } =
+          await import("@/server/agent/receipt-check");
+        expect(await requestReceiptCheck(await get(task))).toBe(true);
+        read.mockClear();
+      }
+      read
+        .mockImplementationOnce(async () => {
+          await db.membership.deleteMany({ where: { orgId, userId } });
+          await db.membership.create({ data: { orgId, userId } });
+          return Response.json(list);
+        })
+        .mockResolvedValueOnce(Response.json(metadata));
+      await runDue(task, userId);
+      await runDue(task, userId);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(fake.send).toHaveBeenCalledTimes(1);
+      expect((await get(task)).state).toBe("failed");
+      expect((await ledger(a.id)).at(-1)?.phase).toBe("uncertain");
+    } finally {
+      fake.org = null;
+    }
+  },
+);
+
+it("M2 Calendar recheck cannot follow a task moved into a different workspace", async () => {
+  // Previous RSVP scenarios use these same transport mocks. Assert this
+  // operation's original effects separately from the refused continuation.
+  fake.getEvent.mockClear();
+  fake.insertEvent.mockClear();
+  const { task, command } = await uncertainMeeting();
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+  const orgId = randomUUID();
+  await db.organization.create({
+    data: { id: orgId, name: "Fixture", memberships: { create: { userId } } },
+  });
+  await db.assistantTask.update({
+    where: { id: task.id },
+    data: { workspace: orgId },
+  });
+  await expect(api.change(command)).rejects.toThrow();
+  await expect(
+    assistantRouter.createCaller({ ...ctx(userId), orgId }).change(command),
+  ).rejects.toThrow();
+  expect(await runDue(task.id, userId)).toBe("skipped");
+  expect(fake.getEvent).toHaveBeenCalledTimes(1);
+  expect(fake.insertEvent).toHaveBeenCalledTimes(1);
+});

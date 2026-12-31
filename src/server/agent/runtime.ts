@@ -1,5 +1,10 @@
 import "server-only";
-import { checkpoint, type Fence } from "@/server/scale/intent";
+import {
+  checkpoint,
+  markReader,
+  staleRead,
+  type Fence,
+} from "@/server/scale/intent";
 import {
   telegramIds,
   type TelegramAdmission,
@@ -130,6 +135,7 @@ export async function options(
   attachment?: string,
   accounts?: Record<string, string>,
   memory?: MemoryTurn,
+  fence?: Fence,
 ) {
   const { userId, workspace, conversationId } = identity;
   if (!aiAvailable) throw new Error("AI unavailable");
@@ -158,6 +164,7 @@ export async function options(
     identity.timeZone,
     text,
     accounts,
+    fence,
   );
   const sources = requestedSources(text);
   const readers = new Set([
@@ -547,7 +554,7 @@ export async function turn(args: {
   const incoming = fence
     ? await db.$transaction(async (tx) => {
         const id = "in-" + fence.id;
-        if (fence.resume) {
+        if (fence.resume || fence.reader) {
           await checkpoint(fence, "active", tx);
           return tx.chatMessage.findFirstOrThrow({
             where: { id, role: "user", conversationId, content: text },
@@ -558,14 +565,27 @@ export async function turn(args: {
           data: { id, conversationId, role: "user", content: text },
         });
       })
-    : await db.chatMessage.create({
-        data: {
-          id: ids?.incoming,
-          conversationId,
-          role: "user",
-          content: text,
-        },
-      });
+    : args.linkedFence
+      ? await db.$transaction(async (tx) => {
+          const linked = args.linkedFence!;
+          await checkpoint(linked, "executing", tx);
+          return tx.chatMessage.create({
+            data: {
+              id: ids?.incoming ?? "in-" + linked.id,
+              conversationId,
+              role: "user",
+              content: text,
+            },
+          });
+        })
+      : await db.chatMessage.create({
+          data: {
+            id: ids?.incoming,
+            conversationId,
+            role: "user",
+            content: text,
+          },
+        });
   type Reply = string | { text: string; cursor: string };
   async function reply(
     result: Reply,
@@ -592,7 +612,12 @@ export async function turn(args: {
       cursor,
       guard?.requestId,
       fence,
+      undefined,
+      undefined,
+      args.linkedFence && { fence: args.linkedFence, drafts },
     );
+    if (!saved && guard && fence)
+      await staleRead(fence, guard.staleReply.startsWith("Is beech"));
     return {
       conversationId,
       drafts,
@@ -615,6 +640,49 @@ export async function turn(args: {
     workspace === (args.workspace ?? null) &&
     (personal || Boolean(workspace)) &&
     !conversation.title.startsWith("channel:");
+  async function cloudRead(request: NonNullable<ReturnType<typeof cloudTurn>>) {
+    if (fence) await markReader(fence, "cloud", request.hinglish);
+    const result = await readCloud(
+      { userId, conversationId, incomingId: incoming.id, timeZone },
+      request,
+    );
+    return reply(result, cloudPrefix, {
+      requestId: incoming.id,
+      staleReply: request.hinglish
+        ? "Is beech naya message aaya. Latest reply dekho."
+        : "A newer message arrived. Check the latest reply.",
+    });
+  }
+  // Resume only the exact read. Do not route a recovered turn back through
+  // intent selection, a model, a proposal or a mutating tool.
+  if (fence?.reader) {
+    if (!personal || attachment || !existing) throw Error("Read scope changed");
+    const last = await db.chatMessage.findFirst({
+      where: { conversationId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    if (last?.id !== incoming.id) throw Error("Read superseded");
+    if (fence.reader === "cloud") {
+      const request = cloudTurn(text);
+      if (request) return cloudRead(request);
+    } else {
+      const request = calendarReplacementRequest(text);
+      if (request) {
+        const answer = await replaceCalendarOption(
+          identity,
+          "personal",
+          incoming.id,
+          request,
+        );
+        if (answer)
+          return calendarReply(
+            answer,
+            "hinglish" in request && request.hinglish,
+          );
+      }
+    }
+    throw Error("Read no longer available");
+  }
   if (fence?.resume) return generate();
   if (telegram?.unsafe)
     return reply(
@@ -762,6 +830,14 @@ export async function turn(args: {
       ? calendarCutoffReply(text)
       : undefined);
   if (replacement) {
+    const recovering =
+      fence && personal && !attachment && calendarReplacementRequest(text);
+    if (fence && recovering)
+      await markReader(
+        fence,
+        "replacement",
+        "hinglish" in replacement && replacement.hinglish,
+      );
     const answer =
       existing && calendarChat && !attachment
         ? await replaceCalendarOption(
@@ -771,6 +847,8 @@ export async function turn(args: {
             replacement,
           )
         : undefined;
+    if (fence && recovering && answer === null)
+      await markReader(fence, undefined);
     // A standalone "AM" or "PM" might belong to a reminder instead.
     if (answer !== null)
       return calendarReply(
@@ -859,16 +937,7 @@ export async function turn(args: {
           : "Use a personal chat in Hedwigs without an attachment.",
         cloudPrefix,
       );
-    const result = await readCloud(
-      { userId, conversationId, incomingId: incoming.id, timeZone },
-      cloud,
-    );
-    return reply(result, cloudPrefix, {
-      requestId: incoming.id,
-      staleReply: cloud.hinglish
-        ? "Is beech naya message aaya. Latest reply dekho."
-        : "A newer message arrived. Check the latest reply.",
-    });
+    return cloudRead(cloud);
   }
   const change =
     reminderStatusRequest(text) ??
@@ -1390,6 +1459,7 @@ export async function turn(args: {
       attachment,
       undefined,
       memory,
+      fence,
     );
     if (guard) {
       await checkpoint(guard, fence ? "generation" : "active");
@@ -1411,6 +1481,8 @@ export async function turn(args: {
             );
             await assertEvidence(db, memory.selected);
             const result: unknown = await execute(input, opts);
+            await checkpoint(guard, "active");
+            await assertEvidence(db, memory.selected);
             return result;
           };
       }
@@ -1439,7 +1511,12 @@ export async function turn(args: {
           );
         const ask =
           drafts.length && canReview
-            ? await question(identity, incoming.id, drafts, text ? text + "\n\n" : "")
+            ? await question(
+                identity,
+                incoming.id,
+                drafts,
+                text ? text + "\n\n" : "",
+              )
             : undefined;
         if (ask) suffix = (text ? "\n\n" : "") + ask.text;
         await saveAnswer(
@@ -1450,6 +1527,7 @@ export async function turn(args: {
           fence,
           totalUsage?.totalTokens,
           memory.selected,
+          args.linkedFence && { fence: args.linkedFence, drafts },
         );
       },
     });

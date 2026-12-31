@@ -104,6 +104,7 @@ export function botScenarios(
         },
       });
       const preview = await POST(post("chat", {
+        requestId: randomUUID(),
         conversationId: action.conversationId,
         messages: [{ role: "user", content: "review draft" }],
       }));

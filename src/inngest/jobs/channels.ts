@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { handleLinked } from "@/server/scale/linked";
 import { runIntent } from "@/server/scale/worker";
 import { inngest } from "../client";
 import { db } from "@/server/db";
@@ -31,7 +30,8 @@ export const channelMessageReceived = inngest.createFunction(
         return { skipped: true };
       return runIntent(pointer.turnId, pointer.userId);
     }
-    return handleLinked(event.data);
+    // A wake is only a pointer. Never execute raw or historical envelopes.
+    return { skipped: true };
   },
 );
 

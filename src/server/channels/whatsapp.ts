@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import crypto from "node:crypto";
 
 import { env } from "@/env";
@@ -43,6 +44,14 @@ async function send(payload: Record<string, unknown>): Promise<void> {
     },
   );
   if (!result.ok) throw Error("Delivery unavailable");
+  const receipt = z
+    .object({
+      messages: z.array(z.object({ id: z.string().trim().min(1) })).length(1),
+      contacts: z.array(z.object({ input: z.string() })).length(1),
+    })
+    .parse(await result.json());
+  if (receipt.contacts[0]?.input !== payload.to)
+    throw Error("Delivery not confirmed");
 }
 
 export async function sendWhatsappText(

@@ -46,11 +46,13 @@ export type Intent = {
   digest: string;
   seq: bigint;
   unchanged: boolean;
+  progress: unknown;
 };
 export type Fence = {
   id: string;
   version: number;
   resume: boolean;
+  reader?: "cloud" | "replacement";
   signal: AbortSignal;
   startModel?: () => Promise<void>;
   modelError?: (error: unknown) => void;
@@ -87,11 +89,15 @@ async function admitMorning(
   const [, , rows] = await db.$transaction([
     db.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`,
     db.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},513))`,
-    db.$queryRaw<{ fresh: boolean; conversation: string | null }[]>`
+    db.$queryRaw<
+      { fresh: boolean; conversation: string | null; expired: boolean }[]
+    >`
       WITH prior AS (
         SELECT CASE WHEN owner_id=${userId} AND workspace IS NULL AND channel='web'
-          AND digest=${digest} THEN conversation END AS conversation
+          AND digest=${digest} THEN conversation END AS conversation,false AS expired
         FROM assistant_intents WHERE id=${id}
+        UNION ALL SELECT null,actor_hash=replay_actor(${userId},NULL,'web') AND digest=${digest}
+        FROM assistant_replays WHERE key_hash=sha256(convert_to(${id}::text,'UTF8'))
       ), allowed AS (
         SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM prior)
           AND (SELECT count(*) FROM assistant_intents
@@ -109,11 +115,12 @@ async function admitMorning(
           assistant_grants(user_id,NULL) FROM chat
         RETURNING conversation
       )
-      SELECT true AS fresh,conversation FROM accepted
-      UNION ALL SELECT false,conversation FROM prior`,
+      SELECT true AS fresh,conversation,false AS expired FROM accepted
+      UNION ALL SELECT false,conversation,expired FROM prior`,
   ]);
   const [row] = rows;
   if (!row) throw new AdmissionError(429);
+  if (row.expired) throw new AdmissionError(410);
   if (!row.conversation) throw new AdmissionError(409);
   return { fresh: row.fresh, id, conversation: row.conversation };
 }
@@ -163,9 +170,14 @@ export async function admit(
     // Transaction locks work on a pooled Neon connection. Always use this order.
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`;
     const [prior] = await tx.$queryRaw<
-      Pick<Intent, "owner_id" | "workspace" | "conversation" | "digest">[]
-    >`SELECT owner_id,workspace,conversation,digest FROM assistant_intents WHERE id=${id}`;
+      (Pick<Intent, "owner_id" | "workspace" | "conversation" | "digest"> & {
+        expired: boolean;
+      })[]
+    >`SELECT owner_id,workspace,conversation,digest,false AS expired FROM assistant_intents WHERE id=${id}
+     UNION ALL SELECT null,null,null,digest,actor_hash=replay_actor(${userId},${workspace}::text,${channel}) AND digest=${digest}
+     FROM assistant_replays WHERE key_hash=sha256(convert_to(${id}::text,'UTF8'))`;
     if (prior) {
+      if (prior.expired) throw new AdmissionError(410);
       if (
         prior.owner_id !== userId ||
         prior.workspace !== workspace ||
@@ -229,7 +241,19 @@ export async function admit(
           data: { userId, workspace, title: input.text.slice(0, 60) },
         })
       ).id;
-    await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants)
+    // Supersede only recoverable personal reads. A data-changing CTE
+    // sees the pre-insert snapshot and commits with the replacement turn.
+    // Keep the no-reader case to a single round trip.
+    const previous =
+      conversationId && !workspace && !linked && !scoped
+        ? Prisma.sql`WITH superseded AS (
+        UPDATE assistant_intents SET state='completed',version=version+1,
+        reason=CASE WHEN progress->>'language'='hi' THEN 'superseded_hi' ELSE 'superseded' END,
+        ended_at=now(),input=null,lease_until=null WHERE conversation=${conversationId}
+        AND owner_id=${userId} AND workspace IS NULL AND channel='web' AND state IN ('running','queued')
+        AND phase='executing' AND progress->>'reader' IN ('cloud','replacement'))`
+        : Prisma.empty;
+    await tx.$executeRaw`${previous} INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants)
  VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,assistant_grants(${userId},${workspace}))`;
     if (audience !== undefined)
       await appendRoom(tx, owner, conversation, audience, id, input.text);
@@ -257,7 +281,9 @@ export async function claimIntent(id: string, userId: string) {
         !(await tx.channelLink.findFirst({
           where: { id: row.link_id, userId, channel: row.channel },
         })));
-    const interrupted = !["accepted", "generation"].includes(row.phase);
+    const interrupted =
+      !["accepted", "generation"].includes(row.phase) &&
+      !(row.phase === "executing" && resumable(row));
     if (revoked || interrupted || row.attempts >= 3) {
       await tx.$executeRaw`UPDATE assistant_intents SET state=${interrupted ? "review" : "failed"},reason=${revoked ? "revoked" : interrupted ? "uncertain" : "attempt_limit"},input=null,ended_at=now(),version=version+1 WHERE id=${id}`;
       return;
@@ -278,6 +304,39 @@ export async function claimIntent(id: string, userId: string) {
   });
 }
 
+const readStep = z.object({ reader: z.enum(["cloud", "replacement"]) });
+export function readerOf(row: Intent) {
+  return row.channel === "web" && !row.workspace && row.phase === "executing"
+    ? readStep.safeParse(row.progress).data?.reader
+    : undefined;
+}
+function resumable(row: Intent) {
+  return (
+    Boolean(readerOf(row)) ||
+    (row.channel !== "web" &&
+      z
+        .object({ delivery: z.object({ answer: z.string() }) })
+        .safeParse(row.progress).success)
+  );
+}
+export async function markReader(
+  f: Fence,
+  reader: Fence["reader"],
+  hi = false,
+) {
+  const value = reader
+    ? JSON.stringify({ reader, language: hi ? "hi" : "en" })
+    : null;
+  const n =
+    await db.$executeRaw`UPDATE assistant_intents SET progress=${value}::jsonb
+    WHERE ${currentTurn(f, 0)} AND phase='executing' AND channel='web' AND workspace IS NULL`;
+  if (!n) throw Error("Read no longer current");
+}
+export async function staleRead(f: Fence, hi: boolean) {
+  await db.$executeRaw`UPDATE assistant_intents SET state='completed',version=version+1,
+    reason=${hi ? "superseded_hi" : "superseded"},ended_at=now(),input=null,lease_until=null
+    WHERE ${currentTurn(f, 0)} AND phase='executing'`;
+}
 // Both streamed and single-statement completions must satisfy this fence.
 export function currentTurn(f: Fence, increment: number) {
   f.signal.throwIfAborted();
@@ -313,7 +372,11 @@ export async function checkpoint(
  calls=calls+${increment}, tokens=COALESCE(${tokens ?? null}::int,tokens),
  ended_at=case when ${done} then clock_timestamp() else ended_at end,
  input=case when ${done} then null else input end,version=version+${done ? 1 : 0}
- WHERE ${currentTurn(f, increment)}`;
+ WHERE ${currentTurn(f, increment)}
+ AND (${phase} <> 'generation' OR phase IN ('accepted','generation','executing'))
+ AND (${phase} <> 'executing' OR phase='accepted')
+ AND (${phase} NOT IN ('read','tool') OR (phase<>'delivery' AND NOT COALESCE(progress ? 'delivery',false)))
+ AND (${phase} <> 'delivery' OR (phase='executing' AND progress ? 'delivery'))`;
   if (!changed) throw Error("Turn no longer current");
 }
 
@@ -323,7 +386,18 @@ export async function dueIntents() {
  version=version+1,reason='expiry',ended_at=now(),input=null WHERE id IN (SELECT id FROM assistant_intents
  WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL) LIMIT 200 FOR UPDATE SKIP LOCKED)`;
   // Keep a compact replay tombstone after erasing sensitive inputs.
-  await db.$executeRaw`DELETE FROM assistant_intents WHERE id IN (SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days' LIMIT 200)`;
+  await db.$executeRaw`WITH compacted AS (
+    DELETE FROM assistant_intents WHERE id IN (
+      SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days'
+      ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+    RETURNING id,owner_id,workspace,channel,digest,ended_at
+  ), retained AS (
+    INSERT INTO assistant_replays(key_hash,actor_hash,digest,forget_at)
+    SELECT sha256(convert_to(id,'UTF8')), replay_actor(owner_id,workspace,channel),digest,
+      ended_at+interval '90 days' FROM compacted
+  ) DELETE FROM assistant_replays WHERE key_hash IN (
+     SELECT key_hash FROM assistant_replays WHERE forget_at<=now()
+     ORDER BY forget_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
   return db.$queryRaw<{ id: string; userId: string }[]>`WITH due AS (
  SELECT a.id,owner_id AS "userId",seq,row_number() over(partition by coalesce(workspace,owner_id) order by seq) AS n
  FROM assistant_intents a WHERE state IN ('queued','running') AND (state='queued' OR lease_until<=now())
@@ -341,17 +415,26 @@ export async function status(owner: Owner, id: string) {
       content: string | null;
     }[]
   >`
- SELECT a.conversation,a.state,a.version,m.content FROM assistant_intents a
+ SELECT a.conversation,a.state,a.version,CASE WHEN a.reason='superseded_hi'
+    THEN 'Is beech naya message aaya. Latest reply dekho. Kuch book nahi kiya.'
+    WHEN a.reason='superseded' THEN 'A newer message arrived. Check the latest reply. Nothing booked.'
+    ELSE m.content END AS content FROM assistant_intents a
  JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.workspace IS NOT DISTINCT FROM a.workspace
  LEFT JOIN chat_messages m ON m.id='out-'||a.id AND m.conversation_id=c.id AND m.role='assistant' AND a.state='completed'
  WHERE a.id=${id} AND a.owner_id=${owner.userId} AND a.workspace IS NOT DISTINCT FROM ${owner.workspace}::text AND a.channel='web'
  AND (a.conversation NOT LIKE 'bot-%' OR bot_current(a.id))
  AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships b WHERE b.user_id=a.owner_id AND b.org_id=a.workspace))`;
-  return row;
+  if (row) return row;
+  const [expired] = await db.$queryRaw<
+    { ok: boolean }[]
+  >`SELECT true AS ok FROM assistant_replays
+  WHERE key_hash=sha256(convert_to(${id}::text,'UTF8'))
+  AND actor_hash=replay_actor(${owner.userId},${owner.workspace}::text,'web')`;
+  if (expired) throw new AdmissionError(410);
 }
 export async function cancelIntent({ userId, workspace }: Owner, id: string) {
   return db.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='user',ended_at=now(),version=version+1,input=null
  WHERE id=${id} AND owner_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text AND channel='web'
- AND (state='queued' OR (state='running' AND phase IN ('accepted','generation')))
+ AND (state='queued' OR (state='running' AND (phase IN ('accepted','generation') OR (phase='executing' AND progress ? 'reader'))))
  AND (workspace IS NULL OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))`;
 }

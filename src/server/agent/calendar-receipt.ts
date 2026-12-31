@@ -83,6 +83,7 @@ export async function bookPrimaryEvent(
   actionId: string,
   binding: string,
   draft: Draft,
+  current?: () => Promise<boolean>,
 ) {
   const id = eventId(userId, actionId);
   const withMeet = draft.meetingProvider === "meet";
@@ -108,9 +109,10 @@ export async function bookPrimaryEvent(
     result = "unknown";
   }
   if (result === "unknown")
-    return readBooking(userId, actionId, binding, draft);
+    return readBooking(userId, actionId, binding, draft, current);
   if ((await accountKey(userId, "googlecalendar")) !== binding)
     throw Error("Calendar access changed");
+  if (current && !(await current())) throw Error("Receipt scope changed");
   return confirmed(result, draft);
 }
 
@@ -121,6 +123,7 @@ export async function readBooking(
   actionId: string,
   binding: string,
   draft: Draft,
+  current?: () => Promise<boolean>,
 ) {
   const id = eventId(userId, actionId);
   const tools = gateTools(
@@ -128,6 +131,8 @@ export async function readBooking(
       calendarReceipt: tool({
         inputSchema: z.strictObject({}),
         execute: async () => {
+          if (current && !(await current()))
+            throw Error("Receipt scope changed");
           const event = await getTenant(userId).googlecalendar.api.events.get({
             calendarId: "primary",
             id,
@@ -146,6 +151,7 @@ export async function readBooking(
     {},
     { toolCallId: "calendarReceipt", messages: [] },
   );
+  if (current && !(await current())) throw Error("Receipt scope changed");
   return confirmed(result, draft);
 }
 

@@ -1,5 +1,10 @@
 import "server-only";
-import { checkpoint, type Fence } from "@/server/scale/intent";
+import {
+  checkpoint,
+  currentTurn,
+  hash,
+  type Fence,
+} from "@/server/scale/intent";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { retryTimeRequest } from "@/lib/retry-time-request";
@@ -230,6 +235,7 @@ export async function saveAnswer(
   fence?: Fence,
   tokens?: number,
   selected?: Selection,
+  delivery?: { fence: Fence; drafts: string[] },
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text) return false;
@@ -247,7 +253,8 @@ export async function saveAnswer(
         )
         .join("\n")
     : undefined;
-  const answerId = fence ? "out-" + fence.id : randomUUID();
+  const key = fence ?? delivery?.fence;
+  const answerId = key ? "out-" + key.id : randomUUID();
   const update = {
     where: { id: conversationId, userId },
     data: {
@@ -263,11 +270,26 @@ export async function saveAnswer(
       },
     },
   };
-  if ((selected || fence) && !ifCurrentRequest) {
+  if ((selected || fence || delivery) && !ifCurrentRequest) {
     return db.$transaction(async (tx) => {
       if (selected) {
         await lockOwner(tx, selected.space);
         await assertEvidence(tx, selected);
+      }
+      if (delivery) {
+        const pointer = {
+          delivery: {
+            answer: answerId,
+            digest: hash(text),
+            pending: delivery.drafts,
+            selection: selected,
+          },
+        };
+        const n =
+          await tx.$executeRaw`UPDATE assistant_intents SET phase='executing',progress=${JSON.stringify(pointer)}::jsonb
+          WHERE ${currentTurn(delivery.fence, 0)} AND phase IN ('executing','tool') AND channel<>'web'
+          AND conversation=${conversationId} AND owner_id=${userId} AND progress IS NULL`;
+        if (!n) throw Error("Stale delivery");
       }
       if (fence) await checkpoint(fence, "complete", tx, tokens);
       await tx.chatConversation.update(update);

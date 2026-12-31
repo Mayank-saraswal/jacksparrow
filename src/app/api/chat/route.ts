@@ -14,12 +14,12 @@ import { runIntent } from "@/server/scale/worker";
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/server/db";
-import { turn } from "@/server/agent/runtime";
+
 import { zone } from "@/lib/goal";
 
 export const maxDuration = 35;
 const body = z.object({
-  requestId: z.string().uuid().optional(),
+  requestId: z.string().uuid().toLowerCase().optional(),
   audience: z.number().int().positive().optional(),
   conversationId: z.string().min(1).max(128).optional(),
   timeZone: zone.optional(),
@@ -73,7 +73,10 @@ export async function POST(req: Request) {
       return new Response("Refresh this chat.", { status: 400 });
     if (requestId) {
       if (orgId && !workspace)
-        return new Response("Membership required", { status: 403 });
+        return new Response(
+          "Membership required. Open your personal chat or refresh access.",
+          { status: 403 },
+        );
       const owner = { userId, workspace };
       const input = content.parse({
         text: msg.data.content,
@@ -107,29 +110,57 @@ export async function POST(req: Request) {
       }
       return readTurn(owner, requestId);
     }
-    const { response, conversationId } = await turn({
-      userId,
-      workspace,
-      channel: "web",
-      // A missing membership can make workspace null even in an org session.
-      personalSession: !orgId,
-      text: msg.data.content,
-      conversationId: parsed.data.conversationId,
-      timeZone: parsed.data.timeZone,
-      draftRef: parsed.data.draftRef,
-      attachment: parsed.data.attachment,
+    // Legacy clients may only inspect explicit task status. This path never
+    // enters turn(), creates a transcript, calls a model or runs a command.
+    const match =
+      /^(?:task status|status of task|task ka status) #?([a-z0-9_-]{6,128})[?]?$/i.exec(
+        msg.data.content,
+      );
+    if (
+      !match ||
+      attachment !== undefined ||
+      draftRef ||
+      (orgId && !workspace) ||
+      parsed.data.messages.length !== 1 ||
+      !body.strict().safeParse(raw).success ||
+      !latest.strict().safeParse(parsed.data.messages[0]).success
+    )
+      return new Response(
+        "Include a requestId for this turn. Refresh your chat client.",
+        { status: 428 },
+      );
+    const task = await db.assistantTask.findFirst({
+      where: {
+        id: match[1]!,
+        userId,
+        workspace,
+        expiresAt: { gt: new Date() },
+        ...(existing ? { conversationId: existing } : {}),
+        OR: [
+          { conversationId: null },
+          { conversationId: { not: { startsWith: "bot-" } } },
+        ],
+      },
+      select: { state: true, paused: true },
     });
-    response.headers.set("x-conversation-id", conversationId);
-    response.headers.set("Cache-Control", "private, no-store");
-    return response;
+    return new Response(
+      task
+        ? "Task · " + (task.paused ? "paused" : task.state.replaceAll("_", " "))
+        : "Task unavailable",
+      {
+        status: task ? 200 : 404,
+        headers: { "Cache-Control": "private, no-store" },
+      },
+    );
   } catch (e) {
+    if (e instanceof AdmissionError && e.status === 410) return expiredTurn();
     if (e instanceof RoomError)
       return new Response("Refresh this chat.", { status: e.status });
     if (e instanceof AdmissionError)
       return new Response(
         e.status === 429
           ? "Too many requests. Try again later."
-          : "Request unavailable",
+          : "Request unavailable. Check your personal chat or workspace.",
         {
           status: e.status,
           headers: e.status === 429 ? { "Retry-After": "10" } : {},
@@ -146,8 +177,24 @@ export async function POST(req: Request) {
   }
 }
 
+function expiredTurn() {
+  return new Response(
+    "This request expired. Check Activity before starting a new request.",
+    {
+      status: 410,
+      headers: {
+        "Cache-Control": "private, no-store",
+        "x-turn-state": "expired",
+      },
+    },
+  );
+}
 async function readTurn(owner: Owner, id: string, after?: string | null) {
-  const row = await status(owner, id);
+  const row = await status(owner, id).catch((error: unknown) => {
+    if (error instanceof AdmissionError && error.status === 410) return null;
+    throw error;
+  });
+  if (row === null || row?.state === "expired") return expiredTurn();
   if (!row) return new Response(null, { status: 404 });
   const headers = {
     "Cache-Control": "private, no-store",
@@ -169,7 +216,7 @@ async function readTurn(owner: Owner, id: string, after?: string | null) {
   return new Response(
     row.state === "canceled"
       ? "Stopped."
-      : "I couldn’t verify the result. Check Activity before retrying.",
+      : "I couldn’t verify the result. Check Activity and Connectors before retrying.",
     { status: 409, headers },
   );
 }
@@ -185,7 +232,11 @@ async function lookup(req: Request, stop: boolean) {
         })
       : new Response(null, { status: 404 });
   }
-  const id = z.string().uuid().safeParse(params.get("requestId")).data;
+  const id = z
+    .string()
+    .uuid()
+    .toLowerCase()
+    .safeParse(params.get("requestId")).data;
   if (!id) return new Response(null, { status: 400 });
   const owner = { userId, workspace: orgId ?? null };
   if (stop) await cancelIntent(owner, id);

@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
 import { BotBudgetError, runRoom } from "@/server/bots/work";
 import { RoomError } from "@/server/bots/rooms";
@@ -7,6 +8,7 @@ import { inngest } from "@/inngest/client";
 import {
   checkpoint,
   claimIntent,
+  readerOf,
   content,
   dispatchIntent,
   type Intent,
@@ -28,12 +30,16 @@ async function fail(task: Intent, reason: string, delay = 0) {
         ),
       ),
   );
+  // A prepared delivery has not crossed its dispatch barrier. Only the
+  // persisted pointer is resumed. An interrupted write never matches.
+  const safe = Prisma.sql`(phase IN ('accepted','generation') OR
+     (phase='executing' AND (progress ? 'reader' OR progress ? 'delivery')))`;
+  const retry = Prisma.sql`${safe} AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget')`;
   return db.$executeRaw`UPDATE assistant_intents SET
- state=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget') then 'queued'
- when phase IN ('accepted','generation') then 'failed' else 'review' end,
- reason=case when phase IN ('accepted','generation') then ${reason} else 'uncertain' end,
- ended_at=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget') then null else now() end,
- input=case when phase IN ('accepted','generation') AND attempts<3 AND expires_at>${next} AND ${reason} NOT IN ('revoked','budget') then input else null end,
+ state=case when ${retry} then 'queued' when ${safe} then 'failed' else 'review' end,
+ reason=case when ${safe} then ${reason} else 'uncertain' end,
+ ended_at=case when ${retry} then null else now() end,
+ input=case when ${retry} then input else null end,
  version=version+1,available_at=${next},lease_until=null
  WHERE id=${task.id} AND version=${task.version} AND state='running' AND lease_until>now()`;
 }
@@ -47,6 +53,7 @@ export async function runIntent(id: string, userId: string) {
     id,
     version: task.version,
     resume: task.phase === "generation",
+    reader: readerOf(task),
     signal,
   };
   let finish: Awaited<ReturnType<typeof reserve>> | undefined,

@@ -63,6 +63,7 @@ export async function readSent(
   payload: unknown,
   expiresAt?: Date,
   calls?: { reads: number },
+  current?: () => Promise<boolean>,
 ) {
   if (expiresAt && expiresAt <= new Date()) throw Error("Check expired");
   const draft = sendEmailSchema.parse(payload);
@@ -82,6 +83,7 @@ export async function readSent(
             if (
               !token ||
               (await accountKey(userId, "gmail")) !== binding ||
+              (current && !(await current())) ||
               (expiresAt && expiresAt <= new Date())
             )
               throw Error("Check unavailable");
@@ -145,7 +147,11 @@ export async function readSent(
     { toolCallId: "gmailReceipt", messages: [] },
   );
   const verified = message.safeParse(result);
-  if (!verified.success || (expiresAt && expiresAt <= new Date()))
+  if (
+    !verified.success ||
+    (current && !(await current())) ||
+    (expiresAt && expiresAt <= new Date())
+  )
     throw Error("Unverified Sent receipt");
   return {
     ...verified.data,

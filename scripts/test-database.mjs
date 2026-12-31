@@ -78,4 +78,5 @@ await db.query(readFileSync("prisma/migrations/20261230000000_worker_session/mig
 await db.query(readFileSync("prisma/migrations/20261230010000_scale/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20261230020000_bots/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20261230030000_memory/migration.sql","utf8"));
+await db.query(readFileSync("prisma/migrations/20261231000000_effects/migration.sql","utf8"));
 await db.end();

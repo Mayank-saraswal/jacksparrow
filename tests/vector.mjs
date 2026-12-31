@@ -18,7 +18,19 @@ for (const file of [
   "prisma/migrations/20261230010000_scale/migration.sql",
   "prisma/migrations/20261230020000_bots/migration.sql",
   "prisma/migrations/20261230030000_memory/migration.sql",
+  "prisma/migrations/20261231000000_effects/migration.sql",
 ]) {
+  if (file.includes("20261231000000_effects")) {
+    // A case-sensitive predecessor key must not be silently reusable after
+    // clients start normalizing UUIDs. Keep the original history intact.
+    await db.exec(`BEGIN;
+      INSERT INTO users(id,updated_at) VALUES ('legacy-turn',now());
+      INSERT INTO assistant_intents(id,owner_id,channel,digest,grants)
+      VALUES ('CC1CEAED-5BEB-4C13-A630-204670BB10DE','legacy-turn','web','example','')`);
+    await assert.rejects(db.exec(readFileSync(file, "utf8")), /web_request_key_canonical/);
+    await db.exec("ROLLBACK");
+    console.log("Mixed-case legacy web keys block unsafe cutover");
+  }
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
 }
@@ -58,6 +70,7 @@ assert.deepEqual(
   ["match", "other"],
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
+await db.exec(readFileSync("prisma/rollback-effects.sql","utf8"));
 const undoMemory=readFileSync("prisma/rollback-memory.sql","utf8");
 await db.exec("INSERT INTO memory_sources(id,owner_id) VALUES ('seen','alice')");
 await assert.rejects(db.exec(undoMemory),/Preserve scoped memory/);

@@ -54,6 +54,15 @@ export async function profileReminders(
             ack.push(performance.now() - t);
             statuses.push(response.status);
             const chat = response.headers.get("x-conversation-id");
+            if (!keyed) {
+              if (
+                response.status !== 428 ||
+                chat ||
+                !body.includes("requestId")
+              )
+                throw Error("Legacy submission was not refused");
+              return;
+            }
             if (
               !chat ||
               (conversations.has(index) && conversations.get(index) !== chat) ||
@@ -75,6 +84,14 @@ export async function profileReminders(
     const after = calls();
     const sql = structuredClone(counts);
     const chats = [...conversations.values()];
+    if (!keyed) {
+      expect(statuses).toHaveLength(48);
+      expect(chats).toHaveLength(0);
+      expect(await db.assistantTask.count({ where: { userId } })).toBe(tally);
+      expect(after).toEqual(before);
+      console.log("Unkeyed control refused", statuses.length);
+      return;
+    }
     expect(new Set(chats).size).toBe(unique);
     expect((await db.assistantTask.count({ where: { userId } })) - tally).toBe(
       unique,

@@ -25,7 +25,8 @@ export async function deliverReview(
     externalChatId,
     channel: "telegram",
   };
-  if (!(await db.channelLink.findFirst({ where: link }))) return false;
+  if (!(await db.channelLink.findFirst({ where: link })))
+    throw Error("Link no longer active");
   const receipt = await sendPreview(externalChatId, telegram.linkId, ask.text);
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
@@ -39,7 +40,7 @@ export async function deliverReview(
       request?.id !== incoming ||
       !(await tx.channelLink.findFirst({ where: link }))
     )
-      return false;
+      throw Error("Preview no longer current");
     await tx.chatMessage.update({
       where: { id: last.id },
       data: {

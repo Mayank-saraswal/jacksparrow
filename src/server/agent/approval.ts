@@ -5,6 +5,15 @@ import {
   needsReview,
   type ReplyProof,
 } from "./approval-proof";
+import {
+  sameEffect,
+  stillAuthorized,
+  reserveEffect,
+  sealDispatch,
+  readAnswer,
+  recordAnswer,
+  recordDisposition,
+} from "./effects";
 import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
@@ -14,6 +23,7 @@ import { bookingBlocker } from "./calendar-conflict";
 import { primaryBooking, readBooking } from "./calendar-receipt";
 import { receiptAccess, receiptMarker } from "./receipt-check";
 import {
+  DispatchBlocked,
   executePendingAction,
   summarizePendingAction,
   sendEmailSchema,
@@ -347,9 +357,12 @@ export async function runApproved(taskId: string, userId: string) {
     }
     return "skipped";
   }
+  const reservation = await reserveEffect(action, task);
+  if (!reservation) return "skipped";
   // Booking inspection can involve a private provider read. Check the receipt
   // before that read and always repeat the check inside the write claim.
   const blocked =
+    !reservation.exhausted &&
     kind === "create_event" &&
     action.binding &&
     action.expiresAt &&
@@ -363,7 +376,8 @@ export async function runApproved(taskId: string, userId: string) {
     task.workspace,
   ).catch(() => null);
   const claimed = await db.$transaction(async (tx) => {
-    const verified = await confirmed(tx, action, task);
+    const verified =
+      !reservation.exhausted && (await confirmed(tx, action, task));
     const now = new Date();
     const authorized = Boolean(
       verified &&
@@ -399,6 +413,7 @@ export async function runApproved(taskId: string, userId: string) {
       },
     });
     if (!result.count) return false;
+    await sealDispatch(tx, action, reservation, valid && verified);
     await tx.pendingAction.update({
       where: approved,
       data: valid
@@ -430,7 +445,8 @@ export async function runApproved(taskId: string, userId: string) {
   const deadline = new Date(
     Math.min(action.expiresAt.getTime(), Date.now() + executionTimeoutMs),
   );
-  let summary: string | undefined;
+  let response: Awaited<ReturnType<typeof executePendingAction>> | undefined;
+  let stopped = false;
   const calls = { writes: 0, reads: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -443,6 +459,7 @@ export async function runApproved(taskId: string, userId: string) {
         action.binding,
         deadline,
         calls,
+        () => stillAuthorized(action, task.workspace),
       ),
       new Promise<never>((_, fail) => {
         timer = setTimeout(
@@ -451,16 +468,44 @@ export async function runApproved(taskId: string, userId: string) {
         );
       }),
     ]);
-    summary = result.summary;
-  } catch {
+    response = result;
+  } catch (error) {
+    stopped = error instanceof DispatchBlocked;
     /* An ambiguous outcome must never release the claim. */
   } finally {
     clearTimeout(timer);
   }
-  return finishApproval({ id, kind, userId, taskId }, 1, summary, false, calls);
+  if (response) {
+    // A failed commit may have succeeded. Never translate that ambiguity to
+    // a second provider call, or overwrite an acknowledgment with a failure.
+    const verified = response.verified ?? kind === "respond_invite";
+    if (!(await recordAnswer(action, reservation, { ...response, verified })))
+      return "skipped";
+  }
+  return finishApproval(
+    { id, kind, userId, taskId },
+    1,
+    response?.summary,
+    false,
+    calls,
+    stopped,
+  );
 }
 
 export async function recoverReceipt(taskId: string, userId: string) {
+  const persisted = await db.$transaction((tx) =>
+    readAnswer(tx, taskId, userId),
+  );
+  if (persisted)
+    return finishApproval(
+      { ...persisted, userId, taskId },
+      1,
+      !persisted.valid
+        ? undefined
+        : persisted.phase === "verified"
+          ? "Verified with the provider."
+          : "The provider acknowledged the request.",
+    );
   const now = new Date();
   const claim = await db.$transaction(async (tx) => {
     const where = {
@@ -483,6 +528,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
       },
     });
     if (!task || task.attempts >= task.budget) return;
+    if (await readAnswer(tx, taskId, userId)) return;
     const marker = receiptMarker(task.scope);
     const requested = marker?.requested === true;
     if (marker?.kind === "send_email" && !requested) return;
@@ -527,10 +573,26 @@ export async function recoverReceipt(taskId: string, userId: string) {
   });
   let summary: string | undefined;
   const calls = { writes: 0, reads: 0 };
+  // Recheck the original grant before each provider read, including
+  // the metadata lookup after an exact Sent search. A rejoin is a new grant.
+  const permitted = async () =>
+    (await receiptAccess(userId, claim.workspace)) &&
+    db.$transaction(async (tx) => {
+      const current = await tx.pendingAction.findFirst({
+        where: {
+          id: action.id,
+          userId,
+          taskId,
+          status: action.status,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      return !!current && sameEffect(tx, current, claim.workspace, true);
+    });
   if (
     action.binding &&
     action.claimedAt &&
-    (await receiptAccess(userId, claim.workspace)) &&
+    (await permitted()) &&
     action.expiresAt &&
     action.expiresAt > new Date()
   ) {
@@ -547,18 +609,18 @@ export async function recoverReceipt(taskId: string, userId: string) {
             action.draftPayload,
             action.expiresAt,
             calls,
+            permitted,
           ).catch(() => null)
         : draft
-          ? await readBooking(userId, action.id, action.binding, draft).catch(
-              () => null,
-            )
+          ? await readBooking(
+              userId,
+              action.id,
+              action.binding,
+              draft,
+              permitted,
+            ).catch(() => null)
           : null;
-    if (
-      verified &&
-      (await receiptAccess(userId, claim.workspace)) &&
-      action.expiresAt > new Date()
-    )
-      summary = verified.summary;
+    if (verified && action.expiresAt > new Date()) summary = verified.summary;
   }
   return finishApproval(
     { id: action.id, kind: action.kind, userId, taskId },
@@ -580,15 +642,17 @@ async function finishApproval(
   confirmed?: string,
   requested = false,
   calls?: { writes: number; reads: number },
+  stopped = false,
 ) {
   const ok = confirmed !== undefined;
-  const summary =
-    confirmed ??
-    (requested && kind === "send_email"
-      ? "Send still uncertain. Check Gmail Sent before trying again. No email was resent."
-      : requested
-        ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
-        : uncertain);
+  const summary = stopped
+    ? "Access changed before dispatch. Nothing was sent. Review a new draft."
+    : (confirmed ??
+      (requested && kind === "send_email"
+        ? "Send still uncertain. Check Gmail Sent before trying again. No email was resent."
+        : requested
+          ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
+          : uncertain));
   const state = ok ? "completed" : "failed";
   const saved = await db.$transaction(async (tx) => {
     // A delayed response from the original worker cannot settle a newer run.
@@ -600,9 +664,28 @@ async function finishApproval(
         kind: "approval",
         attempts: attempt,
       },
-      data: { state, result: summary, leaseUntil: null },
+      data: {
+        state,
+        result: summary,
+        leaseUntil: null,
+        ...(stopped && { scope: {} }),
+      },
     });
     if (!count) return false;
+    if (attempt > 1 || !ok)
+      await recordDisposition(
+        tx,
+        id,
+        taskId,
+        attempt,
+        stopped
+          ? "blocked"
+          : ok
+            ? "verified"
+            : ["send_email", "create_event"].includes(kind)
+              ? "uncertain"
+              : "intervention",
+      );
     await tx.pendingAction.update({
       where: {
         id,
@@ -611,7 +694,7 @@ async function finishApproval(
         status: requested ? "uncertain" : "executing",
       },
       data: {
-        status: ok ? "executed" : "uncertain",
+        status: stopped ? "blocked" : ok ? "executed" : "uncertain",
         resolvedAt: new Date(),
         outcome: summary,
       },
@@ -626,11 +709,13 @@ async function finishApproval(
             session: {
               ...calls,
               provider: "gmail",
-              reason: !ok
-                ? "uncertain"
-                : calls.reads
-                  ? "verified_in_sent"
-                  : "provider_ack",
+              reason: stopped
+                ? "blocked"
+                : !ok
+                  ? "uncertain"
+                  : calls.reads
+                    ? "verified_in_sent"
+                    : "provider_ack",
             },
           }),
       },
@@ -643,6 +728,7 @@ async function finishApproval(
     return true;
   });
   if (!saved) return "skipped";
+  if (stopped) return "blocked";
   if (!ok) return "uncertain";
   audit({ userId }, "agent.action_executed", {
     targetType: "pending_action",

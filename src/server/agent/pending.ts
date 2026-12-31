@@ -1,4 +1,5 @@
 import "server-only";
+import type { Acknowledgment } from "./effects";
 
 import { getTenant, getOrgTenant } from "@/server/corsair";
 import { z } from "zod";
@@ -116,6 +117,8 @@ function firstHubspotId(res: unknown): number | null {
 }
 
 /** Executes an approved pending action against Corsair. */
+export class DispatchBlocked extends Error {}
+
 export async function executePendingAction(
   userId: string,
   kind: string,
@@ -124,19 +127,25 @@ export async function executePendingAction(
   binding: string,
   deadline: Date,
   calls?: { writes: number; reads: number },
-): Promise<{ summary: string }> {
+  current?: () => Promise<boolean>,
+): Promise<Acknowledgment> {
   const tenant = getTenant(userId);
   async function authorized() {
     if (
       deadline <= new Date() ||
       (await actionBinding(userId, kind, payload)) !== binding ||
+      (current && !(await current())) ||
       deadline <= new Date()
     )
       throw Error("Authorization changed");
   }
   // Never switch accounts across the commit-to-provider boundary. Keep
   // the later checks for adapters that do preparatory reads of their own.
-  await authorized();
+  try {
+    await authorized();
+  } catch {
+    throw new DispatchBlocked("Authorization changed before dispatch");
+  }
   switch (kind) {
     case "send_email": {
       const res = await sendEmail(
@@ -146,12 +155,29 @@ export async function executePendingAction(
         binding,
         deadline,
         calls,
+        current,
       );
-      return { summary: res.summary };
+      return {
+        summary: res.summary,
+        reference: res.id ?? undefined,
+        verified: Boolean(calls?.reads),
+      };
     }
     case "create_event": {
       const booking = primaryBooking(payload);
-      if (booking) return bookPrimaryEvent(userId, actionId, binding, booking);
+      if (booking)
+        return {
+          ...(await bookPrimaryEvent(
+            userId,
+            actionId,
+            binding,
+            booking,
+            async () =>
+              deadline > new Date() && (!current || (await current())),
+          )),
+          verified: true,
+          reference: actionId,
+        };
       const p = createEventSchema.parse(payload);
       const tz = p.timeZone ?? "UTC";
 
@@ -374,9 +400,9 @@ export async function executePendingAction(
       z.object({
         ok: z.literal(true),
         channel: z.literal(p.channel),
-        ts: z.string().regex(/^\d+\.\d+$/),
+        ts: z.string().regex(/^\d{1,20}\.\d{1,12}$/),
       }).parse(posted);
-      return { summary: "Slack message sent" };
+      return { summary: "Slack message sent", reference: posted.ts };
     }
     case "bulk_archive": {
       const p = bulkArchiveSchema.parse(payload);
@@ -482,7 +508,10 @@ export async function executePendingAction(
           data: { scheduledId: row.id, userId },
         })
         .catch(() => undefined);
-      return { summary: `Scheduled email to ${p.to.join(", ")}` };
+      return {
+        reference: row.id,
+        summary: `Scheduled email to ${p.to.join(", ")}`,
+      };
     }
     case "hubspot_log_email": {
       const p = hubspotLogEmailSchema.parse(payload);
@@ -562,8 +591,9 @@ export async function executePendingAction(
           typeof userTenant.notion.api.pages.createPage
         >[0],
       )) as { id?: string; url?: string };
-      z.object({ id: z.string().uuid() }).parse(res);
+      const receipt = z.object({ id: z.string().uuid() }).parse(res);
       return {
+        reference: receipt.id,
         summary: `Created Notion page "${p.title}"${res.url ? ` — ${res.url}` : ""}`,
       };
     }
@@ -579,13 +609,18 @@ export async function executePendingAction(
           typeof userTenant.notion.api.blocks.appendBlock
         >[0],
       );
-      z.object({
-        results: z
-          .array(z.object({ id: z.string().uuid() }))
-          .length(children.length)
-          .min(1),
-      }).parse(added);
-      return { summary: `Appended content to Notion page ${p.pageId}` };
+      const receipt = z
+        .object({
+          results: z
+            .array(z.object({ id: z.string().uuid() }))
+            .length(children.length)
+            .min(1),
+        })
+        .parse(added);
+      return {
+        reference: receipt.results[0]!.id,
+        summary: `Appended content to Notion page ${p.pageId}`,
+      };
     }
     case "linear_create_issue": {
       const p = linearCreateIssueSchema.parse(payload);

@@ -5,6 +5,8 @@ import { z } from "zod";
 import { db } from "@/server/db";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { pinnedMailbox } from "./read-grants";
+import { calendarStep } from "@/server/scale/steps";
+import type { Fence } from "@/server/scale/intent";
 import { accountKey } from "./binding";
 
 const output = z.union([
@@ -97,6 +99,7 @@ export function gateTools(
   orgId: string | null,
   readOnly: boolean,
   accounts?: Record<string, string>,
+  fence?: Fence,
 ) {
   const allowed: ToolSet = {};
   let budget = 10;
@@ -166,7 +169,15 @@ export function gateTools(
               return { error: "Authorization changed" };
           }
           const result: unknown = await Promise.race([
-            execute(input, options),
+            fence &&
+            !orgId &&
+            name === "listEvents" &&
+            binding?.plugin === "googlecalendar"
+              ? calendarStep(fence, userId, binding.key, input, async () => {
+                  const observation: unknown = await execute(input, options);
+                  return observation;
+                })
+              : execute(input, options),
             new Promise<never>((_, fail) => {
               timer = setTimeout(
                 () => fail(new Error("timeout")),

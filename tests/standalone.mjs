@@ -188,6 +188,14 @@ try {
     console.log("Missing memory schema refused and memory rollback passed.");
     await db.exec(memory);
     await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    const effects = readFileSync("prisma/migrations/20261231000000_effects/migration.sql","utf8");
+    await db.exec(effects);
+    await db.exec(readFileSync("prisma/rollback-effects.sql","utf8"));
+    assert.equal((await db.query("SELECT to_regclass('public.assistant_effects') AS rel")).rows[0].rel,null);
+    await db.exec(effects);
+    console.log("Missing effect receipts refused and empty rollback passed.");
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),

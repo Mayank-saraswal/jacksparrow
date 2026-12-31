@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import { previewReceipt } from "./telegram-proof";
 import { env } from "@/env";
 
@@ -32,7 +33,18 @@ export async function sendTelegramText(
   chatId: string | number,
   text: string,
 ): Promise<void> {
-  await call("sendMessage", { chat_id: chatId, text });
+  const response = await call("sendMessage", { chat_id: chatId, text });
+  const receipt = z
+    .object({
+      ok: z.literal(true),
+      result: z.object({
+        message_id: z.number().int().positive(),
+        chat: z.object({ id: z.number().int().safe() }),
+      }),
+    })
+    .parse(await response.json());
+  if (String(receipt.result.chat.id) !== String(chatId))
+    throw Error("Delivery not confirmed");
 }
 
 export async function sendTelegramTyping(

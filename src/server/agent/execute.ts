@@ -27,6 +27,7 @@ export async function sendEmail(
   binding?: string,
   expiresAt?: Date,
   calls?: { writes: number; reads: number },
+  current?: () => Promise<boolean>,
 ): Promise<SendEmailResult> {
   const p = sendEmailSchema.parse(payload);
   const tenant = getTenant(userId);
@@ -56,6 +57,6 @@ export async function sendEmail(
     };
   } catch (error) {
     if (!actionId || !binding) throw error;
-    return readSent(userId, actionId, binding, p, expiresAt, calls);
+    return readSent(userId, actionId, binding, p, expiresAt, calls, current);
   }
 }

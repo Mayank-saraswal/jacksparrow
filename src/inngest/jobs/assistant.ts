@@ -1,4 +1,4 @@
-import {drainMemory} from "@/server/memory/enrich";
+import { drainMemory } from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
 import { flushSync } from "@/server/scale/outbox";
@@ -605,10 +605,17 @@ export async function sweep() {
     }),
     // Keep the immutable claim while a receipt check is due or in flight.
     // PendingAction.taskId has no Prisma relation, so join on owner as well.
-    db.$executeRaw`UPDATE pending_actions AS a SET status='uncertain', resolved_at=${now}
+    db.$executeRaw`WITH abandoned AS (UPDATE pending_actions AS a SET status='uncertain', resolved_at=${now}
       WHERE a.id IN (SELECT a.id FROM pending_actions a WHERE a.status='executing' AND a.claimed_at < ${cutoff}
       AND NOT EXISTS (SELECT 1 FROM assistant_tasks t
-        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying') LIMIT 200 FOR UPDATE SKIP LOCKED)`,
+        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying') LIMIT 200 FOR UPDATE SKIP LOCKED)
+      RETURNING id,task_id,kind)
+      INSERT INTO assistant_effects(action_id,task_id,operation,phase,attempt)
+      SELECT d.action_id,d.task_id,d.operation,
+        CASE WHEN a.kind IN ('create_event','send_email') THEN 'uncertain' ELSE 'intervention' END,d.attempt
+      FROM abandoned a JOIN assistant_effects d ON a.id=d.action_id AND a.task_id=d.task_id
+      WHERE d.phase='dispatch' AND NOT EXISTS (SELECT FROM assistant_effects r
+        WHERE r.action_id=a.id AND r.phase IN ('verified','acknowledged')) ON CONFLICT DO NOTHING`,
   ]);
   // Match due(now) at selection and again at atomic claim. Age eventually
   // outranks priority, with one head per tenant and then per user.
@@ -679,6 +686,6 @@ export const assistantClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
-    await step.run("memory-enrichment",drainMemory);
+    await step.run("memory-enrichment", drainMemory);
   },
 );

@@ -25,6 +25,7 @@ export async function queueLinked(
   data: z.infer<typeof incoming>,
   externalId: string,
 ) {
+  z.string().trim().min(1).max(512).parse(externalId);
   const { channel, text, externalChatId } = incoming.parse(data);
   const link = await db.channelLink.findUnique({
     where: { channel_externalChatId: { channel, externalChatId } },
@@ -62,11 +63,86 @@ export async function queueLinked(
 }
 export async function runLinked(task: Intent, fence: Fence) {
   const data = incoming.parse(task.input);
-  await checkpoint(fence, "executing");
+  await checkpoint(fence, "active");
   const result = await handleLinked(data, { task, fence });
   if ("skipped" in result) throw Error("Link no longer current");
   await checkpoint(fence, "complete");
   return result;
+}
+const ready = z
+  .object({
+    delivery: z
+      .object({
+        answer: z.string(),
+        digest: z.string(),
+        pending: z.array(z.string()).max(10),
+        selection: z
+          .object({
+            id: z.string(),
+            remote: z.boolean(),
+            refs: z
+              .array(z.object({ id: z.string(), version: z.number().int() }))
+              .max(32),
+            space: z
+              .object({
+                userId: z.string(),
+                workspace: z.null(),
+                conversationId: z.string().optional(),
+                channel: z.string(),
+                link: z.string(),
+              })
+              .strict(),
+          })
+          .optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+// A fresh attempt and a restarted worker deliver the same committed message.
+// Only identifiers and the digest, never the draft or answer, are in progress.
+async function prepared(task: Intent) {
+  const { delivery: d } = ready.parse(task.progress);
+  if (
+    !task.conversation ||
+    d.answer !== "out-" + task.id ||
+    (d.selection &&
+      (d.selection.space.userId !== task.owner_id ||
+        d.selection.space.channel !== task.channel ||
+        d.selection.space.link !== task.link_id ||
+        (d.selection.space.conversationId &&
+          d.selection.space.conversationId !== task.conversation)))
+  )
+    throw Error("Delivery changed");
+  const answer = await db.chatMessage.findFirstOrThrow({
+    where: {
+      id: d.answer,
+      role: "assistant",
+      conversationId: task.conversation,
+      conversation: {
+        userId: task.owner_id,
+        workspace: null,
+        title: "channel:" + task.channel,
+      },
+    },
+  });
+  if (hash(answer.content) !== d.digest) throw Error("Answer changed");
+  const pending = d.pending.length
+    ? await db.pendingAction.findMany({
+        where: {
+          id: { in: d.pending },
+          userId: task.owner_id,
+          channel: task.channel,
+          conversationId: task.conversation,
+          status: "pending",
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      })
+    : [];
+  if (pending.length !== d.pending.length)
+    throw Error("Pending action changed");
+  return { selection: d.selection, text: answer.content, pending };
 }
 export async function handleLinked(
   data: unknown,
@@ -84,6 +160,8 @@ export async function handleLinked(
     telegram?: unknown;
   };
 
+  if (!bound && !(data as { unlinked?: boolean }).unlinked)
+    return { skipped: true };
   const telegram =
     channel === "telegram" && raw
       ? admission(raw, externalChatId, text)
@@ -134,7 +212,7 @@ export async function handleLinked(
   const userId = resolved.userId;
   if (raw === null || (telegram && resolved.linkId !== telegram.linkId))
     return { skipped: true };
-  if (telegram) {
+  if (telegram && !bound?.task.progress) {
     const { incoming } = telegramIds(userId, telegram);
     if (
       await db.chatMessage.findUnique({
@@ -144,50 +222,49 @@ export async function handleLinked(
     )
       return { skipped: true };
   }
-  const agent = await runChannelAgent(
-    userId,
-    channel,
-    text,
-    resolved.linkId,
-    telegram,
-    channel === "whatsapp"
-      ? (bound?.task.conversation ?? undefined)
-      : undefined,
-    bound?.fence,
-  ).catch(async (error: unknown) => {
-    if (
-      telegram &&
-      (await db.chatMessage.findUnique({
-        where: { id: telegramIds(userId, telegram).incoming },
-        select: { id: true },
-      }))
-    ) {
-      if (
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === "P2002"
-      )
-        return;
-      // An accepted turn might already have staged a proposal. Never rerun it.
-      if (
-        await db.channelLink.findFirst({
-          where: { id: telegram.linkId, userId, channel, externalChatId },
-        })
-      ) {
-        await sendChannelText(
-          channel,
-          externalChatId,
-          "I couldn’t verify the outcome. Check Hedwigs Activity before trying again.",
-        );
-      }
-      return;
-    }
-    throw error;
-  });
-  if (!agent) return { skipped: true };
+  if (!bound) return { skipped: true };
+  if (
+    bound.task.channel !== channel ||
+    !bound.task.conversation ||
+    !(await db.chatConversation.findFirst({
+      where: {
+        id: bound.task.conversation,
+        userId,
+        workspace: null,
+        title: "channel:" + channel,
+      },
+      select: { id: true },
+    }))
+  )
+    return { skipped: true };
+  if (!bound.task.progress) {
+    await runChannelAgent(
+      userId,
+      channel,
+      text,
+      resolved.linkId,
+      telegram,
+      channel === "whatsapp"
+        ? (bound.task.conversation ?? undefined)
+        : undefined,
+      bound.fence,
+    );
+    const [saved] = await db.$queryRaw<
+      { progress: unknown }[]
+    >`SELECT progress FROM assistant_intents
+      WHERE id=${bound.task.id} AND version=${bound.fence.version} AND state='running'`;
+    if (!saved) throw Error("Delivery unavailable");
+    bound.task.progress = saved.progress;
+  }
+  const agent = await prepared(bound.task);
   await assertEvidence(db, agent.selection);
-  if (bound) await checkpoint(bound.fence, "delivery");
+  if (
+    !(await db.channelLink.findFirst({
+      where: { id: bound.task.link_id!, userId, channel, externalChatId },
+    }))
+  )
+    return { skipped: true };
+  await checkpoint(bound.fence, "delivery");
   if (telegram) {
     if (
       !(await db.channelLink.findFirst({
@@ -202,7 +279,7 @@ export async function handleLinked(
         externalChatId,
         telegram,
         refresh ? undefined : agent.pending.map((p) => p.id),
-      ).catch(() => false);
+      );
       if (!sent) await sendChannelText(channel, externalChatId, handoff());
       return { replied: true, review: sent };
     }
@@ -210,9 +287,11 @@ export async function handleLinked(
 
   if (agent.text) {
     await assertEvidence(db, agent.selection);
-    await sendChannelText(channel, externalChatId, agent.text);
+    await sendChannelText(
+      channel,
+      externalChatId,
+      agent.pending.length ? handoff() : agent.text,
+    );
   }
-  if (agent.pending.length)
-    await sendChannelText(channel, externalChatId, handoff());
   return { replied: true, pending: agent.pending.length };
 }

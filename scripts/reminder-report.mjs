@@ -8,7 +8,20 @@ const runs = process.argv.slice(2).flatMap((file) => {
     .split("\n")
     .filter((s) => s.startsWith("REMINDER "))
     .map((s) => JSON.parse(s.slice("REMINDER ".length)));
-  if (!/Tests\s+1 passed/.test(log) || ![4, 10].includes(rows.length))
+  // Old logs contain completed unkeyed turns. Current logs prove each
+  // unkeyed batch was refused, without including refusals in throughput.
+  const refused = log.match(/^Unkeyed control refused 48$/gm)?.length ?? 0;
+  const rounds = Object.keys(rows[0]?.sql ?? {}).length ? 1 : 3;
+  const expected = ["replay:0"];
+  for (let round = 1; round <= rounds; round++) {
+    expected.push("unique:" + round, "replay:" + round);
+    if (!refused) expected.push("unkeyed:" + round);
+  }
+  if (
+    !/Tests\s+1 passed/.test(log) ||
+    (refused !== 0 && refused !== rounds) ||
+    rows.map((r) => r.mode + ":" + r.round).sort().join() !== expected.sort().join()
+  )
     throw Error("Supply a complete, passing reminder profile");
   return rows;
 });

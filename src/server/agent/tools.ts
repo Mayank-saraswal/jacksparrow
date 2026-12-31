@@ -1,4 +1,5 @@
 import "server-only";
+import type { Fence } from "@/server/scale/intent";
 
 import { goalInput, jobLink, parseJobLink } from "@/lib/goal";
 import { releaseTarget } from "@/lib/release-request";
@@ -61,6 +62,7 @@ export function buildAgentTools(
   timeZone = "UTC",
   request = "",
   accounts?: Record<string, string>,
+  fence?: Fence,
 ) {
   /** Inserts a pending action and returns the message the model should relay. */
   async function createPending(
@@ -221,7 +223,8 @@ export function buildAgentTools(
             orderBy: "startTime",
             maxResults: 50,
           });
-          const items = (res.items ?? []) as unknown as RawCalEvent[];
+          if (!Array.isArray(res.items)) throw Error("Missing event list");
+          const items = res.items as unknown as RawCalEvent[];
           return items.map(normalizeEvent).map((e) => ({
             eventId: e.id,
             title: e.title,
@@ -879,5 +882,5 @@ export function buildAgentTools(
       },
     }),
   };
-  return gateTools(tools, userId, orgId, readOnly, accounts);
+  return gateTools(tools, userId, orgId, readOnly, accounts, fence);
 }

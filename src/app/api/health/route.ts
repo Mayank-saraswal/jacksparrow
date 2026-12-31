@@ -47,6 +47,12 @@ async function ready() {
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='bot_stopped'
             AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
+          AND to_regclass('public.assistant_replays') IS NOT NULL
+          AND to_regclass('public.one_effect_dispatch') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='protect_effect'
+            AND tgrelid=to_regclass('public.assistant_effects') AND tgenabled IN ('O','A'))
+          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='clear_progress'
+            AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_slots') IS NOT NULL
           AND to_regclass('public.assistant_capacity') IS NOT NULL
           AND to_regclass('public.assistant_mail_cursor') IS NOT NULL

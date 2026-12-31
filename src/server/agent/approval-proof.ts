@@ -81,7 +81,7 @@ const fresh = (issued: number) => {
 
 // Bind the current authorization lifetime, not just the external account
 // name. Locks are transaction-local. No provider call is made under them.
-async function audience(
+export async function audience(
   tx: Tx,
   a: PendingAction,
   workspace: string | null,
@@ -345,5 +345,7 @@ export async function confirmed(tx: Tx, a: PendingAction, task: AssistantTask) {
     p,
     preview.content,
   );
-  return preview.token === consumed(token, p, answer.content);
+  return preview.token === consumed(token, p, answer.content)
+    ? { key, link: p.transport?.link ?? null }
+    : false;
 }

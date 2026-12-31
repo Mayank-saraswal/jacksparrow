@@ -5,7 +5,7 @@ import { z } from "zod";
 
 const mail = z.object({
   provider: z.literal("gmail"),
-  reason: z.enum(["uncertain", "verified_in_sent", "provider_ack"]),
+  reason: z.enum(["blocked", "uncertain", "verified_in_sent", "provider_ack"]),
   writes: z.number(),
   reads: z.number(),
 });

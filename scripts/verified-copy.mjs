@@ -27,6 +27,7 @@ const additions = [
   "bot_profiles", "bot_rooms", "bot_turns", "bot_work",
   "memory_sources", "memory_index", "memory_sessions", "memory_outputs",
   "assistant_intents",
+  "assistant_effects", "assistant_replays",
   "assistant_capacity",
   "assistant_slots",
   "assistant_sync_outbox",
@@ -50,9 +51,9 @@ async function inspect(db, target) {
     if (row.name === "_prisma_migrations") continue;
     if (
       row.filtered ||
-      // These two destination-only tables are checked for emptiness. No
+      // These destination-only tables are checked for emptiness. No
       // legacy rows are copied into them and they have non-id primary keys.
-      (!row.ordered && !(target && ["assistant_capacity","assistant_mail_cursor"].includes(row.name))) ||
+      (!row.ordered && !(target && ["assistant_capacity","assistant_mail_cursor","assistant_effects","assistant_replays"].includes(row.name))) ||
       !(baseline.has(row.name) || (target && additions.includes(row.name)))
     )
       throw Error(
