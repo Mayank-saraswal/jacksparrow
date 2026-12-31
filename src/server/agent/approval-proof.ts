@@ -91,7 +91,7 @@ export async function audience(
   if (!conversationId || conversationId.startsWith("bot-")) return;
   const [chat] = await tx.$queryRaw<{ title: string }[]>`
     SELECT title FROM chat_conversations WHERE id=${conversationId} AND user_id=${userId}
-      AND workspace IS NOT DISTINCT FROM ${workspace}::text FOR SHARE`;
+      AND workspace IS NOT DISTINCT FROM ${workspace}::text AND privacy_valid(user_id,workspace,created_at) FOR SHARE`;
   if (!chat) return;
   if (a.channel === "telegram") {
     if (

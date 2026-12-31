@@ -1,3 +1,5 @@
+
+import { available } from "@/server/privacy/access";
 import { drainMemory } from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
@@ -190,7 +192,7 @@ async function checkOpening(task: AssistantTask) {
 }
 
 export async function runDue(id: string, userId: string) {
-  if (draining()) return "skipped";
+  if (draining() || !(await available(userId))) return "skipped";
   const now = new Date();
   const record = await db.assistantTask.findFirst({
     where: { id, userId },
@@ -687,5 +689,6 @@ export const assistantClock = inngest.createFunction(
         })),
       );
     await step.run("memory-enrichment", drainMemory);
+    await step.run("private-exports",async()=> (await import("./gdpr")).maintainExports());
   },
 );

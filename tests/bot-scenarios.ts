@@ -83,6 +83,69 @@ export function botScenarios(
       if (saved) fake.answer.mockImplementation(saved);
     });
     const fresh = () => (fake.user = randomUUID());
+    it("M3 hides historical group and direct rooms and refuses stale Bot edits after rejoin", async () => {
+      const userId = fresh(),
+        orgId = randomUUID();
+      await roster();
+      fake.org = orgId;
+      await db.organization.create({ data: { id: orgId, name: "Fixture" } });
+      const data = { id: randomUUID(), userId, orgId };
+      await db.membership.create({ data });
+      const direct = await create(profile("Violet"));
+      const bot = (await history(direct)).room.lead;
+      const group = await create({
+        action: "group",
+        name: "Trial",
+        members: [bot],
+      });
+      await db.membership.delete({ where: { id: data.id } });
+      await db.membership.create({ data });
+      expect((await roster()).rooms).toEqual([]);
+      expect((await list(group)).status).toBe(404);
+      expect((await list(direct)).status).toBe(404);
+      expect(
+        (
+          await mutate({
+            ...profile("Updated"),
+            action: "edit",
+            id: bot,
+            enabled: true,
+            revision: 1,
+          })
+        ).status,
+      ).toBe(404);
+      const freshRoom = await create(profile("NewBot"));
+      const member = (await history(freshRoom)).room.lead;
+      expect(
+        (
+          await mutate({
+            action: "members",
+            members: [member],
+            revision: 1,
+            id: group,
+          })
+        ).status,
+      ).not.toBe(200);
+    });
+
+    it("M3 retires stale worker copies while preserving the authorized chat answer", async () => {
+      const u = fresh(),
+        { direct } = await team(),
+        id = randomUUID();
+      fake.answer.mockResolvedValueOnce({ text: "Synthetic result" });
+      expect((await ask(direct, "Review this plan", id)).status).toBe(202);
+      await runIntent(id, u);
+      const copies = () =>
+        db.$queryRaw<
+          { result: string | null }[]
+        >`SELECT result FROM bot_work WHERE root=${id}`;
+      await dueIntents();
+      expect(await copies()).toEqual([{ result: "Synthetic result" }]);
+      await db.$executeRaw`UPDATE bot_work SET ended_at=now()-interval '25 hours' WHERE root=${id}`;
+      await dueIntents();
+      expect(await copies()).toEqual([{ result: null }]);
+      expect(await (await GET(lookup(id))).text()).toBe("Synthetic result");
+    });
     it("P0 neither a specialist nor a group can consume an approval reference", async () => {
       const userId = fresh();
       const { direct, group } = await team();

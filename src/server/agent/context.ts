@@ -1,3 +1,4 @@
+import { visibleSince } from "@/server/privacy/access";
 import "server-only";
 import {
   checkpoint,
@@ -132,10 +133,11 @@ export async function contextFor(
     channel: turn?.channel ?? "web",
     link: turn?.link,
   };
+  const cutoff=await visibleSince(userId,workspace);
   const [conversation, facts, tasks, prefs] = await Promise.all([
     conversationId && !skip
       ? db.chatConversation.findFirstOrThrow({
-          where: { id: conversationId, userId, workspace },
+          where: { id: conversationId, userId, workspace,...cutoff },
           include: {
             messages: {
               where: excludeCiDeliveries,
@@ -150,7 +152,7 @@ export async function contextFor(
       ? []
       : db.assistantTask.findMany({
           where: {
-            ...excludeSummaryReminders,
+            ...excludeSummaryReminders,...cutoff,
             OR: [
               { conversationId: null },
               { conversationId: { not: { startsWith: "bot-" } } },

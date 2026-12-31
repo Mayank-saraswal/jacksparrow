@@ -19,6 +19,7 @@ for (const file of [
   "prisma/migrations/20261230020000_bots/migration.sql",
   "prisma/migrations/20261230030000_memory/migration.sql",
   "prisma/migrations/20261231000000_effects/migration.sql",
+  "prisma/migrations/20261231010000_privacy/migration.sql",
 ]) {
   if (file.includes("20261231000000_effects")) {
     // A case-sensitive predecessor key must not be silently reusable after
@@ -70,6 +71,14 @@ assert.deepEqual(
   ["match", "other"],
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
+const undoPrivacy = readFileSync("prisma/rollback-privacy.sql","utf8");
+await db.exec("BEGIN; INSERT INTO privacy_erasure(subject,actor,due,stage) VALUES(privacy_subject('fiction'),'fiction',now(),'grace')");
+await assert.rejects(db.exec(undoPrivacy),/Privacy rollback would remove active fences/);
+await db.exec("ROLLBACK");
+await db.exec(undoPrivacy);
+await db.exec(readFileSync("prisma/migrations/20261231010000_privacy/migration.sql","utf8"));
+await db.exec(undoPrivacy);
+console.log("Privacy rollback refused an active erasure fence and reapplied cleanly");
 await db.exec(readFileSync("prisma/rollback-effects.sql","utf8"));
 const undoMemory=readFileSync("prisma/rollback-memory.sql","utf8");
 await db.exec("INSERT INTO memory_sources(id,owner_id) VALUES ('seen','alice')");

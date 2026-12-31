@@ -95,12 +95,13 @@ function profiles(tx: Tx, o: Owner) {
   return tx.$queryRaw<
     BotProfile[]
   >`SELECT id,name,role,enabled,revision,reminders,gmail_key IS NOT NULL gmail
- FROM bot_profiles WHERE owner_id=${o.userId} AND scope=${scope(o)}
+ FROM bot_profiles WHERE owner_id=${o.userId} AND scope=${scope(o)} AND privacy_open(owner_id) AND (role='primary' OR created_at>=privacy_since(owner_id,nullif(scope,'')))
  ORDER BY (role='primary') DESC,created_at,id LIMIT 25`;
 }
 export async function roster(o: Owner): Promise<Roster> {
   return db.$transaction(
     async (tx) => {
+      await lockOwner(tx, o);
       let bots = await profiles(tx, o);
       if (!bots.some((b) => b.role === "primary")) {
         await ensurePrimary(tx, o);
@@ -109,7 +110,7 @@ export async function roster(o: Owner): Promise<Roster> {
       const rooms = await tx.$queryRaw<
         Room[]
       >`SELECT ${roomFields} FROM bot_rooms r
-    WHERE r.owner_id=${o.userId} AND r.scope=${scope(o)} ORDER BY updated_at DESC,r.id LIMIT 75`;
+    WHERE r.owner_id=${o.userId} AND r.scope=${scope(o)} AND EXISTS(SELECT FROM chat_conversations c WHERE c.id=r.id AND privacy_valid(c.user_id,c.workspace,c.created_at)) ORDER BY updated_at DESC,r.id LIMIT 75`;
       return { bots, rooms, workspace: Boolean(o.workspace) };
     },
     { isolationLevel: "ReadCommitted" },
@@ -153,7 +154,11 @@ export async function history(
     return { room, turns: turns.reverse() };
   });
 }
-export async function change(o: Owner, c: z.infer<typeof changes>) {
+export async function change(
+  o: Owner,
+  c: z.infer<typeof changes>,
+  epoch?: string,
+) {
   const u = o.userId,
     s = scope(o);
   let binding: string | null = null;
@@ -165,6 +170,12 @@ export async function change(o: Owner, c: z.infer<typeof changes>) {
       });
   }
   return db.$transaction(async (tx) => {
+    if (s) {
+      const [member] = await tx.$queryRaw<
+        { key: string }[]
+      >`SELECT access_key::text AS key FROM memberships WHERE user_id=${u} AND org_id=${s} FOR SHARE`;
+      if (!member || (epoch && member.key !== epoch)) throw new RoomError(403);
+    }
     await ensurePrimary(tx, o);
     if (c.action === "seen") {
       await tx.$executeRaw`UPDATE bot_rooms r SET seen=greatest(seen,${BigInt(c.seq)}) WHERE id=${c.id} AND owner_id=${u}
@@ -188,6 +199,7 @@ export async function change(o: Owner, c: z.infer<typeof changes>) {
     if (c.action === "edit" || c.action === "members") {
       let affected: { id: string }[];
       if (c.action === "edit") {
+        if (!list.some((item) => item.id === c.id)) throw new RoomError(404);
         const changed =
           await tx.$executeRaw`UPDATE bot_profiles SET name=${c.name},role=${c.role},revision=revision+1,
        gmail_key=${binding},reminders=${c.reminders},enabled=${c.enabled}
@@ -201,7 +213,8 @@ export async function change(o: Owner, c: z.infer<typeof changes>) {
       } else {
         affected =
           await tx.$queryRaw`UPDATE bot_rooms SET members=${audience}::text[],revision=revision+1,updated_at=clock_timestamp()
-       WHERE id=${c.id} AND owner_id=${u} AND scope=${s} AND kind='group' AND revision=${c.revision} RETURNING id`;
+       WHERE id=${c.id} AND owner_id=${u} AND scope=${s} AND kind='group' AND revision=${c.revision}
+       AND EXISTS(SELECT FROM chat_conversations v WHERE v.id=bot_rooms.id AND privacy_valid(v.user_id,v.workspace,v.created_at)) RETURNING id`;
       }
       if (!affected.length) throw new RoomError();
       await tx.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='audience_changed',version=version+1,ended_at=clock_timestamp(),input=NULL

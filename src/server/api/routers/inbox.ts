@@ -1,3 +1,4 @@
+import { providerEpoch } from "@/server/privacy/derived";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -450,7 +451,10 @@ export const inboxRouter = createTRPCRouter({
   summary: protectedProcedure
     .input(z.object({ threadId: z.string().min(1), refresh: z.boolean().default(false) }))
     .query(async ({ ctx, input }) => {
-      const provider = await userProvider(ctx.userId);
+      const plugin=await resolveMailPlugin({kind:"user",userId:ctx.userId});
+      const grant=await providerEpoch(ctx.userId,plugin,ctx.orgId);
+      if(!grant)return null;
+      const provider = getMailProvider(plugin,{kind:"user",userId:ctx.userId});
       const detail = await provider.getThreadDetail(input.threadId);
 
       const wordCount = detail.messages.reduce(
@@ -460,7 +464,7 @@ export const inboxRouter = createTRPCRouter({
       const autoRender = shouldAutoSummarize(detail.messages.length, wordCount);
 
       const owner = ownerForContext(ctx.userId, ctx.orgId);
-      const resolved = await resolveThreadSummary({
+      const resolved = await resolveThreadSummary({plugin,grant,
         userId: ctx.userId,
         threadId: input.threadId,
         detail,

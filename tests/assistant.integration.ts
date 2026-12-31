@@ -31142,3 +31142,92 @@ it("M2 Calendar recheck cannot follow a task moved into a different workspace", 
   expect(fake.getEvent).toHaveBeenCalledTimes(1);
   expect(fake.insertEvent).toHaveBeenCalledTimes(1);
 });
+
+it.each(["rejoin", "role"])(
+  "M3 a %s fences a queued workspace reminder and prior result",
+  async (mode) => {
+    const orgId = randomUUID(),
+      id = randomUUID(),
+      old = randomUUID();
+    await db.organization.create({
+      data: {
+        id: orgId,
+        name: "Synthetic",
+        memberships: { create: { userId } },
+      },
+    });
+    fake.org = orgId;
+    try {
+      expect((await keyed(old, "remind me in 15 minutes to call")).status).toBe(
+        202,
+      );
+      await runIntent(old, userId);
+      expect((await readTurn(lookupTurn(old))).status).toBe(200);
+      expect((await keyed(id, "remind me in 15 minutes to call")).status).toBe(
+        202,
+      );
+      const where = { orgId_userId: { orgId, userId } };
+      if (mode === "role") {
+        await db.membership.update({ where, data: { role: "admin" } });
+        await db.membership.update({ where, data: { role: "member" } });
+      } else {
+        const prior = await db.membership.delete({ where });
+        await db.membership.create({ data: { orgId, userId, id: prior.id } });
+      }
+      expect.soft(await runIntent(id, userId)).toBe("skipped");
+      expect.soft((await readTurn(lookupTurn(old))).status).toBe(404);
+      expect.soft((await GET(lookupTurn(old))).status).toBe(404);
+      expect(
+        await db.assistantTask.count({ where: { workspace: orgId } }),
+      ).toBe(1);
+    } finally {
+      fake.org = null;
+    }
+  },
+);
+it("M3 single Neon read survives unrelated grant refresh but loses the result on selected rotation", async () => {
+  const { owner, list } = await readerFixture("neon");
+  const unrelated = await db.corsairAccount.create({
+    data: {
+      id: randomUUID(),
+      tenantId: owner,
+      integration: { create: { id: randomUUID(), name: "github" } },
+    },
+  });
+  const id = randomUUID();
+  expect((await keyed(id, "Show my Neon projects")).status).toBe(202);
+  await db.corsairAccount.update({
+    where: { id: unrelated.id },
+    data: { updatedAt: past() },
+  });
+  list.mockResolvedValueOnce({
+    items: ["“Orchid” · aws-us-east-1"],
+    more: false,
+  });
+  await runIntent(id, owner);
+  expect(await (await readTurn(lookupTurn(id))).text()).toContain("Orchid");
+  await db.corsairAccount.updateMany({
+    where: { tenantId: owner, integration: { name: "neon" } },
+    data: { updatedAt: past() },
+  });
+  expect((await readTurn(lookupTurn(id))).status).toBe(404);
+  expect((await GET(lookupTurn(id))).status).toBe(404);
+  expect(list).toHaveBeenCalledTimes(1);
+});
+it("M3 credentials in an attachment are refused before storage or inference", async () => {
+  const id = randomUUID(),
+    before = fake.stream.mock.calls.length;
+  const response = await rawPost(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        requestId: id,
+        messages: [{ role: "user", content: "Review this" }],
+        attachment: "Authorization: Bearer synthetic-credential-value",
+      }),
+    }),
+  );
+  expect(response.status).toBe(400);
+  expect(await claimIntent(id, userId)).toBeUndefined();
+  expect(fake.stream.mock.calls.length).toBe(before);
+});

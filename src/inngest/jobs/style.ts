@@ -1,3 +1,4 @@
+import { styleGrant, styleWrite } from "@/server/privacy/derived";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { getTenant } from "@/server/corsair";
@@ -27,14 +28,22 @@ const STYLE_MAX_WORDS = 2000;
  * voice samples. Idempotent: dedup by gmail message id (unique per user).
  */
 export const styleIngestSent = inngest.createFunction(
-  { id: "style-ingest-sent", retries: 2, triggers: { event: "style/ingest.sent" } },
+  {
+    id: "style-ingest-sent",
+    retries: 2,
+    triggers: { event: "style/ingest.sent" },
+  },
   async ({ event, step }) => {
-    const { userId, threadId } = event.data as {
+    const { userId, threadId, grant } = event.data as {
       userId: string;
       threadId: string;
+      grant?: string;
     };
 
-    const samples = await step.run("extract-sent", async () => {
+    if (!grant) return { ingested: 0 };
+    const result = await step.run("ingest-private", async () => {
+      if (grant !== (await styleGrant(userId)))
+        return { inserted: 0, total: 0 };
       const tenant = getTenant(userId);
       const raw = await tenant.gmail.api.threads.get({
         id: threadId,
@@ -64,18 +73,7 @@ export const styleIngestSent = inngest.createFunction(
           wordCount: cleaned.wordCount,
         });
       }
-      return out;
-    });
-
-    if (samples.length === 0) return { ingested: 0 };
-
-    const result = await step.run("persist", async () => {
-      await db.user.upsert({
-        where: { id: userId },
-        create: { id: userId },
-        update: {},
-      });
-      const inserted = await persistSamples(userId, samples);
+      const inserted = await persistSamples(userId, out, grant);
       const total = await db.sentMessageSample.count({ where: { userId } });
       return { inserted, total };
     });
@@ -86,7 +84,7 @@ export const styleIngestSent = inngest.createFunction(
     ) {
       await step.sendEvent("regen-profile", {
         name: "style/profile.regenerate",
-        data: { userId },
+        data: { userId, grant },
       });
     }
 
@@ -101,7 +99,9 @@ export const styleIngestSent = inngest.createFunction(
 export const styleBackfill = inngest.createFunction(
   { id: "style-backfill", retries: 2, triggers: { event: "style/backfill" } },
   async ({ event, step }) => {
-    const { userId } = event.data as { userId: string };
+    const { userId, grant } = event.data as { userId: string; grant?: string };
+    if (!grant || grant !== (await styleGrant(userId)))
+      return { skipped: "stale-grant" };
     const tenant = getTenant(userId);
 
     await step.run("ensure-user", async () => {
@@ -118,6 +118,8 @@ export const styleBackfill = inngest.createFunction(
     do {
       const cursor: string | undefined = pageToken;
       const res = await step.run(`list-sent-${page}`, async () => {
+        if (grant !== (await styleGrant(userId)))
+          throw Error("Style permission changed");
         const out = await tenant.gmail.api.messages.list({
           q: "in:sent newer_than:180d",
           maxResults: 100,
@@ -138,9 +140,10 @@ export const styleBackfill = inngest.createFunction(
     const capped = ids.slice(0, 500);
     let ingested = 0;
 
-    for (let b = 0; b < capped.length; b += 100) {
-      const batchIds = capped.slice(b, b + 100);
+    for (let b = 0; b < capped.length; b += 10) {
+      const batchIds = capped.slice(b, b + 10);
       const r = await step.run(`ingest-batch-${b}`, async () => {
+        if (grant !== (await styleGrant(userId))) return { inserted: 0 };
         const msgs = await Promise.all(
           batchIds.map((id) =>
             tenant.gmail.api.messages
@@ -169,14 +172,14 @@ export const styleBackfill = inngest.createFunction(
             wordCount: c.wordCount,
           });
         }
-        return { inserted: await persistSamples(userId, cleaned) };
+        return { inserted: await persistSamples(userId, cleaned, grant) };
       });
       ingested += r.inserted;
     }
 
     await step.sendEvent("regen-profile", {
       name: "style/profile.regenerate",
-      data: { userId },
+      data: { userId, grant },
     });
 
     return { sampled: capped.length, ingested };
@@ -191,43 +194,31 @@ export const styleProfileRegenerate = inngest.createFunction(
     triggers: { event: "style/profile.regenerate" },
   },
   async ({ event, step }) => {
-    const { userId } = event.data as { userId: string };
+    const { userId, grant } = event.data as { userId: string; grant?: string };
+    if (!grant || grant !== (await styleGrant(userId)))
+      return { skipped: "stale-grant" };
 
-    const samples = await step.run("load-samples", async () =>
-      db.sentMessageSample.findMany({
+    return step.run("regenerate-private", async () => {
+      const samples = await db.sentMessageSample.findMany({
         where: { userId },
         select: { bodyText: true, wordCount: true },
         orderBy: { createdAt: "desc" },
         take: 300,
-      }),
-    );
-    if (samples.length === 0) return { skipped: "no-samples" };
-
-    const profile = await step.run("generate", () =>
-      generateStyleProfile(samples),
-    );
-    if (!profile) return { skipped: "no-llm" };
-
-    await step.run("save", async () => {
-      await db.user.upsert({
-        where: { id: userId },
-        create: { id: userId },
-        update: {},
       });
-      await db.styleProfile.upsert({
-        where: { userId },
-        create: {
-          userId,
-          summary: profile,
-          sampleCount: samples.length,
-        },
-        update: {
-          summary: profile,
-          sampleCount: samples.length,
-        },
-      });
+      if (!samples.length || grant !== (await styleGrant(userId)))
+        return { skipped: "no-samples" };
+      const profile = await generateStyleProfile(samples);
+      if (!profile) return { skipped: "no-llm" };
+      const sampleCount = samples.length;
+      const saved = await styleWrite(userId, grant, (tx) =>
+        tx.styleProfile.upsert({
+          where: { userId },
+          create: { userId, summary: profile, sampleCount },
+          update: { summary: profile, sampleCount },
+          select: { id: true },
+        }),
+      );
+      return saved ? { ok: true, sampleCount } : { skipped: "stale-grant" };
     });
-
-    return { ok: true, sampleCount: samples.length };
   },
 );

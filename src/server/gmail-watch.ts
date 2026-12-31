@@ -1,3 +1,4 @@
+import { providerEpoch } from "@/server/privacy/derived";
 import "server-only";
 
 import { corsair, getTenant } from "@/server/corsair";
@@ -20,7 +21,12 @@ export interface GmailWatchResult {
  */
 export async function startGmailWatch(
   clerkUserId: string,
+  expected: string,
 ): Promise<GmailWatchResult> {
+  const current = async () =>
+    expected && expected === (await providerEpoch(clerkUserId, "gmail"));
+  const stale = { ok: false, error: "grant_changed" };
+  if (!(await current())) return stale;
   const topicName = await corsair.keys.gmail.get_topic_id();
   if (!topicName) return { ok: false, error: "no_topic_id" };
 
@@ -29,17 +35,19 @@ export async function startGmailWatch(
   // A cheap API call forces Corsair to refresh the access token if it's stale,
   // so the token we read next is valid.
   try {
+    if (!(await current())) return stale;
     await tenant.gmail.api.labels.list({});
-  } catch (err) {
+  } catch {
     return {
       ok: false,
-      error: `token_refresh_failed: ${err instanceof Error ? err.message : String(err)}`,
+      error: "token_refresh_failed",
     };
   }
 
   const accessToken = await tenant.gmail.keys.get_access_token();
   if (!accessToken) return { ok: false, error: "no_access_token" };
 
+  if (!(await current())) return stale;
   const res = await fetch(GMAIL_WATCH_URL, {
     method: "POST",
     headers: {
@@ -50,10 +58,12 @@ export async function startGmailWatch(
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    return { ok: false, error: `watch_failed_${res.status}: ${text.slice(0, 200)}` };
+    return { ok: false, error: `watch_failed_${res.status}` };
   }
 
-  const data = (await res.json()) as { historyId?: string; expiration?: string };
+  const data = (await res.json()) as {
+    historyId?: string;
+    expiration?: string;
+  };
   return { ok: true, historyId: data.historyId, expiration: data.expiration };
 }

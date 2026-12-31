@@ -1,8 +1,10 @@
+import { liveSession, ownerScope } from "@/server/privacy/access";
 import { editMemory, memories, forget } from "@/server/memory/records";
 import { z } from "zod";
 import {
   createTRPCRouter,
   protectedProcedure as user,
+  accountProcedure,
 } from "@/server/api/trpc";
 import {
   availableReceipt,
@@ -35,7 +37,7 @@ export const assistantRouter = createTRPCRouter({
     const tenant = {
       userId,
       kind: activityKind,
-      OR: [{ workspace: null }, { workspace: ctx.orgId }],
+      ...(await ownerScope(userId, ctx.orgId)),
     };
     const [tasks, prefs, events] = await Promise.all([
       ctx.db.assistantTask.findMany({
@@ -95,15 +97,21 @@ export const assistantRouter = createTRPCRouter({
       events,
     };
   }),
-  seen: user.input(z.array(z.string()).max(10)).mutation(({ ctx, input }) =>
-    ctx.db.assistantEvent.updateMany({
-      where: {
-        id: { in: input },
-        task: { userId: ctx.userId, kind: activityKind },
-      },
-      data: { seen: true },
-    }),
-  ),
+  seen: user
+    .input(z.array(z.string()).max(10))
+    .mutation(async ({ ctx, input }) =>
+      ctx.db.assistantEvent.updateMany({
+        where: {
+          id: { in: input },
+          task: {
+            userId: ctx.userId,
+            kind: activityKind,
+            ...(await ownerScope(ctx.userId, ctx.orgId)),
+          },
+        },
+        data: { seen: true },
+      }),
+    ),
   add: user
     .input(z.object({ timeZone: zone, spec: goalInput }))
     .mutation(async ({ ctx, input }) => {
@@ -114,7 +122,7 @@ export const assistantRouter = createTRPCRouter({
         update: {},
       });
       const { id } = await schedule(
-        { userId, timeZone: input.timeZone },
+        { userId, workspace: ctx.orgId ?? null, timeZone: input.timeZone },
         input.spec,
       );
       return { id };
@@ -143,7 +151,7 @@ export const assistantRouter = createTRPCRouter({
         id,
         userId,
         kind: activityKind,
-        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        ...(await ownerScope(userId, ctx.orgId)),
         version,
         expiresAt: { gt: new Date() },
       };
@@ -365,9 +373,17 @@ export const assistantRouter = createTRPCRouter({
         return prefs;
       });
     }),
-  memories: user.query(({ ctx }) =>
-    memories({ userId: ctx.userId, workspace: ctx.orgId ?? null }),
-  ),
+  // Preserve the empty/zero privacy response for unavailable memory scopes.
+  memories: accountProcedure.query(async ({ ctx }) => {
+    const current = () => liveSession(ctx.userId, ctx.orgId);
+    const epoch = await current();
+    if (!epoch) return [];
+    const rows = await memories({
+      userId: ctx.userId,
+      workspace: ctx.orgId ?? null,
+    });
+    return epoch === (await current()) ? rows : [];
+  }),
   memoryScope: user.query(({ ctx }) => ({ workspace: Boolean(ctx.orgId) })),
   remember: user
     .input(
@@ -440,18 +456,20 @@ export const assistantRouter = createTRPCRouter({
       }
       return editMemory({ userId, workspace: ctx.orgId ?? null }, input);
     }),
-  forget: user
+  forget: accountProcedure
     .input(
       z.union([
         z.string(),
         z.object({ id: z.string(), version: z.number().int().nonnegative() }),
       ]),
     )
-    .mutation(({ ctx, input }) =>
-      forget(
-        { userId: ctx.userId, workspace: ctx.orgId ?? null },
-        typeof input === "string" ? input : input.id,
-        typeof input === "string" ? undefined : input.version,
-      ),
+    .mutation(async ({ ctx, input }) =>
+      !(await liveSession(ctx.userId, ctx.orgId))
+        ? { count: 0 }
+        : forget(
+            { userId: ctx.userId, workspace: ctx.orgId ?? null },
+            typeof input === "string" ? input : input.id,
+            typeof input === "string" ? undefined : input.version,
+          ),
     ),
 });

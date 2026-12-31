@@ -1,3 +1,4 @@
+import { providerEpoch } from "@/server/privacy/derived";
 import "server-only";
 import type { Fence } from "@/server/scale/intent";
 
@@ -244,12 +245,12 @@ export function buildAgentTools(
       inputSchema: z.object({ threadId: z.string() }),
       execute: async ({ threadId }) => {
         try {
-          const provider = getMailProvider(
-            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
-            ref,
-          );
+          const plugin=pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref));
+          const grant=await providerEpoch(userId,plugin);
+          if(!grant)throw Error("Mailbox unavailable");
+          const provider = getMailProvider(plugin,ref);
           const detail = await provider.getThreadDetail(threadId);
-          const resolved = await resolveThreadSummary({
+          const resolved = await resolveThreadSummary({plugin,grant,
             userId,
             threadId,
             detail,

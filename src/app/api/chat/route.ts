@@ -1,3 +1,5 @@
+import { sensitive } from "@/server/privacy/content";
+import { available, visibleSince } from "@/server/privacy/access";
 import { RoomError } from "@/server/bots/rooms";
 import { health } from "@/server/scale/metrics";
 import {
@@ -49,6 +51,11 @@ export async function POST(req: Request) {
     return new Response("Enter a message under 16,000 characters.", {
       status: 400,
     });
+  if (sensitive(msg.data.content) || sensitive(parsed.data.attachment ?? ""))
+    return new Response(
+      "I didn’t save that. Remove credentials and retry. Use Connectors for private keys.",
+      { status: 400 },
+    );
   const workspace =
     orgId && (await db.membership.findFirst({ where: { orgId, userId } }))
       ? orgId
@@ -129,9 +136,11 @@ export async function POST(req: Request) {
         "Include a requestId for this turn. Refresh your chat client.",
         { status: 428 },
       );
+    if (!(await available(userId))) return new Response(null, { status: 403 });
     const task = await db.assistantTask.findFirst({
       where: {
         id: match[1]!,
+        ...(await visibleSince(userId, workspace)),
         userId,
         workspace,
         expiresAt: { gt: new Date() },

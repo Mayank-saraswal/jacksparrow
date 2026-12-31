@@ -6,9 +6,10 @@ import { cloudPlugins } from "@/lib/cloud-request";
 import { encodeCloudKey } from "@/server/plugins/cloud-key";
 
 const session = vi.hoisted(() => ({
-  userId: null as string | null,
+  userId: null as string | null, revoked:false,
   orgId: "active-workspace",
 }));
+vi.mock("@/server/privacy/access",()=>({available:async()=>!session.revoked}));
 vi.mock("server-only", () => ({}));
 vi.mock("@clerk/nextjs/server", () => ({ auth: () => session }));
 
@@ -87,6 +88,9 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     const other = "user_other";
     await change("supabase", 401, first);
     session.userId = owner;
+    session.revoked=true;
+    await change("supabase",403,first);
+    session.revoked=false;
     await change("gmail", 404, first);
     await change("supabase", 403, first, {}, "?scope=org");
     await change("supabase", 403, first, { headers: {} });

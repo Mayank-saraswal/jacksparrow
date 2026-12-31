@@ -1,3 +1,4 @@
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 
 import { generateObject } from "ai";
@@ -39,7 +40,7 @@ export interface ClassifyInput {
 export async function classifyEmail(
   input: ClassifyInput,
 ): Promise<{ label: PriorityLabel; reason: string } | null> {
-  if (!aiAvailable) return null;
+  if (!aiAvailable||sensitive(JSON.stringify(input))) return null;
 
   const affinityBlock =
     input.affinity && input.affinity.notes.length > 0

@@ -1,3 +1,6 @@
+import { visibleSince } from "@/server/privacy/access";
+import { sensitive } from "@/server/privacy/content";
+import { cloudTurn } from "@/lib/cloud-request";
 import "server-only";
 import { appendRoom } from "@/server/bots/rooms";
 import { createHash, randomUUID } from "node:crypto";
@@ -149,6 +152,8 @@ export async function admit(
         input.attachment !== undefined))
   )
     throw new AdmissionError(400);
+  if (sensitive(input.text) || sensitive(input.attachment ?? ""))
+    throw new AdmissionError(400);
   const stored = linked?.envelope ?? input;
   const digest = hash(
     userId,
@@ -166,6 +171,16 @@ export async function admit(
     morningLabel(input)
   )
     return admitMorning(userId, id, input, digest);
+  const request =
+    !linked &&
+    !scoped &&
+    !workspace &&
+    !conversationId &&
+    !input.attachment &&
+    !input.draftRef
+      ? cloudTurn(input.text)
+      : undefined;
+  const capability = request && "plugin" in request ? request.plugin : "*";
   return db.$transaction(async (tx) => {
     // Transaction locks work on a pooled Neon connection. Always use this order.
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`;
@@ -215,7 +230,12 @@ export async function admit(
     if (linked) {
       conversation = conversationId!;
       await tx.chatConversation.upsert({
-        where: { id: conversation, userId, workspace },
+        where: {
+          id: conversation,
+          userId,
+          workspace,
+          ...(await visibleSince(userId, workspace, tx)),
+        },
         create: {
           id: conversation,
           userId,
@@ -226,7 +246,12 @@ export async function admit(
       });
     } else if (conversation) {
       const c = await tx.chatConversation.findFirst({
-        where: { id: conversation, userId, workspace },
+        where: {
+          id: conversation,
+          userId,
+          workspace,
+          ...(await visibleSince(userId, workspace, tx)),
+        },
       });
       if (
         !c ||
@@ -253,8 +278,8 @@ export async function admit(
         AND owner_id=${userId} AND workspace IS NULL AND channel='web' AND state IN ('running','queued')
         AND phase='executing' AND progress->>'reader' IN ('cloud','replacement'))`
         : Prisma.empty;
-    await tx.$executeRaw`${previous} INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants)
- VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,assistant_grants(${userId},${workspace}))`;
+    await tx.$executeRaw`${previous} INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants,capability)
+ VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,intent_grant(${userId},${workspace},${capability}),${capability})`;
     if (audience !== undefined)
       await appendRoom(tx, owner, conversation, audience, id, input.text);
     return { fresh: true, id, conversation };
@@ -266,7 +291,7 @@ export async function claimIntent(id: string, userId: string) {
   return db.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<
       Intent[]
-    >`SELECT *, grants=assistant_grants(owner_id,workspace) AS unchanged FROM assistant_intents
+    >`SELECT *, privacy_valid(owner_id,workspace,created_at) AND grants=intent_grant(owner_id,workspace,capability) AS unchanged FROM assistant_intents
  WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running') AND available_at<=now()
  AND (state='queued' OR lease_until<=now()) FOR UPDATE SKIP LOCKED`;
     if (!row) return;
@@ -343,7 +368,7 @@ export function currentTurn(f: Fence, increment: number) {
   return Prisma.sql`id=${f.id} AND version=${f.version} AND state='running' AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()
  AND conversation IS NOT NULL AND (workspace IS NULL OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))
  AND (link_id IS NULL OR EXISTS (SELECT 1 FROM channel_links l WHERE l.user_id=owner_id AND l.id=link_id AND l.channel=assistant_intents.channel))
- AND grants=assistant_grants(owner_id,workspace) AND calls+${increment}<=10`;
+ AND privacy_valid(owner_id,workspace,created_at) AND grants=intent_grant(owner_id,workspace,capability) AND calls+${increment}<=10`;
 }
 
 export async function checkpoint(
@@ -385,6 +410,8 @@ export async function dueIntents() {
   await db.$executeRaw`UPDATE assistant_intents SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
  version=version+1,reason='expiry',ended_at=now(),input=null WHERE id IN (SELECT id FROM assistant_intents
  WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL) LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+  await db.$executeRaw`UPDATE bot_work SET result=NULL WHERE id IN (SELECT id FROM bot_work
+ WHERE result IS NOT NULL AND ended_at<now()-interval '24 hours' ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
   // Keep a compact replay tombstone after erasing sensitive inputs.
   await db.$executeRaw`WITH compacted AS (
     DELETE FROM assistant_intents WHERE id IN (
@@ -422,6 +449,9 @@ export async function status(owner: Owner, id: string) {
  JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.workspace IS NOT DISTINCT FROM a.workspace
  LEFT JOIN chat_messages m ON m.id='out-'||a.id AND m.conversation_id=c.id AND m.role='assistant' AND a.state='completed'
  WHERE a.id=${id} AND a.owner_id=${owner.userId} AND a.workspace IS NOT DISTINCT FROM ${owner.workspace}::text AND a.channel='web'
+ AND privacy_valid(a.owner_id,a.workspace,a.created_at)
+ AND privacy_valid(c.user_id,c.workspace,c.created_at)
+ AND (a.state<>'completed' OR a.capability='*' OR a.grants=intent_grant(a.owner_id,a.workspace,a.capability))
  AND (a.conversation NOT LIKE 'bot-%' OR bot_current(a.id))
  AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships b WHERE b.user_id=a.owner_id AND b.org_id=a.workspace))`;
   if (row) return row;
@@ -435,6 +465,7 @@ export async function status(owner: Owner, id: string) {
 export async function cancelIntent({ userId, workspace }: Owner, id: string) {
   return db.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='user',ended_at=now(),version=version+1,input=null
  WHERE id=${id} AND owner_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text AND channel='web'
+ AND privacy_valid(owner_id,workspace,created_at)
  AND (state='queued' OR (state='running' AND (phase IN ('accepted','generation') OR (phase='executing' AND progress ? 'reader'))))
  AND (workspace IS NULL OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))`;
 }

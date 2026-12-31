@@ -11,12 +11,12 @@ export async function health({ userId, workspace }: Owner) {
  extract(epoch FROM started_at-created_at)*1000 lag_ms,
  extract(epoch FROM ended_at-created_at)*1000 total_ms
  FROM assistant_intents WHERE owner_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text
- AND created_at>=now()-interval '24 hours' ORDER BY seq DESC LIMIT 1000),
+ AND privacy_valid(owner_id,workspace,created_at) AND created_at>=now()-interval '24 hours' ORDER BY seq DESC LIMIT 1000),
  slots AS (
  SELECT provider,coalesce(outcome,case when deadline<now() then 'expired' else 'running' end) outcome,
  extract(epoch FROM ended_at-started_at)*1000 elapsed
  FROM assistant_slots WHERE owner_id=${userId} AND tenant=${tenant}
- AND started_at>=now()-interval '24 hours' ORDER BY started_at DESC LIMIT 1000),
+ AND privacy_valid(owner_id,${workspace},started_at) AND started_at>=now()-interval '24 hours' ORDER BY started_at DESC LIMIT 1000),
  breakdown AS (
  SELECT provider,outcome,count(*) n,count(elapsed) timed,percentile_disc(array[0.50,0.95,0.99]) WITHIN GROUP (ORDER BY elapsed) AS ms FROM slots GROUP BY provider,outcome),
  reasons AS (SELECT reason,count(*) n FROM recent WHERE reason IS NOT NULL GROUP BY reason)

@@ -80,7 +80,7 @@ export function WritingStyleSettings() {
           variant="ghost"
           className="text-destructive hover:text-destructive"
           onClick={() => {
-            if (confirm("Delete all writing-style samples and profile?"))
+            if (confirm("Delete all writing-style samples and the profile? Automatic sampling will pause until you run a new backfill."))
               del.mutate();
           }}
           disabled={del.isPending}

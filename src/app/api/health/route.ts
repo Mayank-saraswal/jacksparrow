@@ -47,6 +47,11 @@ async function ready() {
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='bot_stopped'
             AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
+          AND to_regclass('public.privacy_erasure') IS NOT NULL
+          AND to_regclass('public.privacy_exports') IS NOT NULL
+          AND to_regclass('public.privacy_webhooks') IS NOT NULL
+          AND EXISTS(SELECT FROM pg_trigger WHERE tgname='prevent_recreation' AND tgrelid=to_regclass('public.users') AND tgenabled IN ('O','A'))
+          AND EXISTS(SELECT FROM pg_trigger WHERE tgname='retire_authority' AND tgrelid=to_regclass('public.memberships') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_replays') IS NOT NULL
           AND to_regclass('public.one_effect_dispatch') IS NOT NULL
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='protect_effect'

@@ -1,3 +1,9 @@
+import {
+  embeddingWrite,
+  providerEpoch,
+  styleGrant,
+} from "@/server/privacy/derived";
+import { available } from "@/server/privacy/access";
 import { syncRevision } from "@/server/scale/outbox";
 import {
   isIncomingGmail,
@@ -245,7 +251,13 @@ export const corsairWebhookReceived = inngest.createFunction(
     const userId = tenantId;
     const orgId = ref.kind === "org" ? ref.orgId : null;
 
-    if (!tenantId || !plugin || !corsairEntityId) return { skipped: "invalid" };
+    if (
+      !tenantId ||
+      !plugin ||
+      !corsairEntityId ||
+      !(await available(tenantId))
+    )
+      return { skipped: "invalid" };
     // Re-read on each invocation. Do not serialize email content into step history.
     const load = async () => {
       const row = await db.corsairEntity.findFirst({
@@ -258,6 +270,7 @@ export const corsairWebhookReceived = inngest.createFunction(
       if (!row || (revision !== undefined && revision !== syncRevision(row)))
         return null;
       return {
+        stamp: syncRevision(row),
         accountId: row.accountId,
         entityType: row.entityType,
         entityId: row.entityId,
@@ -411,19 +424,27 @@ export const corsairWebhookReceived = inngest.createFunction(
           return { skipped: "limit" };
         }
 
+        const [snapshot] = await db.$queryRaw<
+          { stamp: string }[]
+        >`SELECT privacy_source(e,a) stamp FROM corsair_entities e JOIN corsair_accounts a ON a.id=e.account_id
+          WHERE a.tenant_id=${tenantId} AND e.id=${corsairEntityId} AND privacy_open(a.tenant_id)`;
+        if (!snapshot || entity.stamp !== (await load())?.stamp)
+          return { skipped: "revoked" };
         const vector = await embedText(`${meta.title}\n${meta.snippet}`);
         if (!vector) return { embedded: false };
         const literal = toVectorLiteral(vector);
-        await db.$executeRaw`
-          INSERT INTO email_embeddings (id, user_id, corsair_entity_id, thread_id, subject_snippet, embedding, content_hash, indexed_at)
-          VALUES (gen_random_uuid()::text, ${userId}, ${corsairEntityId}, ${meta.threadId}, ${meta.title}, ${literal}::public.vector, ${contentHash}, now())
-          ON CONFLICT (user_id, corsair_entity_id)
-          DO UPDATE SET embedding = EXCLUDED.embedding,
-                        subject_snippet = EXCLUDED.subject_snippet,
-                        thread_id = EXCLUDED.thread_id,
-                        content_hash = EXCLUDED.content_hash,
-                        indexed_at = now()
-        `;
+        if (
+          !(await embeddingWrite(
+            userId,
+            corsairEntityId,
+            snapshot.stamp,
+            meta.threadId,
+            meta.title,
+            literal,
+            contentHash,
+          ))
+        )
+          return { skipped: "revoked" };
         void incrementUsage(owner, userId, "embedding");
         return { embedded: true };
       });
@@ -446,18 +467,23 @@ export const corsairWebhookReceived = inngest.createFunction(
 
         if (plugin === "outlook") await resolveFollowUp();
 
-        // Mine this thread for the user's own sent messages (voice samples).
-        await step.sendEvent("ingest-sent-style", {
-          name: "style/ingest.sent",
-          data: { userId, threadId: meta.threadId },
-        });
-
-        // Fire-and-forget: generate a TLDR so the inbox list can show it
-        // immediately without the user having to open the thread.
-        await step.sendEvent("request-thread-summary", {
-          name: "thread/summarize.requested",
-          data: { userId, orgId, threadId: meta.threadId },
-        });
+        // Style and eager summaries are personal Gmail pipelines. Never use
+        // an Outlook or organization thread id against a personal mailbox.
+        if (plugin === "gmail" && !orgId) {
+          const grant = await providerEpoch(userId, "gmail");
+          const style = await styleGrant(userId);
+          if (!grant || entity.stamp !== (await load())?.stamp)
+            return { skipped: "stale" };
+          if (style)
+            await step.sendEvent("ingest-sent-style", {
+              name: "style/ingest.sent",
+              data: { userId, threadId: meta.threadId, grant: style },
+            });
+          await step.sendEvent("request-thread-summary", {
+            name: "thread/summarize.requested",
+            data: { userId, orgId, threadId: meta.threadId, grant },
+          });
+        }
       }
     }
 

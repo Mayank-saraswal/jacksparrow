@@ -1,3 +1,4 @@
+import { ownerScope } from "@/server/privacy/access";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
@@ -8,7 +9,7 @@ export const chatRouter = createTRPCRouter({
       where: {
         userId: ctx.userId,
         NOT: { id: { startsWith: "bot-" } },
-        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        ...await ownerScope(ctx.userId,ctx.orgId),
       },
       orderBy: { updatedAt: "desc" },
       select: {
@@ -32,7 +33,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...await ownerScope(ctx.userId,ctx.orgId),
         },
         include: {
           messages: {
@@ -61,7 +62,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...await ownerScope(ctx.userId,ctx.orgId),
         },
       });
 
@@ -73,7 +74,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...await ownerScope(ctx.userId,ctx.orgId),
         },
       });
 
@@ -93,7 +94,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...await ownerScope(ctx.userId,ctx.orgId),
         },
       });
 
@@ -105,7 +106,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...await ownerScope(ctx.userId,ctx.orgId),
         },
         data: { title: input.title },
       });

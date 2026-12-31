@@ -1,3 +1,4 @@
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 
 import { embed, embedMany } from "ai";
@@ -22,7 +23,7 @@ export async function embedText(
 ): Promise<number[] | null> {
   if (!aiAvailable) return null;
   const value = text.trim();
-  if (!value) return null;
+  if (!value||sensitive(value)) return null;
 
   const { embedding } = await embed({
     model: llm.textEmbeddingModel(EMBED_MODEL),
@@ -40,6 +41,7 @@ export async function embedText(
  */
 export async function embedBatch(texts: string[]): Promise<number[][] | null> {
   if (!aiAvailable) return null;
+  if(texts.some(sensitive))return null;
   if (texts.length === 0) return [];
   const values = texts.map((t) => (t.trim().length > 0 ? t : " "));
 

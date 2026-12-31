@@ -1,3 +1,5 @@
+import { connectionGrant } from "@/server/privacy/connection";
+import { providerEpoch } from "@/server/privacy/derived";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { type SupportedPlugin } from "@/server/corsair";
@@ -16,13 +18,27 @@ export const gmailWatchOnConnect = inngest.createFunction(
     triggers: { event: "integration/connected" },
   },
   async ({ event, step }) => {
-    const { clerkUserId, plugin } = event.data as {
+    const { clerkUserId, plugin, grant, orgId, tenantKind } = event.data as {
       clerkUserId: string;
       plugin: SupportedPlugin;
+      grant?: string;
+      orgId?: string;
+      tenantKind?: string;
     };
     if (plugin !== "gmail") return { skipped: "not-gmail" };
 
-    return await step.run("start-watch", () => startGmailWatch(clerkUserId));
+    const workspace = tenantKind === "org" ? orgId : null;
+    if (!grant || workspace === undefined) return { skipped: "missing-grant" };
+    const tenant = workspace ? "org:" + workspace : clerkUserId;
+    return step.run("start-watch", async () => {
+      const account = await providerEpoch(tenant, "gmail");
+      if (
+        !account ||
+        grant !== (await connectionGrant(clerkUserId, workspace, plugin))
+      )
+        return { skipped: "stale-grant" };
+      return startGmailWatch(tenant, account);
+    });
   },
 );
 
@@ -30,19 +46,19 @@ export const gmailWatchRenew = inngest.createFunction(
   { id: "gmail-watch-renew", triggers: { cron: "0 */6 * * *" } },
   async ({ step }) => {
     const tenantIds = await step.run("list-gmail-tenants", async () => {
-      const accounts = await db.corsairAccount.findMany({
-        where: { integration: { name: "gmail" } },
-        select: { tenantId: true },
-      });
-      return Array.from(new Set(accounts.map((a) => a.tenantId)));
+      return db.$queryRaw<{ tenant: string; stamp: string }[]>`
+        SELECT DISTINCT a.tenant_id tenant,encode(intent_grant(a.tenant_id,NULL,'gmail'),'hex') stamp
+        FROM corsair_accounts a JOIN corsair_integrations i ON i.id=a.integration_id
+        WHERE i.name='gmail' AND privacy_open(a.tenant_id)
+        AND (a.tenant_id NOT LIKE 'org:%' OR EXISTS(SELECT FROM organizations o WHERE a.tenant_id='org:'||o.id))`;
     });
-
-    const results: { userId: string; ok: boolean; error?: string }[] = [];
-    for (const userId of tenantIds) {
-      const r = await step.run(`watch-${userId}`, () =>
-        startGmailWatch(userId),
+    const results = [];
+    for (const { tenant, stamp } of tenantIds) {
+      if (!tenant || !stamp) continue;
+      const r = await step.run(`watch-${tenant}`, () =>
+        startGmailWatch(tenant, stamp),
       );
-      results.push({ userId, ok: r.ok, error: r.error });
+      results.push({ ok: r.ok, error: r.error });
     }
     return { count: tenantIds.length, results };
   },

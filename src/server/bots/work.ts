@@ -1,3 +1,4 @@
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 import { omitMemory } from "@/server/agent/recall";
 import { rememberFrom, memoryIntent } from "@/server/memory/records";
@@ -216,7 +217,7 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
     currentRequest: work.goal,
   });
   try {
-    if (Buffer.byteLength(prompt + system) > 11000) throw new RoomError();
+    if (sensitive(prompt+system)||Buffer.byteLength(prompt + system) > 11000) throw new RoomError();
     const response = await boundedRead(r.owner, "model", work.key, async () => {
       await guarded(r, async (tx) => {
         try {

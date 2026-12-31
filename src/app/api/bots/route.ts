@@ -1,6 +1,6 @@
+import { liveSession } from "@/server/privacy/access";
 import { z } from "zod";
 import { auth } from "@clerk/nextjs/server";
-import { db } from "@/server/db";
 import {
   change,
   changes,
@@ -18,8 +18,11 @@ const respond = (data: unknown, status = 200) =>
 async function handle(req: Request, write: boolean) {
   const { userId, orgId } = await auth();
   if (!userId) return respond(null, 401);
-  if (orgId && !(await db.membership.findFirst({ where: { userId, orgId } })))
-    return respond(null, 403);
+  const current = () => liveSession(userId, orgId ?? null);
+  const epoch = await current();
+  if (!epoch) return respond(null, 403);
+  const publish = async (value: unknown) =>
+    epoch === (await current()) ? respond(value) : respond(null, 403);
   const o = { userId, workspace: orgId ?? null };
   try {
     if (write) {
@@ -27,10 +30,10 @@ async function handle(req: Request, write: boolean) {
         return respond(null, 415);
       const parsed = changes.safeParse(await req.json().catch(() => null));
       if (!parsed.success) return respond(null, 400);
-      return respond({ id: await change(o, parsed.data) });
+      return publish({ id: await change(o, parsed.data, epoch) });
     }
     const q = new URL(req.url).searchParams;
-    if (!q.has("room")) return respond(await roster(o));
+    if (!q.has("room")) return publish(await roster(o));
     const key = roomId.safeParse(q.get("room")),
       before = q.get("before"),
       result = q.get("result");
@@ -41,7 +44,7 @@ async function handle(req: Request, write: boolean) {
       return respond(null, 400);
     if (!key.success || (before !== null && !/^\d{1,18}$/.test(before)))
       return respond(null, 400);
-    return respond(
+    return publish(
       await history(o, key.data, before ?? undefined, result ?? undefined),
     );
   } catch (e) {

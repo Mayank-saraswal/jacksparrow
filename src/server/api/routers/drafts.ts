@@ -1,3 +1,4 @@
+import { styleGrant } from "@/server/privacy/derived";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { inngest } from "@/inngest/client";
 import type { StyleProfileSummary } from "@/server/style";
@@ -35,13 +36,26 @@ export const draftsRouter = createTRPCRouter({
       create: { id: ctx.userId },
       update: {},
     });
-    await inngest.send({ name: "style/backfill", data: { userId: ctx.userId } });
+    const grant = await ctx.db.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE users SET style_version=gen_random_uuid() WHERE id=${ctx.userId} AND privacy_open(id)`;
+      const current = await styleGrant(ctx.userId, tx);
+      if (!current) throw Error("Connect your personal Gmail account.");
+      return current;
+    });
+    await inngest.send({
+      name: "style/backfill",
+      data: { userId: ctx.userId, grant },
+    });
     return { ok: true };
   }),
 
   /** Privacy: delete all of the user's style samples and profile. */
   deleteStyleData: protectedProcedure.mutation(async ({ ctx }) => {
     await ctx.db.$transaction([
+      ctx.db
+        .$executeRaw`UPDATE users SET style_version=NULL WHERE id=${ctx.userId}`,
+      ctx.db
+        .$executeRaw`UPDATE privacy_exports SET state='expired' WHERE owner_id=${ctx.userId}`,
       ctx.db.sentMessageSample.deleteMany({ where: { userId: ctx.userId } }),
       ctx.db.styleProfile.deleteMany({ where: { userId: ctx.userId } }),
     ]);

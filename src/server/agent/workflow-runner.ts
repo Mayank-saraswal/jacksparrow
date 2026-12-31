@@ -1,3 +1,4 @@
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 import { generateText, NoObjectGeneratedError, Output, stepCountIs } from "ai";
 import { z } from "zod";
@@ -180,6 +181,7 @@ export async function runWorker(
   }, 2500);
   try {
     await active();
+    if(sensitive(prompt+system))throw Error("Private data withheld");
     const generation = generateText({
       ...config,
       system,

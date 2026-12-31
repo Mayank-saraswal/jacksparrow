@@ -1,7 +1,12 @@
+import { liveSession, ownerScope } from "@/server/privacy/access";
 import type { db } from "@/server/db";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import {
+  createTRPCRouter,
+  accountProcedure,
+  protectedProcedure,
+} from "@/server/api/trpc";
 import { decide, replaceEmail } from "@/server/agent/approval";
 import { accountLabel } from "@/server/agent/binding";
 import { summarizePendingAction } from "@/server/agent/pending";
@@ -10,18 +15,10 @@ async function visible(ctx: {
   userId: string;
   orgId: string | null;
 }) {
-  if (
-    ctx.orgId &&
-    !(await ctx.db.membership.findFirst({
-      where: { orgId: ctx.orgId, userId: ctx.userId },
-      select: { userId: true },
-    }))
-  )
-    return [];
   const tasks = await ctx.db.assistantTask.findMany({
     where: {
       userId: ctx.userId,
-      workspace: ctx.orgId,
+      ...(await ownerScope(ctx.userId, ctx.orgId)),
       kind: "approval",
       state: "waiting_for_approval",
     },
@@ -45,7 +42,9 @@ const target = protectedProcedure
     return next();
   });
 export const pendingRouter = createTRPCRouter({
-  list: protectedProcedure.query(async ({ ctx }) => {
+  list: accountProcedure.query(async ({ ctx }) => {
+    const epoch = await liveSession(ctx.userId, ctx.orgId);
+    if (!epoch) return [];
     const rows = await ctx.db.pendingAction.findMany({
       where: {
         userId: ctx.userId,
@@ -54,6 +53,7 @@ export const pendingRouter = createTRPCRouter({
       },
       orderBy: { createdAt: "desc" },
     });
+    if (epoch !== (await liveSession(ctx.userId, ctx.orgId))) return [];
     return rows.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -67,14 +67,17 @@ export const pendingRouter = createTRPCRouter({
     }));
   }),
 
-  count: protectedProcedure.query(async ({ ctx }) => {
-    return ctx.db.pendingAction.count({
+  count: accountProcedure.query(async ({ ctx }) => {
+    const epoch = await liveSession(ctx.userId, ctx.orgId);
+    if (!epoch) return 0;
+    const count = await ctx.db.pendingAction.count({
       where: {
         userId: ctx.userId,
         status: "pending",
         taskId: { in: await visible(ctx) },
       },
     });
+    return epoch === (await liveSession(ctx.userId, ctx.orgId)) ? count : 0;
   }),
 
   // Old clients can locate and discard a draft, but only a new, bound

@@ -1,3 +1,4 @@
+import { available } from "@/server/privacy/access";
 import { inngest } from "../client";
 import { markMailUncertain } from "@/server/agent/mail-review";
 import { mailEvent, mailLeaseMs } from "./scheduled-receipt";
@@ -86,6 +87,7 @@ export const scheduledSend = inngest.createFunction(
   },
   async ({ event, step }) => {
     const { scheduledId: id, userId } = mailEvent.parse(event.data);
+    if(!(await available(userId))) return {skipped:"unavailable"};
     const row = await step.run("load-scheduled", async () => {
       const pending = await db.scheduledEmail.findUnique({
         where: { id, userId },
@@ -114,7 +116,7 @@ export const scheduledSend = inngest.createFunction(
       try {
         if (
           !fresh.binding ||
-          fresh.binding !== (await accountKey(userId, "gmail")) ||
+          !(await available(userId)) || fresh.binding !== (await accountKey(userId, "gmail")) ||
           leaseUntil <= new Date()
         )
           throw Error("Send unavailable");

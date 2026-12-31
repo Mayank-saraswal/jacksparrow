@@ -1,3 +1,4 @@
+import { ownerScope } from "@/server/privacy/access";
 import "server-only";
 import { db } from "@/server/db";
 import { registry } from "./policy";
@@ -44,7 +45,7 @@ export async function taskTrace(
       select: { userId: true },
     });
   const task = await db.assistantTask.findFirstOrThrow({
-    where: { id, userId, workspace },
+    where: { id, userId, ...await ownerScope(userId,workspace) },
     select: {
       state: true,
       createdAt: true,

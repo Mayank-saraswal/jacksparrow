@@ -1,3 +1,5 @@
+import { styleGrant } from "@/server/privacy/derived";
+import { sensitive } from "@/server/privacy/content";
 import { streamText } from "ai";
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
@@ -35,6 +37,9 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const { userId, orgId } = await auth();
   if (!userId) return new Response("Unauthorized", { status: 401 });
+  const current = () => styleGrant(userId, undefined, true, orgId ?? null);
+  const grant = await current();
+  if (!grant) return new Response(null, { status: 403 });
   if (!aiAvailable) {
     return new Response("AI is not configured.", {
       status: 503,
@@ -61,6 +66,7 @@ export async function POST(req: Request) {
     id: threadId,
     format: "full",
   });
+  if ((await current()) !== grant) return new Response(null, { status: 403 });
   const detail = threadDetail(raw);
 
   const last = detail.messages[detail.messages.length - 1];
@@ -81,14 +87,39 @@ export async function POST(req: Request) {
   const profile =
     (profileRow?.summary as StyleProfileSummary | undefined) ?? null;
 
+  const system = buildDraftSystemPrompt(profile, samples, mode);
+  const prompt = buildDraftUserPrompt(threadText, instruction, mode);
+  if (sensitive(system + prompt) || (await current()) !== grant)
+    return new Response(null, { status: 403 });
+  const controller = new AbortController();
   const result = streamText({
     ...generationOptions(DRAFT_MODEL),
-    system: buildDraftSystemPrompt(profile, samples, mode),
-    prompt: buildDraftUserPrompt(threadText, instruction, mode),
+    system,
+    prompt,
+    abortSignal: AbortSignal.any([req.signal, controller.signal]),
   });
 
   // Count the AI action against the monthly budget (best-effort).
   void incrementUsage(owner, userId, "ai_action");
 
-  return result.toTextStreamResponse();
+  const source = result.toTextStreamResponse();
+  const stream = source.body!.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      async transform(chunk, sink) {
+        try {
+          if ((await current()) !== grant) throw Error();
+          sink.enqueue(chunk);
+        } catch {
+          controller.abort();
+          sink.error(Error("Access changed"));
+        }
+      },
+    }),
+  );
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "private, no-store",
+    },
+  });
 }

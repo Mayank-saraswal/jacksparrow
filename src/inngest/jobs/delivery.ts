@@ -11,7 +11,7 @@ const source = Prisma.sql`
   LEFT JOIN user_preferences p ON p.user_id = t.user_id
   LEFT JOIN channel_links l ON l.id = p.delivery_link_id AND l.user_id = t.user_id`;
 const inactive = Prisma.sql`(
-  e.seen OR t.paused OR t.state = 'canceled' OR l.id IS NULL
+  NOT privacy_valid(t.user_id,t.workspace,t."createdAt") OR e.seen OR t.paused OR t.state = 'canceled' OR l.id IS NULL
   OR l.channel NOT IN ('telegram','whatsapp')
   OR e.delivery_link_id IS DISTINCT FROM l.id
   OR (e.delivery = 'summary_queued' AND p.quiet_summary IS NULL)
@@ -37,6 +37,30 @@ export async function dueNotifications() {
     ) due ORDER BY row_number() over(partition by user_id order by "createdAt",id),"createdAt", id LIMIT 100`;
   // Preserve the outbox checkpoint shape across Inngest replays.
   return rows.map(({ id, userId }) => ({ id, task: { userId } }));
+}
+
+// A changed destination or audience invalidates the whole claimed batch.
+// Never resubmit an uncertain delivery, even if the old link is restored.
+async function stillAuthorized(
+  ids: string[],
+  userId: string,
+  channel: string,
+  chat: string,
+  language?: string,
+) {
+  const rows = await db.$queryRaw<
+    { id: string }[]
+  >`SELECT e.id FROM assistant_events e, ${source}
+ WHERE e.id IN (${Prisma.join(ids)}) AND t.user_id=${userId} AND t.id=e."taskId"
+ AND e.delivery='uncertain' AND l.channel=${channel} AND l.external_chat_id=${chat}
+ AND (${language ?? null}::text IS NULL OR p.quiet_summary=${language ?? null})
+ AND NOT ${inactive}`;
+  if (rows.length === ids.length) return true;
+  await db.assistantEvent.updateMany({
+    where: { id: { in: ids }, delivery: "uncertain" },
+    data: { delivery: "skipped" },
+  });
+  return false;
 }
 
 function summaryText(total: number, reminders: number, hi: boolean) {
@@ -99,6 +123,16 @@ async function deliverSummary(id: string, userId: string) {
   const active = batch.filter((row) => row.delivery === "uncertain");
   const first = active[0];
   if (!first?.chat || !first.channel || !first.language) return "skipped";
+  if (
+    !(await stillAuthorized(
+      active.map((r) => r.id),
+      userId,
+      first.channel,
+      first.chat,
+      first.language,
+    ))
+  )
+    return "skipped";
   const text = summaryText(
     active.length,
     active.filter((row) => row.reminder).length,
@@ -138,6 +172,8 @@ export async function deliver(id: string, userId: string) {
       CASE WHEN t.kind = 'reminder' THEN e.message END AS reminder`;
   if (!claim) return deliverSummary(id, userId);
   if (claim.delivery !== "uncertain" || !claim.channel || !claim.chat)
+    return "skipped";
+  if (!(await stillAuthorized([id], userId, claim.channel, claim.chat)))
     return "skipped";
   // At-most-once. The Activity event survives an ambiguous provider outcome.
   try {

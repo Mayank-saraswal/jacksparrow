@@ -1,90 +1,80 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-
-import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import { createTRPCRouter, accountProcedure } from "@/server/api/trpc";
 import { inngest } from "@/inngest/client";
 import { audit } from "@/server/audit";
-
-/**
- * GDPR self-service (works for personal AND org members). Export assembles the
- * user's data into a signed-URL ZIP via Inngest; deletion uses a typed
- * confirmation (type-your-email) and a 7-day soft-delete window during which
- * login shows a cancel screen.
- */
-const SOFT_DELETE_DAYS = 7;
-
+import {
+  cancelDeletion,
+  deletionStatus,
+  deletionVersion,
+  scheduleDeletion,
+} from "@/server/privacy/erasure";
+import { requestExport, exportState } from "@/server/privacy/export";
 export const accountRouter = createTRPCRouter({
-  deletionStatus: protectedProcedure.query(async ({ ctx }) => {
-    const user = await ctx.db.user.findUnique({
-      where: { id: ctx.userId },
-      select: { deletionScheduledAt: true },
-    });
+  deletionStatus: accountProcedure.query(async ({ ctx }) => {
+    const status = await deletionStatus(ctx.userId);
     return {
-      deletionScheduledAt: user?.deletionScheduledAt?.toISOString() ?? null,
+      version: status ? null : await deletionVersion(ctx.userId),
+      deletionScheduledAt: status?.deletionScheduledAt ?? null,
+      stage: status?.stage,
+      reason: status?.reason,
+      ticket: status?.ticket,
+      cancelable: status?.cancelable ?? false,
     };
   }),
-
-  /** Kick off a data export (JSON/ZIP to Supabase Storage, signed URL). */
-  exportData: protectedProcedure.mutation(async ({ ctx }) => {
+  exportStatus: accountProcedure.query(({ ctx }) => exportState(ctx.userId)),
+  exportData: accountProcedure.mutation(async ({ ctx }) => {
     await ctx.db.user.upsert({
       where: { id: ctx.userId },
       create: { id: ctx.userId },
       update: {},
     });
-    await inngest.send({
-      name: "account/export.requested",
-      data: { userId: ctx.userId },
-    });
-    audit(ctx, "export.requested", {
-      targetType: "account",
-      targetId: ctx.userId,
-      meta: { kind: "gdpr_export" },
-    });
-    return { ok: true };
+    const ticket = await requestExport(ctx.userId);
+    await inngest
+      .send({ name: "account/export.requested", data: { ticket } })
+      .catch(() => undefined);
+    audit(ctx, "export.requested", { orgId: null, targetType: "account" });
+    return { ok: true, ticket };
   }),
-
-  /** Schedule full account deletion after a 7-day grace window. */
-  requestDeletion: protectedProcedure
-    .input(z.object({ confirmEmail: z.email() }))
+  requestDeletion: accountProcedure
+    .input(
+      z.strictObject({
+        confirmEmail: z.email(),
+        version: z.union([z.literal("initial"), z.uuid()]),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const { clerkClient } = await import("@clerk/nextjs/server");
-      const client = await clerkClient();
-      const user = await client.users.getUser(ctx.userId);
-      const primary = user.emailAddresses
-        .find((e) => e.id === user.primaryEmailAddressId)
-        ?.emailAddress?.toLowerCase();
-      if (!primary || primary !== input.confirmEmail.toLowerCase()) {
+      const account = await (await clerkClient()).users.getUser(ctx.userId);
+      const primary = account.emailAddresses.find(
+        (e) => e.id === account.primaryEmailAddressId,
+      );
+      if (
+        account.id !== ctx.userId ||
+        primary?.verification?.status !== "verified" ||
+        primary.emailAddress.toLowerCase() !== input.confirmEmail.toLowerCase()
+      )
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: "Email does not match your account.",
+          message: "Enter your verified primary account email.",
         });
-      }
-
-      const scheduledAt = new Date(
-        Date.now() + SOFT_DELETE_DAYS * 86_400_000,
-      );
-      await ctx.db.user.update({
-        where: { id: ctx.userId },
-        data: { deletionScheduledAt: scheduledAt },
-      });
+      const record = await scheduleDeletion(ctx.userId, input.version);
       audit(ctx, "settings.security_changed", {
+        orgId: null,
         targetType: "account",
-        targetId: ctx.userId,
-        meta: { action: "deletion_scheduled", scheduledAt: scheduledAt.toISOString() },
+        meta: { action: "deletion_scheduled" },
       });
-      return { scheduledAt: scheduledAt.toISOString() };
+      return record;
     }),
-
-  cancelDeletion: protectedProcedure.mutation(async ({ ctx }) => {
-    await ctx.db.user.update({
-      where: { id: ctx.userId },
-      data: { deletionScheduledAt: null },
-    });
-    audit(ctx, "settings.security_changed", {
-      targetType: "account",
-      targetId: ctx.userId,
-      meta: { action: "deletion_canceled" },
-    });
-    return { ok: true };
-  }),
+  cancelDeletion: accountProcedure
+    .input(z.strictObject({ ticket: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const result = await cancelDeletion(ctx.userId, input.ticket);
+      audit(ctx, "settings.security_changed", {
+        orgId: null,
+        targetType: "account",
+        meta: { action: "deletion_canceled" },
+      });
+      return result;
+    }),
 });

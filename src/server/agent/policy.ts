@@ -1,3 +1,4 @@
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 import { cloudPlugins, isCloudPlugin } from "@/lib/cloud-request";
 import type { ToolSet } from "ai";
@@ -6,7 +7,7 @@ import { db } from "@/server/db";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { pinnedMailbox } from "./read-grants";
 import { calendarStep } from "@/server/scale/steps";
-import type { Fence } from "@/server/scale/intent";
+import { checkpoint,type Fence } from "@/server/scale/intent";
 import { accountKey } from "./binding";
 
 const output = z.union([
@@ -168,6 +169,7 @@ export function gateTools(
             if (accounts && current !== accounts[plugin])
               return { error: "Authorization changed" };
           }
+          if(fence)await checkpoint(fence,"active");
           const result: unknown = await Promise.race([
             fence &&
             !orgId &&
@@ -190,8 +192,9 @@ export function gateTools(
             binding.key !== (await accountKey(userId, binding.plugin))
           )
             return { error: "Authorization changed" };
+          if(fence)await checkpoint(fence,"active");
           const raw = JSON.stringify(result);
-          if (!raw || raw.length > 48000)
+          if (!raw || raw.length > 48000 || sensitive(raw))
             return { error: "Narrow your search" };
           const parsed = rule.output.parse(JSON.parse(raw));
           if (typeof parsed === "object" && "error" in parsed)
