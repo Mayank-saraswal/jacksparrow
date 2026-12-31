@@ -1,5 +1,6 @@
 import type { db } from "@/server/db";
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { decide, replaceEmail } from "@/server/agent/approval";
 import { accountLabel } from "@/server/agent/binding";
@@ -76,9 +77,15 @@ export const pendingRouter = createTRPCRouter({
     });
   }),
 
-  approve: target.mutation(({ ctx, input }) =>
-    decide(ctx.userId, input.id, "approve", "web"),
-  ),
+  // Old clients can locate and discard a draft, but only a new, bound
+  // conversational response can authorize execution.
+  approve: target.mutation(() => {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Ask “review draft” in the original chat and reply to that preview.",
+    });
+  }),
   reject: target.mutation(({ ctx, input }) =>
     decide(ctx.userId, input.id, "reject"),
   ),

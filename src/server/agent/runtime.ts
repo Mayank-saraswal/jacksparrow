@@ -573,14 +573,9 @@ export async function turn(args: {
     guard?: { requestId: string; staleReply: string },
   ) {
     if (drafts.length && canReview) {
-      const ask = await question(identity, drafts);
-      result = {
-        ...ask,
-        text:
-          (typeof result === "string" ? result : result.text) +
-          "\n\n" +
-          ask.text,
-      };
+      const lead = (typeof result === "string" ? result : result.text) + "\n\n";
+      const ask = await question(identity, incoming.id, drafts, prefix + lead);
+      result = { ...ask, text: lead + ask.text };
     }
     const answer = prefix + (typeof result === "string" ? result : result.text);
     const cursor =
@@ -633,6 +628,7 @@ export async function turn(args: {
     text,
     telegram?.ref ?? args.draftRef,
     canReview || Boolean(telegram?.receipt),
+    fence ?? args.linkedFence,
   );
   if (decision) return reply(decision);
   const exactTask =
@@ -702,7 +698,7 @@ export async function turn(args: {
       "I didn’t act. Ask “review draft” for the exact proposal, then use Reply on that message.",
     );
   if (canReview && /^review draft$/i.test(text))
-    return reply(await question(identity));
+    return reply(await question(identity, incoming.id));
   if (priorityRequest.test(text))
     return reply(
       personal && attachment === undefined
@@ -1443,7 +1439,7 @@ export async function turn(args: {
           );
         const ask =
           drafts.length && canReview
-            ? await question(identity, drafts)
+            ? await question(identity, incoming.id, drafts, text ? text + "\n\n" : "")
             : undefined;
         if (ask) suffix = (text ? "\n\n" : "") + ask.text;
         await saveAnswer(

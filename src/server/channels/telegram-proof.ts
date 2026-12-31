@@ -158,9 +158,12 @@ export function admission(raw: unknown, external: string, text: string) {
   if (age > 300 || age < -30) return;
   return v;
 }
+export function telegramConversation(userId: string, linkId: string) {
+  return "tg-" + hash(userId, linkId);
+}
 export function telegramIds(userId: string, v: TelegramAdmission) {
   return {
-    conversationId: "tg-" + hash(userId, v.linkId),
+    conversationId: telegramConversation(userId, v.linkId),
     incoming: "tg-" + hash(v.linkId, v.messageId),
   };
 }

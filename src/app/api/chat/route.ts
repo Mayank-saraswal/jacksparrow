@@ -41,9 +41,9 @@ export async function POST(req: Request) {
   const msg = latest.safeParse(parsed.data.messages.at(-1));
   if (
     !msg.success ||
-    (parsed.data.requestId && !body.strict().safeParse(raw).success) ||
     ((parsed.data.requestId || parsed.data.draftRef) &&
-      (parsed.data.messages.length !== 1 ||
+      (!body.strict().safeParse(raw).success ||
+        parsed.data.messages.length !== 1 ||
         !latest.strict().safeParse(parsed.data.messages[0]).success))
   )
     return new Response("Enter a message under 16,000 characters.", {

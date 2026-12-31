@@ -2,7 +2,7 @@ import "server-only";
 
 import { getTenant, getOrgTenant } from "@/server/corsair";
 import { z } from "zod";
-import { accountKey, actionBinding } from "./binding";
+import { actionBinding } from "./binding";
 import { sendEmail } from "@/server/agent/execute";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
@@ -134,9 +134,11 @@ export async function executePendingAction(
     )
       throw Error("Authorization changed");
   }
+  // Never switch accounts across the commit-to-provider boundary. Keep
+  // the later checks for adapters that do preparatory reads of their own.
+  await authorized();
   switch (kind) {
     case "send_email": {
-      if (deadline <= new Date()) throw Error("Approval expired");
       const res = await sendEmail(
         userId,
         payload,
@@ -467,7 +469,7 @@ export async function executePendingAction(
       const row = await db.scheduledEmail.create({
         data: {
           userId,
-          binding: await accountKey(userId, "gmail"),
+          binding,
           draftPayload: draft,
           sendAt,
           status: "scheduled",

@@ -625,21 +625,468 @@ it.each(["webhook", "replay"])(
   },
 );
 
+async function reviewThroughChat(id: string) {
+  const action = await db.pendingAction.findUniqueOrThrow({ where: { id } });
+  const conversationId = action.conversationId!;
+  const response = await chat("review draft", conversationId);
+  expect(response.status).toBe(200);
+  const preview = await response.text();
+  const ref = /\n\nDraft ref ([a-f0-9-]{36})$/.exec(preview)?.[1];
+  expect(ref).toBeTruthy();
+  const reply = async (
+    text = action.kind === "send_email"
+      ? "yes, send it"
+      : "yes, " + action.kind.replaceAll("_", " "),
+    requestId?: string,
+  ) =>
+    POST(
+      new Request("http://localhost/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          conversationId,
+          requestId,
+          draftRef: ref,
+          messages: [{ role: "user", content: text }],
+        }),
+      }),
+    );
+  return { preview, reply, ref };
+}
+
+async function approveThroughChat(id: string) {
+  const { reply } = await reviewThroughChat(id);
+  expect(await (await reply()).text()).toContain("Approved.");
+}
+
+it("P0 legacy ID-only HTTP approval refuses even a visible pending action", async () => {
+  const { fetchRequestHandler } = await import("@trpc/server/adapters/fetch");
+  const { createTRPCRouter } = await import("@/server/api/trpc");
+  const router = createTRPCRouter({ pending: pendingRouter });
+  const a = await draft();
+  const { ref } = await reviewThroughChat(a.id);
+  const sends = fake.send.mock.calls.length;
+  for (const extra of [{}, { draftRef: ref, text: "haan bhej do" }]) {
+    const response = await fetchRequestHandler({
+      endpoint: "/api/trpc",
+      router,
+      createContext: () => ctx(userId),
+      req: new Request("http://localhost/api/trpc/pending.approve", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { id: a.id, ...extra } }),
+      }),
+    });
+    expect(response.status).toBe(412);
+    expect(await response.text()).toContain("review draft");
+    expect(await runDue(a.taskId!, userId)).toBe("skipped");
+    expect((await get(a.taskId!)).state).toBe("waiting_for_approval");
+  }
+  await pending.reject({ id: a.id });
+  expect(fake.send).toHaveBeenCalledTimes(sends);
+});
+
 it("resumes approval once, even for two simultaneous clients", async () => {
   const a = await draft();
   expect((await get(a.taskId!)).state).toBe("waiting_for_approval");
   await expect(
     pendingRouter.createCaller(ctx(other)).approve({ id: a.id }),
   ).rejects.toThrow();
-  const attempts = await Promise.allSettled([
-    pending.approve({ id: a.id }),
-    pending.approve({ id: a.id }),
+  await expect(pending.approve({ id: a.id })).rejects.toThrow(/review draft/);
+  const { reply } = await reviewThroughChat(a.id);
+  const requestId = randomUUID();
+  await Promise.all([
+    reply("haan bhej do", requestId),
+    reply("haan bhej do", requestId),
   ]);
-  expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(await (await reply("haan bhej do", requestId)).text()).toContain(
+    "Approved.",
+  );
+  expect((await get(a.taskId!)).state).toBe("queued");
   expect(fake.send).not.toHaveBeenCalled();
   await Promise.all([runDue(a.taskId!, userId), runDue(a.taskId!, userId)]);
   expect(fake.send).toHaveBeenCalledTimes(1);
   expect((await get(a.taskId!)).state).toBe("completed");
+});
+it.each([{}, { revision: "a".repeat(64) }])(
+  "P0 holds unstarted legacy queue %j until fresh review",
+  async (scope) => {
+    const a = await draft();
+    const id = a.taskId!;
+    await db.pendingAction.update({
+      where: { id: a.id },
+      data: { status: "approved" },
+    });
+    await db.assistantTask.update({
+      where: { id },
+      data: {
+        state: "queued",
+        wakeAt: past(),
+        version: { increment: 1 },
+        scope,
+      },
+    });
+    const before = fake.send.mock.calls.length;
+    await Promise.all([runDue(id, userId), runDue(id, userId)]);
+    const held = await get(id);
+    expect(held).toMatchObject({
+      state: "waiting_for_approval",
+      attempts: 0,
+      runs: [],
+      wakeAt: null,
+    });
+    expect(held.events.filter((e) => e.key.startsWith("review:"))).toHaveLength(
+      1,
+    );
+    expect(fake.send).toHaveBeenCalledTimes(before);
+    await approveThroughChat(a.id);
+    await Promise.all([runDue(id, userId), runDue(id, userId)]);
+    await runDue(id, userId);
+    expect(fake.send).toHaveBeenCalledTimes(before + 1);
+    expect(await get(id)).toMatchObject({ state: "completed", attempts: 1 });
+  },
+);
+it("P0 a prior claim or run never becomes a fresh draft on compatibility replay", async () => {
+  const before = fake.send.mock.calls.length;
+  for (const prior of ["claim", "run"]) {
+    const a = await draft();
+    const id = a.taskId!;
+    await db.pendingAction.update({
+      where: { id: a.id },
+      data: {
+        status: "approved",
+        claimedAt: prior === "claim" ? past() : null,
+      },
+    });
+    await db.assistantTask.update({
+      where: { id },
+      data: {
+        state: "queued",
+        wakeAt: past(),
+        ...(prior === "run" && {
+          runs: { create: { attempt: 1, state: "verifying" } },
+        }),
+      },
+    });
+    expect(await runDue(id, userId)).toBe("skipped");
+    expect(
+      (await db.pendingAction.findUniqueOrThrow({ where: { id: a.id } }))
+        .status,
+    ).toBe("approved");
+    expect((await get(id)).version).toBe(0);
+    // Synthetic inconsistent rows must not affect unrelated sweep fixtures.
+    await db.assistantTask.update({
+      where: { id },
+      data: { state: "failed", wakeAt: null },
+    });
+  }
+  expect(fake.send).toHaveBeenCalledTimes(before);
+});
+it.each([
+  "cc",
+  "to",
+  "body",
+  "operation",
+  "preview",
+  "age",
+  "version",
+  "redirect",
+])("P0 refuses changed %s on the original HTTP review", async (field) => {
+  const a = await draft();
+  let activeId = a.id;
+  const { reply, ref } = await reviewThroughChat(a.id);
+  const before = fake.send.mock.calls.length;
+  try {
+    if (field === "redirect") {
+      const response = await POST(
+        new Request("http://localhost/api/chat", {
+          method: "POST",
+          body: JSON.stringify({
+            conversationId: a.conversationId,
+            draftRef: ref,
+            redirect: "other@example.test",
+            messages: [{ role: "user", content: "haan bhej do" }],
+          }),
+        }),
+      );
+      expect(response.status).toBe(400);
+    } else {
+      if (field === "age")
+        vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(
+          Date.now() + 900001,
+        );
+      else if (field === "preview")
+        await db.chatMessage.updateMany({
+          where: { conversationId: a.conversationId!, role: "assistant" },
+          data: { content: "Recipient changed" },
+        });
+      else if (field === "version")
+        await db.assistantTask.update({
+          where: { id: a.taskId! },
+          data: { version: { increment: 1 } },
+        });
+      else if (field === "operation")
+        await db.pendingAction.update({
+          where: { id: a.id },
+          data: { corsairOperationPath: "different" },
+        });
+      else {
+        const edit = await pending.updateDraft({
+          id: a.id,
+          draftPayload: {
+            ...mail,
+            [field]: field === "body" ? "Changed" : ["other@example.test"],
+          },
+        });
+        expect(edit.id).not.toBe(a.id);
+        activeId = edit.id;
+      }
+      expect(await (await reply("haan bhej do")).text()).not.toContain(
+        "Approved.",
+      );
+    }
+    expect(await runDue(a.taskId!, userId)).toBe("skipped");
+    expect((await get(a.taskId!)).state).toBe("waiting_for_approval");
+    expect(fake.send).toHaveBeenCalledTimes(before);
+  } finally {
+    vi.useRealTimers();
+  }
+  await pending.reject({ id: activeId });
+});
+it.each(["copied", "version", "preview", "answer", "age", "operation"])(
+  "P0 worker refuses %s proof drift after approval",
+  async (mode) => {
+    const a = await draft();
+    const id = a.taskId!;
+    await approveThroughChat(a.id);
+    const scope = (await get(id)).scope as {
+      revision: { v: number; preview: string; answer: string };
+    };
+    expect(scope.revision.v).toBe(1);
+    const before = fake.send.mock.calls.length;
+    try {
+      if (mode === "age")
+        vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(
+          Date.now() + 900001,
+        );
+      else if (mode === "preview" || mode === "answer")
+        await db.chatMessage.update({
+          where: { id: scope.revision[mode] },
+          data: { content: "no, cancel" },
+        });
+      else if (mode === "operation") {
+        await expect(
+          db.pendingAction.update({
+            where: { id: a.id },
+            data: { draftPayload: { ...mail, bcc: ["redirect@example.test"] } },
+          }),
+        ).rejects.toThrow(/Create a new approval revision/);
+        await db.pendingAction.update({
+          where: { id: a.id },
+          data: { corsairOperationPath: "changed" },
+        });
+      } else if (mode === "version")
+        await db.assistantTask.update({
+          where: { id },
+          data: { scope: { revision: { ...scope.revision, v: 2 } } },
+        });
+      else {
+        const b = await draft();
+        await approveThroughChat(b.id);
+        const copied = await get(b.taskId!);
+        await db.assistantTask.update({
+          where: { id },
+          data: { scope: copied.scope as typeof scope },
+        });
+        await api.change({
+          id: copied.id,
+          version: copied.version,
+          action: "cancel",
+        });
+      }
+      await Promise.all([runDue(id, userId), runDue(id, userId)]);
+      expect(await get(id)).toMatchObject({ state: "failed", runs: [] });
+      expect(fake.send).toHaveBeenCalledTimes(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+it.each(["reply", "dispatch", "unchanged"])(
+  "P0 workspace grant lifetime at %s",
+  async (mode) => {
+    const orgId = randomUUID();
+    await db.organization.create({
+      data: {
+        id: orgId,
+        name: "Synthetic",
+        memberships: { create: { userId } },
+      },
+    });
+    fake.org = orgId;
+    try {
+      const a = await propose({
+        workspace: orgId,
+        data: {
+          userId,
+          kind: "send_email",
+          channel: "web",
+          draftPayload: mail,
+          status: "pending",
+        },
+      });
+      const id = a.taskId!;
+      const { reply } = await reviewThroughChat(a.id);
+      const before = fake.send.mock.calls.length;
+      const rejoin = async () => {
+        await db.membership.deleteMany({ where: { orgId, userId } });
+        await db.membership.create({ data: { orgId, userId } });
+      };
+      if (mode === "reply") await rejoin();
+      const response = await (await reply("haan bhej do")).text();
+      expect(response.includes("Approved.")).toBe(mode !== "reply");
+      if (mode === "dispatch") await rejoin();
+      await runDue(id, userId);
+      expect((await get(id)).state).toBe(
+        mode === "reply"
+          ? "waiting_for_approval"
+          : mode === "dispatch"
+            ? "failed"
+            : "completed",
+      );
+      expect(fake.send.mock.calls.length - before).toBe(
+        mode === "unchanged" ? 1 : 0,
+      );
+    } finally {
+      fake.org = null;
+    }
+  },
+);
+it.each(["yes, send it", "haan bhej do", "no, cancel", "mat bhejo"])(
+  "P0 Expo chat %s binds a keyed reply to its exact review",
+  async (text) => {
+    const a = await draft();
+    const conversationId = a.conversationId!;
+    const phone = await personalClient(userId);
+    const before = fake.send.mock.calls.length;
+    let preview = "";
+    await phone.chat(
+      { conversationId, text: "review draft", requestId: randomUUID() },
+      (value) => {
+        preview = value;
+      },
+    );
+    expect(preview).toContain(mail.to[0]);
+    const draftRef = preview.split("Draft ref ")[1];
+    expect(draftRef).toBeTruthy();
+    const input = { text, draftRef, conversationId, requestId: randomUUID() };
+    let result = "";
+    for (let i = 0; i < 2; i++)
+      await phone.chat(input, (value) => {
+        result = value;
+      });
+    const denied = ["no, cancel", "mat bhejo"].includes(text);
+    expect(result).toContain(denied ? "Canceled" : "Approved.");
+    await Promise.all([runDue(a.taskId!, userId), runDue(a.taskId!, userId)]);
+    expect(fake.send.mock.calls.length - before).toBe(denied ? 0 : 1);
+    expect((await get(a.taskId!)).state).toBe(
+      denied ? "canceled" : "completed",
+    );
+  },
+);
+it("P0 organization proposals cannot redirect to another membership or survive changed roles", async () => {
+  const workspace = randomUUID();
+  const orgId = randomUUID();
+  for (const id of [workspace, orgId]) {
+    await db.organization.create({
+      data: {
+        id,
+        name: "Example",
+        memberships: { create: { userId, role: "admin" } },
+      },
+    });
+  }
+  await db.corsairAccount.create({
+    data: {
+      id: randomUUID(),
+      tenantId: "org:" + orgId,
+      integration: { create: { id: randomUUID(), name: "slack" } },
+    },
+  });
+  const data = {
+    userId,
+    kind: "slack_reply",
+    channel: "web",
+    status: "pending",
+    draftPayload: { orgId, channel: "C123", text: "Test" },
+  };
+  const before = fake.postSlack.mock.calls.length;
+  await expect(propose({ workspace, data })).rejects.toThrow(
+    "Workspace changed",
+  );
+  await expect(propose({ data })).rejects.toThrow("Workspace changed");
+  fake.org = orgId;
+  try {
+    const action = await propose({ workspace: orgId, data });
+    const { preview, reply } = await reviewThroughChat(action.id);
+    expect(preview).toContain("C123");
+    expect(preview).toContain("yes, slack reply");
+    expect(await (await reply()).text()).toContain("Approved.");
+    await db.membership.update({
+      where: { orgId_userId: { orgId, userId } },
+      data: { role: "member" },
+    });
+    await runDue(action.taskId!, userId);
+    expect(await get(action.taskId!)).toMatchObject({
+      state: "failed",
+      runs: [],
+    });
+    expect(fake.postSlack).toHaveBeenCalledTimes(before);
+  } finally {
+    fake.org = null;
+  }
+});
+it("P0 revocation between claim and adapter dispatch never sends or rearms", async () => {
+  const a = await draft();
+  const id = a.taskId!;
+  const sends = fake.send.mock.calls.length;
+  const calls = [fake.stream, fake.answer].map(
+    (mock) => mock.mock.calls.length,
+  );
+  await approveThroughChat(a.id);
+  fake.gmailAccess.mockReturnValueOnce(true).mockReturnValueOnce(false);
+  try {
+    expect(await runDue(id, userId)).toBe("uncertain");
+    expect(await runDue(id, userId)).toBe("skipped");
+    expect((await get(id)).runs[0]?.session).toMatchObject({
+      provider: "gmail",
+      writes: 0,
+      reads: 0,
+    });
+    expect(fake.send).toHaveBeenCalledTimes(sends);
+    expect(
+      [fake.stream, fake.answer].map((mock) => mock.mock.calls.length),
+    ).toEqual(calls);
+  } finally {
+    fake.gmailAccess.mockReset();
+  }
+});
+it("P0 competing decline and chat confirmation have at most one winner", async () => {
+  const a = await draft();
+  const { reply } = await reviewThroughChat(a.id);
+  const before = fake.send.mock.calls.length;
+  const [accepted, declined] = await Promise.all([
+    reply(),
+    pending.reject({ id: a.id }).then(
+      () => true,
+      () => false,
+    ),
+  ]);
+  expect((await accepted.text()).includes("Approved.")).toBe(!declined);
+  await Promise.all([runDue(a.taskId!, userId), runDue(a.taskId!, userId)]);
+  expect((await get(a.taskId!)).state).toBe(
+    declined ? "canceled" : "completed",
+  );
+  expect(fake.send.mock.calls.length - before).toBe(declined ? 0 : 1);
 });
 it("blocks obsolete, rejected, expired and revoked revisions", async () => {
   fake.send.mockClear();
@@ -708,7 +1155,7 @@ it("reconciles provider timeout with an exact Gmail receipt without replay", asy
   read
     .mockResolvedValueOnce(Response.json(list))
     .mockResolvedValueOnce(Response.json(metadata));
-  await pending.approve({ id });
+  await approveThroughChat(id);
   await runDue(taskId!, userId);
   expect((await get(taskId!)).result).toContain("Verified in Sent");
   expect(fake.search).not.toHaveBeenCalled();
@@ -784,7 +1231,7 @@ it.each([
         if (reason === "revoked") fake.connected = false;
         return Response.json(metadata);
       });
-    await pending.approve({ id });
+    await approveThroughChat(id);
     expect(await runDue(taskId!, userId)).toBe("uncertain");
     const result = await get(taskId!);
     expect(result.state).toBe("failed");
@@ -800,7 +1247,7 @@ async function lateEmail(conversationId?: string) {
   const { id, taskId } = await draft(conversationId);
   const fixture = sentFixture(id);
   fixture.read.mockResolvedValueOnce(Response.json({}));
-  await pending.approve({ id });
+  await approveThroughChat(id);
   expect(await runDue(taskId!, userId)).toBe("uncertain");
   expect(await runDue(taskId!, userId)).toBe("skipped");
   const task = await get(taskId!);
@@ -826,7 +1273,7 @@ it("stops an automatic Gmail receipt lookup if the worker deadline elapsed durin
       vi.setSystemTime(Date.now() + 26000);
       throw Error("late response");
     });
-  await pending.approve({ id });
+  await approveThroughChat(id);
   expect(await runDue(taskId!, userId)).toBe("uncertain");
   expect(read).not.toHaveBeenCalled();
   expect(fake.send).toHaveBeenCalledTimes(1);
@@ -858,7 +1305,7 @@ it("keeps a Gmail receipt bound to the approved reply thread", async () => {
   });
   const { read, list } = sentFixture(id);
   read.mockResolvedValueOnce(Response.json(list));
-  await pending.approve({ id });
+  await approveThroughChat(id);
   expect(await runDue(taskId!, userId)).toBe("uncertain");
   expect(read).toHaveBeenCalledTimes(1);
   expect(fake.send).toHaveBeenCalledTimes(1);
@@ -942,21 +1389,28 @@ it.each([
   expect(fake.send).toHaveBeenCalledTimes(1);
 });
 
+// Scope the imported legacy transcript to this one read-back. Leaving a
+// second identically titled chat behind would make unkeyed lookup ambiguous.
+async function historicalChannel(id: string, channel: string) {
+  const where = { id, userId };
+  const { title } = await db.chatConversation.findUniqueOrThrow({ where });
+  await db.chatConversation.update({
+    where,
+    data: { title: "channel:" + channel },
+  });
+  onTestFinished(async () => {
+    await db.chatConversation.update({ where, data: { title } });
+  });
+}
+
 it.each(["web", "telegram", "whatsapp"])(
   "limits the %s Sent check to the original chat without a model call",
   async (channel) => {
-    const cid =
-      channel === "web"
-        ? (await chat("Kya pending hai?")).headers.get("x-conversation-id")!
-        : (
-            (await db.chatConversation.findFirst({
-              where: { userId, title: "channel:" + channel, workspace: null },
-            })) ??
-            (await db.chatConversation.create({
-              data: { userId, title: "channel:" + channel },
-            }))
-          ).id;
+    // Import an already uncertain outcome into a legacy channel transcript.
+    // Only the original, personal web turn can authorize the mock write.
+    const cid = (await chat("Kya pending hai?")).headers.get("x-conversation-id")!;
     const { task, read, list, metadata } = await lateEmail(cid);
+    if (channel !== "web") await historicalChannel(cid, channel);
     const before = fake.stream.mock.calls.length;
     expect(await (await chat("Recheck my sent email")).text()).toContain(
       "Activity",
@@ -968,7 +1422,7 @@ it.each(["web", "telegram", "whatsapp"])(
     const reply =
       channel === "web"
         ? await (await chat("Sent email dobara check karo", cid)).text()
-        : (await runChannelAgent(userId, channel, "Recheck my sent email"))
+        : (await runChannelAgent(userId, channel, "Recheck my sent email", undefined, undefined, cid))
             .text;
     expect(reply).toContain("Gmail Sent");
     expect(fake.stream.mock.calls.length).toBe(before);
@@ -1060,12 +1514,12 @@ it("delivers authenticated SSE after commit without another tenant’s activity"
 it("cancels queued writes and rechecks revocation in the worker", async () => {
   fake.send.mockClear();
   const first = await draft();
-  await pending.approve({ id: first.id });
+  await approveThroughChat(first.id);
   const task = await get(first.taskId!);
   await api.change({ id: task.id, version: task.version, action: "cancel" });
   await runDue(task.id, userId);
   const second = await draft();
-  await pending.approve({ id: second.id });
+  await approveThroughChat(second.id);
   fake.connected = false;
   await runDue(second.taskId!, userId);
   fake.connected = true;
@@ -16427,8 +16881,10 @@ it("replacement window on Expo asks for both clocks once and resumes after recon
     end: stamp(11),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
+  const { reply } = await reviewThroughChat(action.id);
   vi.setSystemTime(deadline);
-  await expect(pending.approve({ id: action.id })).rejects.toThrow(/expired/);
+  expect(await (await reply()).text()).toContain("can’t match");
+  expect((await db.pendingAction.findUniqueOrThrow({ where: { id: action.id } })).status).toBe("expired");
   await runDue(action.taskId!, userId);
   expect(fake.freeBusy).toHaveBeenCalledTimes(1);
   expect((await get(action.taskId!)).state).toBe("failed");
@@ -17130,7 +17586,7 @@ async function bookAfterReview(source: "selected" | "rechecked" | "single") {
     status: "confirmed",
     organizer: { self: true },
   }));
-  await pending.approve({ id: action.id });
+  await approveThroughChat(action.id);
   await db.$disconnect();
   await runDue(action.taskId!, userId);
   await runDue(action.taskId!, userId);
@@ -17496,7 +17952,7 @@ it("replacement hold survives reconnect and creates exactly one reviewed, guest-
     transparency: "opaque",
     organizer: { self: true },
   }));
-  await pending.approve({ id: action.id });
+  await approveThroughChat(action.id);
   await expect(pending.approve({ id: action.id })).rejects.toThrow();
   await db.$disconnect();
   await runDue(action.taskId!, userId);
@@ -17528,7 +17984,7 @@ it("replacement hold stops when the slot fills during review", async () => {
   const action = await db.pendingAction.findFirstOrThrow({
     where: { userId, conversationId },
   });
-  await pending.approve({ id: action.id });
+  await approveThroughChat(action.id);
   fake.freeBusy.mockResolvedValueOnce({
     ...holdSlot,
     calendars: {
@@ -17738,7 +18194,7 @@ async function queuedBooking(
       draftPayload: payload,
     },
   });
-  await pending.approve({ id: action.id });
+  await approveThroughChat(action.id);
   return { id: action.id, taskId: action.taskId! };
 }
 
@@ -18459,18 +18915,11 @@ it("refuses a Calendar recheck after the original approval expires", async () =>
 it.each(["web", "telegram", "whatsapp"])(
   "scopes a %s Calendar recheck to one explicit request in the original chat",
   async (channel) => {
-    const cid =
-      channel === "web"
-        ? (await chat("Kya pending hai?")).headers.get("x-conversation-id")!
-        : (
-            (await db.chatConversation.findFirst({
-              where: { userId, title: "channel:" + channel, workspace: null },
-            })) ??
-            (await db.chatConversation.create({
-              data: { userId, title: "channel:" + channel },
-            }))
-          ).id;
+    // Import an already uncertain outcome into a legacy channel transcript.
+    // Only the original, personal web turn can authorize the mock write.
+    const cid = (await chat("Kya pending hai?")).headers.get("x-conversation-id")!;
     const { task, accepted } = await uncertainMeeting(cid);
+    if (channel !== "web") await historicalChannel(cid, channel);
     const before = fake.stream.mock.calls.length;
     expect(await (await chat("Recheck my booking")).text()).toContain(
       "Activity",
@@ -18479,7 +18928,7 @@ it.each(["web", "telegram", "whatsapp"])(
     const message =
       channel === "web"
         ? await (await chat("Booking dobara check karo", cid)).text()
-        : (await runChannelAgent(userId, channel, "Recheck my booking")).text;
+        : (await runChannelAgent(userId, channel, "Recheck my booking", undefined, undefined, cid)).text;
     expect(message).toContain("Activity");
     expect(fake.stream.mock.calls.length).toBe(before);
     expect(await sweep()).toContainEqual({ id: task.id, userId });
@@ -21635,7 +22084,13 @@ it.each([cancelHindi, statusHi, moveHindi])(
   "reminder cancellation handles a tied %s only if it is the same intent",
   async (sibling) => {
     const { thread, owner, original } = await confirmedReminderPage();
-    const createdAt = new Date();
+    // Date is frozen for local reminder math. PostgreSQL timestamps the
+    // confirmation independently. Tie both replies strictly after it.
+    const confirmation = await db.chatMessage.findFirstOrThrow({
+      where: { conversationId: thread, role: "assistant" },
+      orderBy: { createdAt: "desc" },
+    });
+    const createdAt = new Date(confirmation.createdAt.getTime() + 1000);
     const turns = await db.chatMessage.createManyAndReturn({
       data: [cancelEnglish, sibling].map((content) => ({
         conversationId: thread,
@@ -21655,6 +22110,32 @@ it.each([cancelHindi, statusHi, moveHindi])(
     );
   },
 );
+
+it("P0 tied cancellations before the confirmation have no authority", async () => {
+  const { thread, owner, original } = await confirmedReminderPage();
+  const confirmation = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId: thread, role: "assistant" },
+    orderBy: { createdAt: "asc" },
+  });
+  const createdAt = new Date(confirmation.createdAt.getTime() - 1000);
+  const turns = await db.chatMessage.createManyAndReturn({
+    data: [cancelEnglish, cancelHindi].map((content) => ({
+      conversationId: thread,
+      role: "user",
+      content,
+      createdAt,
+    })),
+  });
+  for (const incoming of turns) {
+    await changeConfirmedReminder(
+      { userId: owner, conversationId: thread, timeZone },
+      incoming.id,
+      { action: "cancel", hinglish: incoming.content === cancelHindi },
+      undefined,
+    );
+  }
+  expect((await get(original.id)).state).toBe("waiting_for_event");
+});
 
 it("reminder status interrupts an unresolved time choice without moving the original", async () => {
   const { thread, original } = await confirmedReminderPage();
@@ -27903,7 +28384,7 @@ it("evaluates v1 synthetic chat decisions, reconciliation, recovery and source f
   read
     .mockResolvedValueOnce(Response.json(list))
     .mockResolvedValueOnce(Response.json(metadata));
-  await pending.approve({ id: a.id });
+  await approveThroughChat(a.id);
   await runDue(a.taskId!, userId);
   const timeout = await taskTrace(userId, null, a.taskId!);
   expect(timeout.receipt?.status).toBe("executed");
@@ -28574,6 +29055,20 @@ it.each([
   ).toBe(0);
   expect(fake.send.mock.calls.length).toBe(before);
 });
+it("P0 Telegram receipt cannot follow a reassigned link ID", async () => {
+  const { link, preview, ingress, run, id } = await telegramFixture();
+  const before = fake.send.mock.calls.length;
+  await run({ event: await ingress("haan bhej do", { reply_to_message: preview }) });
+  expect((await get(id)).state).toBe("queued");
+  await db.channelLink.update({
+    where: { id: link.id },
+    data: { externalChatId: String(++syntheticChatId) },
+  });
+  await runDue(id, userId);
+  expect(await get(id)).toMatchObject({ state: "failed", runs: [] });
+  expect(fake.send).toHaveBeenCalledTimes(before);
+});
+
 it("core Telegram unlink after consent blocks the provider claim", async () => {
   const { link, preview, ingress, run, id } = await telegramFixture();
   const before = fake.send.mock.calls.length;

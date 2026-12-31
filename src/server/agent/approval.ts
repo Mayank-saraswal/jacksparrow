@@ -1,5 +1,10 @@
 import "server-only";
-import { fingerprint } from "./revision";
+import {
+  confirmed,
+  consumeReply,
+  needsReview,
+  type ReplyProof,
+} from "./approval-proof";
 import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
@@ -46,7 +51,12 @@ export async function propose({
 }) {
   const { userId, kind, draftPayload } = data;
   const expiresAt = calendarOffer?.expiresAt ?? new Date(Date.now() + 86400000);
-  const binding = await actionBinding(userId, kind, draftPayload);
+  const binding = await actionBinding(
+    userId,
+    kind,
+    draftPayload,
+    workspace ?? null,
+  );
   const goal = summarizePendingAction(kind, draftPayload);
   return db.$transaction(async (tx) => {
     if (!conversationId && data.channel === "web") {
@@ -148,34 +158,23 @@ export async function decide(
   userId: string,
   id: string,
   decision: "approve" | "reject",
-  channel?: string,
-  proof?: {
-    workspace: string | null;
-    linkId?: string;
-    conversationId: string;
-    incoming: string;
-    cursor: string;
-    digest: string;
-  },
+  proof?: ReplyProof,
 ) {
-  const action = await db.pendingAction.findFirst({
-    where: { id, userId, status: "pending", channel },
+  if (decision !== "reject" && (!proof || decision !== "approve"))
+    throw Error("Conversational review required");
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { id, userId, status: "pending" },
   });
-  if (!action || !["approve", "reject"].includes(decision))
-    throw new Error("Action no longer available");
-  if (proof && fingerprint(action, proof.workspace) !== proof.digest)
-    throw Error("Changed draft");
   const { kind, taskId } = action;
   const reject = decision === "reject";
-  if (
-    !reject &&
-    action.channel !== "web" &&
-    (action.channel !== "telegram" || !proof?.linkId)
-  )
-    throw Error("Linked proof required");
   const current = reject
     ? null
-    : await actionBinding(userId, kind, action.draftPayload).catch(() => null);
+    : await actionBinding(
+        userId,
+        kind,
+        action.draftPayload,
+        proof?.workspace,
+      ).catch(() => null);
   const now = new Date();
   const invalid =
     !taskId ||
@@ -188,41 +187,14 @@ export async function decide(
     ? "Canceled"
     : "Approval expired or connection changed. Please draft again.";
   await db.$transaction(async (tx) => {
-    if (proof) {
-      const { conversationId, workspace } = proof;
-      if (action.conversationId !== conversationId)
-        throw Error("Wrong conversation");
-      if (proof.linkId) {
-        const current = await tx.$queryRaw<
-          { id: string }[]
-        >`SELECT id FROM channel_links WHERE id=${proof.linkId} AND user_id=${userId} AND channel='telegram' FOR SHARE`;
-        if (!current.length || workspace || action.channel !== "telegram")
-          throw Error("Link changed");
-      }
-      await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
-      const [last, question] = await tx.chatMessage.findMany({
-        where: { conversationId, conversation: { userId, workspace } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 2,
-      });
-      if (
-        last?.id !== proof.incoming ||
-        question?.role !== "assistant" ||
-        question.summaryAfterId !== proof.cursor ||
-        (await tx.pendingAction.count({
-          where: { conversationId, userId, status: "pending" },
-        })) !== 1
-      )
-        throw Error("Stale question");
-      await tx.chatMessage.update({
-        where: { id: question.id, summaryAfterId: proof.cursor },
-        data: { summaryAfterId: null },
-      });
-    }
+    const consumed = proof
+      ? await consumeReply(tx, action, proof, decision)
+      : null;
     await tx.pendingAction.update({
       where: {
         id,
         channel: action.channel,
+        corsairOperationPath: action.corsairOperationPath,
         taskId,
         kind,
         conversationId: action.conversationId,
@@ -250,21 +222,20 @@ export async function decide(
           state: "waiting_for_approval",
           ...(proof && {
             workspace: proof.workspace,
+            version: consumed!.version,
+            attempts: 0,
             conversationId: proof.conversationId,
             paused: false,
             kind: "approval",
-            expiresAt: { gt: new Date() },
+            ...(!blocked && { expiresAt: { gt: new Date() } }),
           }),
         },
         data: {
           state: reject ? "canceled" : invalid ? "failed" : "queued",
           result: blocked ? reason : null,
           ...(!blocked &&
-            proof && {
-              scope: {
-                revision: proof.digest,
-                ...(proof.linkId && { linkId: proof.linkId }),
-              },
+            consumed && {
+              scope: { revision: consumed.revision },
             }),
           ...(!blocked && {
             wakeAt: now,
@@ -273,11 +244,12 @@ export async function decide(
         },
       });
   });
-  audit(
-    { userId },
-    reject ? "agent.action_rejected" : "agent.action_approved",
-    { targetType: "pending_action", targetId: id, meta: { kind } },
-  );
+  if (reject || !invalid)
+    audit(
+      { userId },
+      reject ? "agent.action_rejected" : "agent.action_approved",
+      { targetType: "pending_action", targetId: id, meta: { kind } },
+    );
   if (blocked) {
     if (!reject) throw new Error(reason);
     return { ok: true, summary: reason };
@@ -299,41 +271,102 @@ export async function runApproved(taskId: string, userId: string) {
   });
   if (!action) return "skipped";
   const { id, kind } = action;
-  // A slow, read-only availability check stays outside the write claim.
-  // Cancellation can still win. Revalidate all accounts and expiry afterwards.
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { id: taskId, userId },
+  });
+  if (
+    task.kind !== "approval" ||
+    task.state !== "queued" ||
+    task.attempts ||
+    task.leaseUntil ||
+    action.claimedAt ||
+    action.resolvedAt ||
+    task.paused
+  )
+    return "skipped";
+  // Shared compare-and-set for both the compatibility hold and the first
+  // dispatch. No prior run, receipt or ambiguous claim may be rearmed.
+  const queued = {
+    id: taskId,
+    userId,
+    state: "queued",
+    workspace: task.workspace,
+    conversationId: task.conversationId,
+    scope: { equals: task.scope as Prisma.InputJsonValue },
+    version: task.version,
+    attempts: 0,
+    kind: "approval",
+    paused: false,
+    leaseUntil: null,
+    runs: { none: {} },
+  } as const;
+  const approved = {
+    id,
+    userId,
+    taskId,
+    kind,
+    binding: action.binding,
+    channel: action.channel,
+    corsairOperationPath: action.corsairOperationPath,
+    conversationId: action.conversationId,
+    expiresAt: action.expiresAt,
+    draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
+    status: "approved",
+    claimedAt: null,
+    resolvedAt: null,
+  } as const;
+  if (needsReview(task)) {
+    if (
+      task.conversationId &&
+      task.conversationId === action.conversationId &&
+      action.expiresAt &&
+      action.expiresAt > new Date()
+    ) {
+      const message =
+        "Fresh review required. Ask “review draft” in the original chat.";
+      await db.$transaction(async (tx) => {
+        const held = await tx.assistantTask.updateMany({
+          where: { ...queued, expiresAt: { gt: new Date() } },
+          data: {
+            state: "waiting_for_approval",
+            scope: {},
+            wakeAt: null,
+            version: { increment: 1 },
+            result: message,
+          },
+        });
+        if (!held.count) return;
+        await tx.pendingAction.update({
+          where: approved,
+          data: { status: "pending" },
+        });
+        await tx.assistantEvent.create({
+          data: { taskId, key: "review:" + (task.version + 1), message },
+        });
+      });
+    }
+    return "skipped";
+  }
+  // Booking inspection can involve a private provider read. Check the receipt
+  // before that read and always repeat the check inside the write claim.
   const blocked =
     kind === "create_event" &&
     action.binding &&
     action.expiresAt &&
-    action.expiresAt > new Date()
+    (await db.$transaction((tx) => confirmed(tx, action, task)))
       ? await bookingBlocker(userId, action.draftPayload, action.binding)
       : null;
-  const binding = await actionBinding(userId, kind, action.draftPayload).catch(
-    () => null,
-  );
-  const now = new Date();
-  const task = await db.assistantTask.findFirstOrThrow({
-    where: { id: taskId, userId },
-  });
-  const { revision, linkId } = task.scope as {
-    revision?: string;
-    linkId?: string;
-  };
+  const binding = await actionBinding(
+    userId,
+    kind,
+    action.draftPayload,
+    task.workspace,
+  ).catch(() => null);
   const claimed = await db.$transaction(async (tx) => {
-    const linked =
-      action.channel === "web" ||
-      (action.channel === "telegram" &&
-        revision &&
-        linkId &&
-        !task.workspace &&
-        (
-          await tx.$queryRaw<
-            { id: string }[]
-          >`SELECT id FROM channel_links WHERE id=${linkId} AND user_id=${userId} AND channel='telegram' FOR SHARE`
-        ).length === 1);
+    const verified = await confirmed(tx, action, task);
+    const now = new Date();
     const authorized = Boolean(
-      linked &&
-      (!revision || revision === fingerprint(action, task.workspace)) &&
+      verified &&
       binding &&
       binding === action.binding &&
       action.expiresAt &&
@@ -345,18 +378,9 @@ export async function runApproved(taskId: string, userId: string) {
     const reason =
       authorized && blocked
         ? blocked
-        : "Approval expired or access changed. Draft again.";
+        : "Approval expired or access changed. Review a fresh draft in the original chat.";
     const result = await tx.assistantTask.updateMany({
-      where: {
-        id: taskId,
-        userId,
-        state: "queued",
-        version: task.version,
-        attempts: 0,
-        kind: "approval",
-        paused: false,
-        expiresAt: { gt: now },
-      },
+      where: { ...queued, expiresAt: { gt: now } },
       data: {
         state: valid ? "verifying" : "failed",
         leaseUntil: booking
@@ -376,18 +400,7 @@ export async function runApproved(taskId: string, userId: string) {
     });
     if (!result.count) return false;
     await tx.pendingAction.update({
-      where: {
-        id,
-        userId,
-        taskId,
-        kind,
-        binding: action.binding,
-        channel: action.channel,
-        conversationId: action.conversationId,
-        expiresAt: action.expiresAt,
-        draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
-        status: "approved",
-      },
+      where: approved,
       data: valid
         ? { status: "executing", claimedAt: now }
         : {

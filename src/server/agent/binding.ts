@@ -42,6 +42,7 @@ export async function actionBinding(
   userId: string,
   kind: string,
   payload: unknown,
+  workspace?: string | null,
 ) {
   const p = payload as Record<string, string>;
   let owner = userId;
@@ -78,6 +79,12 @@ export async function actionBinding(
     plugins = [await resolveMailPlugin({ kind: "user", userId })];
   else if (["send_email", "schedule_send"].includes(kind)) plugins = ["gmail"];
   else throw new Error("Unknown operation");
+  if (
+    owner !== userId &&
+    workspace !== undefined &&
+    (!workspace || owner !== "org:" + workspace)
+  )
+    throw Error("Workspace changed");
   if (owner !== userId)
     await db.membership.findFirstOrThrow({
       where: { userId, orgId: owner.slice(4) },

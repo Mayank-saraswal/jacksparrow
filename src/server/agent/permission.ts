@@ -1,27 +1,24 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { fingerprint } from "./revision";
+import {
+  cancel,
+  intent,
+  phrase,
+  previewCursor,
+  send,
+  type Chat,
+  type ReplyProof,
+} from "./approval-proof";
 import { db } from "@/server/db";
 import { accountLabel } from "./binding";
 import { decide } from "./approval";
 
-type Chat = {
-  userId: string;
-  conversationId: string;
-  workspace: string | null;
-  telegram?: { linkId: string; receipt: string | null };
-};
 const unavailable =
   "I can’t match that reply to one current draft. Check Activity and ask “review draft” in the original chat.";
-const send = /^(?:yes,? send it|haan,? bhej do|send it|bhej do)[.!]?$/i;
-const cancel =
-  /^(?:no,? cancel|cancel it|nahi,? cancel karo|mat bhejo|nahi bhejna)[.!]?$/i;
-function phrase(kind: string) {
-  return kind === "send_email"
-    ? "yes, send it"
-    : "yes, " + kind.replaceAll("_", " ");
-}
-async function single({ userId, conversationId, workspace, telegram }: Chat) {
+async function single(
+  { userId, conversationId, workspace, telegram }: Chat,
+  replying = false,
+) {
   const rows = await db.pendingAction.findMany({
     where: { userId, conversationId, status: "pending" },
     take: 2,
@@ -33,26 +30,30 @@ async function single({ userId, conversationId, workspace, telegram }: Chat) {
     a.channel !== (telegram ? "telegram" : "web") ||
     !a.binding ||
     !a.expiresAt ||
-    a.expiresAt <= new Date()
+    (!replying && a.expiresAt <= new Date())
   )
     return;
-  if (
-    await db.assistantTask.findFirst({
-      where: {
-        id: a.taskId,
-        kind: "approval",
-        userId,
-        conversationId,
-        workspace,
-        state: "waiting_for_approval",
-        paused: false,
-        expiresAt: { gt: new Date() },
-      },
-    })
-  )
-    return a;
+  const task = await db.assistantTask.findFirst({
+    select: { version: true },
+    where: {
+      id: a.taskId,
+      kind: "approval",
+      userId,
+      conversationId,
+      workspace,
+      state: "waiting_for_approval",
+      paused: false,
+      ...(!replying && { expiresAt: { gt: new Date() } }),
+    },
+  });
+  if (task) return { ...a, version: task.version };
 }
-export async function question(chat: Chat, ids?: string[]) {
+export async function question(
+  chat: Chat,
+  request: string,
+  ids?: string[],
+  prefix = "",
+) {
   const a = await single(chat);
   if (!a || (ids && (ids.length !== 1 || a.id !== ids[0])))
     return { text: unavailable, cursor: "" };
@@ -80,26 +81,33 @@ export async function question(chat: Chat, ids?: string[]) {
       return label + " · " + (display(value) || "(empty)");
     })
     .join("\n");
-  return {
-    text: [
-      "Draft for review · " + accountLabel(a.binding),
-      details,
-      "Expires " + a.expiresAt!.toISOString(),
-      "Should I " +
-        (a.kind === "send_email"
-          ? "send this email"
-          : a.kind.replaceAll("_", " ")) +
-        (chat.telegram
-          ? "? Use Reply on this exact message within 15 minutes. Say “"
-          : "? Reply “") +
-        phrase(a.kind) +
-        "”" +
-        (a.kind === "send_email" ? " or “haan bhej do”" : "") +
-        " to confirm, or “no, cancel” to stop.",
-      "Draft ref " + ref,
-    ].join("\n\n"),
-    cursor: "permission/" + ref + "/" + fingerprint(a, chat.workspace),
-  };
+  const text = [
+    "Draft for review · " + accountLabel(a.binding),
+    details,
+    "Expires " + a.expiresAt!.toISOString(),
+    "Should I " +
+      (a.kind === "send_email"
+        ? "send this email"
+        : a.kind.replaceAll("_", " ")) +
+      (chat.telegram
+        ? "? Use Reply on this exact message within 15 minutes. Say “"
+        : "? Reply within 15 minutes before expiry. Say “") +
+      phrase(a.kind) +
+      "”" +
+      (a.kind === "send_email" ? " or “haan bhej do”" : "") +
+      " to confirm, or “no, cancel” to stop.",
+    "Draft ref " + ref,
+  ].join("\n\n");
+  const cursor = await previewCursor(
+    db,
+    a,
+    chat,
+    a.version,
+    request,
+    ref,
+    prefix + text,
+  );
+  return cursor ? { text, cursor } : { text: unavailable, cursor: "" };
 }
 export async function permissionReply(
   chat: Chat,
@@ -107,6 +115,7 @@ export async function permissionReply(
   text: string,
   ref: string | undefined,
   allowed: boolean,
+  fence?: ReplyProof["fence"],
 ) {
   if (!ref)
     return send.test(text) || cancel.test(text)
@@ -121,33 +130,22 @@ export async function permissionReply(
     )
   )
     return undefined;
-  const a = await single(chat);
+  // An exact reply arriving at the action deadline can close an expired
+  // draft. It still needs the full proof and cannot queue an expired write.
+  const a = await single(chat, true);
   if (!a) return unavailable;
   if (chat.telegram && (!chat.telegram.receipt || chat.workspace))
     return unavailable;
-  const cursor =
-    (chat.telegram ? "telegram/" + chat.telegram.receipt + "/" : "") +
-    "permission/" +
-    ref +
-    "/" +
-    fingerprint(a, chat.workspace);
-  const decision = cancel.test(text)
-    ? "reject"
-    : (a.kind === "send_email" && send.test(text)) ||
-        text.toLowerCase() === phrase(a.kind)
-      ? "approve"
-      : null;
+  const decision = intent(a.kind, text);
   if (!decision)
     return "I didn’t act. Ask “review draft” to check the exact action again.";
   try {
     return (
-      await decide(chat.userId, a.id, decision, a.channel, {
-        linkId: chat.telegram?.linkId,
-        workspace: chat.workspace,
-        conversationId: chat.conversationId,
+      await decide(chat.userId, a.id, decision, {
+        ...chat,
         incoming,
-        cursor,
-        digest: fingerprint(a, chat.workspace),
+        ref,
+        fence,
       })
     ).summary;
   } catch {

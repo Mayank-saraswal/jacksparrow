@@ -83,6 +83,45 @@ export function botScenarios(
       if (saved) fake.answer.mockImplementation(saved);
     });
     const fresh = () => (fake.user = randomUUID());
+    it("P0 neither a specialist nor a group can consume an approval reference", async () => {
+      const userId = fresh();
+      const { direct, group } = await team();
+      await db.corsairAccount.create({
+        data: {
+          id: randomUUID(),
+          tenantId: userId,
+          integration: { create: { id: randomUUID(), name: "gmail" } },
+        },
+      });
+      const { propose } = await import("@/server/agent/approval");
+      const action = await propose({
+        data: {
+          userId,
+          kind: "send_email",
+          channel: "web",
+          status: "pending",
+          draftPayload: { to: ["test@example.test"], subject: "Test", body: "Private" },
+        },
+      });
+      const preview = await POST(post("chat", {
+        conversationId: action.conversationId,
+        messages: [{ role: "user", content: "review draft" }],
+      }));
+      const draftRef = (await preview.text()).split("Draft ref ")[1];
+      expect(draftRef).toBeTruthy();
+      const before = fake.send.mock.calls.length;
+      for (const room of [direct, group]) {
+        const requestId = randomUUID();
+        const response = await ask(room, "haan bhej do", requestId, {
+          draftRef,
+        });
+        expect(response.status).toBe(400);
+        expect((await GET(lookup(requestId))).status).toBe(404);
+      }
+      expect(await db.pendingAction.findUnique({ where: { id: action.id } }))
+        .toMatchObject({ status: "pending", claimedAt: null });
+      expect(fake.send).toHaveBeenCalledTimes(before);
+    });
     it("memory V2 private and shared facts reach only their intended Bots, group removal invalidates both workers", async () => {
       const u = fresh(),
         { direct, writer, group } = await team();

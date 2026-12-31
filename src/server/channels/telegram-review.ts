@@ -15,6 +15,7 @@ export async function deliverReview(
   const { conversationId, incoming } = telegramIds(userId, telegram);
   const ask = await question(
     { userId, conversationId, workspace: null, telegram },
+    incoming,
     ids,
   );
   if (!ask.cursor || ask.text.length > 4096) return false;
