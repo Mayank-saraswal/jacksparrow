@@ -167,37 +167,8 @@ export async function getCloudStatus(userId: string) {
 }
 
 /** All supported plugins. API-key plugins use a separate setup route. */
-export const SUPPORTED_PLUGINS = [
-  "gmail",
-  "googlecalendar",
-  "googledrive",
-  "googledocs",
-  "googlesheets",
-  "googlecontacts",
-  "googleslides",
-  "onedrive",
-  "outlookcalendar",
-  "powerbi",
-  "github",
-  "vercel",
-  "railway",
-  ...cloudPlugins,
-  "outlook",
-  "slack",
-  "hubspot",
-  "notion",
-  "linear",
-  "jira",
-  "zoom",
-  "teams",
-  "cal",
-  "calendly",
-  "fireflies",
-  "zendesk",
-  "intercom",
-  "todoist",
-  "asana",
-] as const;
+import { SUPPORTED_PLUGINS } from "./scale/pools";
+export { SUPPORTED_PLUGINS };
 export type RegisteredPlugin = (typeof SUPPORTED_PLUGINS)[number];
 
 /** Alias kept for the broader product type. */

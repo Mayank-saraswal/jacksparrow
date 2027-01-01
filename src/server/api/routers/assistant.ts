@@ -1,16 +1,22 @@
+import { mailStatus, retryWatch } from "@/server/scale/mail-status";
+import { liveSession, ownerScope } from "@/server/privacy/access";
+import { editMemory, memories, forget } from "@/server/memory/records";
 import { z } from "zod";
 import {
   createTRPCRouter,
   protectedProcedure as user,
+  accountProcedure,
 } from "@/server/api/trpc";
 import {
   availableReceipt,
   requestReceiptCheck,
 } from "@/server/agent/receipt-check";
-import { nextReminder } from "@/lib/routine";
+import { configureRoutine, routineAction, routineView } from "@/server/agent/report-routines";
+import { nextReminder, nextLocalRun } from "@/lib/routine";
 import { ciRecheckKind } from "@/lib/developer-request";
 import { goalInput, zone } from "@/lib/goal";
-import { clearReportNotes } from "@/server/agent/report-plan";
+import { isGraph } from "@/server/agent/workflow";
+import { compilePlan, clearReportNotes } from "@/server/agent/report-plan";
 import { day, routineKey, schedule } from "@/server/agent/goals";
 import {
   daysOffLabel,
@@ -28,12 +34,15 @@ const text = z.string().trim().min(1).max(500);
 // A private CI check can only be viewed or canceled in its original chat.
 const activityKind = { not: ciRecheckKind };
 export const assistantRouter = createTRPCRouter({
+  routine: user.input(routineAction).mutation(({ ctx, input }) =>
+    configureRoutine({ userId: ctx.userId, workspace: ctx.orgId }, input),
+  ),
   list: user.query(async ({ ctx }) => {
     const userId = ctx.userId;
     const tenant = {
       userId,
       kind: activityKind,
-      OR: [{ workspace: null }, { workspace: ctx.orgId }],
+      ...(await ownerScope(userId, ctx.orgId)),
     };
     const [tasks, prefs, events] = await Promise.all([
       ctx.db.assistantTask.findMany({
@@ -61,12 +70,45 @@ export const assistantRouter = createTRPCRouter({
         select: { id: true, message: true, taskId: true, delivery: true },
       }),
     ]);
+    // Never push the controls for a live routine off the activity page.
+    // A space has at most 16 open reports, including drafts.
+    if (tasks.length === 150) {
+      const controls = await ctx.db.assistantTask.findMany({
+        where: {
+          ...tenant,
+          kind: "routine",
+          id: { notIn: tasks.map((task) => task.id) },
+          state: { in: ["waiting_for_approval", "waiting_for_event", "running"] },
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 16,
+      });
+      tasks.unshift(...controls);
+    }
+    const status = await mailStatus(
+      userId,
+      ctx.orgId,
+      tasks
+        .filter(
+          (t) =>
+            t.kind === "reply" && !t.paused && t.state === "waiting_for_event",
+        )
+        .map((t) => t.id),
+    );
     return {
       tasks: tasks.map(({ scope, ...task }) => {
-        const safe = { ...(scope as Record<string, string | number>) };
+        const safe: Record<string, string | number> =
+          task.kind === "routine"
+            ? { source: "Hedwigs" }
+            : { ...(scope as Record<string, string | number>) };
+        delete safe.reportReceived;
         delete safe.account;
         delete safe.accounts;
         delete safe.notes;
+        delete safe.plan;
+        delete safe.revision;
+        delete safe.linkId;
         delete safe.watchKey;
         delete safe.baseline;
         delete safe.lastReleaseCheck;
@@ -82,6 +124,9 @@ export const assistantRouter = createTRPCRouter({
         return {
           ...task,
           scope: safe,
+          routine: routineView({ ...task, scope }),
+          watchStatus: status.get(task.id)?.note,
+          canRetryWatch: status.get(task.id)?.retry === true,
           canCheckBooking: check?.kind === "create_event",
           canCheckSent: check?.kind === "send_email",
         };
@@ -90,15 +135,21 @@ export const assistantRouter = createTRPCRouter({
       events,
     };
   }),
-  seen: user.input(z.array(z.string()).max(10)).mutation(({ ctx, input }) =>
-    ctx.db.assistantEvent.updateMany({
-      where: {
-        id: { in: input },
-        task: { userId: ctx.userId, kind: activityKind },
-      },
-      data: { seen: true },
-    }),
-  ),
+  seen: user
+    .input(z.array(z.string()).max(10))
+    .mutation(async ({ ctx, input }) =>
+      ctx.db.assistantEvent.updateMany({
+        where: {
+          id: { in: input },
+          task: {
+            userId: ctx.userId,
+            kind: activityKind,
+            ...(await ownerScope(ctx.userId, ctx.orgId)),
+          },
+        },
+        data: { seen: true },
+      }),
+    ),
   add: user
     .input(z.object({ timeZone: zone, spec: goalInput }))
     .mutation(async ({ ctx, input }) => {
@@ -109,7 +160,7 @@ export const assistantRouter = createTRPCRouter({
         update: {},
       });
       const { id } = await schedule(
-        { userId, timeZone: input.timeZone },
+        { userId, workspace: ctx.orgId ?? null, timeZone: input.timeZone },
         input.spec,
       );
       return { id };
@@ -138,12 +189,18 @@ export const assistantRouter = createTRPCRouter({
         id,
         userId,
         kind: activityKind,
-        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        ...(await ownerScope(userId, ctx.orgId)),
         version,
         expiresAt: { gt: new Date() },
       };
       const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
+      if (current.kind === "routine") throw Error("Use the tested routine controls.");
       if (action === "recheck") {
+        if (current.kind === "reply") {
+          if (!(await retryWatch(current)))
+            throw Error("This watch cannot be retried. Refresh Activity.");
+          return { id };
+        }
         if (!(await requestReceiptCheck(current)))
           throw Error("This check is no longer available. Refresh Activity.");
         return { id };
@@ -155,6 +212,47 @@ export const assistantRouter = createTRPCRouter({
         throw Error("Review the exact draft instead.");
       if (current.kind === "reminder" && !current.wakeAt && action !== "cancel")
         throw Error("Answer the time question in chat.");
+      if (
+        current.kind === "work" &&
+        (action === "pause" || action === "resume") &&
+        current.wakeAt &&
+        ["running", "waiting_for_event", "queued"].includes(current.state)
+      ) {
+        return ctx.db.$transaction(async (tx) => {
+          const scope = current.scope as Record<string, string>;
+          const sources = z.array(z.string()).parse(scope.sources ?? []);
+          const row = await tx.assistantTask.update({
+            where: {
+              ...where,
+              state: current.state,
+              paused: action === "resume",
+            },
+            data: {
+              ...(action === "resume" &&
+                !isGraph(scope) && {
+                  scope: {
+                    ...scope,
+                    plan: compilePlan(sources, current.version + 1),
+                  },
+                }),
+              state: "waiting_for_event",
+              paused: action === "pause",
+              leaseUntil: null,
+              wakeAt:
+                action === "resume"
+                  ? new Date(Math.max(Date.now(), current.wakeAt!.getTime()))
+                  : current.wakeAt,
+              version: { increment: 1 },
+            },
+            select: { id: true },
+          });
+          await tx.assistantRun.updateMany({
+            where: { taskId: id, endedAt: null },
+            data: { endedAt: new Date(), state: "canceled" },
+          });
+          return row;
+        });
+      }
       if (current.kind === "work" && action !== "cancel")
         throw Error("Only cancellation is available for reports.");
       if (action === "cancel") {
@@ -204,6 +302,10 @@ export const assistantRouter = createTRPCRouter({
       const scope = current.scope as Record<string, string>;
       const cadence = goalInput.shape.cadence.parse(scope.cadence);
       let nextWake: Date | undefined;
+      if (current.kind === "briefing" && (action === "resume" || action === "activate")) {
+        nextWake = nextLocalRun("daily", 9, 0, current.timeZone);
+        if (nextWake >= current.expiresAt) throw Error("That brief has ended.");
+      }
       if (cadence && scope.at && current.kind === "reminder") {
         if (input.at) {
           if (
@@ -319,20 +421,36 @@ export const assistantRouter = createTRPCRouter({
         return prefs;
       });
     }),
-  memories: user.query(({ ctx }) =>
-    ctx.db.assistantMemory.findMany({
-      where: {
-        userId: ctx.userId,
-        ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
-      },
-      orderBy: { updatedAt: "desc" },
-    }),
-  ),
+  // Preserve the empty/zero privacy response for unavailable memory scopes.
+  memories: accountProcedure.query(async ({ ctx }) => {
+    const current = () => liveSession(ctx.userId, ctx.orgId);
+    const epoch = await current();
+    if (!epoch) return [];
+    const rows = await memories({
+      userId: ctx.userId,
+      workspace: ctx.orgId ?? null,
+    });
+    return epoch === (await current()) ? rows : [];
+  }),
+  memoryScope: user.query(({ ctx }) => ({ workspace: Boolean(ctx.orgId) })),
   remember: user
     .input(
       z.object({
         id: z.string().optional(),
-        kind: z.enum(["fact", "preference", "project", "interest", "decision"]),
+        kind: z.enum([
+          "fact",
+          "preference",
+          "project",
+          "interest",
+          "decision",
+          "episode",
+          "procedure",
+        ]),
+        version: z.number().int().nonnegative().optional(),
+        audience: z.enum(["personal", "shared", "workspace"]).optional(),
+        days: z.number().int().min(0).max(365).optional(),
+        candidate: z.boolean().optional(),
+        semantic: z.boolean().optional(),
         text,
       }),
     )
@@ -349,6 +467,8 @@ export const assistantRouter = createTRPCRouter({
           select: { scope: true, text: true },
         });
         const { scope } = current;
+        if (!calendarScopes.includes(scope))
+          return editMemory({ userId, workspace: ctx.orgId ?? null }, input);
         if (scope === daysOffScope) {
           const dates = parseDaysOff(input.text);
           if (!dates)
@@ -382,20 +502,22 @@ export const assistantRouter = createTRPCRouter({
           data,
         });
       }
-      await ctx.db.user.upsert({
-        where: { id: userId },
-        create: { id: userId },
-        update: {},
-      });
-      return ctx.db.assistantMemory.create({ data: { userId, ...data } });
+      return editMemory({ userId, workspace: ctx.orgId ?? null }, input);
     }),
-  forget: user.input(z.string()).mutation(({ ctx, input }) =>
-    ctx.db.assistantMemory.deleteMany({
-      where: {
-        id: input,
-        userId: ctx.userId,
-        ...(ctx.orgId && { scope: { notIn: calendarScopes } }),
-      },
-    }),
-  ),
+  forget: accountProcedure
+    .input(
+      z.union([
+        z.string(),
+        z.object({ id: z.string(), version: z.number().int().nonnegative() }),
+      ]),
+    )
+    .mutation(async ({ ctx, input }) =>
+      !(await liveSession(ctx.userId, ctx.orgId))
+        ? { count: 0 }
+        : forget(
+            { userId: ctx.userId, workspace: ctx.orgId ?? null },
+            typeof input === "string" ? input : input.id,
+            typeof input === "string" ? undefined : input.version,
+          ),
+    ),
 });

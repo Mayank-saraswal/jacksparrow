@@ -1,6 +1,7 @@
 import "server-only";
 
-import { getOrgTenant, getConnectionStatus } from "@/server/corsair";
+import { getOrgTenant } from "@/server/scale/tenant";
+import { getConnectionStatus } from "@/server/corsair";
 import { pickIssueTracker, type IssueTracker } from "@/lib/issue-tracker";
 
 /**

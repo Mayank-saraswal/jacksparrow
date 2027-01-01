@@ -40,6 +40,20 @@ export function Preview({
     </div>
   );
 }
+export function LinkedReviewHelp({
+  item,
+}: {
+  item: RouterOutputs["pending"]["list"][number];
+}) {
+  return (
+    <p className="text-sm">
+      {item.channel === "telegram" && item.conversationId?.startsWith("tg-")
+        ? "If the original Telegram chat is still linked, ask “review draft” there. Use Reply on the new preview."
+        : "Discard this draft and request a new one in a private Hedwigs chat."}
+    </p>
+  );
+}
+
 export function Reviews({ conversationId }: { conversationId?: string }) {
   const list = api.pending.list.useQuery();
   const [open, setOpen] = useState(false);
@@ -50,9 +64,8 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
       utils.assistant.list.invalidate(),
     ]);
   };
-  const approve = api.pending.approve.useMutation({ onSettled: refresh });
   const reject = api.pending.reject.useMutation({ onSettled: refresh });
-  const error = approve.error ?? reject.error;
+  const error = reject.error;
   return (
     <>
       {list.data
@@ -69,19 +82,17 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
             </h3>
             <Preview item={item} />
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={
-                  approve.isPending ||
-                  reject.isPending ||
-                  !item.expiresAt ||
-                  item.expiresAt <= new Date()
-                }
-                onClick={() => approve.mutate({ id: item.id })}
-              >
-                Approve
-              </Button>
-              {item.kind === "send_email" && (
+              {item.conversationId && item.channel === "web" ? (
+                <a
+                  className="text-primary underline"
+                  href={"/dashboard/c/" + item.conversationId}
+                >
+                  Ask “review draft” in chat
+                </a>
+              ) : (
+                <LinkedReviewHelp item={item} />
+              )}
+              {item.channel === "web" && item.kind === "send_email" && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -93,10 +104,10 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={approve.isPending || reject.isPending}
+                disabled={reject.isPending}
                 onClick={() => reject.mutate({ id: item.id })}
               >
-                Reject
+                Discard draft
               </Button>
             </div>
           </article>
@@ -107,7 +118,6 @@ export function Reviews({ conversationId }: { conversationId?: string }) {
           {error.message}
         </p>
       )}
-      {approve.data && <p role="status">{approve.data.summary}</p>}
     </>
   );
 }

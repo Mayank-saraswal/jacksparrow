@@ -1,3 +1,5 @@
+import { generateMetered } from "@/server/scale/model-attempt";
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 
 import { generateObject } from "ai";
@@ -39,34 +41,39 @@ export interface ClassifyInput {
 export async function classifyEmail(
   input: ClassifyInput,
 ): Promise<{ label: PriorityLabel; reason: string } | null> {
-  if (!aiAvailable) return null;
+  if (!aiAvailable || sensitive(JSON.stringify(input))) return null;
 
   const affinityBlock =
     input.affinity && input.affinity.notes.length > 0
       ? ["", "Learned signals about this sender:", ...input.affinity.notes]
       : [];
 
-  const { object } = await generateObject({
-    ...generationOptions(TRIAGE_MODEL),
-    schema: triageSchema,
-    prompt: [
-      "Classify the priority of this email for the recipient.",
-      "",
-      `Sender: ${input.sender}${input.knownSender ? " (known correspondent)" : ""}`,
-      `Subject: ${input.subject}`,
-      `Preview: ${input.snippet}`,
-      ...affinityBlock,
-      "",
-      "Labels:",
-      '- "urgent": time-sensitive and needs action soon, from a real person.',
-      '- "important": relevant to the user or from a known contact.',
-      '- "normal": routine personal/work mail.',
-      '- "low": newsletters, promotions, receipts, automated noise.',
-      "Weigh the learned signals: senders the user engages with skew higher;",
-      "senders they consistently ignore skew lower.",
-      "Respond with the label and a one-sentence reason.",
-    ].join("\n"),
-  });
+  const signal = AbortSignal.timeout(30000);
+  const { object } = await generateMetered(TRIAGE_MODEL, signal, () =>
+    generateObject({
+      abortSignal: signal,
+      maxOutputTokens: 2048,
+      ...generationOptions(TRIAGE_MODEL),
+      schema: triageSchema,
+      prompt: [
+        "Classify the priority of this email for the recipient.",
+        "",
+        `Sender: ${input.sender}${input.knownSender ? " (known correspondent)" : ""}`,
+        `Subject: ${input.subject}`,
+        `Preview: ${input.snippet}`,
+        ...affinityBlock,
+        "",
+        "Labels:",
+        '- "urgent": time-sensitive and needs action soon, from a real person.',
+        '- "important": relevant to the user or from a known contact.',
+        '- "normal": routine personal/work mail.',
+        '- "low": newsletters, promotions, receipts, automated noise.',
+        "Weigh the learned signals: senders the user engages with skew higher;",
+        "senders they consistently ignore skew lower.",
+        "Respond with the label and a one-sentence reason.",
+      ].join("\n"),
+    }),
+  );
 
   // Deterministic guardrail on top of the LLM's choice.
   const affinityScore = input.affinity?.score ?? 0;

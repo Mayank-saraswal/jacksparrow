@@ -1,3 +1,4 @@
+import {connectionProof,connectionGrant} from "@/server/privacy/connection";
 import { processOAuthCallback, decodeOAuthState } from "corsair/oauth";
 import { connectDeveloper, isDeveloper } from "@/server/plugins/developer-auth";
 import { initializeAccountDEK } from "corsair/core";
@@ -34,7 +35,7 @@ export async function GET(
     return NextResponse.json({ error: "Unknown integration" }, { status: 404 });
   }
 
-  const { userId } = await auth();
+  const { userId,orgId } = await auth();
   if (!userId) {
     return NextResponse.redirect(new URL("/sign-in", request.url));
   }
@@ -50,6 +51,7 @@ export async function GET(
     settingsUrl.searchParams.set(key, value);
     const response = NextResponse.redirect(settingsUrl);
     response.cookies.delete("oauth_state");
+    response.cookies.delete("oauth_authority");
     response.cookies.delete("oauth_tenant");
     response.cookies.delete("oauth_zendesk_subdomain");
     response.cookies.delete("oauth_developer");
@@ -82,6 +84,12 @@ export async function GET(
     }
   }
 
+  const workspace=ref.kind==="org"?ref.orgId:null;
+  if(workspace&&orgId!==workspace)return redirectWith("error","not_authorized");
+  const proof=request.cookies.get("oauth_authority")?.value;
+  const site=plugin==="zendesk"?request.cookies.get("oauth_zendesk_subdomain")?.value:"";
+  const allowedNow=async()=>!!proof&&proof===await connectionProof(userId,workspace,state,site);
+  if(!await allowedNow())return redirectWith("error","not_authorized");
   const redirectUri = `${env.APP_URL}/api/integrations/${plugin}/callback`;
 
   try {
@@ -90,7 +98,7 @@ export async function GET(
         plugin, storedTenant, redirectUri, state, code,
         request.cookies.get("oauth_developer")?.value, searchParams,
       );
-      return connected
+      return connected&&await allowedNow()
         ? redirectWith("connected", plugin)
         : redirectWith("error", "invalid_grant");
     }
@@ -148,6 +156,7 @@ export async function GET(
         return redirectWith("error", "no_access_token");
       }
 
+      if(!await allowedNow())return redirectWith("error","not_authorized");
       // Initialize the account DEK (encryption key) for this tenant + plugin
       // This is idempotent — if one already exists it will be reused
       try {
@@ -187,12 +196,13 @@ export async function GET(
       await tenant.zendesk.keys.set_access_token(accessToken);
       await tenant.zendesk.keys.set_subdomain(subdomain);
 
+      if(!await allowedNow())return redirectWith("error","not_authorized");
       // Emit integration connected event
       await inngest.send({
         name: "integration/connected",
         data: {
           clerkUserId: userId,
-          plugin: "zendesk",
+          plugin: "zendesk",grant:await connectionGrant(userId,workspace,plugin),
           tenantKind: ref.kind,
           orgId: ref.kind === "org" ? ref.orgId : undefined,
         },
@@ -208,11 +218,12 @@ export async function GET(
       redirectUri,
     });
 
+    if(result.plugin!==plugin||!await allowedNow())return redirectWith("error","not_authorized");
     await inngest.send({
       name: "integration/connected",
       data: {
         clerkUserId: userId,
-        plugin: result.plugin,
+        plugin: result.plugin,grant:await connectionGrant(userId,workspace,plugin),
         tenantKind: ref.kind,
         orgId: ref.kind === "org" ? ref.orgId : undefined,
       },
@@ -223,6 +234,7 @@ export async function GET(
       ref.kind === "org" &&
       (result.plugin === "gmail" || result.plugin === "outlook")
     ) {
+      if(!await allowedNow())return redirectWith("error","not_authorized");
       await db.sharedInbox.create({
         data: {
           orgId: ref.orgId,

@@ -26,7 +26,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   // global
   { id: "open_palette", label: "Open command palette", defaultKey: "mod+k", scope: "global" },
   { id: "ask_ai", label: "Ask AI", defaultKey: "mod+/", scope: "global" },
-  { id: "go_inbox", label: "Go to inbox", defaultKey: "g i", scope: "global" },
+  { id: "go_inbox", label: "Ask about priority email", defaultKey: "g i", scope: "global" },
   { id: "go_calendar", label: "Go to calendar", defaultKey: "g c", scope: "global" },
   { id: "go_scheduled", label: "Go to scheduled", defaultKey: "g s", scope: "global" },
   { id: "search", label: "Search", defaultKey: "/", scope: "global" },

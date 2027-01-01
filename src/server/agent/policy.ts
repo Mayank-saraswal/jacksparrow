@@ -1,10 +1,15 @@
+import { TemporaryReadFailure } from "@/server/rate-limit";
+import { inStep } from "@/server/scale/scope";
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
-import { cloudPlugins, isCloudPlugin } from "@/lib/cloud-request";
+import { cloudPlugins } from "@/lib/cloud-request";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { pinnedMailbox } from "./read-grants";
+import { calendarStep } from "@/server/scale/steps";
+import { checkpoint, type Fence } from "@/server/scale/intent";
 import { accountKey } from "./binding";
 
 const output = z.union([
@@ -91,12 +96,22 @@ export const registry = {
   supportUpdateTicket: policy("support", true, true),
 };
 
+export function temporarilyBusy(result: unknown) {
+  return (
+    typeof result === "object" &&
+    !!result &&
+    "error" in result &&
+    result.error === "Service temporarily busy. Try again later."
+  );
+}
+
 export function gateTools(
   tools: ToolSet,
   userId: string,
   orgId: string | null,
   readOnly: boolean,
   accounts?: Record<string, string>,
+  fence?: Fence,
 ) {
   const allowed: ToolSet = {};
   let budget = 10;
@@ -120,7 +135,9 @@ export function gateTools(
           return { error: "stopped" };
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          let binding: { plugin: string; key: string } | undefined;
+          let binding:
+            | { owner: string; plugin: string; key: string }
+            | undefined;
           if (rule.scope === "organization")
             await db.membership.findFirstOrThrow({
               where: { userId, orgId: orgId! },
@@ -145,42 +162,64 @@ export function gateTools(
                     ? "asana"
                     : "todoist"
                   : rule.source;
-            const current = await accountKey(
-              rule.scope === "organization" ? "org:" + orgId : userId,
-              plugin,
-            );
-            if (
-              plugin === "googlecalendar" ||
-              plugin === "onedrive" ||
-              plugin === "outlookcalendar" ||
-              plugin === "powerbi" ||
-              plugin === "github" ||
-              plugin === "vercel" ||
-              plugin === "railway" ||
-              isCloudPlugin(plugin) ||
-              name === "gmailBrief" ||
-              name === "gmailReceipt"
-            )
-              binding = { plugin, key: current };
+            const owner =
+              rule.scope === "organization" ? "org:" + orgId : userId;
+            const current = await accountKey(owner, plugin);
+            binding = { owner, plugin, key: current };
             if (accounts && current !== accounts[plugin])
               return { error: "Authorization changed" };
           }
+          if (fence) await checkpoint(fence, "active");
+          const timeout = new AbortController();
+          const signal = options.abortSignal
+            ? AbortSignal.any([timeout.signal, options.abortSignal])
+            : timeout.signal;
+          const check = async () => {
+            if (
+              binding &&
+              binding.key !== (await accountKey(binding.owner, binding.plugin))
+            )
+              throw Error("Authorization changed");
+          };
+          const invoke = (): Promise<unknown> =>
+            inStep(
+              options.toolCallId,
+              signal,
+              binding?.key,
+              check,
+              async () => {
+                const result: unknown = await execute(input, {
+                  ...options,
+                  abortSignal: signal,
+                });
+                return result;
+              },
+            );
           const result: unknown = await Promise.race([
-            execute(input, options),
+            fence &&
+            !orgId &&
+            name === "listEvents" &&
+            binding?.plugin === "googlecalendar"
+              ? calendarStep(fence, userId, binding.key, input, async () => {
+                  const observation: unknown = await invoke();
+                  return observation;
+                })
+              : invoke(),
             new Promise<never>((_, fail) => {
-              timer = setTimeout(
-                () => fail(new Error("timeout")),
-                rule.timeoutMs,
-              );
+              timer = setTimeout(() => {
+                timeout.abort(new DOMException("timeout", "TimeoutError"));
+                fail(new Error("timeout"));
+              }, rule.timeoutMs);
             }),
           ]);
           if (
             binding &&
-            binding.key !== (await accountKey(userId, binding.plugin))
+            binding.key !== (await accountKey(binding.owner, binding.plugin))
           )
             return { error: "Authorization changed" };
+          if (fence) await checkpoint(fence, "active");
           const raw = JSON.stringify(result);
-          if (!raw || raw.length > 48000)
+          if (!raw || raw.length > 48000 || sensitive(raw))
             return { error: "Narrow your search" };
           const parsed = rule.output.parse(JSON.parse(raw));
           if (typeof parsed === "object" && "error" in parsed)
@@ -189,7 +228,9 @@ export function gateTools(
                 "Tool unavailable. Check permissions or refine the request.",
             };
           return parsed;
-        } catch {
+        } catch (error) {
+          if (error instanceof TemporaryReadFailure)
+            return { error: "Service temporarily busy. Try again later." };
           return {
             error: "Could not verify result. Check access and Activity.",
           };

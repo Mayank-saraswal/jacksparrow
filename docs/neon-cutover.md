@@ -18,7 +18,7 @@ The database used for Neon previews had 44 public tables, 22 completed migration
 
 ## Release controls
 
-By default Git builds from main stay held while the production database is unverified. A full release needs `HEDWIGS_PRODUCTION_READY=1`. An independently selectable build with `HEDWIGS_PUBLIC_ONLY=1` renders a device-only calendar planner and rejects account requests and provider callbacks with retryable HTTP 503. This mode takes precedence and is unsuitable for normal production traffic. Never treat its landing page as assistant readiness. A public-only build is a separate availability decision. Keep it disabled on existing live domains during rehearsal. A deployment's immutable environment and any previous deployments must be considered separately.
+Main and the review branch stay held regardless of legacy flags. See the [release gate](release-gate.md) before any change. A local build with `HEDWIGS_PUBLIC_ONLY=1` renders a device-only calendar planner and rejects account requests and provider callbacks with retryable HTTP 503. This mode takes precedence and is unsuitable for normal production traffic. Never treat its landing page as assistant readiness. A public-only build is a separate availability decision. Keep it disabled on existing live domains during rehearsal. A deployment's immutable environment and any previous deployments must be considered separately.
 
 ## References
 

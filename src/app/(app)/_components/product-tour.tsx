@@ -18,7 +18,7 @@ export function ProductTour() {
           popover: {
             title: "Your Command Center",
             description:
-              "Access your Inbox, Calendar, Team, and Integrations all from this central sidebar. Everything you need is one click away.",
+              "Ask about mail in chat. Find Activity, Automations and Connectors here.",
             side: "right",
             align: "start",
           },

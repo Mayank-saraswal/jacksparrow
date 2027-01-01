@@ -168,9 +168,9 @@ export function CommandMenu() {
     ...threadActions,
     {
       id: "go_inbox",
-      label: "Go to inbox",
+      label: "Ask about priority email",
       icon: <EnvelopeSimple />,
-      run: () => router.push("/inbox"),
+      run: () => router.push("/dashboard?mail=priorities"),
     },
     {
       id: "go_calendar",

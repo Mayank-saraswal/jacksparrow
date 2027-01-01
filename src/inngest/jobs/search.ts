@@ -1,11 +1,15 @@
+import { adapter } from "@/server/scale/scope";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
+import { embeddingWrite } from "@/server/privacy/derived";
+import { sensitive } from "@/server/privacy/content";
+import {
+  assertWithinLimit,
+  incrementUsage,
+  ownerForContext,
+} from "@/server/billing/entitlements";
 
-/**
- * Historical embedding backfill (Phase 9) — indexes cached gmail entities for
- * users who connected before the incremental embedding pipeline shipped.
- */
 export const searchEmbeddingsBackfill = inngest.createFunction(
   {
     id: "search-embeddings-backfill",
@@ -13,56 +17,54 @@ export const searchEmbeddingsBackfill = inngest.createFunction(
     triggers: { event: "search/embeddings.requested" },
   },
   async ({ event, step }) => {
-    const { clerkUserId, limit = 50 } = event.data as {
+    const { clerkUserId: u, limit = 50 } = event.data as {
       clerkUserId: string;
       limit?: number;
     };
-
-    await step.run("ensure-user", async () => {
-      await db.user.upsert({
-        where: { id: clerkUserId },
-        create: { id: clerkUserId },
-        update: {},
-      });
-    });
-
-    const entities = await step.run("load-gmail-entities", async () => {
-      const accounts = await db.corsairAccount.findMany({
-        where: { tenantId: clerkUserId, integration: { name: "gmail" } },
-        select: { id: true },
-      });
-      const accountIds = accounts.map((a) => a.id);
-      if (accountIds.length === 0) return [];
-      const rows = await db.corsairEntity.findMany({
-        where: { accountId: { in: accountIds }, entityType: "threads" },
-        orderBy: { updatedAt: "desc" },
-        take: limit,
-        select: { id: true, entityId: true, data: true },
-      });
-      return rows.map((r) => ({
-        id: r.id,
-        entityId: r.entityId,
-        snippet: (r.data as { snippet?: string }).snippet ?? "",
-      }));
-    });
-
+    if (!u || !Number.isInteger(limit) || limit < 1) return { skipped: true };
+    const rows = await step.run(
+      "load-gmail-pointers-v2",
+      () => db.$queryRaw<{ id: string; stamp: string }[]>`
+ SELECT e.id,privacy_source(e,a) stamp FROM corsair_entities e JOIN corsair_accounts a ON a.id=e.account_id
+ JOIN corsair_integrations i ON i.id=a.integration_id JOIN users p ON p.id=a.tenant_id
+ WHERE e.entity_type='threads' AND a.tenant_id=${u} AND i.name='gmail' AND privacy_open(p.id)
+ ORDER BY e.updated_at DESC,e.id LIMIT ${Math.min(limit, 100)}`,
+    );
     let indexed = 0;
-    for (const e of entities) {
-      const r = await step.run(`embed-${e.id}`, async () => {
-        const vector = await embedText(e.snippet);
-        if (!vector) return { embedded: false };
-        const literal = toVectorLiteral(vector);
-        await db.$executeRaw`
-          INSERT INTO email_embeddings (id, user_id, corsair_entity_id, thread_id, subject_snippet, embedding, indexed_at)
-          VALUES (gen_random_uuid()::text, ${clerkUserId}, ${e.id}, ${e.entityId}, ${e.snippet.slice(0, 200)}, ${literal}::public.vector, now())
-          ON CONFLICT (user_id, corsair_entity_id)
-          DO UPDATE SET embedding = EXCLUDED.embedding, indexed_at = now()
-        `;
-        return { embedded: true };
+    for (const row of rows) {
+      const result = await step.run("index-" + row.id, async () => {
+        const [source] = await db.$queryRaw<
+          { snippet: string; thread: string }[]
+        >`SELECT left(e.data->>'snippet',8000) snippet,e.entity_id thread FROM corsair_entities e
+    JOIN corsair_accounts a ON a.id=e.account_id JOIN corsair_integrations i ON i.id=a.integration_id
+    WHERE a.tenant_id=${u} AND e.id=${row.id} AND privacy_source(e,a)=${row.stamp}
+    AND e.entity_type='threads' AND i.name='gmail' AND privacy_open(a.tenant_id)`;
+        if (!source?.snippet || sensitive(source.snippet)) return false;
+        const owner = ownerForContext(u, null);
+        try {
+          await assertWithinLimit(owner, u, "embedding");
+        } catch {
+          return false;
+        }
+        const vec = await adapter(
+          { userId: u, workspace: null },
+          "index:" + row.id + ":" + row.stamp,
+          () => embedText(source.snippet),
+        );
+        if (!vec) return false;
+        void incrementUsage(owner, u, "embedding");
+        return embeddingWrite(
+          u,
+          row.id,
+          row.stamp,
+          source.thread,
+          source.snippet,
+          toVectorLiteral(vec),
+          null,
+        );
       });
-      if (r.embedded) indexed += 1;
+      if (result) indexed++;
     }
-
-    return { total: entities.length, indexed };
+    return { total: rows.length, indexed };
   },
 );

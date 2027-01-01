@@ -1,3 +1,5 @@
+import { withRequester } from "@/server/scale/scope";
+import { liveSession } from "@/server/privacy/access";
 /**
  * YOU PROBABLY DON'T NEED TO EDIT THIS FILE, UNLESS:
  * 1. You want to modify request context (see Part 1).
@@ -130,14 +132,26 @@ export const publicProcedure = t.procedure.use(timingMiddleware);
  * Guarantees a signed-in Clerk user. The `userId` is narrowed to a non-null
  * string in the context, and we use it as the Corsair tenant id.
  */
-export const protectedProcedure = t.procedure
+// Only the account lifecycle routes may inspect or cancel a pending deletion.
+export const accountProcedure = t.procedure
   .use(timingMiddleware)
   .use(({ ctx, next }) => {
-    if (!ctx.userId) {
-      throw new TRPCError({ code: "UNAUTHORIZED" });
-    }
+    if (!ctx.userId) throw new TRPCError({ code: "UNAUTHORIZED" });
     return next({ ctx: { ...ctx, userId: ctx.userId } });
   });
+export const protectedProcedure = accountProcedure.use(
+  async ({ ctx, next }) => {
+    const current = () => liveSession(ctx.userId, ctx.orgId);
+    const epoch = await current();
+    if (!epoch) throw new TRPCError({ code: "FORBIDDEN" });
+    const result = await withRequester(
+      { userId: ctx.userId, workspace: ctx.orgId },
+      () => next(),
+    );
+    if (epoch !== (await current())) throw new TRPCError({ code: "FORBIDDEN" });
+    return result;
+  },
+);
 
 /**
  * Organization procedure

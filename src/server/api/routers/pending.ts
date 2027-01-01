@@ -1,15 +1,59 @@
+import { liveSession, ownerScope } from "@/server/privacy/access";
+import type { db } from "@/server/db";
 import { z } from "zod";
-import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import { TRPCError } from "@trpc/server";
+import {
+  createTRPCRouter,
+  accountProcedure,
+  protectedProcedure,
+} from "@/server/api/trpc";
 import { decide, replaceEmail } from "@/server/agent/approval";
 import { accountLabel } from "@/server/agent/binding";
 import { summarizePendingAction } from "@/server/agent/pending";
-const target = protectedProcedure.input(z.object({ id: z.string() }));
+async function visible(ctx: {
+  db: typeof db;
+  userId: string;
+  orgId: string | null;
+}) {
+  const tasks = await ctx.db.assistantTask.findMany({
+    where: {
+      userId: ctx.userId,
+      ...(await ownerScope(ctx.userId, ctx.orgId)),
+      kind: "approval",
+      state: "waiting_for_approval",
+    },
+    select: { id: true },
+  });
+  return tasks.map((row) => row.id);
+}
+const target = protectedProcedure
+  .input(z.object({ id: z.string() }))
+  .use(async ({ ctx, input, next }) => {
+    const row = await ctx.db.pendingAction.findFirst({
+      where: {
+        userId: ctx.userId,
+        id: input.id,
+        status: "pending",
+        taskId: { in: await visible(ctx) },
+      },
+      select: { id: true },
+    });
+    if (!row) throw Error("Action no longer available");
+    return next();
+  });
 export const pendingRouter = createTRPCRouter({
-  list: protectedProcedure.query(async ({ ctx }) => {
+  list: accountProcedure.query(async ({ ctx }) => {
+    const epoch = await liveSession(ctx.userId, ctx.orgId);
+    if (!epoch) return [];
     const rows = await ctx.db.pendingAction.findMany({
-      where: { userId: ctx.userId, status: "pending" },
+      where: {
+        userId: ctx.userId,
+        status: "pending",
+        taskId: { in: await visible(ctx) },
+      },
       orderBy: { createdAt: "desc" },
     });
+    if (epoch !== (await liveSession(ctx.userId, ctx.orgId))) return [];
     return rows.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -23,15 +67,28 @@ export const pendingRouter = createTRPCRouter({
     }));
   }),
 
-  count: protectedProcedure.query(async ({ ctx }) => {
-    return ctx.db.pendingAction.count({
-      where: { userId: ctx.userId, status: "pending" },
+  count: accountProcedure.query(async ({ ctx }) => {
+    const epoch = await liveSession(ctx.userId, ctx.orgId);
+    if (!epoch) return 0;
+    const count = await ctx.db.pendingAction.count({
+      where: {
+        userId: ctx.userId,
+        status: "pending",
+        taskId: { in: await visible(ctx) },
+      },
     });
+    return epoch === (await liveSession(ctx.userId, ctx.orgId)) ? count : 0;
   }),
 
-  approve: target.mutation(({ ctx, input }) =>
-    decide(ctx.userId, input.id, "approve"),
-  ),
+  // Old clients can locate and discard a draft, but only a new, bound
+  // conversational response can authorize execution.
+  approve: target.mutation(() => {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "Ask “review draft” in the original chat and reply to that preview.",
+    });
+  }),
   reject: target.mutation(({ ctx, input }) =>
     decide(ctx.userId, input.id, "reject"),
   ),

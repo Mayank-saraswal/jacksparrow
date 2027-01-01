@@ -1,3 +1,4 @@
+import { ownerScope } from "@/server/privacy/access";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
@@ -7,7 +8,8 @@ export const chatRouter = createTRPCRouter({
     return ctx.db.chatConversation.findMany({
       where: {
         userId: ctx.userId,
-        OR: [{ workspace: null }, { workspace: ctx.orgId }],
+        NOT: { id: { startsWith: "bot-" } },
+        ...(await ownerScope(ctx.userId, ctx.orgId)),
       },
       orderBy: { updatedAt: "desc" },
       select: {
@@ -21,18 +23,22 @@ export const chatRouter = createTRPCRouter({
 
   // Fetch a specific conversation and its messages
   getConversation: protectedProcedure
-    .input(z.object({ conversationId: z.string() }))
+    .input(
+      z.object({
+        conversationId: z.string().refine((id) => !id.startsWith("bot-")),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
         include: {
           messages: {
             omit: { summaryAfterId: true },
-            orderBy: { createdAt: "asc" },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           },
         },
       });
@@ -46,13 +52,17 @@ export const chatRouter = createTRPCRouter({
 
   // Optional endpoint to delete a conversation
   deleteConversation: protectedProcedure
-    .input(z.object({ conversationId: z.string() }))
+    .input(
+      z.object({
+        conversationId: z.string().refine((id) => !id.startsWith("bot-")),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const conv = await ctx.db.chatConversation.findUnique({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
       });
 
@@ -64,7 +74,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
       });
 
@@ -75,7 +85,7 @@ export const chatRouter = createTRPCRouter({
   renameConversation: protectedProcedure
     .input(
       z.object({
-        conversationId: z.string(),
+        conversationId: z.string().refine((id) => !id.startsWith("bot-")),
         title: z.string().min(1).max(255),
       }),
     )
@@ -84,7 +94,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
       });
 
@@ -96,7 +106,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          OR: [{ workspace: null }, { workspace: ctx.orgId }],
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
         data: { title: input.title },
       });

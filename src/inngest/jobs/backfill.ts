@@ -1,3 +1,5 @@
+import { providerEpoch } from "@/server/privacy/derived";
+import { connectionGrant } from "@/server/privacy/connection";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { env } from "@/env";
@@ -5,11 +7,8 @@ import { withRetry } from "@/server/rate-limit";
 import { threadPreview } from "@/server/gmail";
 import { captureException } from "@/server/observability/sentry";
 import { pageOnCall } from "@/server/observability/pagerduty";
-import {
-  getTenantFor,
-  type SupportedPlugin,
-  type TenantRef,
-} from "@/server/corsair";
+import { getTenantFor } from "@/server/scale/tenant";
+import { type SupportedPlugin, type TenantRef } from "@/server/corsair";
 
 /**
  * Initial data backfill. Triggered by `integration/connected` (emitted from the
@@ -88,15 +87,28 @@ async function upsertEmailSyncItem(row: {
   });
 }
 
+async function guardedRead<T>(
+  verify: () => Promise<void>,
+  read: () => Promise<T>,
+) {
+  return withRetry(async () => {
+    await verify();
+    const output = await read();
+    await verify();
+    return output;
+  });
+}
+
 /** Fetch full Gmail threads and seed sync_items so the list has real metadata. */
 async function hydrateGmailThreads(
   tenant: ReturnType<typeof getTenantFor>,
   userId: string,
   ids: string[],
+  verify: () => Promise<void>,
 ): Promise<void> {
   for (const id of ids) {
     try {
-      const raw = await withRetry(() =>
+      const raw = await guardedRead(verify, () =>
         tenant.gmail.api.threads.get({ id, format: "full" }),
       );
       const p = threadPreview(raw);
@@ -121,6 +133,7 @@ async function hydrateGmailThreads(
 }
 
 type IntegrationConnectedData = {
+  grant?: string;
   clerkUserId: string;
   plugin: SupportedPlugin;
   tenantKind?: "user" | "org";
@@ -150,17 +163,16 @@ export const backfillIntegration = inngest.createFunction(
       period: "1m",
     },
     triggers: { event: "integration/connected" },
-    onFailure: async ({ error }) => {
+    onFailure: async () => {
       // Retries exhausted (pipeline-fatal): alert on-call + record in Sentry.
-      captureException(error, { fn: "backfill-integration" });
-      await pageOnCall(
-        `backfill-integration exhausted retries: ${error.message}`,
-        "error",
-      );
+      captureException(Error("Backfill failed"), {
+        fn: "backfill-integration",
+      });
+      await pageOnCall("backfill-integration exhausted retries", "error");
     },
   },
   async ({ event, step }) => {
-    const { clerkUserId, plugin, tenantKind, orgId } =
+    const { clerkUserId, plugin, tenantKind, orgId, grant } =
       event.data as IntegrationConnectedData;
 
     const ref: TenantRef =
@@ -169,6 +181,19 @@ export const backfillIntegration = inngest.createFunction(
         : { kind: "user", userId: clerkUserId };
     const isUserTenant = ref.kind === "user";
 
+    if (tenantKind === "org" && !orgId) return { skipped: true };
+    const tenantKey = isUserTenant ? clerkUserId : "org:" + orgId;
+    const workspace = isUserTenant ? null : orgId!;
+    if (!grant) return { skipped: true };
+    async function verify() {
+      if (grant !== (await connectionGrant(clerkUserId, workspace, plugin)))
+        throw Error("Backfill authorization expired");
+    }
+    await verify();
+    const pin = await step.run("grant-v2", async () => ({
+      account: await providerEpoch(tenantKey, plugin),
+    }));
+    if (!pin.account) return { skipped: true };
     await step.run("ensure-user", async () => {
       await db.user.upsert({
         where: { id: clerkUserId },
@@ -177,7 +202,7 @@ export const backfillIntegration = inngest.createFunction(
       });
     });
 
-    const tenant = getTenantFor(ref);
+    const tenant = getTenantFor(ref, clerkUserId);
 
     if (plugin === "gmail") {
       let pageToken: string | undefined;
@@ -187,27 +212,30 @@ export const backfillIntegration = inngest.createFunction(
       const backfillThreadIds: string[] = [];
       do {
         const cursor: string | undefined = pageToken;
-        const result = await step.run(`gmail-threads-page-${page}`, async () => {
-          const out = await withRetry(() =>
-            tenant.gmail.api.threads.list({
-              q: GMAIL_QUERY,
-              maxResults: GMAIL_PAGE_SIZE,
-              pageToken: cursor,
-            }),
-          );
-          return {
-            nextPageToken: out.nextPageToken ?? null,
-            ids: (out.threads ?? [])
-              .map((t) => t.id)
-              .filter((id): id is string => typeof id === "string"),
-          };
-        });
+        const result = await step.run(
+          `gmail-threads-page-${page}`,
+          async () => {
+            const out = await guardedRead(verify, () =>
+              tenant.gmail.api.threads.list({
+                q: GMAIL_QUERY,
+                maxResults: GMAIL_PAGE_SIZE,
+                pageToken: cursor,
+              }),
+            );
+            return {
+              nextPageToken: out.nextPageToken ?? null,
+              ids: (out.threads ?? [])
+                .map((t) => t.id)
+                .filter((id): id is string => typeof id === "string"),
+            };
+          },
+        );
 
         // Seed sync_items with real metadata for the most-recent pages so the
         // inbox list renders subject/sender from the DB.
         if (isUserTenant && page < HYDRATE_PAGES && result.ids.length > 0) {
           await step.run(`gmail-hydrate-page-${page}`, async () => {
-            await hydrateGmailThreads(tenant, clerkUserId, result.ids);
+            await hydrateGmailThreads(tenant, clerkUserId, result.ids, verify);
             return { hydrated: result.ids.length };
           });
           // Collect thread IDs for backfill summarization (cap at 25).
@@ -223,6 +251,7 @@ export const backfillIntegration = inngest.createFunction(
 
       if (isUserTenant) {
         await step.run("mark-gmail-backfilled", async () => {
+          await verify();
           await db.user.update({
             where: { id: clerkUserId },
             data: { gmailBackfilledAt: new Date() },
@@ -238,7 +267,11 @@ export const backfillIntegration = inngest.createFunction(
               ? [
                   {
                     name: "thread/summarize.backfill" as const,
-                    data: { userId: clerkUserId, threadIds: backfillThreadIds },
+                    data: {
+                      userId: clerkUserId,
+                      threadIds: backfillThreadIds,
+                      grant: pin.account,
+                    },
                   },
                 ]
               : []),
@@ -246,6 +279,7 @@ export const backfillIntegration = inngest.createFunction(
         });
       } else if (ref.kind === "org" && orgId) {
         await step.run("mark-org-gmail-backfilled", async () => {
+          await verify();
           await db.organization.update({
             where: { id: orgId },
             data: { gmailBackfilledAt: new Date() },
@@ -261,43 +295,46 @@ export const backfillIntegration = inngest.createFunction(
       let total = 0;
       // Outlook (Graph) uses skip/top paging rather than page tokens.
       for (; page < MAX_PAGES; page += 1) {
-        const count = await step.run(`outlook-messages-page-${page}`, async () => {
-          const out = await withRetry(() =>
-            tenant.outlook.api.messages.list({
-              top: OUTLOOK_PAGE_SIZE,
-              skip,
-              orderby: ["receivedDateTime desc"],
-            }),
-          );
-          const items =
-            (out as { value?: OutlookListMessage[] }).value ?? [];
+        const count = await step.run(
+          `outlook-messages-page-${page}`,
+          async () => {
+            const out = await guardedRead(verify, () =>
+              tenant.outlook.api.messages.list({
+                top: OUTLOOK_PAGE_SIZE,
+                skip,
+                orderby: ["receivedDateTime desc"],
+              }),
+            );
+            const items = (out as { value?: OutlookListMessage[] }).value ?? [];
 
-          // Seed sync_items directly from the list payload (subject/from/etc.
-          // are already present — no per-message fetch needed).
-          if (isUserTenant && page < HYDRATE_PAGES) {
-            for (const m of items) {
-              const conv = m.conversationId ?? m.id;
-              if (!conv) continue;
-              await upsertEmailSyncItem({
-                userId: clerkUserId,
-                orgId: null,
-                corsairEntityId: conv,
-                title: m.subject ?? "",
-                snippet: m.bodyPreview ?? "",
-                threadId: conv,
-                fromName: m.from?.name ?? "",
-                fromEmail: (m.from?.address ?? "").toLowerCase(),
-                unread: m.isRead === false,
-                starred: false,
-                timestamp: m.receivedDateTime
-                  ? new Date(m.receivedDateTime)
-                  : new Date(),
-              });
+            // Seed sync_items directly from the list payload (subject/from/etc.
+            // are already present — no per-message fetch needed).
+            if (isUserTenant && page < HYDRATE_PAGES) {
+              for (const m of items) {
+                await verify();
+                const conv = m.conversationId ?? m.id;
+                if (!conv) continue;
+                await upsertEmailSyncItem({
+                  userId: clerkUserId,
+                  orgId: null,
+                  corsairEntityId: conv,
+                  title: m.subject ?? "",
+                  snippet: m.bodyPreview ?? "",
+                  threadId: conv,
+                  fromName: m.from?.name ?? "",
+                  fromEmail: (m.from?.address ?? "").toLowerCase(),
+                  unread: m.isRead === false,
+                  starred: false,
+                  timestamp: m.receivedDateTime
+                    ? new Date(m.receivedDateTime)
+                    : new Date(),
+                });
+              }
             }
-          }
 
-          return items.length;
-        });
+            return items.length;
+          },
+        );
         total += count;
         skip += OUTLOOK_PAGE_SIZE;
         if (count < OUTLOOK_PAGE_SIZE) break;
@@ -305,6 +342,7 @@ export const backfillIntegration = inngest.createFunction(
 
       if (isUserTenant) {
         await step.run("mark-outlook-backfilled", async () => {
+          await verify();
           await db.user.update({
             where: { id: clerkUserId },
             data: { outlookBackfilledAt: new Date() },
@@ -316,6 +354,7 @@ export const backfillIntegration = inngest.createFunction(
         });
       } else if (ref.kind === "org" && orgId) {
         await step.run("mark-org-outlook-backfilled", async () => {
+          await verify();
           await db.organization.update({
             where: { id: orgId },
             data: { outlookBackfilledAt: new Date() },
@@ -334,22 +373,25 @@ export const backfillIntegration = inngest.createFunction(
       let total = 0;
       do {
         const cursor: string | undefined = pageToken;
-        const result = await step.run(`calendar-events-page-${page}`, async () => {
-          const out = await withRetry(() =>
-            tenant.googlecalendar.api.events.getMany({
-              timeMin,
-              timeMax,
-              singleEvents: true,
-              orderBy: "startTime",
-              maxResults: CALENDAR_PAGE_SIZE,
-              pageToken: cursor,
-            }),
-          );
-          return {
-            nextPageToken: out.nextPageToken ?? null,
-            count: out.items?.length ?? 0,
-          };
-        });
+        const result = await step.run(
+          `calendar-events-page-${page}`,
+          async () => {
+            const out = await guardedRead(verify, () =>
+              tenant.googlecalendar.api.events.getMany({
+                timeMin,
+                timeMax,
+                singleEvents: true,
+                orderBy: "startTime",
+                maxResults: CALENDAR_PAGE_SIZE,
+                pageToken: cursor,
+              }),
+            );
+            return {
+              nextPageToken: out.nextPageToken ?? null,
+              count: out.items?.length ?? 0,
+            };
+          },
+        );
         total += result.count;
         pageToken = result.nextPageToken ?? undefined;
         page += 1;
@@ -357,6 +399,7 @@ export const backfillIntegration = inngest.createFunction(
 
       if (isUserTenant) {
         await step.run("mark-calendar-backfilled", async () => {
+          await verify();
           await db.user.update({
             where: { id: clerkUserId },
             data: { calendarBackfilledAt: new Date() },

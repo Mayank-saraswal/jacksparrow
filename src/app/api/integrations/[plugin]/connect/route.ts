@@ -1,3 +1,4 @@
+import {beginConnection,connectionProof} from "@/server/privacy/connection";
 import { generateOAuthUrl } from "corsair/oauth";
 import { developerRedirect, isDeveloper } from "@/server/plugins/developer-auth";
 import { auth } from "@clerk/nextjs/server";
@@ -76,6 +77,8 @@ export async function GET(
   }
 
   const tenant = toTenantId(ref);
+  const workspace=ref.kind==='org'?ref.orgId:null;
+  if(!await beginConnection(userId,workspace)) return NextResponse.json({error:'Account unavailable'},{status:403});
   const redirectUri = `${env.APP_URL}/api/integrations/${plugin}/callback`;
 
   // ── Zendesk: subdomain-scoped OAuth ─────────────────────────────────────
@@ -148,6 +151,9 @@ export async function GET(
       maxAge: 60 * 10,
       path: "/",
     };
+    const proof=await connectionProof(userId,workspace,state,subdomain);
+  if(!proof)return NextResponse.json({error:"Account unavailable"},{status:403});
+  response.cookies.set("oauth_authority",proof,cookieOpts);
     response.cookies.set("oauth_state", state, cookieOpts);
     response.cookies.set("oauth_tenant", tenant, cookieOpts);
     response.cookies.set("oauth_zendesk_subdomain", subdomain, cookieOpts);
@@ -171,6 +177,9 @@ export async function GET(
     maxAge: 60 * 10,
     path: "/",
   };
+  const proof=await connectionProof(userId,workspace,state);
+  if(!proof)return NextResponse.json({error:"Account unavailable"},{status:403});
+  response.cookies.set("oauth_authority",proof,cookieOpts);
   response.cookies.set("oauth_state", state, cookieOpts);
   response.cookies.set("oauth_tenant", tenant, cookieOpts);
   if (developer) {

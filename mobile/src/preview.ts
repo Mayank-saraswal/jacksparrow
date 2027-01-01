@@ -39,6 +39,20 @@ tasks.unshift({
   scope: { source: "Choose AM or PM in chat", stop: "reply or 15 minutes" },
 });
 tasks.unshift({
+  id: "reply-retry",
+  kind: "reply",
+  goal: "Watch for Ravi’s reply",
+  version: 2,
+  state: "waiting_for_event",
+  timeZone: "UTC",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(Date.now() + 86400000),
+  scope: { source: "gmail", stop: "first inbound reply" },
+  watchStatus: "Reply checks stopped after repeated failures. No complete check yet.",
+  canRetryWatch: true,
+});
+tasks.unshift({
   id: "late-email",
   kind: "approval",
   goal: "Send launch notes to Maya",
@@ -74,6 +88,8 @@ export const preview: Service = {
         {
           id: "preview",
           summary: "Send design notes",
+          channel: "telegram",
+          conversationId: "tg-sample",
           account: "Gmail · Studio",
           draftPayload: {
             to: ["studio@example.test"],
@@ -139,7 +155,24 @@ export const preview: Service = {
   async mutate() {
     throw Error("Preview only");
   },
-  async chat(_, show) {
+  async chat({ text, draftRef }, show) {
+    // Offline fixture only. No RPC or live permission state exists here.
+    const sample = "11111111-1111-4111-8111-111111111111";
+    if (text === "Preview a draft") {
+      show(
+        "Draft for review · Offline sample\n\nTo · studio@example.test\nSubject · Launch plan\nBody · Can we meet on Friday?\n\nShould I send this email? Reply “haan bhej do” or “no, cancel”.\n\nDraft ref " +
+          sample,
+      );
+      return "preview";
+    }
+    if (draftRef === sample) {
+      show(
+        text === "no, cancel"
+          ? "Sample canceled. Nothing was sent."
+          : "Preview only. No permission was granted and nothing was sent.",
+      );
+      return "preview";
+    }
     show(
       "This is a local preview. Connect your Hedwigs server to run tasks and keep your history.",
     );

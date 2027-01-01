@@ -1,3 +1,4 @@
+import { connector, DispatchBlocked } from "@/server/scale/scope";
 import "server-only";
 import { createHash } from "node:crypto";
 import { tool } from "ai";
@@ -5,7 +6,7 @@ import { z } from "zod";
 import { eventInstant } from "@/lib/calendar-slot";
 import { createEventSchema } from "@/lib/pending-kinds";
 import { insertGoogleCalendarEvent } from "@/server/calendar/google-event";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
 
@@ -83,6 +84,7 @@ export async function bookPrimaryEvent(
   actionId: string,
   binding: string,
   draft: Draft,
+  current?: () => Promise<boolean>,
 ) {
   const id = eventId(userId, actionId);
   const withMeet = draft.meetingProvider === "meet";
@@ -101,16 +103,18 @@ export async function bookPrimaryEvent(
         attendees: draft.attendees,
         withMeet,
       },
-      { id, binding },
+      { id, binding, current },
     );
     result = match(inserted, id, draft);
-  } catch {
+  } catch (error) {
+    if (error instanceof DispatchBlocked) throw error;
     result = "unknown";
   }
   if (result === "unknown")
-    return readBooking(userId, actionId, binding, draft);
+    return readBooking(userId, actionId, binding, draft, current);
   if ((await accountKey(userId, "googlecalendar")) !== binding)
     throw Error("Calendar access changed");
+  if (current && !(await current())) throw Error("Receipt scope changed");
   return confirmed(result, draft);
 }
 
@@ -121,6 +125,7 @@ export async function readBooking(
   actionId: string,
   binding: string,
   draft: Draft,
+  current?: () => Promise<boolean>,
 ) {
   const id = eventId(userId, actionId);
   const tools = gateTools(
@@ -128,11 +133,15 @@ export async function readBooking(
       calendarReceipt: tool({
         inputSchema: z.strictObject({}),
         execute: async () => {
-          const event = await getTenant(userId).googlecalendar.api.events.get({
-            calendarId: "primary",
-            id,
-            timeZone: "UTC",
-          });
+          if (current && !(await current()))
+            throw Error("Receipt scope changed");
+          const event = await connector("calendar", "verify", () =>
+            getTenant(userId).googlecalendar.api.events.get({
+              calendarId: "primary",
+              id,
+              timeZone: "UTC",
+            }),
+          );
           return match(event, id, draft);
         },
       }),
@@ -146,6 +155,7 @@ export async function readBooking(
     {},
     { toolCallId: "calendarReceipt", messages: [] },
   );
+  if (current && !(await current())) throw Error("Receipt scope changed");
   return confirmed(result, draft);
 }
 

@@ -2,6 +2,7 @@ import "server-only";
 
 import { TRPCError } from "@trpc/server";
 
+import type { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
 import {
   type Plan,
@@ -42,8 +43,9 @@ export function ownerForContext(
 
 async function getSubscriptionSnapshot(
   owner: OwnerRef,
+  tx: Prisma.TransactionClient = db,
 ): Promise<SubscriptionSnapshot | null> {
-  const customer = await db.billingCustomer.findUnique({
+  const customer = await tx.billingCustomer.findUnique({
     where: {
       ownerType_ownerId: { ownerType: owner.ownerType, ownerId: owner.ownerId },
     },
@@ -51,7 +53,7 @@ async function getSubscriptionSnapshot(
   });
   if (!customer) return null;
 
-  const sub = await db.subscription.findFirst({
+  const sub = await tx.subscription.findFirst({
     where: { billingCustomerId: customer.id },
     orderBy: { updatedAt: "desc" },
   });
@@ -137,6 +139,33 @@ export async function assertWithinLimit(
   if (!decision.allowed) {
     throw new TRPCError({ code: "FORBIDDEN", message: "limit_exceeded" });
   }
+}
+
+// Parallel Bot workers must reserve before inference. The per-user counter
+// and fenced checkpoint commit together. Throwing rolls back an over-cap claim.
+// Never refund a committed attempt whose provider outcome may be unknown.
+export async function reserveBotAction(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  workspace: string | null,
+  metric: "embedding" | "ai_action" = "ai_action",
+) {
+  const owner = ownerForContext(userId, workspace);
+  const plan = effectivePlan(await getSubscriptionSnapshot(owner, tx));
+  const key = {
+    ...owner,
+    userId,
+    metric,
+    periodStart: monthlyPeriodStart(),
+  };
+  const row = await tx.usageRecord.upsert({
+    where: { ownerType_ownerId_userId_metric_periodStart: key },
+    create: { ...key, count: 1 },
+    update: { count: { increment: 1 } },
+    select: { count: true },
+  });
+  if (row.count > planLimits(plan).metricLimits[metric])
+    throw new TRPCError({ code: "FORBIDDEN", message: "limit_exceeded" });
 }
 
 /** Atomically increments the monthly usage bucket for a metric. Best-effort. */

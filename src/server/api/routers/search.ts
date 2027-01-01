@@ -1,7 +1,9 @@
+import { adapter } from "@/server/scale/scope";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
 import { inngest } from "@/inngest/client";
 
@@ -24,7 +26,11 @@ export const searchRouter = createTRPCRouter({
       const tenant = getTenant(userId);
 
       // 1. Local semantic search over pgvector embeddings (emails).
-      const vector = await embedText(input.q);
+      const vector = await adapter(
+        { userId, workspace: ctx.orgId ?? null },
+        randomUUID(),
+        () => embedText(input.q),
+      );
       const semanticP: Promise<
         { thread_id: string; subject_snippet: string }[]
       > = vector

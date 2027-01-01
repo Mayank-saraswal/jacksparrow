@@ -1,6 +1,8 @@
+import { directFetch } from "@/server/scale/http";
 import "server-only";
 
-import { getTenant, getConnectionStatus } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
+import { getConnectionStatus } from "@/server/corsair";
 import { pickProvider } from "@/lib/pick-provider";
 
 /**
@@ -91,12 +93,18 @@ interface CalEventTypesResponse {
 function calProvider(userId: string): SchedulingLinkProvider {
   const tenant = getTenant(userId);
   const calGet = async <T>(path: string, apiKey: string): Promise<T> => {
-    const res = await fetch(`${CAL_API}${path}`, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "cal-api-version": CAL_API_VERSION,
+    const res = await directFetch(
+      "cal",
+      "read",
+      { kind: "user", userId },
+      `${CAL_API}${path}`,
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "cal-api-version": CAL_API_VERSION,
+        },
       },
-    });
+    );
     if (!res.ok) {
       throw new Error(`cal ${path} failed (${res.status})`);
     }

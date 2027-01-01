@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Personal } from "./_components/personal";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
@@ -16,6 +17,9 @@ export default async function SettingsPage() {
 
   return (
     <main className="mx-auto w-full max-w-2xl px-6 py-12">
+      <Link className="mb-4 inline-block text-sm underline underline-offset-4" href="/settings/account">
+        Your data · Export or manage deletion
+      </Link>
       <Personal />
       <header className="mb-6">
         <SectionLabel index={1} total={6}>

@@ -1,6 +1,8 @@
+import { directFetch } from "@/server/scale/http";
 import "server-only";
 
-import { getOrgTenant, getConnectionStatus } from "@/server/corsair";
+import { getOrgTenant } from "@/server/scale/tenant";
+import { getConnectionStatus } from "@/server/corsair";
 import { pickProvider } from "@/lib/pick-provider";
 
 /**
@@ -190,23 +192,36 @@ function intercomProvider(orgId: string): SupportProvider {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
-    const searchRes = await fetch(`${INTERCOM_API}/contacts/search`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        query: { field: "email", operator: "=", value: email },
-      }),
-    });
-    if (searchRes.ok) {
+    const searchRes = await directFetch(
+      "intercom",
+      "read",
+      { kind: "org", orgId },
+      `${INTERCOM_API}/contacts/search`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          query: { field: "email", operator: "=", value: email },
+        }),
+      },
+    );
+    if (!searchRes.ok) throw Error("Contact lookup failed");
+    {
       const found = (await searchRes.json()) as { data?: { id?: string }[] };
       const existing = found.data?.[0]?.id;
       if (existing) return existing;
     }
-    const createRes = await fetch(`${INTERCOM_API}/contacts`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ role: "user", email }),
-    });
+    const createRes = await directFetch(
+      "intercom",
+      "write",
+      { kind: "org", orgId },
+      `${INTERCOM_API}/contacts`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ role: "user", email }),
+      },
+    );
     if (!createRes.ok) {
       throw new Error(`intercom contact create failed (${createRes.status})`);
     }

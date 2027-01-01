@@ -1,3 +1,4 @@
+import { providerFetch } from "@/server/scale/scope";
 import { getOAuthAccessToken, type KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
 import { readPage } from "./reader-page";
@@ -76,7 +77,7 @@ function reader<Id extends keyof typeof microsoftScopes, Input>(
         async list({ key }: { key: string }, input: Input) {
           try {
             if (!key) throw Error("Missing key");
-            const response = await fetch(url(schema.parse(input)), {
+            const response = await providerFetch(url(schema.parse(input)), {
               method: "GET",
               headers: {
                 Authorization: "Bearer " + key,

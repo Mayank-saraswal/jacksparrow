@@ -582,6 +582,7 @@ exports.Prisma.AssistantTaskScalarFieldEnum = {
 };
 
 exports.Prisma.AssistantRunScalarFieldEnum = {
+  session: 'session',
   id: 'id',
   taskId: 'taskId',
   attempt: 'attempt',
@@ -624,6 +625,11 @@ exports.Prisma.SortOrder = {
 };
 
 exports.Prisma.JsonNullValueInput = {
+  JsonNull: Prisma.JsonNull
+};
+
+exports.Prisma.NullableJsonNullValueInput = {
+  DbNull: Prisma.DbNull,
   JsonNull: Prisma.JsonNull
 };
 

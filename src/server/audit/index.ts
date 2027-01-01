@@ -9,7 +9,7 @@ import type { AuditAction } from "./actions";
  * Append-only audit writer. AuditLog SUPERSEDES ad-hoc logging: security-
  * relevant actions call `audit(...)`. Writes are fire-and-forget — they never
  * block or fail the parent mutation. On write failure we buffer to an
- * in-process queue, retry on the next call, and log the full payload to stderr.
+ * in-process queue, retry on the next call, and log a fixed failure code.
  *
  * Meta is sanitized (no message content; subjects truncated) before storage.
  */
@@ -66,12 +66,12 @@ async function flushQueue(): Promise<void> {
   const batch = fallbackQueue.splice(0, fallbackQueue.length);
   try {
     await db.auditLog.createMany({ data: batch });
-  } catch (err) {
+  } catch {
     // Re-buffer (bounded) and keep going.
     for (const row of batch) {
       if (fallbackQueue.length < MAX_QUEUE) fallbackQueue.push(row);
     }
-    console.error("[audit] flush failed; re-buffered", err);
+    console.error("[audit] flush failed; re-buffered");
   }
 }
 
@@ -88,13 +88,9 @@ export function audit(
     try {
       await flushQueue();
       await db.auditLog.create({ data: row });
-    } catch (err) {
+    } catch {
       if (fallbackQueue.length < MAX_QUEUE) fallbackQueue.push(row);
-      console.error(
-        "[audit] write failed; buffered. payload:",
-        JSON.stringify(row),
-        err,
-      );
+      console.error("[audit] write failed; buffered");
     }
   })();
 }

@@ -105,7 +105,7 @@ export function ShortcutProvider({ children }: { children: React.ReactNode }) {
         return true;
       }
       if (id === "go_inbox") {
-        router.push("/inbox");
+        router.push("/dashboard?mail=priorities");
         return true;
       }
       if (id === "go_calendar") {

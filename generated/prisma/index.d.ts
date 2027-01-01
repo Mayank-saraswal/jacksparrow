@@ -220,7 +220,7 @@ export type AssistantTask = $Result.DefaultSelection<Prisma.$AssistantTaskPayloa
 export type AssistantRun = $Result.DefaultSelection<Prisma.$AssistantRunPayload>
 /**
  * Model AssistantLatestSummary
- *
+ * 
  */
 export type AssistantLatestSummary = $Result.DefaultSelection<Prisma.$AssistantLatestSummaryPayload>
 /**
@@ -18190,13 +18190,13 @@ export namespace Prisma {
     _avg?: ScheduledEmailAvgAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to sum
     **/
     _sum?: ScheduledEmailSumAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: ScheduledEmailMinAggregateInputType
@@ -50337,6 +50337,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCountAggregateOutputType = {
+    session: number
     id: number
     taskId: number
     attempt: number
@@ -50374,6 +50375,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCountAggregateInputType = {
+    session?: true
     id?: true
     taskId?: true
     attempt?: true
@@ -50470,6 +50472,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunGroupByOutputType = {
+    session: JsonValue | null
     id: string
     taskId: string
     attempt: number
@@ -50498,6 +50501,7 @@ export namespace Prisma {
 
 
   export type AssistantRunSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    session?: boolean
     id?: boolean
     taskId?: boolean
     attempt?: boolean
@@ -50508,6 +50512,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["assistantRun"]>
 
   export type AssistantRunSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    session?: boolean
     id?: boolean
     taskId?: boolean
     attempt?: boolean
@@ -50518,6 +50523,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["assistantRun"]>
 
   export type AssistantRunSelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    session?: boolean
     id?: boolean
     taskId?: boolean
     attempt?: boolean
@@ -50528,6 +50534,7 @@ export namespace Prisma {
   }, ExtArgs["result"]["assistantRun"]>
 
   export type AssistantRunSelectScalar = {
+    session?: boolean
     id?: boolean
     taskId?: boolean
     attempt?: boolean
@@ -50536,7 +50543,7 @@ export namespace Prisma {
     endedAt?: boolean
   }
 
-  export type AssistantRunOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "taskId" | "attempt" | "state" | "startedAt" | "endedAt", ExtArgs["result"]["assistantRun"]>
+  export type AssistantRunOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"session" | "id" | "taskId" | "attempt" | "state" | "startedAt" | "endedAt", ExtArgs["result"]["assistantRun"]>
   export type AssistantRunInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     task?: boolean | AssistantTaskDefaultArgs<ExtArgs>
   }
@@ -50553,6 +50560,7 @@ export namespace Prisma {
       task: Prisma.$AssistantTaskPayload<ExtArgs>
     }
     scalars: $Extensions.GetPayloadResult<{
+      session: Prisma.JsonValue | null
       id: string
       taskId: string
       attempt: number
@@ -50642,8 +50650,8 @@ export namespace Prisma {
      * // Get first 10 AssistantRuns
      * const assistantRuns = await prisma.assistantRun.findMany({ take: 10 })
      * 
-     * // Only select the `id`
-     * const assistantRunWithIdOnly = await prisma.assistantRun.findMany({ select: { id: true } })
+     * // Only select the `session`
+     * const assistantRunWithSessionOnly = await prisma.assistantRun.findMany({ select: { session: true } })
      * 
      */
     findMany<T extends AssistantRunFindManyArgs>(args?: SelectSubset<T, AssistantRunFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantRunPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
@@ -50687,9 +50695,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Create many AssistantRuns and only return the `id`
-     * const assistantRunWithIdOnly = await prisma.assistantRun.createManyAndReturn({
-     *   select: { id: true },
+     * // Create many AssistantRuns and only return the `session`
+     * const assistantRunWithSessionOnly = await prisma.assistantRun.createManyAndReturn({
+     *   select: { session: true },
      *   data: [
      *     // ... provide data here
      *   ]
@@ -50778,9 +50786,9 @@ export namespace Prisma {
      *   ]
      * })
      * 
-     * // Update zero or more AssistantRuns and only return the `id`
-     * const assistantRunWithIdOnly = await prisma.assistantRun.updateManyAndReturn({
-     *   select: { id: true },
+     * // Update zero or more AssistantRuns and only return the `session`
+     * const assistantRunWithSessionOnly = await prisma.assistantRun.updateManyAndReturn({
+     *   select: { session: true },
      *   where: {
      *     // ... provide filter here
      *   },
@@ -50983,6 +50991,7 @@ export namespace Prisma {
    * Fields of the AssistantRun model
    */
   interface AssistantRunFieldRefs {
+    readonly session: FieldRef<"AssistantRun", 'Json'>
     readonly id: FieldRef<"AssistantRun", 'String'>
     readonly taskId: FieldRef<"AssistantRun", 'String'>
     readonly attempt: FieldRef<"AssistantRun", 'Int'>
@@ -52018,7 +52027,7 @@ export namespace Prisma {
     readonly claimedAt: FieldRef<"AssistantLatestSummary", 'DateTime'>
     readonly eventIds: FieldRef<"AssistantLatestSummary", 'String[]'>
   }
-
+    
 
   // Custom InputTypes
   /**
@@ -52087,31 +52096,31 @@ export namespace Prisma {
     where?: AssistantLatestSummaryWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of AssistantLatestSummaries to fetch.
      */
     orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for AssistantLatestSummaries.
      */
     cursor?: AssistantLatestSummaryWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` AssistantLatestSummaries from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` AssistantLatestSummaries.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of AssistantLatestSummaries.
      */
     distinct?: AssistantLatestSummaryScalarFieldEnum | AssistantLatestSummaryScalarFieldEnum[]
@@ -52139,31 +52148,31 @@ export namespace Prisma {
     where?: AssistantLatestSummaryWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of AssistantLatestSummaries to fetch.
      */
     orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for AssistantLatestSummaries.
      */
     cursor?: AssistantLatestSummaryWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` AssistantLatestSummaries from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` AssistantLatestSummaries.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of AssistantLatestSummaries.
      */
     distinct?: AssistantLatestSummaryScalarFieldEnum | AssistantLatestSummaryScalarFieldEnum[]
@@ -52191,25 +52200,25 @@ export namespace Prisma {
     where?: AssistantLatestSummaryWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of AssistantLatestSummaries to fetch.
      */
     orderBy?: AssistantLatestSummaryOrderByWithRelationInput | AssistantLatestSummaryOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for listing AssistantLatestSummaries.
      */
     cursor?: AssistantLatestSummaryWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` AssistantLatestSummaries from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` AssistantLatestSummaries.
      */
     skip?: number
@@ -52517,43 +52526,43 @@ export namespace Prisma {
     where?: AssistantEventWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of AssistantEvents to fetch.
      */
     orderBy?: AssistantEventOrderByWithRelationInput | AssistantEventOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the start position
      */
     cursor?: AssistantEventWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` AssistantEvents from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` AssistantEvents.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Count returned AssistantEvents
     **/
     _count?: true | AssistantEventCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: AssistantEventMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the maximum value
     **/
     _max?: AssistantEventMaxAggregateInputType
@@ -52761,13 +52770,13 @@ export namespace Prisma {
      * @example
      * // Get all AssistantEvents
      * const assistantEvents = await prisma.assistantEvent.findMany()
-     *
+     * 
      * // Get first 10 AssistantEvents
      * const assistantEvents = await prisma.assistantEvent.findMany({ take: 10 })
-     *
+     * 
      * // Only select the `deliveryLinkId`
      * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.findMany({ select: { deliveryLinkId: true } })
-     *
+     * 
      */
     findMany<T extends AssistantEventFindManyArgs>(args?: SelectSubset<T, AssistantEventFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -52781,7 +52790,7 @@ export namespace Prisma {
      *     // ... data to create a AssistantEvent
      *   }
      * })
-     *
+     * 
      */
     create<T extends AssistantEventCreateArgs>(args: SelectSubset<T, AssistantEventCreateArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -52795,7 +52804,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     *     
      */
     createMany<T extends AssistantEventCreateManyArgs>(args?: SelectSubset<T, AssistantEventCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -52809,7 +52818,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Create many AssistantEvents and only return the `deliveryLinkId`
      * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.createManyAndReturn({
      *   select: { deliveryLinkId: true },
@@ -52819,7 +52828,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     createManyAndReturn<T extends AssistantEventCreateManyAndReturnArgs>(args?: SelectSubset<T, AssistantEventCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -52833,7 +52842,7 @@ export namespace Prisma {
      *     // ... filter to delete one AssistantEvent
      *   }
      * })
-     *
+     * 
      */
     delete<T extends AssistantEventDeleteArgs>(args: SelectSubset<T, AssistantEventDeleteArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -52850,7 +52859,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     update<T extends AssistantEventUpdateArgs>(args: SelectSubset<T, AssistantEventUpdateArgs<ExtArgs>>): Prisma__AssistantEventClient<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -52864,7 +52873,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     *
+     * 
      */
     deleteMany<T extends AssistantEventDeleteManyArgs>(args?: SelectSubset<T, AssistantEventDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -52883,7 +52892,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     updateMany<T extends AssistantEventUpdateManyArgs>(args: SelectSubset<T, AssistantEventUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -52900,7 +52909,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Update zero or more AssistantEvents and only return the `deliveryLinkId`
      * const assistantEventWithDeliveryLinkIdOnly = await prisma.assistantEvent.updateManyAndReturn({
      *   select: { deliveryLinkId: true },
@@ -52913,7 +52922,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     updateManyAndReturn<T extends AssistantEventUpdateManyAndReturnArgs>(args: SelectSubset<T, AssistantEventUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$AssistantEventPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -53002,7 +53011,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     *
+     * 
     **/
     groupBy<
       T extends AssistantEventGroupByArgs,
@@ -55220,6 +55229,7 @@ export namespace Prisma {
 
 
   export const AssistantRunScalarFieldEnum: {
+    session: 'session',
     id: 'id',
     taskId: 'taskId',
     attempt: 'attempt',
@@ -55281,6 +55291,14 @@ export namespace Prisma {
   };
 
   export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
+
+
+  export const NullableJsonNullValueInput: {
+    DbNull: typeof DbNull,
+    JsonNull: typeof JsonNull
+  };
+
+  export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
   export const QueryMode: {
@@ -58426,6 +58444,7 @@ export namespace Prisma {
     AND?: AssistantRunWhereInput | AssistantRunWhereInput[]
     OR?: AssistantRunWhereInput[]
     NOT?: AssistantRunWhereInput | AssistantRunWhereInput[]
+    session?: JsonNullableFilter<"AssistantRun">
     id?: StringFilter<"AssistantRun"> | string
     taskId?: StringFilter<"AssistantRun"> | string
     attempt?: IntFilter<"AssistantRun"> | number
@@ -58436,6 +58455,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunOrderByWithRelationInput = {
+    session?: SortOrderInput | SortOrder
     id?: SortOrder
     taskId?: SortOrder
     attempt?: SortOrder
@@ -58451,6 +58471,7 @@ export namespace Prisma {
     AND?: AssistantRunWhereInput | AssistantRunWhereInput[]
     OR?: AssistantRunWhereInput[]
     NOT?: AssistantRunWhereInput | AssistantRunWhereInput[]
+    session?: JsonNullableFilter<"AssistantRun">
     taskId?: StringFilter<"AssistantRun"> | string
     attempt?: IntFilter<"AssistantRun"> | number
     state?: EnumTaskStateFilter<"AssistantRun"> | $Enums.TaskState
@@ -58460,6 +58481,7 @@ export namespace Prisma {
   }, "id" | "taskId_attempt">
 
   export type AssistantRunOrderByWithAggregationInput = {
+    session?: SortOrderInput | SortOrder
     id?: SortOrder
     taskId?: SortOrder
     attempt?: SortOrder
@@ -58477,6 +58499,7 @@ export namespace Prisma {
     AND?: AssistantRunScalarWhereWithAggregatesInput | AssistantRunScalarWhereWithAggregatesInput[]
     OR?: AssistantRunScalarWhereWithAggregatesInput[]
     NOT?: AssistantRunScalarWhereWithAggregatesInput | AssistantRunScalarWhereWithAggregatesInput[]
+    session?: JsonNullableWithAggregatesFilter<"AssistantRun">
     id?: StringWithAggregatesFilter<"AssistantRun"> | string
     taskId?: StringWithAggregatesFilter<"AssistantRun"> | string
     attempt?: IntWithAggregatesFilter<"AssistantRun"> | number
@@ -62001,6 +62024,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCreateInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: string
     attempt: number
     state: $Enums.TaskState
@@ -62010,6 +62034,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUncheckedCreateInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: string
     taskId: string
     attempt: number
@@ -62019,6 +62044,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUpdateInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
     state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
@@ -62028,6 +62054,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUncheckedUpdateInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     taskId?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
@@ -62037,6 +62064,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCreateManyInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: string
     taskId: string
     attempt: number
@@ -62046,6 +62074,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUpdateManyMutationInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
     state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
@@ -62054,6 +62083,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUncheckedUpdateManyInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     taskId?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
@@ -64429,6 +64459,29 @@ export namespace Prisma {
     _min?: NestedEnumTaskStateFilter<$PrismaModel>
     _max?: NestedEnumTaskStateFilter<$PrismaModel>
   }
+  export type JsonNullableFilter<$PrismaModel = never> =
+    | PatchUndefined<
+        Either<Required<JsonNullableFilterBase<$PrismaModel>>, Exclude<keyof Required<JsonNullableFilterBase<$PrismaModel>>, 'path'>>,
+        Required<JsonNullableFilterBase<$PrismaModel>>
+      >
+    | OptionalFlat<Omit<Required<JsonNullableFilterBase<$PrismaModel>>, 'path'>>
+
+  export type JsonNullableFilterBase<$PrismaModel = never> = {
+    equals?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    path?: string[]
+    mode?: QueryMode | EnumQueryModeFieldRefInput<$PrismaModel>
+    string_contains?: string | StringFieldRefInput<$PrismaModel>
+    string_starts_with?: string | StringFieldRefInput<$PrismaModel>
+    string_ends_with?: string | StringFieldRefInput<$PrismaModel>
+    array_starts_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_ends_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_contains?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    lt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    lte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    not?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+  }
 
   export type AssistantTaskScalarRelationFilter = {
     is?: AssistantTaskWhereInput
@@ -64441,6 +64494,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCountOrderByAggregateInput = {
+    session?: SortOrder
     id?: SortOrder
     taskId?: SortOrder
     attempt?: SortOrder
@@ -64473,6 +64527,32 @@ export namespace Prisma {
 
   export type AssistantRunSumOrderByAggregateInput = {
     attempt?: SortOrder
+  }
+  export type JsonNullableWithAggregatesFilter<$PrismaModel = never> =
+    | PatchUndefined<
+        Either<Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>, Exclude<keyof Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>, 'path'>>,
+        Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>
+      >
+    | OptionalFlat<Omit<Required<JsonNullableWithAggregatesFilterBase<$PrismaModel>>, 'path'>>
+
+  export type JsonNullableWithAggregatesFilterBase<$PrismaModel = never> = {
+    equals?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    path?: string[]
+    mode?: QueryMode | EnumQueryModeFieldRefInput<$PrismaModel>
+    string_contains?: string | StringFieldRefInput<$PrismaModel>
+    string_starts_with?: string | StringFieldRefInput<$PrismaModel>
+    string_ends_with?: string | StringFieldRefInput<$PrismaModel>
+    array_starts_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_ends_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_contains?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    lt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    lte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    not?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedJsonNullableFilter<$PrismaModel>
+    _max?: NestedJsonNullableFilter<$PrismaModel>
   }
 
   export type AssistantLatestSummaryCountOrderByAggregateInput = {
@@ -66803,6 +66883,29 @@ export namespace Prisma {
     _count?: NestedIntFilter<$PrismaModel>
     _min?: NestedEnumTaskStateFilter<$PrismaModel>
     _max?: NestedEnumTaskStateFilter<$PrismaModel>
+  }
+  export type NestedJsonNullableFilter<$PrismaModel = never> =
+    | PatchUndefined<
+        Either<Required<NestedJsonNullableFilterBase<$PrismaModel>>, Exclude<keyof Required<NestedJsonNullableFilterBase<$PrismaModel>>, 'path'>>,
+        Required<NestedJsonNullableFilterBase<$PrismaModel>>
+      >
+    | OptionalFlat<Omit<Required<NestedJsonNullableFilterBase<$PrismaModel>>, 'path'>>
+
+  export type NestedJsonNullableFilterBase<$PrismaModel = never> = {
+    equals?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
+    path?: string[]
+    mode?: QueryMode | EnumQueryModeFieldRefInput<$PrismaModel>
+    string_contains?: string | StringFieldRefInput<$PrismaModel>
+    string_starts_with?: string | StringFieldRefInput<$PrismaModel>
+    string_ends_with?: string | StringFieldRefInput<$PrismaModel>
+    array_starts_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_ends_with?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    array_contains?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | null
+    lt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    lte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gt?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    gte?: InputJsonValue | JsonFieldRefInput<$PrismaModel>
+    not?: InputJsonValue | JsonFieldRefInput<$PrismaModel> | JsonNullValueFilter
   }
 
   export type CorsairAccountCreateWithoutIntegrationInput = {
@@ -71972,6 +72075,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCreateWithoutTaskInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: string
     attempt: number
     state: $Enums.TaskState
@@ -71980,6 +72084,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUncheckedCreateWithoutTaskInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: string
     attempt: number
     state: $Enums.TaskState
@@ -72114,6 +72219,7 @@ export namespace Prisma {
     AND?: AssistantRunScalarWhereInput | AssistantRunScalarWhereInput[]
     OR?: AssistantRunScalarWhereInput[]
     NOT?: AssistantRunScalarWhereInput | AssistantRunScalarWhereInput[]
+    session?: JsonNullableFilter<"AssistantRun">
     id?: StringFilter<"AssistantRun"> | string
     taskId?: StringFilter<"AssistantRun"> | string
     attempt?: IntFilter<"AssistantRun"> | number
@@ -73833,6 +73939,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunCreateManyTaskInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: string
     attempt: number
     state: $Enums.TaskState
@@ -73871,6 +73978,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUpdateWithoutTaskInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
     state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
@@ -73879,6 +73987,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUncheckedUpdateWithoutTaskInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
     state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState
@@ -73887,6 +73996,7 @@ export namespace Prisma {
   }
 
   export type AssistantRunUncheckedUpdateManyWithoutTaskInput = {
+    session?: NullableJsonNullValueInput | InputJsonValue
     id?: StringFieldUpdateOperationsInput | string
     attempt?: IntFieldUpdateOperationsInput | number
     state?: EnumTaskStateFieldUpdateOperationsInput | $Enums.TaskState

@@ -3,6 +3,116 @@ import { chromium } from "playwright";
 import { resolve } from "node:path";
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
+async function checkReportRoutines(page, width, capture) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const actions = () => page.evaluate(() => window.routineActions ?? []);
+  const row = page.getByRole("article").filter({ hasText: /Version \d+/ });
+  const control = (name) => row.getByRole("button", { name, exact: true });
+  const combo = (name) => page.getByRole("combobox", { name, exact: true });
+  const select = (label, value) => combo(label).selectOption(value);
+  await page.goto("http://fixture.test/automations");
+  await button("Test routine").press("Enter");
+  await select("Report", "reply");
+  await page.getByText(/Set up an email reply watch/).waitFor();
+  assert(await button("Preview routine").isDisabled());
+  await page.goto("http://fixture.test/automations?routines");
+  await button("Test routine").waitFor();
+  assert.equal(await combo("Report").count(), 0);
+  await button("Test routine").click();
+  await select("Report", "reply");
+  const watch = combo("Reply watch");
+  assert.deepEqual(await watch.locator("option").allTextContents(), ["Choose an active watch", "Launch plan"]);
+  assert(await button("Preview routine").isDisabled());
+  await watch.selectOption({ label: "Launch plan" });
+  await select("Show reports in", "chat");
+  assert.deepEqual(await actions(), []);
+  if (width < 600) await page.setViewportSize({ width: 320, height: 760 });
+  await capture("routine-test");
+  await button("Preview routine").click();
+  await control("Enable routine").waitFor();
+  const reply = { skill: "reply", trigger: "after_reply", time: "09:00", zone: "UTC", watchId: "synthetic-watch-0", destination: "chat" };
+  const id = "synthetic-routine";
+  assert.deepEqual(await actions(), [{ action: "preview", spec: reply }]);
+  assert.equal(await row.getByRole("status").filter({ hasText: "Sample only" }).textContent(),
+    "Sample only\nLaunch plan · https://mail.google.com/mail/u/0/#inbox/launch.\nOne unread reply. No email will be sent.");
+  assert.equal(await row.getByRole("link").getAttribute("href"), "https://mail.google.com/mail/u/0/#inbox/launch");
+  assert.equal(await row.getByRole("button", { name: /^(Activate|Resume|Approve|Reject)$/ }).count(), 0);
+  assert.doesNotMatch(await row.innerText(), /synthetic-|proof/);
+  await capture("routine-preview");
+  await control("Edit routine").click();
+  assert.equal(await control("Enable routine").count(), 0);
+  await select("Check for a report", "daily");
+  await row.getByLabel("Daily at (UTC)").fill("15:45");
+  await control("Preview routine").click();
+  assert.deepEqual((await actions()).at(-1), {
+    action: "preview", spec: { ...reply, trigger: "daily", time: "15:45" }, target: { id, version: 1 },
+  });
+  await control("Enable routine").press("Enter");
+  assert.deepEqual((await actions()).at(-1), { action: "enable", id, version: 2, proof: "synthetic-proof-2" });
+  assert.equal(await row.getByRole("link", { name: "Open private chat" }).getAttribute("href"), "/dashboard/c/reports");
+  assert.equal(await control("Edit routine").count(), 0);
+  await control("Pause").click();
+  await control("Resume").click();
+  await control("Pause").click();
+  await control("Edit routine").click();
+  assert.equal(await control("Resume").count(), 0);
+  await select("Report", "upcoming");
+  await select("Show reports in", "activity");
+  await control("Preview routine").click();
+  await row.getByText("Upcoming reminders").waitFor();
+  assert.deepEqual((await actions()).slice(-4), [
+    { action: "pause", id, version: 3 },
+    { action: "resume", id, version: 4 },
+    { action: "pause", id, version: 5 },
+    { action: "preview", target: { id, version: 6 }, spec: { skill: "upcoming", trigger: "daily", time: "15:45", zone: "UTC", destination: "activity" } },
+  ]);
+  await row.getByText("Recent history").click();
+  await row.getByText("Resumed · Dec 17", { exact: true }).waitFor();
+  await capture("routine-history");
+  await page.clock.setFixedTime(new Date("2026-12-17T11:50:00Z"));
+  await control("Enable routine").click();
+  await row.getByText(/Preview expired/).waitFor();
+  assert.equal((await actions()).length, 7);
+  await control("Edit routine").click();
+  await control("Preview routine").waitFor();
+  await control("Close editor").click();
+  await control("Decline").click();
+  assert.deepEqual((await actions()).at(-1), { action: "cancel", id, version: 7 });
+  assert.equal(await row.getByRole("button").count(), 0);
+  if (width < 600) await page.setViewportSize({ width, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
+  await page.reload();
+  await button("Test routine").click();
+  await select("Report", "reply");
+  await watch.selectOption({ label: "Launch plan" });
+  await button("Preview routine").click();
+  await control("Enable routine").waitFor();
+  await page.evaluate(() => { window.revokeOnEnable = true; });
+  await control("Enable routine").click();
+  await row.getByRole("alert").filter({hasText: "source changed"}).waitFor();
+  assert.equal((await actions()).length, 1);
+  await page.evaluate(() => window.pauseRoutineWatch());
+  await row.getByText(/watch is no longer available/).waitFor();
+  assert.equal(await control("Enable routine").count(), 0);
+  assert.equal(await row.getByRole("link").count(), 0);
+  await control("Edit routine").click();
+  assert(await control("Preview routine").isDisabled());
+  await select("Report", "upcoming");
+  assert(await control("Preview routine").isEnabled());
+  assert.equal((await actions()).length, 1);
+  await page.goto("http://fixture.test/activity?routines");
+  await control("Stop run").waitFor();
+  await control("Pause").waitFor();
+  assert.equal(await row.getByRole("link", { name: "Open Gmail thread" }).getAttribute("href"),
+    "https://mail.google.com/mail/u/0/#inbox/launch");
+  assert.equal(await row.locator('a[href*="example.invalid"]').count(), 0);
+  await control("Stop run").click();
+  await control("Cancel routine").click();
+  assert.deepEqual(await actions(), [{ action: "stop_run", id, version: 1 }, { action: "cancel", id, version: 2 }]);
+  assert.equal(await page.evaluate(() => window.lastChange), undefined);
+  console.log(width, "report previews, source selection, bound enablement, expiry and lifecycle passed");
+}
+
 const stub = resolve("tests/browser-stubs.jsx");
 const output = await build({
   configFile: false,
@@ -36,7 +146,7 @@ const browser = await chromium.launch({
     process.env.CHROMIUM_PATH ??
     (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
 });
-const dir = "docs/screens";
+const dir = process.env.SCREEN_DIR??"docs/screens";
 mkdirSync(dir, { recursive: true });
 try {
   for (const [width, height, name] of [
@@ -47,12 +157,54 @@ try {
       viewport: { width, height },
       timezoneId: "UTC",
     });
-    page.setDefaultTimeout(5500);
+    page.setDefaultTimeout(16000);
     await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
+    let poll=0, key, recovery=false, offline=false;
+    const observed={id:"33333333-3333-4333-8333-333333333333",version:2};
     const failures = [];
     page.on("pageerror", (error) => failures.push(error.message));
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if(path==="/api/chat"&&route.request().method()==="GET"){
+        const q=new URL(route.request().url()).searchParams
+        if(q.has("resume")){
+          if(offline)return route.fulfill({status:503});
+          return route.fulfill({json:{items:recovery?[{...observed,state:"running",conversation:"fixture",canStop:true}]:[],next:null,task:null}});
+        }
+        assert.equal(q.get("requestId"),key)
+        assert.equal(q.get("after"),"3")
+        return poll++===0?route.fulfill({status:304}):route.fulfill({body:"Recovered response",headers:{"x-conversation-id":"fixture"}})
+      }
+      if(path==="/api/chat"&&route.request().method()==="DELETE"){
+        const params=new URL(route.request().url()).searchParams;
+        assert.equal(params.get("requestId"),observed.id);
+        assert.equal(params.get("version"),"2");
+        assert.equal(params.get("conversationId"),"fixture");
+        recovery=false;
+        return route.fulfill({status:409,headers:{"x-turn-state":"canceled"}});
+      }
+      if(path==="/api/chat"&&route.request().postDataJSON().redirect){
+        const next=route.request().postDataJSON();
+        assert.equal(next.conversationId,"fixture");
+        assert.deepEqual(next.redirect,observed);
+        assert.equal(next.draftRef,undefined);
+        recovery=false;
+        return route.fulfill({body:"Shorter summary ready",headers:{"x-conversation-id":"fixture"}});
+      }
+      if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Fetch result"){
+        key=route.request().postDataJSON().requestId
+        assert.match(key,/^[a-f0-9-]{36}$/)
+        return route.fulfill({status:202,headers:{"x-turn-version":"3"}})
+      }
+      if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Capacity"){
+        return route.fulfill({status:409,body:"private-provider-canary",headers:{"x-turn-state":"failed","x-turn-notice":"busy"}})
+      }
+      if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Slow request"){
+        await new Promise(resolve=>setTimeout(resolve,1500))
+        return route.abort()
+      }
+      if(path==="/api/chat" && route.request().postDataJSON().messages[0].content==="Draft email")return route.fulfill({body:"Draft for review · gmail · sample\n\nTo · person@example.test\nSubject · Launch plan\nBody · Can we meet on Friday?\n\nExpires 2026-12-18T11:30:00.000Z\n\nShould I send this email? Reply “yes, send it” or “haan bhej do” to confirm, or “no, cancel” to stop.\n\nDraft ref 11111111-1111-4111-8111-111111111111",headers:{"x-conversation-id":"fixture"}})
+      if(path==="/api/chat"&&route.request().postDataJSON().draftRef)return route.fulfill({body:"Approved. I’ll confirm the outcome in Activity.",headers:{"x-conversation-id":"fixture"}})
       if (path === "/api/chat")
         return route.fulfill({
           body: "Reminder set for Dec 18, 2026, 9:00 AM (UTC).",
@@ -184,6 +336,9 @@ try {
       name,
       "original landing, local fonts, section links, FAQ and one-time private chat draft passed",
     );
+    await page.goto("http://fixture.test/dashboard?mail=priorities")
+    await page.waitForFunction(()=>document.querySelector("textarea")?.value==="Summarize my priority emails")
+    assert.equal(await page.locator('a[href="/inbox"]').count(),0)
     await page.goto("http://fixture.test/dashboard");
     await page.getByText("Hello, Mayank.").waitFor();
     const composer = page.getByLabel("Message Hedwigs");
@@ -243,6 +398,51 @@ try {
     );
     await page.keyboard.press("Enter");
     await page.getByText(/Reminder set for/).waitFor();
+    await composer.fill("Draft email")
+    await composer.press("Enter")
+    await page.getByText(/Should I send this email/).waitFor()
+    assert.equal(await page.getByRole("button",{name:/^(Approve|Reject)$/}).count(),0)
+    await capture("chat-permission")
+    await composer.fill("haan bhej do")
+    const request=page.waitForRequest("**/api/chat")
+    await composer.press("Enter")
+    assert.equal((await request).postDataJSON().draftRef,"11111111-1111-4111-8111-111111111111")
+    await page.getByText(/confirm the outcome in Activity/).waitFor()
+    await composer.fill("Fetch result")
+    await composer.press("Enter")
+    await page.getByText("Recovered response").waitFor()
+    assert.equal(poll,2)
+    await composer.fill("Capacity")
+    await composer.press("Enter")
+    await page.getByText(/The service is busy/).waitFor()
+    assert.equal(await page.getByText("private-provider-canary").count(),0)
+    await composer.fill("Slow request")
+    await composer.press("Enter")
+    await page.getByRole("button",{name:"Stop waiting"}).click()
+    await page.getByText(/Couldn’t confirm a result/).waitFor()
+    recovery=true;offline=true;
+    await page.goto("http://fixture.test/dashboard?recover");
+    const retry=page.getByRole("button",{name:"Reconnect"});
+    await retry.waitFor();
+    offline=false;await retry.click();
+    const stop=page.getByRole("button",{name:"Stop request"});
+    await stop.waitFor();
+    await composer.fill("pehle wali rok do, sirf summary");
+    await capture("steer");
+    await composer.press("Enter");
+    await page.getByText("Shorter summary ready").waitFor();
+    assert.equal(recovery,false);
+    recovery=true;await page.reload();
+    await stop.click();
+    await page.getByText("Stopped.",{exact:true}).waitFor();
+    assert.equal(recovery,false);
+    recovery=true;await page.reload();
+    await stop.waitFor();
+    await composer.fill("Is run ko stop karo");
+    await composer.press("Enter");
+    await page.getByText("Stopped.",{exact:true}).waitFor();
+    assert.equal(recovery,false);
+    console.log(name,"offline recovery, cold reload, exact stop and Hinglish redirect passed");
     if (width < 600) {
       await page.getByLabel("Menu", { exact: true }).click();
       await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();
@@ -360,9 +560,11 @@ try {
       .getByLabel("Public GitHub repository link")
       .fill("https://github.com/sample/project");
     await page.goto("http://fixture.test/activity");
-    await page.getByRole("button", { name: "Approve" }).waitFor();
+    await page.getByRole("button", { name: "Discard draft" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await page.getByText("Review the launch plan").waitFor();
+    await page.getByText(/original Telegram chat/).waitFor();
+    assert.equal(await page.getByRole("button",{name:/^(Approve|Reject)$/}).count(),0);
     await capture("activity");
     const recheck = page.getByRole("button", { name: "Check Calendar again" });
     await recheck.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -387,6 +589,14 @@ try {
       id: "late-email",
       version: 6,
     });
+    await page.goto("http://fixture.test/activity?watch");
+    await page.getByRole("status").filter({hasText:"Reply checks stopped"}).waitFor();
+    const retryWatch=page.getByRole("button",{name:"Retry reply check"});
+    await retryWatch.scrollIntoViewIfNeeded();
+    await capture("watch-recovery");
+    if(width>600)await retryWatch.press("Enter");else await retryWatch.click();
+    assert.deepEqual(await page.evaluate(()=>window.lastChange),{action:"recheck",id:"reply-retry",version:2});
+    await checkReportRoutines(page, width, capture);
     await page.goto("http://fixture.test/integrations");
     const cards = page.locator('[data-slot="card"]');
     await cards.getByText(/Show my OneDrive files/).waitFor();
@@ -416,6 +626,13 @@ try {
       await page.setViewportSize({ width, height });
     }
     console.log(name, "Microsoft read-only connection states passed");
+    await page.goto("http://fixture.test/integrations?calendar-gap");
+    await page.getByRole("status").filter({hasText:"Some changes couldn’t be verified"}).waitFor();
+    await capture("calendar-gap");
+    await page.getByRole("button",{name:"Resync",exact:true}).click();
+    assert.deepEqual(await page.evaluate(()=>window.resync),{plugin:"googlecalendar"});
+    await page.goto("http://fixture.test/integrations?calendar-pending");
+    await page.getByRole("status").filter({hasText:"Rechecking previously synced events"}).waitFor();
     await page.goto("http://fixture.test/integrations?developers");
     await cards.getByText(/Show my GitHub repositories/).waitFor();
     await cards.getByText("Connect your account to use Vercel.").waitFor();

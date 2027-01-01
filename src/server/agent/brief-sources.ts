@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import {
   formatMeeting,
 } from "@/lib/calendar-brief";
 import { cachedGuestMail, cachedGmailPriorities } from "@/inngest/jobs/insight";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
 import { hoursPrefix, savedAvailability } from "./working-hours";
@@ -201,12 +202,12 @@ export async function briefSources(
       const result = await read(
         "calendarBrief",
         async () => {
-          const raw = await getTenant(
-            userId,
-          ).googlecalendar.api.calendar.getAvailability({
-            ...window,
-            items: [{ id: "primary" }],
-          });
+          const raw = await connector("calendar", "read", () =>
+            getTenant(userId).googlecalendar.api.calendar.getAvailability({
+              ...window,
+              items: [{ id: "primary" }],
+            }),
+          );
           return formatOpening(
             raw,
             window,
@@ -288,15 +289,17 @@ export async function briefSources(
   const calendar = () =>
     read("calendarBrief", async () => {
       const until = endOfLocalDay(now, timeZone);
-      const page = await getTenant(userId).googlecalendar.api.events.getMany({
-        calendarId: "primary",
-        singleEvents: true,
-        orderBy: "startTime",
-        maxResults: 50,
-        timeMin: now.toISOString(),
-        timeMax: until.toISOString(),
-        timeZone,
-      });
+      const page = await connector("calendar", "read", () =>
+        getTenant(userId).googlecalendar.api.events.getMany({
+          calendarId: "primary",
+          singleEvents: true,
+          orderBy: "startTime",
+          maxResults: 50,
+          timeMin: now.toISOString(),
+          timeMax: until.toISOString(),
+          timeZone,
+        }),
+      );
       return request.calendar === "meeting"
         ? formatMeeting(page, now, until, timeZone, withGuest)
         : { text: formatAgenda(page, now, until, timeZone) };

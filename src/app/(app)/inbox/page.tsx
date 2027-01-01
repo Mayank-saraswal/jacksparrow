@@ -1,11 +1,16 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { SourceThread } from "./_components/source-thread";
+import { mailDestination } from "@/lib/mail-destination";
 
-import { InboxApp } from "./_components/inbox-app";
-
-export default async function InboxPage() {
-  const { userId } = await auth();
+export default async function InboxPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ thread?: string | string[] }>;
+}) {
+  const { userId, orgId } = await auth();
   if (!userId) redirect("/sign-in");
-
-  return <InboxApp />;
+  const target = mailDestination((await searchParams).thread, Boolean(orgId));
+  if ("redirect" in target) redirect(target.redirect);
+  return <SourceThread id={target.id} />;
 }

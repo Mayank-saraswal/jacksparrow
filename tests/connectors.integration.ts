@@ -17,7 +17,8 @@ import {
   microsoftScopes,
 } from "@/server/plugins/microsoft-read";
 
-const session = vi.hoisted(() => ({ userId: "test-owner", orgId: null }));
+vi.mock("@/server/privacy/connection",()=>({beginConnection:async()=>session.epoch,connectionProof:async()=>session.epoch,connectionGrant:async()=>"fixture-grant"}));
+const session = vi.hoisted(() => ({epoch:"initial", userId: "test-owner", orgId: null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@clerk/nextjs/server", () => ({ auth: () => session }));
 vi.mock("@/env", () => ({
@@ -269,6 +270,12 @@ it("generates Google, Microsoft and developer Corsair OAuth redirects with read-
       );
       req.cookies.set("oauth_state", state);
       req.cookies.set("oauth_tenant", session.userId);
+      const binding=result.cookies.get("oauth_authority")!;
+      expect(binding.httpOnly).toBe(true);
+      req.cookies.set("oauth_authority",binding.value);
+      session.epoch="changed";
+      expect(new URL((await callback(req,{params})).headers.get("location")!).searchParams.get("error")).toBe("not_authorized");
+      session.epoch="initial";
       if (developer) {
         const proof = result.cookies.get("oauth_developer")!;
         expect(proof.httpOnly).toBe(true);
@@ -334,7 +341,7 @@ it("generates Google, Microsoft and developer Corsair OAuth redirects with read-
         ).toBe(plugin);
         expect(send).toHaveBeenLastCalledWith({
           name: "integration/connected",
-          data: { clerkUserId: session.userId, tenantKind: "user", plugin },
+          data: { clerkUserId: session.userId, tenantKind: "user", plugin,grant:"fixture-grant" },
         });
       }
     }

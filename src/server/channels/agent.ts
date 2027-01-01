@@ -1,4 +1,8 @@
+import { adapter, currentScope, inScope } from "@/server/scale/scope";
+import { randomUUID } from "node:crypto";
 import "server-only";
+import type { Fence } from "@/server/scale/intent";
+import type { TelegramAdmission } from "./telegram-proof";
 import { turn } from "@/server/agent/runtime";
 import { db } from "@/server/db";
 export interface ResolveResult {
@@ -15,12 +19,14 @@ export async function resolveOrLink(
   channel: string,
   externalChatId: string,
   text: string,
+  allowLink = true,
 ): Promise<ResolveResult> {
   const link = await db.channelLink.findUnique({
     where: { channel_externalChatId: { channel, externalChatId } },
   });
   if (link) return { userId: link.userId, justLinked: false, linkId: link.id };
 
+  if (!allowLink) return { userId: null, justLinked: false };
   const code = text
     .replace(/^\/(link|start)\s+/i, "")
     .trim()
@@ -50,18 +56,51 @@ export async function runChannelAgent(
   channel: string,
   text: string,
   channelLinkId?: string,
+  telegram?: TelegramAdmission,
+  conversationId?: string,
+  linkedFence?: Fence,
 ) {
-  const result = await turn({
-    userId,
-    channel,
-    channelLinkId,
-    text: text.slice(0, 16000),
-  });
+  const active = currentScope();
+  const owner = { userId, workspace: null };
+  if (
+    linkedFence &&
+    active &&
+    (active.kind !== "turn" ||
+      active.root !== linkedFence.id ||
+      active.version !== linkedFence.version)
+  )
+    throw Error("Linked turn changed");
+  const invoke = () =>
+    turn({
+      userId,
+      channel,
+      channelLinkId,
+      linkedFence,
+      conversationId,
+      telegram,
+      text: text.slice(0, 16000),
+    });
+  // A detached, already claimed turn must still use its original budget and
+  // lease. Unkeyed compatibility calls have no durable turn to resume.
+  const result =
+    linkedFence && !active
+      ? await inScope(
+          {
+            ...owner,
+            kind: "turn",
+            root: linkedFence.id,
+            version: linkedFence.version,
+            signal: linkedFence.signal,
+          },
+          invoke,
+        )
+      : await adapter(owner, active?.root ?? randomUUID(), invoke);
   const answer = await result.response.text();
   const pending = await db.pendingAction.findMany({
     where: { userId, channel, status: "pending", id: { in: result.drafts } },
   });
   return {
+    selection: "selection" in result ? result.selection : undefined,
     text:
       answer ||
       (pending.length

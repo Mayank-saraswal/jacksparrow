@@ -1,7 +1,10 @@
+import { connector, DispatchBlocked } from "@/server/scale/scope";
 import "server-only";
+import type { Acknowledgment } from "./effects";
 
-import { getTenant, getOrgTenant } from "@/server/corsair";
-import { accountKey } from "./binding";
+import { getTenant, getOrgTenant } from "@/server/scale/tenant";
+import { z } from "zod";
+import { actionBinding } from "./binding";
 import { sendEmail } from "@/server/agent/execute";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
@@ -115,6 +118,8 @@ function firstHubspotId(res: unknown): number | null {
 }
 
 /** Executes an approved pending action against Corsair. */
+export { DispatchBlocked };
+
 export async function executePendingAction(
   userId: string,
   kind: string,
@@ -122,18 +127,59 @@ export async function executePendingAction(
   actionId: string,
   binding: string,
   deadline: Date,
-): Promise<{ summary: string }> {
+  calls?: { writes: number; reads: number },
+  current?: () => Promise<boolean>,
+): Promise<Acknowledgment> {
   const tenant = getTenant(userId);
-
+  async function authorized() {
+    if (
+      deadline <= new Date() ||
+      (await actionBinding(userId, kind, payload)) !== binding ||
+      (current && !(await current())) ||
+      deadline <= new Date()
+    )
+      throw Error("Authorization changed");
+  }
+  // Never switch accounts across the commit-to-provider boundary. Keep
+  // the later checks for adapters that do preparatory reads of their own.
+  try {
+    if (kind !== "send_email") await authorized();
+  } catch {
+    throw new DispatchBlocked("Authorization changed before dispatch");
+  }
   switch (kind) {
     case "send_email": {
-      if (deadline <= new Date()) throw Error("Approval expired");
-      const res = await sendEmail(userId, payload, actionId, binding, deadline);
-      return { summary: res.summary };
+      const res = await sendEmail(
+        userId,
+        payload,
+        actionId,
+        binding,
+        deadline,
+        calls,
+        current,
+        authorized,
+      );
+      return {
+        summary: res.summary,
+        reference: res.id ?? undefined,
+        verified: Boolean(calls?.reads),
+      };
     }
     case "create_event": {
       const booking = primaryBooking(payload);
-      if (booking) return bookPrimaryEvent(userId, actionId, binding, booking);
+      if (booking)
+        return {
+          ...(await bookPrimaryEvent(
+            userId,
+            actionId,
+            binding,
+            booking,
+            async () =>
+              deadline > new Date() && (!current || (await current())),
+          )),
+          verified: true,
+          reference: actionId,
+        };
       const p = createEventSchema.parse(payload);
       const tz = p.timeZone ?? "UTC";
 
@@ -198,18 +244,24 @@ export async function executePendingAction(
         description = injectMeetingIntoDescription(description, meeting);
       }
 
-      const created = await tenant.googlecalendar.api.events.create({
-        calendarId: p.calendarId,
-        sendUpdates: p.attendees.length > 0 ? "all" : "none",
-        event: {
-          summary: p.summary,
-          description,
-          location: p.location,
-          start: { dateTime: p.start, timeZone: tz },
-          end: { dateTime: p.end, timeZone: tz },
-          attendees: p.attendees.map((email) => ({ email })),
-        },
-      });
+      const created = await connector(
+        "calendar",
+        "write",
+        () =>
+          tenant.googlecalendar.api.events.create({
+            calendarId: p.calendarId,
+            sendUpdates: p.attendees.length > 0 ? "all" : "none",
+            event: {
+              summary: p.summary,
+              description,
+              location: p.location,
+              start: { dateTime: p.start, timeZone: tz },
+              end: { dateTime: p.end, timeZone: tz },
+              attendees: p.attendees.map((email) => ({ email })),
+            },
+          }),
+        authorized,
+      );
       if (!created.id?.trim() || created.status === "cancelled")
         throw Error("Unverified Calendar receipt");
       const suffix = p.meetingProvider === "zoom" ? " with zoom link" : "";
@@ -217,46 +269,120 @@ export async function executePendingAction(
     }
     case "delete_event": {
       const p = deleteEventSchema.parse(payload);
-      await tenant.googlecalendar.api.events.delete({
-        calendarId: p.calendarId,
-        id: p.eventId,
-        sendUpdates: "all",
-      });
+      await connector(
+        "calendar",
+        "write",
+        () =>
+          tenant.googlecalendar.api.events.delete({
+            calendarId: p.calendarId,
+            id: p.eventId,
+            sendUpdates: "all",
+          }),
+        authorized,
+      );
       return { summary: `Deleted event ${p.eventId}` };
     }
     case "respond_invite": {
-      const p = respondInviteSchema.parse(payload);
+      const p = respondInviteSchema.strict().parse(payload);
+      await authorized();
       let eventId = p.eventId;
       if (!eventId && p.iCalUID) {
-        const found = await tenant.googlecalendar.api.events.getMany({
-          calendarId: p.calendarId,
-          iCalUID: p.iCalUID,
-        });
-        eventId = (found.items ?? [])[0]?.id ?? undefined;
+        const found = await connector(
+          "calendar",
+          "read",
+          () => {
+            if (calls) calls.reads++;
+            return tenant.googlecalendar.api.events.getMany({
+              calendarId: p.calendarId,
+              iCalUID: p.iCalUID,
+            });
+          },
+          authorized,
+        );
+        if (
+          found.items?.length !== 1 ||
+          found.nextPageToken ||
+          found.items[0]?.iCalUID !== p.iCalUID
+        )
+          throw Error("Ambiguous invitation");
+        eventId = found.items[0]?.id ?? undefined;
       }
       if (!eventId) throw new Error("Event not found for RSVP");
 
-      const existing = await tenant.googlecalendar.api.events.get({
-        calendarId: p.calendarId,
-        id: eventId,
-      });
+      const existing = await connector(
+        "calendar",
+        "read",
+        () => {
+          if (calls) calls.reads++;
+          return tenant.googlecalendar.api.events.get({
+            calendarId: p.calendarId,
+            id: eventId,
+          });
+        },
+        authorized,
+      );
+      const own = existing.attendees?.filter((a) => a.self);
+      if (
+        existing.id !== eventId ||
+        existing.status === "cancelled" ||
+        own?.length !== 1 ||
+        (p.iCalUID && existing.iCalUID !== p.iCalUID)
+      )
+        throw Error("Invitation changed");
+      if (own[0]?.responseStatus === p.response)
+        return { summary: "RSVP already matches" };
       const attendees = (existing.attendees ?? []).map((a) =>
         a.self ? { ...a, responseStatus: p.response } : a,
       );
-      await tenant.googlecalendar.api.events.update({
-        calendarId: p.calendarId,
-        id: eventId,
-        sendUpdates: "all",
-        event: {
-          summary: existing.summary,
-          description: existing.description,
-          location: existing.location,
-          start: existing.start,
-          end: existing.end,
-          attendees,
+      try {
+        await connector(
+          "calendar",
+          "write",
+          () => {
+            if (calls) calls.writes++;
+            return tenant.googlecalendar.api.events.update({
+              calendarId: p.calendarId,
+              id: eventId,
+              sendUpdates: "all",
+              event: {
+                summary: existing.summary,
+                description: existing.description,
+                location: existing.location,
+                start: existing.start,
+                end: existing.end,
+                attendees,
+              },
+            });
+          },
+          authorized,
+        );
+      } catch (error) {
+        if (error instanceof DispatchBlocked) throw error;
+        /* Read back once. Never replay a possibly committed update. */
+      }
+      const check = await connector(
+        "calendar",
+        "read",
+        () => {
+          if (calls) calls.reads++;
+          return tenant.googlecalendar.api.events.get({
+            calendarId: p.calendarId,
+            id: eventId,
+          });
         },
-      });
-      return { summary: `RSVP "${p.response}" sent` };
+        authorized,
+      );
+      const self = check.attendees?.filter((a) => a.self);
+      if (
+        check.id !== eventId ||
+        check.status === "cancelled" ||
+        check.iCalUID !== existing.iCalUID ||
+        self?.length !== 1 ||
+        self[0]?.responseStatus !== p.response
+      )
+        throw Error("RSVP unverified");
+      await authorized();
+      return { summary: "RSVP verified · " + p.response };
     }
     case "shared_reply": {
       const p = sharedReplySchema.parse(payload);
@@ -297,19 +423,26 @@ export async function executePendingAction(
       return { summary: `Replied from shared inbox to ${p.to.join(", ")}` };
     }
     case "slack_reply": {
-      const p = slackReplySchema.parse(payload);
+      const p = slackReplySchema.strict().parse(payload);
       const member = await db.membership.findUnique({
         where: { orgId_userId: { orgId: p.orgId, userId } },
         select: { id: true },
       });
       if (!member) throw new Error("Not a member of this organization");
       const orgTenant = getOrgTenant(p.orgId);
-      await orgTenant.slack.api.messages.post({
+      await authorized();
+      if (calls) calls.writes++;
+      const posted = await orgTenant.slack.api.messages.post({
         channel: p.channel,
         text: p.text,
         ...(p.threadTs ? { thread_ts: p.threadTs } : {}),
       });
-      return { summary: "Slack message sent" };
+      z.object({
+        ok: z.literal(true),
+        channel: z.literal(p.channel),
+        ts: z.string().regex(/^\d{1,20}\.\d{1,12}$/),
+      }).parse(posted);
+      return { summary: "Slack message sent", reference: posted.ts };
     }
     case "bulk_archive": {
       const p = bulkArchiveSchema.parse(payload);
@@ -402,7 +535,7 @@ export async function executePendingAction(
       const row = await db.scheduledEmail.create({
         data: {
           userId,
-          binding: await accountKey(userId, "gmail"),
+          binding,
           draftPayload: draft,
           sendAt,
           status: "scheduled",
@@ -415,7 +548,10 @@ export async function executePendingAction(
           data: { scheduledId: row.id, userId },
         })
         .catch(() => undefined);
-      return { summary: `Scheduled email to ${p.to.join(", ")}` };
+      return {
+        reference: row.id,
+        summary: `Scheduled email to ${p.to.join(", ")}`,
+      };
     }
     case "hubspot_log_email": {
       const p = hubspotLogEmailSchema.parse(payload);
@@ -488,12 +624,16 @@ export async function executePendingAction(
         },
         children,
       };
+      await authorized();
+      if (calls) calls.writes++;
       const res = (await userTenant.notion.api.pages.createPage(
         arg as unknown as Parameters<
           typeof userTenant.notion.api.pages.createPage
         >[0],
       )) as { id?: string; url?: string };
+      const receipt = z.object({ id: z.string().uuid() }).parse(res);
       return {
+        reference: receipt.id,
         summary: `Created Notion page "${p.title}"${res.url ? ` — ${res.url}` : ""}`,
       };
     }
@@ -502,12 +642,25 @@ export async function executePendingAction(
       const userTenant = getTenant(userId);
       const children = markdownToBlocks(p.contentMarkdown);
       const arg = { block_id: p.pageId, children };
-      await userTenant.notion.api.blocks.appendBlock(
+      await authorized();
+      if (calls) calls.writes++;
+      const added = await userTenant.notion.api.blocks.appendBlock(
         arg as unknown as Parameters<
           typeof userTenant.notion.api.blocks.appendBlock
         >[0],
       );
-      return { summary: `Appended content to Notion page ${p.pageId}` };
+      const receipt = z
+        .object({
+          results: z
+            .array(z.object({ id: z.string().uuid() }))
+            .length(children.length)
+            .min(1),
+        })
+        .parse(added);
+      return {
+        reference: receipt.results[0]!.id,
+        summary: `Appended content to Notion page ${p.pageId}`,
+      };
     }
     case "linear_create_issue": {
       const p = linearCreateIssueSchema.parse(payload);

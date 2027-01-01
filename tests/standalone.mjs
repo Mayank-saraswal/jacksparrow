@@ -149,6 +149,102 @@ try {
       ),
     );
     await delay(5100);
+    const noSession = await fetch(origin + "/api/health", {
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(noSession.status, 503);
+    console.log("Readiness correctly refused missing worker sessions.");
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261230000000_worker_session/migration.sql",
+        "utf8",
+      ),
+    );
+    await delay(5100);
+    const noIntent = await fetch(origin + "/api/health");
+    assert.equal(noIntent.status,503);
+    console.log("Readiness refused missing scale tables.");
+    await db.exec(readFileSync("prisma/migrations/20261230010000_scale/migration.sql","utf8"));
+    await delay(5100);
+    response = await fetch(origin + "/api/health", { redirect: "manual", signal: AbortSignal.timeout(8000) });
+    assert.equal(response.status,503);
+    console.log("Readiness refused missing Bot tables.");
+    const bots=readFileSync("prisma/migrations/20261230020000_bots/migration.sql","utf8");
+    await db.exec("BEGIN; INSERT INTO users(id,updated_at) VALUES('legacy-bot',now()); INSERT INTO chat_conversations(id,user_id,title,updated_at) VALUES('tg-legacy','legacy-bot','channel:telegram',now()); INSERT INTO chat_messages(id,conversation_id,role,content) VALUES('legacy-msg','tg-legacy','user','hello')");
+    await db.exec(bots);
+    await db.exec("SELECT backfill_bot_owners('',500); SELECT backfill_bot_owners('',500)");
+    assert.equal((await db.query("SELECT 1 FROM bot_legacy_threads t JOIN bot_profiles b ON b.id=t.bot_id JOIN chat_messages m ON m.conversation_id=t.id WHERE t.user_id='legacy-bot' AND m.content='hello'")).rows.length,1);
+    await db.exec("ROLLBACK");
+    assert.equal((await db.query("SELECT to_regclass('public.bot_rooms') AS rel")).rows[0].rel,null);
+    console.log("Repeated primary backfill, linked history and migration rollback passed.");
+    await db.exec(bots);
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health",{signal:AbortSignal.timeout(8000)})).status,503);
+    const memory=readFileSync("prisma/migrations/20261230030000_memory/migration.sql","utf8");
+    await db.exec("BEGIN");
+    await db.exec(memory);
+    await db.exec("ROLLBACK");
+    assert.equal((await db.query("SELECT to_regclass('public.memory_index') AS rel")).rows[0].rel,null);
+    console.log("Missing memory schema refused and memory rollback passed.");
+    await db.exec(memory);
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    const effects = readFileSync("prisma/migrations/20261231000000_effects/migration.sql","utf8");
+    await db.exec(effects);
+    await db.exec(readFileSync("prisma/rollback-effects.sql","utf8"));
+    assert.equal((await db.query("SELECT to_regclass('public.assistant_effects') AS rel")).rows[0].rel,null);
+    await db.exec(effects);
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    const privacy=readFileSync("prisma/migrations/20261231010000_privacy/migration.sql","utf8");
+    await db.exec(privacy);
+    await db.exec(readFileSync("prisma/rollback-privacy.sql","utf8"));
+    await db.exec(privacy);
+    console.log("Missing privacy fences refused and empty rollback passed.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101000000_personal_export/migration.sql","utf8"));
+    console.log("Missing personal export proof refused.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101010000_recovery/migration.sql","utf8"));
+    console.log("Missing recovery schema refused.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101020000_capacity/migration.sql","utf8"));
+    console.log("Missing capacity ledger refused.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    const repair=readFileSync("prisma/migrations/20270101030000_reconcile/migration.sql","utf8");
+    await db.exec(repair);
+    await db.exec(readFileSync("prisma/rollback-reconcile.sql","utf8"));
+    await db.exec(repair);
+    console.log("Missing reconciliation schema refused. Reconciliation rollback and reapply passed.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    const calendar=readFileSync("prisma/migrations/20270101040000_calendar_recheck/migration.sql","utf8");
+    await db.exec(calendar);
+    await db.exec(readFileSync("prisma/rollback-calendar-recheck.sql","utf8"));
+    await db.exec(calendar);
+    console.log("Missing Calendar recheck schema refused. Rollback and reapply passed.");
+    const hints=readFileSync("prisma/migrations/20270101050000_turn_hints/migration.sql","utf8");
+    await db.exec(hints);
+    await db.exec(readFileSync("prisma/rollback-turn-hints.sql","utf8"));
+    await db.exec(hints);
+    console.log("Turn hint rollback and reapply passed.");
+    const temporal=readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
+    await db.exec(temporal);
+    await db.exec(readFileSync("prisma/rollback-temporal-memory.sql","utf8"));
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(temporal);
+    console.log("Temporal memory rollback, refusal and reapply passed.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health",{signal:AbortSignal.timeout(8000)})).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101070000_worker_health/migration.sql","utf8"));
+    console.log("Missing worker telemetry schema refused.");
+    console.log("Missing effect receipts refused and empty rollback passed.");
+    await delay(5100);
     response = await fetch(origin + "/api/health", {
       redirect: "manual",
       signal: AbortSignal.timeout(8000),
@@ -156,6 +252,21 @@ try {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(response.headers.get("cache-control"), "no-store");
+    const assertStatus=async code=>{
+      await delay(5100);
+      const res=await fetch(origin+"/api/health",{signal:AbortSignal.timeout(8000)});
+      assert.equal(res.status,code);
+      assert.deepEqual(await res.json(),{ok:code===200});
+    };
+    await db.exec("ALTER TABLE assistant_effects DISABLE TRIGGER protect_effect");
+    await assertStatus(503);
+    await db.exec("ALTER TABLE assistant_effects ENABLE TRIGGER protect_effect");
+    await assertStatus(200);
+    await db.exec("ALTER INDEX one_effect_dispatch RENAME TO offline_dispatch");
+    await assertStatus(503);
+    await db.exec("ALTER INDEX offline_dispatch RENAME TO one_effect_dispatch");
+    await assertStatus(200);
+    console.log("Disabled receipt guard and missing dispatch index independently refused.");
     console.log(
       "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail, quiet hours, summary, receipt and continuation migrations.",
     );

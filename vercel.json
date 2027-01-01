@@ -1,5 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"],
-  "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_REF\" = main && test \"$HEDWIGS_PRODUCTION_READY\" != 1 && test \"$HEDWIGS_PUBLIC_ONLY\" != 1"
+  "git": {
+    "deploymentEnabled": {
+      "hedwigs-review-9b038ba-c41e": false,
+      "main": false
+    }
+  },
+  "regions": [
+    "sin1"
+  ],
+  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in \"\"|main|refs/heads/main|hedwigs-review-9b038ba-c41e|refs/heads/hedwigs-review-9b038ba-c41e) exit 0;; *) test \"$VERCEL_ENV\" = production;; esac"
 }

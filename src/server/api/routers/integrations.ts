@@ -1,7 +1,16 @@
+import {
+  calendarCheckStatus,
+  queueCalendarChecks,
+} from "@/server/scale/calendar-recheck";
+import { connectionGrant } from "@/server/privacy/connection";
 import { isCloudPlugin } from "@/lib/cloud-request";
 import { z } from "zod";
 
-import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import {
+  createTRPCRouter,
+  orgAdminProcedure,
+  protectedProcedure,
+} from "@/server/api/trpc";
 import {
   corsair,
   getConnectionStatus,
@@ -80,7 +89,10 @@ export const integrationsRouter = createTRPCRouter({
 
     return {
       gmail: { backfilledAt: user?.gmailBackfilledAt ?? null },
-      googlecalendar: { backfilledAt: user?.calendarBackfilledAt ?? null },
+      googlecalendar: {
+        backfilledAt: user?.calendarBackfilledAt ?? null,
+        recheck: ctx.orgId ? "limited" : await calendarCheckStatus(ctx.userId),
+      },
       outlook: { backfilledAt: user?.outlookBackfilledAt ?? null },
     };
   }),
@@ -126,6 +138,8 @@ export const integrationsRouter = createTRPCRouter({
             ? { outlookBackfilledAt: null }
             : { calendarBackfilledAt: null };
 
+      const requested = new Date();
+      const grant = await connectionGrant(ctx.userId, null, input.plugin);
       await ctx.db.user.upsert({
         where: { id: ctx.userId },
         create: { id: ctx.userId, ...data },
@@ -134,9 +148,12 @@ export const integrationsRouter = createTRPCRouter({
 
       await inngest.send({
         name: "integration/connected",
-        data: { clerkUserId: ctx.userId, plugin: input.plugin },
+        data: { clerkUserId: ctx.userId, plugin: input.plugin, grant },
       });
 
+      if (input.plugin === "googlecalendar" && !ctx.orgId) {
+        await queueCalendarChecks(ctx.userId, grant, requested);
+      }
       return { ok: true };
     }),
 
@@ -145,7 +162,7 @@ export const integrationsRouter = createTRPCRouter({
    * backfilledAt timestamp (so the UI shows a syncing state) then re-emits the
    * Inngest event.
    */
-  orgResync: protectedProcedure
+  orgResync: orgAdminProcedure
     .input(z.object({ plugin: z.enum(["gmail", "outlook"]) }))
     .mutation(async ({ ctx, input }) => {
       if (!ctx.orgId) {
@@ -158,6 +175,7 @@ export const integrationsRouter = createTRPCRouter({
           ? { gmailBackfilledAt: null }
           : { outlookBackfilledAt: null };
 
+      const grant = await connectionGrant(ctx.userId, ctx.orgId, input.plugin);
       await ctx.db.organization.upsert({
         where: { id: ctx.orgId },
         create: { id: ctx.orgId, name: "Organization", ...data },
@@ -170,6 +188,7 @@ export const integrationsRouter = createTRPCRouter({
           clerkUserId: ctx.userId,
           plugin: input.plugin,
           tenantKind: "org",
+          grant,
           orgId: ctx.orgId,
         },
       });

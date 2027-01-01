@@ -1,4 +1,21 @@
+import { inScope } from "@/server/scale/scope";
 import "server-only";
+import { lockWake } from "@/server/scale/recovery";
+import {
+  confirmed,
+  consumeReply,
+  needsReview,
+  type ReplyProof,
+} from "./approval-proof";
+import {
+  sameEffect,
+  stillAuthorized,
+  reserveEffect,
+  sealDispatch,
+  readAnswer,
+  recordAnswer,
+  recordDisposition,
+} from "./effects";
 import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
@@ -8,6 +25,7 @@ import { bookingBlocker } from "./calendar-conflict";
 import { primaryBooking, readBooking } from "./calendar-receipt";
 import { receiptAccess, receiptMarker } from "./receipt-check";
 import {
+  DispatchBlocked,
   executePendingAction,
   summarizePendingAction,
   sendEmailSchema,
@@ -45,9 +63,27 @@ export async function propose({
 }) {
   const { userId, kind, draftPayload } = data;
   const expiresAt = calendarOffer?.expiresAt ?? new Date(Date.now() + 86400000);
-  const binding = await actionBinding(userId, kind, draftPayload);
+  const binding = await actionBinding(
+    userId,
+    kind,
+    draftPayload,
+    workspace ?? null,
+  );
   const goal = summarizePendingAction(kind, draftPayload);
   return db.$transaction(async (tx) => {
+    if (!conversationId && data.channel === "web") {
+      conversationId = (
+        await tx.chatConversation.create({
+          data: {
+            userId,
+            workspace,
+            title: "Review " + kind.replaceAll("_", " "),
+          },
+        })
+      ).id;
+    } else if (conversationId) {
+      await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
+    }
     if (calendarOffer) {
       // Consume the exact assistant offer and stage its draft atomically.
       // A competing turn or an account change must never retarget a hold.
@@ -97,6 +133,7 @@ export async function replaceEmail(userId: string, id: string, input: unknown) {
     id,
     userId,
     kind: "send_email",
+    channel: "web",
     status: "pending",
     expiresAt: { gt: new Date() },
   };
@@ -133,18 +170,23 @@ export async function decide(
   userId: string,
   id: string,
   decision: "approve" | "reject",
-  channel?: string,
+  proof?: ReplyProof,
 ) {
-  const action = await db.pendingAction.findFirst({
-    where: { id, userId, status: "pending", channel },
+  if (decision !== "reject" && (!proof || decision !== "approve"))
+    throw Error("Conversational review required");
+  const action = await db.pendingAction.findFirstOrThrow({
+    where: { id, userId, status: "pending" },
   });
-  if (!action || !["approve", "reject"].includes(decision))
-    throw new Error("Action no longer available");
   const { kind, taskId } = action;
   const reject = decision === "reject";
   const current = reject
     ? null
-    : await actionBinding(userId, kind, action.draftPayload).catch(() => null);
+    : await actionBinding(
+        userId,
+        kind,
+        action.draftPayload,
+        proof?.workspace,
+      ).catch(() => null);
   const now = new Date();
   const invalid =
     !taskId ||
@@ -157,13 +199,24 @@ export async function decide(
     ? "Canceled"
     : "Approval expired or connection changed. Please draft again.";
   await db.$transaction(async (tx) => {
+    const consumed = proof
+      ? await consumeReply(tx, action, proof, decision)
+      : null;
     await tx.pendingAction.update({
       where: {
         id,
+        channel: action.channel,
+        corsairOperationPath: action.corsairOperationPath,
+        taskId,
+        kind,
+        conversationId: action.conversationId,
+        draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
         userId,
         status: "pending",
         binding: action.binding,
-        ...(!blocked && { expiresAt: { gt: now } }),
+        ...(!blocked && {
+          expiresAt: { equals: action.expiresAt, gt: new Date() },
+        }),
       },
       data: blocked
         ? {
@@ -175,10 +228,27 @@ export async function decide(
     });
     if (taskId)
       await tx.assistantTask.update({
-        where: { id: taskId, userId, state: "waiting_for_approval" },
+        where: {
+          id: taskId,
+          userId,
+          state: "waiting_for_approval",
+          ...(proof && {
+            workspace: proof.workspace,
+            version: consumed!.version,
+            attempts: 0,
+            conversationId: proof.conversationId,
+            paused: false,
+            kind: "approval",
+            ...(!blocked && { expiresAt: { gt: new Date() } }),
+          }),
+        },
         data: {
           state: reject ? "canceled" : invalid ? "failed" : "queued",
           result: blocked ? reason : null,
+          ...(!blocked &&
+            consumed && {
+              scope: { revision: consumed.revision },
+            }),
           ...(!blocked && {
             wakeAt: now,
             version: { increment: 1 },
@@ -186,11 +256,12 @@ export async function decide(
         },
       });
   });
-  audit(
-    { userId },
-    reject ? "agent.action_rejected" : "agent.action_approved",
-    { targetType: "pending_action", targetId: id, meta: { kind } },
-  );
+  if (reject || !invalid)
+    audit(
+      { userId },
+      reject ? "agent.action_rejected" : "agent.action_approved",
+      { targetType: "pending_action", targetId: id, meta: { kind } },
+    );
   if (blocked) {
     if (!reject) throw new Error(reason);
     return { ok: true, summary: reason };
@@ -206,49 +277,131 @@ export async function decide(
 
 // The write claim commits before dispatch. Only a verifiable Calendar
 // booking gets a lease for one subsequent read, never another write.
-export async function runApproved(taskId: string, userId: string) {
+export async function runApproved(
+  taskId: string,
+  userId: string,
+  wake?: string,
+) {
   const action = await db.pendingAction.findFirst({
     where: { userId, taskId, status: "approved" },
   });
   if (!action) return "skipped";
   const { id, kind } = action;
-  // A slow, read-only availability check stays outside the write claim.
-  // Cancellation can still win. Revalidate all accounts and expiry afterwards.
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { id: taskId, userId },
+  });
+  if (
+    task.kind !== "approval" ||
+    task.state !== "queued" ||
+    task.attempts ||
+    task.leaseUntil ||
+    action.claimedAt ||
+    action.resolvedAt ||
+    task.paused
+  )
+    return "skipped";
+  // Shared compare-and-set for both the compatibility hold and the first
+  // dispatch. No prior run, receipt or ambiguous claim may be rearmed.
+  const queued = {
+    id: taskId,
+    userId,
+    state: "queued",
+    workspace: task.workspace,
+    conversationId: task.conversationId,
+    scope: { equals: task.scope as Prisma.InputJsonValue },
+    version: task.version,
+    attempts: 0,
+    kind: "approval",
+    paused: false,
+    leaseUntil: null,
+    runs: { none: {} },
+  } as const;
+  const approved = {
+    id,
+    userId,
+    taskId,
+    kind,
+    binding: action.binding,
+    channel: action.channel,
+    corsairOperationPath: action.corsairOperationPath,
+    conversationId: action.conversationId,
+    expiresAt: action.expiresAt,
+    draftPayload: { equals: action.draftPayload as Prisma.InputJsonValue },
+    status: "approved",
+    claimedAt: null,
+    resolvedAt: null,
+  } as const;
+  if (needsReview(task)) {
+    if (
+      task.conversationId &&
+      task.conversationId === action.conversationId &&
+      action.expiresAt &&
+      action.expiresAt > new Date()
+    ) {
+      const message =
+        "Fresh review required. Ask “review draft” in the original chat.";
+      await db.$transaction(async (tx) => {
+        if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
+        const held = await tx.assistantTask.updateMany({
+          where: { ...queued, expiresAt: { gt: new Date() } },
+          data: {
+            state: "waiting_for_approval",
+            scope: {},
+            wakeAt: null,
+            version: { increment: 1 },
+            result: message,
+          },
+        });
+        if (!held.count) return;
+        await tx.pendingAction.update({
+          where: approved,
+          data: { status: "pending" },
+        });
+        await tx.assistantEvent.create({
+          data: { taskId, key: "review:" + (task.version + 1), message },
+        });
+      });
+    }
+    return "skipped";
+  }
+  const reservation = await reserveEffect(action, task, wake);
+  if (!reservation) return "skipped";
+  // Booking inspection can involve a private provider read. Check the receipt
+  // before that read and always repeat the check inside the write claim.
   const blocked =
+    !reservation.exhausted &&
     kind === "create_event" &&
     action.binding &&
     action.expiresAt &&
-    action.expiresAt > new Date()
+    (await db.$transaction((tx) => confirmed(tx, action, task)))
       ? await bookingBlocker(userId, action.draftPayload, action.binding)
       : null;
-  const binding = await actionBinding(userId, kind, action.draftPayload).catch(
-    () => null,
-  );
-  const now = new Date();
-  const authorized = Boolean(
-    binding &&
-    binding === action.binding &&
-    action.expiresAt &&
-    action.expiresAt > now,
-  );
-  const valid = authorized && !blocked;
-  const booking =
-    valid && kind === "create_event" && primaryBooking(action.draftPayload);
-  const reason =
-    authorized && blocked
-      ? blocked
-      : "Approval expired or access changed. Draft again.";
+  const binding = await actionBinding(
+    userId,
+    kind,
+    action.draftPayload,
+    task.workspace,
+  ).catch(() => null);
   const claimed = await db.$transaction(async (tx) => {
+    const verified =
+      !reservation.exhausted && (await confirmed(tx, action, task));
+    const now = new Date();
+    const authorized = Boolean(
+      verified &&
+      binding &&
+      binding === action.binding &&
+      action.expiresAt &&
+      action.expiresAt > now,
+    );
+    const valid = authorized && !blocked;
+    const booking =
+      valid && kind === "create_event" && primaryBooking(action.draftPayload);
+    const reason =
+      authorized && blocked
+        ? blocked
+        : "Approval expired or access changed. Review a fresh draft in the original chat.";
     const result = await tx.assistantTask.updateMany({
-      where: {
-        id: taskId,
-        userId,
-        state: "queued",
-        attempts: 0,
-        kind: "approval",
-        paused: false,
-        expiresAt: { gt: now },
-      },
+      where: { ...queued, expiresAt: { gt: now } },
       data: {
         state: valid ? "verifying" : "failed",
         leaseUntil: booking
@@ -267,8 +420,9 @@ export async function runApproved(taskId: string, userId: string) {
       },
     });
     if (!result.count) return false;
+    await sealDispatch(tx, action, reservation, valid && verified);
     await tx.pendingAction.update({
-      where: { id, userId, status: "approved" },
+      where: approved,
       data: valid
         ? { status: "executing", claimedAt: now }
         : {
@@ -298,17 +452,49 @@ export async function runApproved(taskId: string, userId: string) {
   const deadline = new Date(
     Math.min(action.expiresAt.getTime(), Date.now() + executionTimeoutMs),
   );
-  let summary: string | undefined;
+  let response: Awaited<ReturnType<typeof executePendingAction>> | undefined;
+  let stopped = false;
+  const calls = { writes: 0, reads: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      executePendingAction(
-        userId,
-        kind,
-        action.draftPayload,
-        id,
-        action.binding,
-        deadline,
+      inScope(
+        {
+          kind: "effect",
+          root: taskId,
+          version: task.version + 1,
+          userId,
+          workspace: task.workspace,
+          account: action.binding,
+          run: "1",
+          step: id,
+          check: async () => {
+            if (
+              deadline <= new Date() ||
+              (await actionBinding(
+                userId,
+                kind,
+                action.draftPayload,
+                task.workspace,
+              )) !== action.binding ||
+              !(await stillAuthorized(action, task.workspace)) ||
+              deadline <= new Date()
+            )
+              throw Error("Authorization changed");
+          },
+          signal: AbortSignal.timeout(executionTimeoutMs),
+        },
+        () =>
+          executePendingAction(
+            userId,
+            kind,
+            action.draftPayload,
+            id,
+            action.binding!,
+            deadline,
+            calls,
+            () => stillAuthorized(action, task.workspace),
+          ),
       ),
       new Promise<never>((_, fail) => {
         timer = setTimeout(
@@ -317,18 +503,52 @@ export async function runApproved(taskId: string, userId: string) {
         );
       }),
     ]);
-    summary = result.summary;
-  } catch {
+    response = result;
+  } catch (error) {
+    stopped = error instanceof DispatchBlocked;
     /* An ambiguous outcome must never release the claim. */
   } finally {
     clearTimeout(timer);
   }
-  return finishApproval({ id, kind, userId, taskId }, 1, summary);
+  if (response) {
+    // A failed commit may have succeeded. Never translate that ambiguity to
+    // a second provider call, or overwrite an acknowledgment with a failure.
+    const verified = response.verified ?? kind === "respond_invite";
+    if (!(await recordAnswer(action, reservation, { ...response, verified })))
+      return "skipped";
+  }
+  return finishApproval(
+    { id, kind, userId, taskId },
+    1,
+    response?.summary,
+    false,
+    calls,
+    stopped,
+  );
 }
 
-export async function recoverReceipt(taskId: string, userId: string) {
+export async function recoverReceipt(
+  taskId: string,
+  userId: string,
+  wake?: string,
+) {
+  const persisted = await db.$transaction(async (tx) => {
+    if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
+    return readAnswer(tx, taskId, userId);
+  });
+  if (persisted)
+    return finishApproval(
+      { ...persisted, userId, taskId },
+      1,
+      !persisted.valid
+        ? undefined
+        : persisted.phase === "verified"
+          ? "Verified with the provider."
+          : "The provider acknowledged the request.",
+    );
   const now = new Date();
   const claim = await db.$transaction(async (tx) => {
+    if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
     const where = {
       id: taskId,
       userId,
@@ -349,6 +569,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
       },
     });
     if (!task || task.attempts >= task.budget) return;
+    if (await readAnswer(tx, taskId, userId)) return;
     const marker = receiptMarker(task.scope);
     const requested = marker?.requested === true;
     if (marker?.kind === "send_email" && !requested) return;
@@ -374,6 +595,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
     });
     return {
       attempt,
+      version: task.version + 1,
       requested,
       actionId: marker?.id,
       // Leases from before receipt markers were Calendar-only.
@@ -392,10 +614,27 @@ export async function recoverReceipt(taskId: string, userId: string) {
     },
   });
   let summary: string | undefined;
+  const calls = { writes: 0, reads: 0 };
+  // Recheck the original grant before each provider read, including
+  // the metadata lookup after an exact Sent search. A rejoin is a new grant.
+  const permitted = async () =>
+    (await receiptAccess(userId, claim.workspace)) &&
+    db.$transaction(async (tx) => {
+      const current = await tx.pendingAction.findFirst({
+        where: {
+          id: action.id,
+          userId,
+          taskId,
+          status: action.status,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      return !!current && sameEffect(tx, current, claim.workspace, true);
+    });
   if (
     action.binding &&
     action.claimedAt &&
-    (await receiptAccess(userId, claim.workspace)) &&
+    (await permitted()) &&
     action.expiresAt &&
     action.expiresAt > new Date()
   ) {
@@ -403,32 +642,46 @@ export async function recoverReceipt(taskId: string, userId: string) {
       action.kind === "create_event"
         ? primaryBooking(action.draftPayload)
         : null;
-    const verified =
-      action.kind === "send_email"
-        ? await readSent(
-            userId,
-            action.id,
-            action.binding,
-            action.draftPayload,
-            action.expiresAt,
-          ).catch(() => null)
-        : draft
-          ? await readBooking(userId, action.id, action.binding, draft).catch(
-              () => null,
-            )
-          : null;
-    if (
-      verified &&
-      (await receiptAccess(userId, claim.workspace)) &&
-      action.expiresAt > new Date()
-    )
-      summary = verified.summary;
+    const verified = await inScope(
+      {
+        kind: "effect",
+        root: taskId,
+        version: claim.version,
+        userId,
+        workspace: claim.workspace,
+        run: String(claim.attempt),
+        step: action.id,
+        account: action.binding,
+      },
+      async () =>
+        action.kind === "send_email"
+          ? await readSent(
+              userId,
+              action.id,
+              action.binding!,
+              action.draftPayload,
+              action.expiresAt!,
+              calls,
+              permitted,
+            ).catch(() => null)
+          : draft
+            ? await readBooking(
+                userId,
+                action.id,
+                action.binding!,
+                draft,
+                permitted,
+              ).catch(() => null)
+            : null,
+    );
+    if (verified && action.expiresAt > new Date()) summary = verified.summary;
   }
   return finishApproval(
     { id: action.id, kind: action.kind, userId, taskId },
     claim.attempt,
     summary,
     claim.requested,
+    calls,
   );
 }
 
@@ -442,15 +695,18 @@ async function finishApproval(
   attempt: number,
   confirmed?: string,
   requested = false,
+  calls?: { writes: number; reads: number },
+  stopped = false,
 ) {
   const ok = confirmed !== undefined;
-  const summary =
-    confirmed ??
-    (requested && kind === "send_email"
-      ? "Send still uncertain. Check Gmail Sent before trying again. No email was resent."
-      : requested
-        ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
-        : uncertain);
+  const summary = stopped
+    ? "Access changed before dispatch. Nothing was sent. Review a new draft."
+    : (confirmed ??
+      (requested && kind === "send_email"
+        ? "Send still uncertain. Check Gmail Sent before trying again. No email was resent."
+        : requested
+          ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
+          : uncertain));
   const state = ok ? "completed" : "failed";
   const saved = await db.$transaction(async (tx) => {
     // A delayed response from the original worker cannot settle a newer run.
@@ -462,9 +718,28 @@ async function finishApproval(
         kind: "approval",
         attempts: attempt,
       },
-      data: { state, result: summary, leaseUntil: null },
+      data: {
+        state,
+        result: summary,
+        leaseUntil: null,
+        ...(stopped && { scope: {} }),
+      },
     });
     if (!count) return false;
+    if (attempt > 1 || !ok)
+      await recordDisposition(
+        tx,
+        id,
+        taskId,
+        attempt,
+        stopped
+          ? "blocked"
+          : ok
+            ? "verified"
+            : ["send_email", "create_event"].includes(kind)
+              ? "uncertain"
+              : "intervention",
+      );
     await tx.pendingAction.update({
       where: {
         id,
@@ -473,14 +748,31 @@ async function finishApproval(
         status: requested ? "uncertain" : "executing",
       },
       data: {
-        status: ok ? "executed" : "uncertain",
+        status: stopped ? "blocked" : ok ? "executed" : "uncertain",
         resolvedAt: new Date(),
         outcome: summary,
       },
     });
     await tx.assistantRun.update({
       where: { taskId_attempt: { taskId, attempt } },
-      data: { state, endedAt: new Date() },
+      data: {
+        state,
+        endedAt: new Date(),
+        ...(kind === "send_email" &&
+          calls && {
+            session: {
+              ...calls,
+              provider: "gmail",
+              reason: stopped
+                ? "blocked"
+                : !ok
+                  ? "uncertain"
+                  : calls.reads
+                    ? "verified_in_sent"
+                    : "provider_ack",
+            },
+          }),
+      },
     });
     await tx.assistantEvent.upsert({
       where: { taskId_key: { taskId, key: "outcome" } },
@@ -490,6 +782,7 @@ async function finishApproval(
     return true;
   });
   if (!saved) return "skipped";
+  if (stopped) return "blocked";
   if (!ok) return "uncertain";
   audit({ userId }, "agent.action_executed", {
     targetType: "pending_action",

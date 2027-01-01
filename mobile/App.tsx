@@ -115,7 +115,7 @@ function Login() {
   );
 }
 function Session({ url }: { url: string }) {
-  const { isLoaded, isSignedIn, userId, orgId, getToken, signOut } = useAuth();
+  const { isLoaded, isSignedIn, userId, orgId, sessionId, getToken, signOut } = useAuth();
   const { user } = useUser();
   const client = useMemo(
     () =>
@@ -126,7 +126,7 @@ function Session({ url }: { url: string }) {
   if (!isSignedIn) return <Login />;
   return (
     <Home
-      key={JSON.stringify([userId, orgId])}
+      key={JSON.stringify([userId, orgId,sessionId])}
       url={url}
       api={client}
       name={user?.firstName ?? "there"}

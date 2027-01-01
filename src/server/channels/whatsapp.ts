@@ -1,5 +1,6 @@
 import "server-only";
 
+import { z } from "zod";
 import crypto from "node:crypto";
 
 import { env } from "@/env";
@@ -43,6 +44,14 @@ async function send(payload: Record<string, unknown>): Promise<void> {
     },
   );
   if (!result.ok) throw Error("Delivery unavailable");
+  const receipt = z
+    .object({
+      messages: z.array(z.object({ id: z.string().trim().min(1) })).length(1),
+      contacts: z.array(z.object({ input: z.string() })).length(1),
+    })
+    .parse(await result.json());
+  if (receipt.contacts[0]?.input !== payload.to)
+    throw Error("Delivery not confirmed");
 }
 
 export async function sendWhatsappText(
@@ -50,35 +59,4 @@ export async function sendWhatsappText(
   body: string,
 ): Promise<void> {
   await send({ to, type: "text", text: { body: body.slice(0, 4096) } });
-}
-
-export async function sendWhatsappApproval(
-  to: string,
-  body: string,
-  actionId: string,
-): Promise<void> {
-  await send({
-    to,
-    type: "interactive",
-    interactive: {
-      type: "button",
-      body: { text: body.slice(0, 1024) },
-      action: {
-        buttons: [
-          {
-            type: "reply",
-            reply: { id: `approve:${actionId}`, title: "Approve" },
-          },
-          {
-            type: "reply",
-            reply: { id: `edit:${actionId}`, title: "Edit in app" },
-          },
-          {
-            type: "reply",
-            reply: { id: `reject:${actionId}`, title: "Reject" },
-          },
-        ],
-      },
-    },
-  });
 }

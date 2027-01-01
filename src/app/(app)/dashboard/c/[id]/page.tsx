@@ -1,3 +1,4 @@
+import { ownerScope, liveSession } from "@/server/privacy/access";
 import { redirect } from "next/navigation";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { db } from "@/server/db";
@@ -13,20 +14,27 @@ export default async function ChatConversationPage({
   const { userId, orgId } = await auth();
   if (!userId) redirect("/sign-in");
 
+  if (id.startsWith("bot-"))
+    redirect("/dashboard?room=" + encodeURIComponent(id));
+  const epoch = await liveSession(userId, orgId ?? null);
+  if (!epoch) redirect("/dashboard");
   const conversation = await db.chatConversation.findUnique({
     where: {
       id,
       userId,
-      OR: [{ workspace: null }, { workspace: orgId ?? null }],
+      ...(await ownerScope(userId, orgId ?? null)),
     },
     include: {
       messages: {
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       },
     },
   });
 
-  if (conversation?.userId !== userId) {
+  if (
+    conversation?.userId !== userId ||
+    epoch !== (await liveSession(userId, orgId ?? null))
+  ) {
     redirect("/dashboard");
   }
 

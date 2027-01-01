@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { sameEffect } from "./effects";
 import { db } from "@/server/db";
 import { inngest } from "@/inngest/client";
 import type { AssistantTask } from "../../../generated/prisma";
@@ -69,9 +70,12 @@ export async function requestReceiptCheck(task: AssistantTask) {
       binding: { not: null },
       claimedAt: { not: null },
     },
-    select: { id: true },
   });
-  if (!action) return false;
+  if (
+    action?.conversationId !== task.conversationId ||
+    !(await db.$transaction((tx) => sameEffect(tx, action, workspace, true)))
+  )
+    return false;
   const { count } = await db.assistantTask.updateMany({
     where: {
       id,

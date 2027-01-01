@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
@@ -16,7 +17,7 @@ import {
   openingWindows,
 } from "@/lib/calendar-slot";
 import { createEventSchema, OPERATION_PATH } from "@/lib/pending-kinds";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { db } from "@/server/db";
 import { propose } from "./approval";
 import { accountKey } from "./binding";
@@ -509,12 +510,12 @@ async function readReplacement(
       calendarBrief: tool({
         inputSchema: z.strictObject({}),
         execute: async () => {
-          const raw = await getTenant(
-            userId,
-          ).googlecalendar.api.calendar.getAvailability({
-            ...window,
-            items: [{ id: "primary" }],
-          });
+          const raw = await connector("calendar", "read", () =>
+            getTenant(userId).googlecalendar.api.calendar.getAvailability({
+              ...window,
+              items: [{ id: "primary" }],
+            }),
+          );
           return findOpenings(raw, window, { minutes }, Date.now()).starts;
         },
       }),

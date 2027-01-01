@@ -45,7 +45,7 @@ createRoot(document.getElementById("root")).render(
       ) : route === "/activity" ? (
         <Activity />
       ) : (
-        <DashboardChat firstName="Mayank" />
+        <DashboardChat firstName="Mayank" conversationId={location.search.includes("recover")?"fixture":undefined} />
       )}
     </Layout>
   ),

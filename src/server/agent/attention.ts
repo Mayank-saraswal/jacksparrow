@@ -83,7 +83,7 @@ export async function attention(
   const now = new Date();
   const open = {
     ...excludeSummaryReminders,
-    kind: { not: ciRecheckKind },
+    kind: { notIn: [ciRecheckKind, "routine"] },
     userId,
     workspace,
     paused: false,

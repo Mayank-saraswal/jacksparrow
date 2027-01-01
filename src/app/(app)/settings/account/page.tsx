@@ -16,7 +16,7 @@ export default async function AccountPage() {
           Your data
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Export everything we hold about you, or delete your account.
+          Download your personal data or manage account deletion.
         </p>
       </header>
       <AccountData />

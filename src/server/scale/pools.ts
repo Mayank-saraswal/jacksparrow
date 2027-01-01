@@ -1,0 +1,42 @@
+import { cloudPlugins } from "@/lib/cloud-request";
+export const SUPPORTED_PLUGINS = [
+  "gmail",
+  "googlecalendar",
+  "googledrive",
+  "googledocs",
+  "googlesheets",
+  "googlecontacts",
+  "googleslides",
+  "onedrive",
+  "outlookcalendar",
+  "powerbi",
+  "github",
+  "vercel",
+  "railway",
+  ...cloudPlugins,
+  "outlook",
+  "slack",
+  "hubspot",
+  "notion",
+  "linear",
+  "jira",
+  "zoom",
+  "teams",
+  "cal",
+  "calendly",
+  "fireflies",
+  "zendesk",
+  "intercom",
+  "todoist",
+  "asana",
+] as const;
+
+export const pools = [
+  "model",
+  "embedding",
+  "calendar",
+  "jobs",
+  "mem0",
+  ...SUPPORTED_PLUGINS.filter((x) => x !== "googlecalendar"),
+] as const;
+export type Provider = (typeof pools)[number];

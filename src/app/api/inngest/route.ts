@@ -1,7 +1,25 @@
+import { wakeTurn } from "@/server/scale/worker";
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
 import { assistantDelivery } from "@/inngest/jobs/delivery";
 import { scheduledReceipt } from "@/inngest/jobs/scheduled-receipt";
-import { wakeAssistant, assistantClock } from "@/inngest/jobs/assistant";
+import {
+  assistantClock,
+  turnClock,
+  receiptClock,
+  backgroundClock,
+  wakeDeadline,
+  wakeReceipt,
+} from "@/inngest/jobs/recovery";
+import {
+  wakeAssistant,
+  syncClock,
+  maintenanceClock,
+  notificationClock,
+  mailClock,
+  mailReceiptClock,
+  memoryClock,
+  exportClock,
+} from "@/inngest/jobs/assistant";
 // src/app/api/inngest/route.ts
 import { serve } from "inngest/next";
 import { inngest } from "../../../inngest/client";
@@ -45,7 +63,20 @@ export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [
     wakeAssistant,
+    wakeTurn,
     assistantClock,
+    turnClock,
+    receiptClock,
+    backgroundClock,
+    wakeDeadline,
+    wakeReceipt,
+    syncClock,
+    maintenanceClock,
+    notificationClock,
+    mailClock,
+    mailReceiptClock,
+    memoryClock,
+    exportClock,
     recoverReplies,
     assistantDelivery,
     processTask,

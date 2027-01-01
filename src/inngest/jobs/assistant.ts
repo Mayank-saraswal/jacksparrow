@@ -1,3 +1,16 @@
+import { recordSweep } from "@/server/scale/sweeps";
+import { publishReport, retireDetachedReports } from "@/server/agent/report-routines";
+import { inspectTasks, expireWakes, lockWake } from "@/server/scale/recovery";
+
+import { available } from "@/server/privacy/access";
+import { drainMemory } from "@/server/memory/enrich";
+import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
+import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
+import { flushSync } from "@/server/scale/outbox";
+import { inScope, connector } from "@/server/scale/scope";
+import { AdmissionDenied, trimSlots } from "@/server/scale/capacity";
+import { maintainTurns, draining } from "@/server/scale/intent";
+import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { inngest } from "../client";
@@ -19,7 +32,7 @@ import {
 } from "@/server/agent/job-providers";
 import { checkRelease } from "@/server/agent/releases";
 import { readDocument } from "@/server/agent/workspace-readers";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "@/server/agent/binding";
 import { ciRecheckKind } from "@/lib/developer-request";
 import { closeCiRecheck, runCiRecheck } from "@/server/agent/ci-recheck";
@@ -148,52 +161,73 @@ async function checkOpening(task: AssistantTask) {
       jobId +
       "?mode=json",
   }[board];
-  const res = await fetch(url, {
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => {
-    throw new TemporaryReadFailure();
-  });
-  const baseline = (task.scope as Record<string, string>).baseline;
-  if (res.status === 404 && board !== "ashby")
-    return {
-      baseline,
-      message: baseline
-        ? "This opening is no longer listed. " + link
-        : "I couldn’t locate this opening. Check its URL.",
-      closed: true,
-    };
-  if (res.status === 429 || res.status >= 500)
-    throw new TemporaryReadFailure(
-      parseRetryAfter(res.headers.get("Retry-After")) ?? 0,
+  return connector("jobs", "read", async (signal) => {
+    const res = await fetch(url, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    }).catch(() => {
+      throw new TemporaryReadFailure();
+    });
+    const baseline = (task.scope as Record<string, string>).baseline;
+    if (res.status === 404 && board !== "ashby")
+      return {
+        baseline,
+        message: baseline
+          ? "This opening is no longer listed. " + link
+          : "I couldn’t locate this opening. Check its URL.",
+        closed: true,
+      };
+    if (res.status === 429 || res.status >= 500)
+      throw new TemporaryReadFailure(
+        parseRetryAfter(res.headers.get("Retry-After")) ?? 0,
+      );
+    if (!res.ok) throw Error("Provider unavailable");
+    const data: unknown = await readPosting(res);
+    const expected = { company, jobId, link, goal: task.goal, baseline };
+    if (city) return checkCity(data, expected, city);
+    if (board === "ashby") return ashbyUpdate(data, expected);
+    if (board === "smartrecruiters")
+      return smartRecruitersUpdate(data, expected);
+    return postingUpdate(
+      board,
+      data,
+      expected,
+      (task.scope as Record<string, unknown>).jobFields,
     );
-  if (!res.ok) throw Error("Provider unavailable");
-  const data: unknown = await readPosting(res);
-  const expected = { company, jobId, link, goal: task.goal, baseline };
-  if (city) return checkCity(data, expected, city);
-  if (board === "ashby") return ashbyUpdate(data, expected);
-  if (board === "smartrecruiters") return smartRecruitersUpdate(data, expected);
-  return postingUpdate(
-    board,
-    data,
-    expected,
-    (task.scope as Record<string, unknown>).jobFields,
-  );
+  });
 }
 
-export async function runDue(id: string, userId: string) {
+export async function runDue(id: string, userId: string, wake?: string) {
+  if (draining() || !(await available(userId))) return "skipped";
   const now = new Date();
   const record = await db.assistantTask.findFirst({
     where: { id, userId },
-    select: { kind: true, state: true },
+    select: { kind: true, state: true, workspace: true },
   });
-  if (record?.kind === "approval")
+  if (!record) return "skipped";
+  if (record.kind === "approval")
     return record.state === "verifying"
-      ? recoverReceipt(id, userId)
-      : runApproved(id, userId);
+      ? recoverReceipt(id, userId, wake)
+      : runApproved(id, userId, wake);
   const task = await db.$transaction(async (tx) => {
-    const claim = await tx.assistantTask.updateMany({
+    if (wake) {
+      if (!(await lockWake(tx, id, userId, wake))) return null;
+      // A separate recovery pool per class. Concurrency is also bounded in
+      // PostgreSQL when the event service is down or several ticks overlap.
+      const urgent = record.kind === "reminder";
+      const tenant = record.workspace ?? userId;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${tenant},${urgent ? 531 : 532}::bigint))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${userId},${urgent ? 533 : 534}::bigint))`;
+      const [busy] = await tx.$queryRaw<
+        { blocked: boolean }[]
+      >`SELECT count(*) FILTER(WHERE user_id=${userId})>=2
+        OR count(*) FILTER(WHERE workspace=${record.workspace}::text)>=8 AS blocked
+        FROM assistant_tasks WHERE state='running' AND "leaseUntil">clock_timestamp()
+        AND (kind='reminder')=${urgent} AND (user_id=${userId} OR workspace=${record.workspace}::text)`;
+      if (busy?.blocked) return null;
+    }
+    const [row] = await tx.assistantTask.updateManyAndReturn({
       where: { id, userId, ...due(now) },
       data: {
         state: "running",
@@ -202,8 +236,7 @@ export async function runDue(id: string, userId: string) {
         leaseUntil: new Date(now.getTime() + 120000),
       },
     });
-    if (!claim.count) return null;
-    const row = await tx.assistantTask.findUniqueOrThrow({ where: { id } });
+    if (!row) return null;
     await tx.assistantRun.updateMany({
       where: { taskId: id, endedAt: null },
       data: { state: "failed", endedAt: now },
@@ -214,7 +247,16 @@ export async function runDue(id: string, userId: string) {
     return row;
   });
   if (!task) return "skipped";
-  if (task.kind === ciRecheckKind) return runCiRecheck(task, readScheduledCi);
+  const job = {
+    kind: "work" as const,
+    root: id,
+    userId,
+    workspace: task.workspace,
+    version: task.version,
+    run: String(task.attempts),
+  };
+  if (task.kind === "routine") return publishReport(task);
+  if (task.kind === ciRecheckKind) return inScope(job, () => runCiRecheck(task, readScheduledCi));
   if (task.attempts > task.budget)
     return settle(task, "failed", "Check limit reached.", "budget");
   let result: string | null = task.goal;
@@ -223,15 +265,69 @@ export async function runDue(id: string, userId: string) {
   let nextScope = task.scope;
   try {
     if (task.kind === "work") {
-      const outcome = await report(
-        {
+      const graph =
+        isGraph(task.scope) || task.budget === graphBudget
+          ? nextWorker(task)
+          : undefined;
+      const child = graph?.session ?? workerStep(task.scope);
+      const where = {
+        taskId: id,
+        attempt: task.attempts,
+        endedAt: null,
+        task: {
           userId,
-          conversationId: task.conversationId ?? undefined,
           workspace: task.workspace,
-          timeZone: task.timeZone,
+          version: task.version,
+          state: "running" as const,
+          paused: false,
         },
-        task.goal,
-        task.scope,
+      };
+      const session = { ...child, claimedVersion: task.version };
+      const opened = await db.assistantRun.updateMany({
+        where,
+        data: { session },
+      });
+      if (!opened.count) return "superseded";
+      const active = async () => {
+        const now = new Date();
+        await db.assistantTask.findFirstOrThrow({
+          where: {
+            id,
+            ...where.task,
+            leaseUntil: { gt: now },
+            expiresAt: { gt: now },
+          },
+          select: { id: true },
+        });
+      };
+      const measure = async (usage: {
+        tools: string[];
+        elapsed: number;
+        tokens: number | null;
+        outcome?: string;
+      }) => {
+        await db.assistantRun.updateMany({
+          where,
+          data: { session: { ...session, ...usage } },
+        });
+      };
+      const outcome = await inScope(
+        { ...job, step: String(child?.id) },
+        async () =>
+          graph
+            ? runWorker(task, graph, active, measure)
+            : report(
+                {
+                  userId,
+                  conversationId: task.conversationId ?? undefined,
+                  workspace: task.workspace,
+                  timeZone: task.timeZone,
+                },
+                task.goal,
+                task.scope,
+                active,
+                measure,
+              ),
       );
       if (typeof outcome !== "string") {
         if (task.attempts >= task.budget)
@@ -245,6 +341,7 @@ export async function runDue(id: string, userId: string) {
               state: "running",
               paused: false,
               expiresAt: { gt: new Date() },
+              leaseUntil: { gt: new Date() },
             },
             data: {
               state: "waiting_for_event",
@@ -253,8 +350,9 @@ export async function runDue(id: string, userId: string) {
               leaseUntil: null,
               scope: {
                 ...(task.scope as Record<string, string>),
-                notes: outcome.notes,
-                progress: outcome.notes.length,
+                ...("plan" in outcome
+                  ? outcome
+                  : { notes: outcome.notes, progress: outcome.notes.length }),
               },
             },
           });
@@ -272,7 +370,7 @@ export async function runDue(id: string, userId: string) {
     } else {
       const scope = goalInput.parse(task.scope);
       if (task.kind === "briefing") {
-        const brief = await readBrief(task, now, "scheduled");
+        const brief = await inScope(job, () => readBrief(task, now, "scheduled"));
         if (!brief) return settle(task, "failed", null, "membership");
         baseline = brief.baseline;
         const previous = (task.scope as Record<string, string>).baseline;
@@ -282,14 +380,29 @@ export async function runDue(id: string, userId: string) {
             : null;
         wakeAt = brief.nextMorning;
       } else if (task.kind === "document") {
-        const update = await checkDocument(task);
+        const update = await inScope(
+          {
+            ...job,
+            signal: AbortSignal.timeout(12000),
+            check: async () => {
+              if (
+                (await accountKey(task.userId, "googledocs")) !==
+                (task.scope as Record<string, string>).account
+              )
+                throw Error("Google Docs connection changed");
+            },
+          },
+          () => checkDocument(task),
+        );
         result = update.message;
         baseline = update.baseline;
         if (!update.matched) wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "release") {
-        const update = await checkRelease(
-          scope.repository!,
-          (task.scope as Record<string, string>).baseline,
+        const update = await inScope(job, () =>
+          checkRelease(
+            scope.repository!,
+            (task.scope as Record<string, string>).baseline,
+          ),
         );
         // Only a verified GitHub read advances this pointer. settle() saves
         // it together with the baseline and the matching run's end time.
@@ -305,7 +418,7 @@ export async function runDue(id: string, userId: string) {
         baseline = update.baseline;
         wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "opening") {
-        const update = await checkOpening(task);
+        const update = await inScope(job, () => checkOpening(task));
         // Settle both snapshots in the existing version-checked transaction.
         if ("jobFields" in update && typeof update.jobFields === "string")
           nextScope = {
@@ -377,6 +490,8 @@ export async function runDue(id: string, userId: string) {
     if (
       task.attempts >= task.budget ||
       failures >= 3 ||
+      error instanceof AdmissionDenied ||
+      error instanceof InvalidGraph ||
       (task.kind === "opening" && !(error instanceof TemporaryReadFailure)) ||
       task.kind === "document"
     ) {
@@ -394,7 +509,6 @@ export async function runDue(id: string, userId: string) {
         error instanceof TemporaryReadFailure ? error.retryAfterMs : 0,
       );
     if (
-      (task.kind === "opening" || task.kind === "release") &&
       retryAt >= task.expiresAt.getTime()
     ) {
       return settle(
@@ -402,7 +516,9 @@ export async function runDue(id: string, userId: string) {
         "failed",
         task.kind === "release"
           ? "I can’t check GitHub again before the release watch expires."
-          : "I can’t retry this job check before the watch expires.",
+          : task.kind === "opening"
+            ? "I can’t retry this job check before the watch expires."
+            : "The service is unavailable before this task expires.",
         "blocked",
       );
     }
@@ -425,6 +541,7 @@ export async function runDue(id: string, userId: string) {
       state: "running",
       version: task.version,
       paused: false,
+      ...(task.kind === "work" && { leaseUntil: { gt: new Date() } }),
     },
     data: { state: "verifying" },
   });
@@ -443,23 +560,28 @@ export const wakeAssistant = inngest.createFunction(
   {
     id: "assistant-wake",
     retries: 2,
-    concurrency: { limit: 2, key: "event.data.userId" },
+    concurrency: [{ limit: 16 }, { limit: 2, key: "event.data.userId" }],
     triggers: { event: "assistant/wake" },
   },
   async ({ event, step }) => {
-    const { id, userId } = z
-      .object({ id: z.string(), userId: z.string() })
+    const { id, userId, token } = z
+      .object({
+        id: z.string(),
+        userId: z.string(),
+        token: z.string().uuid().optional(),
+      })
       .parse(event.data);
-    return step.run("claim-and-verify", () => runDue(id, userId));
+    return step.run("claim-and-verify", () => runDue(id, userId, token));
   },
 );
 
-export async function sweep() {
+export async function maintainTasks() {
   const now = new Date();
   const cutoff = new Date(now.getTime() - approvalTimeoutMs);
   await db.$transaction([
-    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' WHERE kind='work' AND scope ? 'notes' AND "expiresAt" <= ${now}`,
+    db.$executeRaw`UPDATE assistant_tasks SET scope=scope - 'notes' - 'plan' WHERE id IN (SELECT id FROM assistant_tasks WHERE kind='work' AND (scope ? 'notes' OR scope ? 'plan') AND "expiresAt" <= ${now} LIMIT 200 FOR UPDATE SKIP LOCKED)`,
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         kind: ciRecheckKind,
         state: { in: ["waiting_for_event", "running"] },
@@ -468,6 +590,7 @@ export async function sweep() {
       data: { ...closeCiRecheck, state: "canceled", result: "Expired" },
     }),
     db.assistantRun.updateMany({
+      limit: 200,
       where: {
         endedAt: null,
         state: "running",
@@ -476,6 +599,7 @@ export async function sweep() {
       data: { state: "canceled", endedAt: now },
     }),
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         kind: { not: "approval" },
         state: "verifying",
@@ -484,6 +608,7 @@ export async function sweep() {
       data: { state: "canceled", result: "Expired", version: { increment: 1 } },
     }),
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         expiresAt: { lte: now },
         state: {
@@ -498,6 +623,7 @@ export async function sweep() {
       data: { state: "canceled", result: "Expired", version: { increment: 1 } },
     }),
     db.pendingAction.updateMany({
+      limit: 200,
       where: {
         status: { in: ["pending", "approved"] },
         expiresAt: { lte: now },
@@ -505,6 +631,7 @@ export async function sweep() {
       data: { status: "expired", resolvedAt: now },
     }),
     db.assistantRun.updateMany({
+      limit: 200,
       where: {
         state: "verifying",
         startedAt: { lt: cutoff },
@@ -513,6 +640,7 @@ export async function sweep() {
       data: { state: "failed", endedAt: now },
     }),
     db.assistantTask.updateMany({
+      limit: 200,
       where: {
         kind: "approval",
         state: "verifying",
@@ -532,27 +660,39 @@ export async function sweep() {
     }),
     // Keep the immutable claim while a receipt check is due or in flight.
     // PendingAction.taskId has no Prisma relation, so join on owner as well.
-    db.$executeRaw`UPDATE pending_actions AS a SET status='uncertain', resolved_at=${now}
-      WHERE a.status='executing' AND a.claimed_at < ${cutoff}
+    db.$executeRaw`WITH abandoned AS (UPDATE pending_actions AS a SET status='uncertain', resolved_at=${now}
+      WHERE a.id IN (SELECT a.id FROM pending_actions a WHERE a.status='executing' AND a.claimed_at < ${cutoff}
       AND NOT EXISTS (SELECT 1 FROM assistant_tasks t
-        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying')`,
+        WHERE t.id=a.task_id AND t.user_id=a.user_id AND t.kind='approval' AND t.state='verifying') LIMIT 200 FOR UPDATE SKIP LOCKED)
+      RETURNING id,task_id,kind)
+      INSERT INTO assistant_effects(action_id,task_id,operation,phase,attempt)
+      SELECT d.action_id,d.task_id,d.operation,
+        CASE WHEN a.kind IN ('create_event','send_email') THEN 'uncertain' ELSE 'intervention' END,d.attempt
+      FROM abandoned a JOIN assistant_effects d ON a.id=d.action_id AND a.task_id=d.task_id
+      WHERE d.phase='dispatch' AND NOT EXISTS (SELECT FROM assistant_effects r
+        WHERE r.action_id=a.id AND r.phase IN ('verified','acknowledged')) ON CONFLICT DO NOTHING`,
   ]);
-  return db.assistantTask.findMany({
-    where: due(now),
-    select: { id: true, userId: true },
-    orderBy: { wakeAt: "asc" },
-    take: 200,
-  });
+  await retireDetachedReports(now);
 }
-export const assistantClock = inngest.createFunction(
-  { id: "assistant-clock", triggers: { cron: "* * * * *" } },
-  async ({ step }) => {
-    const tasks = await step.run("due", sweep);
-    if (tasks.length)
-      await step.sendEvent(
-        "resume",
-        tasks.map((data) => ({ name: "assistant/wake", data })),
-      );
+export async function sweep() {
+  await maintainTasks();
+  return inspectTasks(new Date());
+}
+// Independent functions avoid a failing step blocking a different deadline.
+export const notificationClock = inngest.createFunction(
+  {
+    id: "assistant-notices",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("delivery", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
     const notices = await step.run("outbox", dueNotifications);
     if (notices.length)
       await step.sendEvent(
@@ -562,7 +702,27 @@ export const assistantClock = inngest.createFunction(
           data: { id: row.id, userId: row.task.userId },
         })),
       );
-    const interrupted = await step.run("interrupted-mail", dueScheduledReceipts);
+    await observe();
+  },
+);
+export const mailReceiptClock = inngest.createFunction(
+  {
+    id: "assistant-mail-receipts",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("verification", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
+    const interrupted = await step.run(
+      "interrupted-mail",
+      dueScheduledReceipts,
+    );
     if (interrupted.length)
       await step.sendEvent(
         "verify-scheduled",
@@ -571,12 +731,31 @@ export const assistantClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
-    const mail = await step.run("unsent", () =>
-      db.scheduledEmail.findMany({
-        where: { status: "scheduled", sendAt: { lte: new Date() } },
-        take: 100,
-        select: { id: true, userId: true },
-      }),
+    await observe();
+  },
+);
+export const mailClock = inngest.createFunction(
+  {
+    id: "assistant-scheduled",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("mail", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
+    const mail = await step.run(
+      "unsent",
+      () =>
+        db.$queryRaw<
+          { id: string; userId: string }[]
+        >`SELECT id,user_id AS "userId" FROM scheduled_emails
+        WHERE status='scheduled' AND send_at<=${new Date()}
+        ORDER BY row_number() OVER(PARTITION BY user_id ORDER BY send_at,id),send_at,id LIMIT 100`,
     );
     if (mail.length)
       await step.sendEvent(
@@ -586,5 +765,95 @@ export const assistantClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+    await observe();
+  },
+);
+export const memoryClock = inngest.createFunction(
+  {
+    id: "assistant-enrichment",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("memory", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
+    const { claimed, completed } = await step.run(
+      "memory-enrichment",
+      drainMemory,
+    );
+    await step.run("observe-sweep", () =>
+      recordSweep("memory", event?.ts, {
+        offered: claimed,
+        local: 0,
+        failed: claimed - completed,
+      }),
+    );
+  },
+);
+export const exportClock = inngest.createFunction(
+  {
+    id: "assistant-private-exports",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("exports", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
+    await step.run("private-exports", async () =>
+      (await import("./gdpr")).maintainExports(),
+    );
+    await observe();
+  },
+);
+
+export const syncClock = inngest.createFunction(
+  {
+    id: "assistant-sync-outbox",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("sync", event?.ts));
+    if (!draining()) await step.run("sync-outbox", flushSync);
+    if (!draining())
+      await step.run("calendar-rechecks", async () =>
+        (await import("@/server/scale/calendar-recheck")).runCalendarChecks(),
+      );
+    await observe();
+  },
+);
+export const maintenanceClock = inngest.createFunction(
+  {
+    id: "assistant-maintenance",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("maintenance", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
+    await Promise.all([
+      step.run("trim-slots", trimSlots),
+      step.run("retire-turns", maintainTurns),
+      step.run("retire-tasks", maintainTasks),
+      step.run("exhausted", () => expireWakes()),
+    ]);
+    await observe();
   },
 );

@@ -1,3 +1,5 @@
+import { adapter } from "@/server/scale/scope";
+import { providerEpoch, derivedWrite } from "@/server/privacy/derived";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { SUMMARY_MODEL } from "@/server/models";
@@ -18,12 +20,14 @@ export interface AutoSummarizeThreadData {
   userId: string;
   orgId: string | null;
   threadId: string;
+  grant?: string;
 }
 
 /** Event emitted after backfill hydration to summarise the 25 most-recent threads. */
 export interface SummarizeBackfillData {
   userId: string;
   threadIds: string[];
+  grant?: string;
 }
 
 type SummaryOutcome =
@@ -40,7 +44,10 @@ async function generateAndPersistSummary(
   userId: string,
   orgId: string | null,
   threadId: string,
+  grant?: string,
 ): Promise<SummaryOutcome> {
+  if (orgId || !grant || grant !== (await providerEpoch(userId, "gmail")))
+    return { outcome: "skipped", reason: "grant" };
   // Skip if a summary was written in the last 5 minutes (idempotency guard).
   const recent = await db.threadSummary.findFirst({
     where: { userId, threadId },
@@ -64,47 +71,59 @@ async function generateAndPersistSummary(
   let detail;
   try {
     const mailPlugin = await resolveMailPlugin(ref);
+    if (mailPlugin !== "gmail") return { outcome: "skipped", reason: "grant" };
     const provider = getMailProvider(mailPlugin, ref);
-    detail = await provider.getThreadDetail(threadId);
-  } catch (err) {
-    console.warn("[summarize] failed to fetch thread detail", { userId, threadId, err });
+    detail = await adapter(
+      { userId, workspace: null },
+      "thread:" + threadId + ":" + grant,
+      () => provider.getThreadDetail(threadId),
+    );
+  } catch {
     return { outcome: "failed" };
   }
 
   const currentVersion = await getThreadEntityVersion(userId, threadId, detail);
-  const generated = await generateThreadSummary(detail);
+  if (grant !== (await providerEpoch(userId, "gmail")))
+    return { outcome: "skipped", reason: "grant" };
+  const generated = await adapter(
+    { userId, workspace: null },
+    "summary:" + threadId + ":" + currentVersion,
+    () => generateThreadSummary(detail),
+  );
   if (!generated) {
     return { outcome: "failed" };
   }
 
   void incrementUsage(owner, userId, "summary");
 
-  await db.threadSummary.upsert({
-    where: {
-      userId_threadId_entityVersion: {
+  const saved = await derivedWrite(userId, "gmail", null, grant, (tx) =>
+    tx.threadSummary.upsert({
+      where: {
+        userId_threadId_entityVersion: {
+          userId,
+          threadId,
+          entityVersion: currentVersion,
+        },
+      },
+      create: {
         userId,
         threadId,
         entityVersion: currentVersion,
+        summary: generated.tldr,
+        keyPoints: generated.keyPoints,
+        actionItems: generated.actionItems,
+        unansweredQuestions: generated.unansweredQuestions,
+        model: SUMMARY_MODEL,
       },
-    },
-    create: {
-      userId,
-      threadId,
-      entityVersion: currentVersion,
-      summary: generated.tldr,
-      keyPoints: generated.keyPoints,
-      actionItems: generated.actionItems,
-      unansweredQuestions: generated.unansweredQuestions,
-      model: SUMMARY_MODEL,
-    },
-    update: {
-      summary: generated.tldr,
-      keyPoints: generated.keyPoints,
-      actionItems: generated.actionItems,
-      unansweredQuestions: generated.unansweredQuestions,
-    },
-  });
-
+      update: {
+        summary: generated.tldr,
+        keyPoints: generated.keyPoints,
+        actionItems: generated.actionItems,
+        unansweredQuestions: generated.unansweredQuestions,
+      },
+    }),
+  );
+  if (!saved) return { outcome: "skipped", reason: "grant" };
   return { outcome: "generated" };
 }
 
@@ -121,13 +140,13 @@ export const autoSummarizeThread = inngest.createFunction(
     concurrency: { key: "event.data.userId", limit: 5 },
   },
   async ({ event, step }) => {
-    const { userId, orgId, threadId } = event.data as AutoSummarizeThreadData;
+    const { userId, orgId, threadId, grant } =
+      event.data as AutoSummarizeThreadData;
 
     const result: SummaryOutcome = await step.run("generate-summary", () =>
-      generateAndPersistSummary(userId, orgId, threadId),
+      generateAndPersistSummary(userId, orgId, threadId, grant),
     );
 
-    console.info("[auto-summarize-thread]", { userId, threadId, outcome: result.outcome });
     return result;
   },
 );
@@ -146,14 +165,14 @@ export const summarizeBackfill = inngest.createFunction(
     concurrency: { key: "event.data.userId", limit: 1 },
   },
   async ({ event, step }) => {
-    const { userId, threadIds } = event.data as SummarizeBackfillData;
+    const { userId, threadIds, grant } = event.data as SummarizeBackfillData;
     const results: Array<{ threadId: string; outcome: string }> = [];
 
     for (const threadId of threadIds) {
       // Each thread is its own named step so Inngest can retry partial failures.
       const result: SummaryOutcome = await step.run(
         `summarize-${threadId}`,
-        () => generateAndPersistSummary(userId, null, threadId),
+        () => generateAndPersistSummary(userId, null, threadId, grant),
       );
       results.push({ threadId, outcome: result.outcome });
     }

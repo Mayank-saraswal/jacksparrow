@@ -1,3 +1,17 @@
+import {
+  currentTarget,
+  label,
+  position,
+  working,
+  watchJournal,
+  wakeTurns,
+  redirectPhrase,
+  stopPhrase,
+  type Snapshot,
+  type TurnRow,
+  type Target,
+} from "../../src/lib/turn-recovery.ts";
+import { randomUUID } from "expo-crypto";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -23,14 +37,18 @@ import MessagesSquare from "lucide-react-native/icons/messages-square";
 import Paperclip from "lucide-react-native/icons/paperclip";
 import Plus from "lucide-react-native/icons/plus";
 import Radio from "lucide-react-native/icons/radio";
-import Trash2 from "lucide-react-native/icons/trash-2";
+import { MemoryPane } from "./MemoryPane";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
+import { TurnUnavailable } from "./client";
 import type { Service, Account, Data, Message } from "./client";
 import { Label, Card, s, Field, Action, usePalette } from "./theme";
+import { BotDesk } from "./BotDesk";
 import { ChatWelcome } from "./ChatWelcome";
 import { Calendar } from "./Calendar";
 import { MailReview } from "./MailReview";
+import { ReportCard, ReportEditor } from "./ReportRoutines";
+import type { RoutineAction } from "../../src/lib/report-routine";
 
 const tabs = [
   ["Chat", MessagesSquare],
@@ -120,12 +138,36 @@ export function Home({
     [messages, update] = useState<Message[]>([]),
     [text, write] = useState("");
   const [file, attach] = useState<{ name: string; text: string }>();
-  const [form, setForm] = useState<"subscription" | "reminder" | null>(null),
+  const [form, setForm] = useState<
+      "subscription" | "reminder" | "report" | null
+    >(null),
     [goal, setGoal] = useState(""),
     [value, setValue] = useState(""),
     [when, setWhen] = useState("");
-  const [memory, save] = useState("");
   const [review, setReview] = useState(false);
+  const [botRoom, setBotRoom] = useState<string>();
+  useEffect(() => {
+    if (!api.bots || preview) return;
+    let valid = true;
+    const open = (url: string | null | undefined) => {
+      const id =
+        url &&
+        /^hedwigs:\/\/bots\/(bot-[a-f0-9-]{36}(?:\/[a-f0-9-]{36})?)$/.exec(
+          url,
+        )?.[1];
+      if (valid && id) setBotRoom(id);
+    };
+    void Linking.getInitialURL()
+      .then(open)
+      .catch(() => undefined);
+    const listener = Linking.addEventListener("url", (event) =>
+      open(event.url),
+    );
+    return () => {
+      valid = false;
+      listener.remove();
+    };
+  }, [api, preview]);
   const closeReview = useCallback(() => setReview(false), []);
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
   const scroll = useRef<React.ElementRef<typeof ScrollView>>(null),
@@ -235,7 +277,9 @@ export function Home({
       return issue("Preview only. Connect your account to save changes.");
     if (!begin()) return;
     try {
-      await api.mutate(path, input);
+      const result = await api.mutate(path, input);
+      if (path === "assistant.forget" && !(result as { count?: number })?.count)
+        return issue("That memory changed. Check the latest version.");
       after?.();
     } catch {
       issue("Couldn’t confirm the change. Check Activity before trying again.");
@@ -244,33 +288,171 @@ export function Home({
       void latest.current();
     }
   }
-  async function send() {
+  const request = useRef<AbortController | null>(null);
+  const attempt = useRef<{ key: string; id: string; accepted?: string } | null>(
+    null,
+  );
+  const [observed, record] = useState<{
+    room?: string;
+    page: Snapshot | null;
+  }>();
+  const [local, track] = useState<TurnRow>();
+  const [stopping, wait] = useState(false);
+  const journal = observed?.room === thread ? observed?.page : undefined;
+  const row = journal?.items.find(working);
+  const current =
+    local && (!row || (row.id === local.id && row.version < local.version))
+      ? local
+      : row;
+  const control =
+    thread &&
+    journal !== null &&
+    !journal?.ambiguous &&
+    !(journal?.task && (row || local)) &&
+    (!local || !row || local.id === row.id) &&
+    (journal?.items.filter(working).length ?? 0) < 2
+      ? current
+        ? current.canStop
+          ? position(current)
+          : undefined
+        : currentTarget(journal ?? undefined, thread)
+      : undefined;
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
+  useEffect(() => {
+    const load = api.discover;
+    if (!active || !load || preview || botRoom || tab !== "Chat") return;
+    wakeTurns();
+    return watchJournal(
+      () => load(thread),
+      (page) => {
+        record({ room: thread, page });
+        if (thread && page && !busy.current) void latest.current();
+      },
+    );
+  }, [active, api, preview, thread, tab, botRoom]);
+  async function stop(t: Target) {
+    if (!thread || stopping || !api.interrupt) return;
+    wait(true);
+    try {
+      await api.interrupt(thread, t);
+      if (attempt.current?.id === t.id) {
+        request.current?.abort();
+        request.current = null;
+        attempt.current = null;
+        track(undefined);
+        end();
+      }
+      issue("Stopped.");
+    } catch {
+      issue("Couldn’t confirm a stop. Check the latest reply and Activity.");
+    } finally {
+      wait(false);
+      wakeTurns();
+      void latest.current();
+    }
+  }
+  async function send(replace = false) {
     const content = text.trim();
-    if (!content || !begin()) return;
+    if (!content || stopping) return;
+    const steer = replace || redirectPhrase(content);
+    if (steer || stopPhrase(content)) {
+      if (!control || !thread || file) {
+        issue("Choose one current request or open Activity.");
+        return;
+      }
+      if (!steer) {
+        write("");
+        return stop(control);
+      }
+    }
+    if (steer && request.current) {
+      request.current.abort();
+      attempt.current = null;
+      track(undefined);
+      end();
+    }
+    if (!begin()) return;
+    const controller = new AbortController();
+    request.current = controller;
     const items = [...messages, { role: "user", content }];
     update(items);
     write("");
     try {
+      const turn = {
+        conversationId: thread,
+        text: content,
+        redirect: steer ? control : undefined,
+        draftRef:
+          !steer && messages.at(-1)?.role === "assistant"
+            ? messages.at(-1)?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
+            : undefined,
+        attachment: file?.text,
+      };
+      const key = JSON.stringify(turn);
+      const same =
+        thread &&
+        attempt.current?.accepted === thread &&
+        JSON.stringify({ ...turn, conversationId: undefined }) ===
+          attempt.current.key;
+      if (!same && attempt.current?.key !== key)
+        attempt.current = { key, id: randomUUID() };
+      const activeAttempt = attempt.current!;
       const id = await api.chat(
-        { conversationId: thread, text: content, attachment: file?.text },
-        (answer) => update([...items, { role: "assistant", content: answer }]),
+        {
+          ...turn,
+          signal: request.current.signal,
+          requestId: activeAttempt.id,
+          reconnect: Boolean(activeAttempt.accepted),
+          observe(turn) {
+            if (request.current === controller) track(turn);
+          },
+          onAccepted(id) {
+            if (request.current !== controller) return;
+            activeAttempt.accepted = id;
+            setThread(id);
+          },
+        },
+        (answer) => {
+          if (request.current === controller)
+            update([...items, { role: "assistant", content: answer }]);
+        },
       );
+      if (request.current !== controller) return;
+      attempt.current = null;
       attach(undefined);
       setThread(id);
-    } catch {
+    } catch (error) {
+      if (request.current !== controller) return;
       issue(
-        "I couldn’t confirm this request. Check Activity and recent chats before resending.",
+        error instanceof TurnUnavailable
+          ? error.message
+          : "I couldn’t confirm this request. Check Activity and recent chats before resending.",
       );
-      write(content);
+      if (!attempt.current?.accepted) {
+        update(messages);
+        write(content);
+      }
+      if (error instanceof TurnUnavailable) attempt.current = null;
     } finally {
-      end();
-      const n = version.current;
-      void api
-        .load()
-        .then((snapshot) => {
-          if (n === version.current) setData(snapshot);
-        })
-        .catch(() => {});
+      if (request.current === controller) {
+        wakeTurns();
+        track(undefined);
+        request.current = null;
+        end();
+        const n = version.current;
+        void api
+          .load()
+          .then((snapshot) => {
+            if (n === version.current) setData(snapshot);
+          })
+          .catch(() => {});
+      }
     }
   }
   async function pick() {
@@ -330,6 +512,12 @@ export function Home({
     );
   }
   const { feed, drafts } = data;
+  const reports = {
+    tasks: feed.tasks,
+    disabled: pending || preview || !active,
+    submit: (input: RoutineAction, after?: () => void) =>
+      void mutate("assistant.routine", input, after),
+  };
   const activeCount = feed.tasks.filter((t) =>
     ["queued", "verifying", "running"].includes(t.state),
   ).length;
@@ -341,6 +529,16 @@ export function Home({
         issue("Open Connectors on the web."),
       );
   };
+  if (botRoom && api.bots && active && !preview)
+    return (
+      <BotDesk
+        key={botRoom}
+        api={api.bots}
+        chat={api.chat}
+        initial={botRoom}
+        close={() => setBotRoom(undefined)}
+      />
+    );
   if (review && active)
     return <MailReview api={api} close={closeReview} offline={preview} />;
   return (
@@ -376,6 +574,13 @@ export function Home({
                 ? "Automations"
                 : tab}
         </Text>
+        {tab === "Chat" && api.bots && !preview && (
+          <Action
+            name="Bots"
+            disabled={pending}
+            onPress={() => setBotRoom("roster")}
+          />
+        )}
         {tab === "Chat" && (
           <Action
             name="New chat"
@@ -481,16 +686,91 @@ export function Home({
                     : { paddingVertical: 6 }
                 }
               >
-                <Content text={m.content} />
+                {m.content.includes("Draft for review ·") ? (
+                  <Text selectable style={{ color: p.ink }}>
+                    {m.content.replace(/\n\nDraft ref [a-f0-9-]{36}$/, "")}
+                  </Text>
+                ) : (
+                  <Content text={m.content} />
+                )}
               </View>
             ))}
-            {pending && <ActivityIndicator />}
-            {!!messages.length && !!drafts.length && (
+            {!thread && !pending && journal?.items[0] && (
               <Action
-                name="Review pending actions"
-                onPress={() => go("Activity")}
+                name={row ? "Open ongoing chat" : "Open recent chat"}
+                onPress={() =>
+                  openConversation((row ?? journal.items[0]!).conversation)
+                }
               />
             )}
+            {thread && journal === null && (
+              <Action name="Reconnect to chat" onPress={wakeTurns} />
+            )}
+            {thread &&
+              !pending &&
+              journal?.items[0] &&
+              !row &&
+              ["failed", "expired", "review", "canceled"].includes(
+                journal.items[0].state,
+              ) &&
+              !error && (
+                <Label muted>
+                  {journal.items[0].state === "canceled"
+                    ? "Stopped."
+                    : "Check Activity before retrying."}
+                </Label>
+              )}
+            {thread && (row || control) && (
+              <View style={s.wrap}>
+                {row && !pending && (
+                  <Text
+                    style={{ color: p.sub }}
+                    accessibilityLiveRegion="polite"
+                  >
+                    Working…
+                  </Text>
+                )}
+                {control ? (
+                  <>
+                    <Action
+                      name={label(control)}
+                      disabled={stopping}
+                      onPress={() => void stop(control)}
+                    />
+                    {!!text.trim() && !file && (
+                      <Action
+                        name="Stop and send instead"
+                        disabled={stopping}
+                        onPress={() => void send(true)}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <Label muted>Check Activity before retrying.</Label>
+                )}
+              </View>
+            )}
+            {pending && (
+              <View style={s.wrap}>
+                <Text style={{ color: p.sub }} accessibilityLiveRegion="polite">
+                  Working…
+                </Text>
+                {request.current && !control && (
+                  <Action
+                    name="Stop waiting"
+                    onPress={() => request.current?.abort()}
+                  />
+                )}
+              </View>
+            )}
+            {!!messages.length &&
+              !!drafts.length &&
+              !messages.at(-1)?.content.includes("Draft for review ·") && (
+                <Action
+                  name="Review pending actions"
+                  onPress={() => go("Activity")}
+                />
+              )}
             {!!activeCount && (
               <Action
                 name={"Working · " + activeCount}
@@ -537,25 +817,31 @@ export function Home({
                   .filter(([, v]) => v != null && v !== "")
                   .map(([k, v]) => (
                     <Label key={k}>
-                      {k} · {typeof v === "string" ? v : JSON.stringify(v)}
+                      {k} ·{" "}
+                      {typeof v === "string"
+                        ? v
+                        : Array.isArray(v) &&
+                            v.every((item) => typeof item === "string")
+                          ? v.join(", ")
+                          : JSON.stringify(v)}
                     </Label>
                   ))}
                 <View style={s.wrap}>
+                  {d.conversationId && d.channel === "web" ? (
+                    <Action
+                      name="Open chat and ask “review draft”"
+                      onPress={() => openConversation(d.conversationId!)}
+                    />
+                  ) : (
+                    <Label>
+                      {d.channel === "telegram" &&
+                      d.conversationId?.startsWith("tg-")
+                        ? "If the original Telegram chat is still linked, ask “review draft” there. Use Reply on the new preview."
+                        : "Discard this draft and request a new one in a private Hedwigs chat."}
+                    </Label>
+                  )}
                   <Action
-                    primary
-                    name="Approve"
-                    disabled={
-                      pending || !d.expiresAt || +d.expiresAt <= Date.now()
-                    }
-                    onPress={() =>
-                      confirm(
-                        "Approve this exact action on " + d.account + "?",
-                        () => void mutate("pending.approve", { id: d.id }),
-                      )
-                    }
-                  />
-                  <Action
-                    name="Reject"
+                    name="Discard draft"
                     disabled={pending}
                     onPress={() => void mutate("pending.reject", { id: d.id })}
                   />
@@ -604,6 +890,13 @@ export function Home({
             }}
           />
         )}
+        {tab === "Watches" && !form && ready && !preview && (
+          <Action
+            name="New report routine"
+            disabled={reports.disabled}
+            onPress={() => setForm("report")}
+          />
+        )}
         {tab === "Renewals" && !form && ready && (
           <Calendar
             tasks={feed.tasks}
@@ -613,7 +906,10 @@ export function Home({
             }}
           />
         )}
-        {form && (
+        {form === "report" && (
+          <ReportEditor {...reports} close={() => setForm(null)} />
+        )}
+        {(form === "subscription" || form === "reminder") && (
           <Card>
             <Label style={s.heading}>
               {form === "subscription"
@@ -671,6 +967,18 @@ export function Home({
                     !["work", "approval"].includes(t.kind)),
               )
               .map((t) => {
+                if (t.kind === "routine")
+                  return (
+                    <ReportCard
+                      key={t.id + "/" + t.version}
+                      {...reports}
+                      task={t}
+                      confirm={confirm}
+                      openChat={openConversation}
+                    >
+                      {t.result && <Content text={t.result} />}
+                    </ReportCard>
+                  );
                 const change = (action: string) =>
                   void mutate("assistant.change", {
                     action,
@@ -732,6 +1040,11 @@ export function Home({
                           .join(" · ")}
                       </Label>
                     )}
+                    {t.watchStatus && (
+                      <Label muted style={s.small}>
+                        {t.watchStatus}
+                      </Label>
+                    )}
                     {t.result && <Content text={t.result} />}
                     {(t.canCheckBooking || t.canCheckSent) && (
                       <Label muted style={s.small}>
@@ -741,6 +1054,13 @@ export function Home({
                       </Label>
                     )}
                     <View style={s.wrap}>
+                      {t.canRetryWatch && (
+                        <Action
+                          name="Retry reply check"
+                          disabled={pending}
+                          onPress={() => change("recheck")}
+                        />
+                      )}
                       {(t.canCheckBooking || t.canCheckSent) && (
                         <Action
                           name={
@@ -764,6 +1084,18 @@ export function Home({
                           onPress={() => openConversation(conversation)}
                         />
                       )}
+                      {t.kind === "work" &&
+                        t.wakeAt &&
+                        ["queued", "running", "waiting_for_event"].includes(
+                          t.state,
+                        ) && (
+                          <Action
+                            name={t.paused ? "Resume" : "Pause"}
+                            onPress={() =>
+                              change(t.paused ? "resume" : "pause")
+                            }
+                          />
+                        )}
                       {watch &&
                         !question &&
                         t.state === "waiting_for_event" && (
@@ -839,44 +1171,18 @@ export function Home({
                   })
                 }
               />
-              {settings?.memories.map((m) => (
-                <View key={m.id} style={s.row}>
-                  <View style={s.fill}>
-                    <Label>{m.text}</Label>
-                    <Label muted style={s.small}>
-                      {m.kind} · {m.source.split("/")[0]}
-                    </Label>
-                  </View>
-                  <Action
-                    name="Forget"
-                    onPress={() =>
-                      confirm(
-                        "Remove this saved memory?",
-                        () => void mutate("assistant.forget", m.id),
-                      )
-                    }
-                  >
-                    <Trash2 size={18} color={p.err} />
-                  </Action>
-                </View>
-              ))}
-              <Field
-                placeholder="A fact to remember"
-                value={memory}
-                onChangeText={save}
-                maxLength={500}
-              />
-              <Action
-                name="Save memory"
-                disabled={!memory.trim()}
-                onPress={() =>
-                  void mutate(
-                    "assistant.remember",
-                    { text: memory, kind: "fact" },
-                    () => save(""),
-                  )
-                }
-              />
+              {settings ? (
+                <MemoryPane
+                  key={String(settings.workspace)}
+                  rows={settings.memories}
+                  pending={pending}
+                  workspace={Boolean(settings.workspace)}
+                  confirm={confirm}
+                  mutate={mutate}
+                />
+              ) : (
+                <Label muted>Loading your memories…</Label>
+              )}
             </Card>
             <Label style={s.heading}>Offline notifications</Label>
             <Card>
@@ -971,12 +1277,16 @@ export function Home({
               value={text}
               onChangeText={write}
               maxLength={16000}
-              editable={!pending}
+              editable={!pending || !!control}
             />
             <Action
               name="Send"
               primary
-              disabled={pending || !text.trim()}
+              disabled={
+                stopping ||
+                (pending && !redirectPhrase(text) && !stopPhrase(text)) ||
+                !text.trim()
+              }
               onPress={() => void send()}
             >
               <ArrowUp size={22} color={p.paper} />

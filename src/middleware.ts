@@ -42,7 +42,15 @@ const withClerk = clerkMiddleware(async (auth, req) => {
 // A public-only release can serve a local planner while the source database
 // is unavailable. Providers must see retryable failures, never a false receipt.
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
-  if (process.env.HEDWIGS_PUBLIC_ONLY !== "1") return withClerk(req, event);
+  if (process.env.HEDWIGS_PUBLIC_ONLY !== "1") {
+    // Public, boolean-only probe. Don't rewrite IP-address probes via Clerk.
+    if (
+      req.nextUrl.pathname === "/api/health" &&
+      ["GET", "HEAD"].includes(req.method)
+    )
+      return NextResponse.next();
+    return withClerk(req, event);
+  }
   const { pathname } = req.nextUrl;
   if (["GET", "HEAD"].includes(req.method)) {
     if (["/", "/terms", "/privacy"].includes(pathname))

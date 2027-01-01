@@ -264,7 +264,7 @@ export function Landing({
               <ul className="mt-4 space-y-2 text-sm">
                 {[
                   "Reply, forward, and schedule from one prompt",
-                  "Approve / edit / reject every drafted action",
+                  "Review drafts and confirm in chat",
                   "Works in Telegram & WhatsApp too",
                 ].map((t) => (
                   <li key={t} className="flex items-center gap-2">

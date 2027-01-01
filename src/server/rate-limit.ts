@@ -85,6 +85,7 @@ interface ErrorLike {
   statusCode?: unknown;
   code?: unknown;
   headers?: unknown;
+  responseHeaders?: unknown;
   response?: { status?: unknown; headers?: unknown };
 }
 
@@ -99,6 +100,11 @@ function statusOf(err: ErrorLike): number | null {
   if (typeof direct === "number") return direct;
   if (typeof direct === "string" && /^\d+$/.test(direct)) return Number(direct);
   return null;
+}
+
+export function responseStatus(err: unknown): number | null {
+  const record = asRecord(err);
+  return record ? statusOf(record) : null;
 }
 
 /** True when an error looks like an HTTP 429 / rate-limit response. */
@@ -116,10 +122,15 @@ export function retryAfterFromError(
 ): number | null {
   const e = asRecord(err) as ErrorLike | null;
   if (!e) return null;
-  const headerBags = [asRecord(e.headers), asRecord(e.response?.headers)];
+  const headerBags = [
+    asRecord(e.headers),
+    asRecord(e.response?.headers),
+    asRecord(e.responseHeaders),
+  ];
   for (const bag of headerBags) {
     if (!bag) continue;
     const raw =
+      (bag instanceof Headers ? bag.get("retry-after") : null) ??
       (bag["retry-after"] as string | number | undefined) ??
       (bag["Retry-After"] as string | number | undefined);
     const parsed = parseRetryAfter(raw, now);
@@ -145,7 +156,9 @@ export interface RetryOptions {
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
-  ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  ms > 0
+    ? new Promise((resolve) => setTimeout(resolve, ms))
+    : Promise.resolve();
 
 /**
  * Run `fn`, retrying with exponential backoff. A 429 `Retry-After` overrides the

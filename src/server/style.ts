@@ -1,3 +1,7 @@
+import { adapter } from "@/server/scale/scope";
+import { generateMetered } from "@/server/scale/model-attempt";
+import { styleGrant, styleWrite } from "@/server/privacy/derived";
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 
 import { generateObject } from "ai";
@@ -75,17 +79,23 @@ export async function generateStyleProfile(
     .join("\n\n")
     .slice(0, 12_000);
 
-  const { object } = await generateObject({
-    ...generationOptions(SUMMARY_MODEL),
-    schema: styleProfileSchema,
-    prompt: [
-      "Analyse the following emails written BY one person and describe their",
-      "writing style as structured data. Focus on reusable habits, not the",
-      "content of any single message. Be concise.",
-      "",
-      corpus,
-    ].join("\n"),
-  });
+  if (sensitive(corpus)) return null;
+  const signal = AbortSignal.timeout(30000);
+  const { object } = await generateMetered(SUMMARY_MODEL, signal, () =>
+    generateObject({
+      abortSignal: signal,
+      maxOutputTokens: 2048,
+      ...generationOptions(SUMMARY_MODEL),
+      schema: styleProfileSchema,
+      prompt: [
+        "Analyse the following emails written BY one person and describe their",
+        "writing style as structured data. Focus on reusable habits, not the",
+        "content of any single message. Be concise.",
+        "",
+        corpus,
+      ].join("\n"),
+    }),
+  );
 
   return object;
 }
@@ -157,8 +167,9 @@ export interface RawSample {
 export async function persistSamples(
   userId: string,
   samples: RawSample[],
+  grant: string,
 ): Promise<number> {
-  const withId = samples.filter((s) => s.messageId);
+  const withId = samples.filter((s) => s.messageId && !sensitive(s.bodyText));
   if (withId.length === 0) return 0;
 
   const existing = await db.sentMessageSample.findMany({
@@ -169,34 +180,29 @@ export async function persistSamples(
   const fresh = withId.filter((s) => !have.has(s.messageId));
   if (fresh.length === 0) return 0;
 
-  const vectors = await embedBatch(fresh.map((s) => s.bodyText));
+  if (!grant || grant !== (await styleGrant(userId))) return 0;
+  const vectors = await adapter(
+    { userId, workspace: null },
+    "samples:" + grant + ":" + fresh[0]!.messageId,
+    () => embedBatch(fresh.map((s) => s.bodyText)),
+  );
 
-  for (let i = 0; i < fresh.length; i++) {
-    const s = fresh[i]!;
-    const vec = vectors?.[i];
-    if (vec) {
-      const literal = toVectorLiteral(vec);
-      await db.$executeRaw`
+  return (
+    (await styleWrite(userId, grant, async (tx) => {
+      let count = 0;
+      for (let i = 0; i < fresh.length; i++) {
+        const sample = fresh[i]!,
+          vector = vectors?.[i];
+        const literal = vector ? toVectorLiteral(vector) : null;
+        count += await tx.$executeRaw`
         INSERT INTO sent_message_samples
           (id, user_id, corsair_entity_id, thread_id, to_domain, body_text, word_count, embedding, created_at)
-        VALUES (gen_random_uuid()::text, ${userId}, ${s.messageId}, ${s.threadId}, ${s.toDomain}, ${s.bodyText}, ${s.wordCount}, ${literal}::public.vector, now())
+        VALUES (gen_random_uuid()::text, ${userId}, ${sample.messageId}, ${sample.threadId}, ${sample.toDomain}, ${sample.bodyText}, ${sample.wordCount}, ${literal}::public.vector, now())
         ON CONFLICT (user_id, corsair_entity_id) DO NOTHING`;
-    } else {
-      await db.sentMessageSample
-        .create({
-          data: {
-            userId,
-            corsairEntityId: s.messageId,
-            threadId: s.threadId,
-            toDomain: s.toDomain,
-            bodyText: s.bodyText,
-            wordCount: s.wordCount,
-          },
-        })
-        .catch(() => undefined);
-    }
-  }
-  return fresh.length;
+      }
+      return count;
+    })) ?? 0
+  );
 }
 
 /** System prompt: voice rules + few-shot style references. */

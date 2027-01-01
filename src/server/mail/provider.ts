@@ -1,11 +1,9 @@
+import { connector, currentScope } from "@/server/scale/scope";
 import "server-only";
 
 import { db } from "@/server/db";
-import {
-  getTenantFor,
-  tenantId,
-  type TenantRef,
-} from "@/server/corsair";
+import { getTenantFor } from "@/server/scale/tenant";
+import { tenantId, type TenantRef } from "@/server/corsair";
 import {
   buildRawMessage,
   threadDetail,
@@ -90,6 +88,12 @@ function canonicalToMessageDetail(m: CanonicalMessage): MessageDetail {
 }
 
 // ── Gmail ────────────────────────────────────────────────────────────────────
+// Personal and shared inboxes must use the same account bucket as the
+// underlying tenant API, including reads issued in an organization session.
+function mailRead<T>(ref: TenantRef, plugin: "gmail" | "outlook", call: () => Promise<T>) {
+  return connector(plugin, "read", call, undefined, tenantId(ref));
+}
+
 function gmailProvider(ref: TenantRef): MailProvider {
   const tenant = getTenantFor(ref);
   return {
@@ -121,20 +125,34 @@ function gmailProvider(ref: TenantRef): MailProvider {
       }
 
       // 2. Fallback to network-dependent API if DB hasn't backfilled yet
-      const list = await tenant.gmail.api.threads.list({
-        q: query,
-        maxResults: limit,
-      });
+      const list = await mailRead(ref,"gmail", () =>
+        tenant.gmail.api.threads.list({
+          q: query,
+          maxResults: limit,
+        }),
+      );
       const ids = (list.threads ?? [])
         .map((t) => t.id)
         .filter((id): id is string => typeof id === "string");
       // Hydrate with format=full so message headers (Subject/From) are present;
       // metadata format does not reliably return parseable headers here.
-      const threads = await Promise.all(
-        ids.map((id) =>
-          tenant.gmail.api.threads.get({ id, format: "full" }),
-        ),
-      );
+      const hydrate = async (id: string) =>
+        mailRead(ref,"gmail", async () => {
+          const thread = await tenant.gmail.api.threads.get({
+            id,
+            format: "full",
+          });
+          if (thread.id !== id) throw Error("Unverified thread");
+          return thread;
+        });
+      const threads = [];
+      const width = 2;
+      if (ids.length > limit || new Set(ids).size !== ids.length)
+        throw Error("Invalid mailbox page");
+      for (let i = 0; i < ids.length; i += width)
+        threads.push(
+          ...(await Promise.all(ids.slice(i, i + width).map(hydrate))),
+        );
       return threads.map((t) => {
         const p = threadPreview(t);
         return {
@@ -150,17 +168,23 @@ function gmailProvider(ref: TenantRef): MailProvider {
       });
     },
     async getThread(threadId) {
-      const raw = await tenant.gmail.api.threads.get({
-        id: threadId,
-        format: "full",
-      });
+      const raw = await mailRead(ref,"gmail", () =>
+        tenant.gmail.api.threads.get({
+          id: threadId,
+          format: "full",
+        }),
+      );
+      if (raw.id !== threadId) throw Error("Unverified thread");
       return normalizeGmailThread(raw);
     },
     async getThreadDetail(threadId) {
-      const raw = await tenant.gmail.api.threads.get({
-        id: threadId,
-        format: "full",
-      });
+      const raw = await mailRead(ref,"gmail", () =>
+        tenant.gmail.api.threads.get({
+          id: threadId,
+          format: "full",
+        }),
+      );
+      if (raw.id !== threadId) throw Error("Unverified thread");
       return threadDetail(raw);
     },
     async send(msg) {
@@ -284,12 +308,16 @@ function outlookProvider(ref: TenantRef): MailProvider {
   const conversationMessages = async (
     conversationId: string,
   ): Promise<OutlookApiMessage[]> => {
-    const out = await tenant.outlook.api.messages.list({
-      conversationId,
-      top: 50,
-      orderby: ["receivedDateTime asc"],
-    });
-    return (out as { value?: OutlookApiMessage[] }).value ?? [];
+    const out = await mailRead(ref,"outlook", () =>
+      tenant.outlook.api.messages.list({
+        conversationId,
+        top: 50,
+        orderby: ["receivedDateTime asc"],
+      }),
+    );
+    const rows=(out as { value?: OutlookApiMessage[] }).value;
+    if(currentScope() && (!Array.isArray(rows)||rows.length>50||rows.some(m=>!m.id||m.conversationId!==conversationId)))throw Error("Unverified conversation");
+    return rows??[];
   };
 
   const conversationIds = async (conversationId: string): Promise<string[]> => {
@@ -350,12 +378,15 @@ function outlookProvider(ref: TenantRef): MailProvider {
       }
 
       // 2. Fallback to network-dependent API
-      const out = await tenant.outlook.api.messages.list({
-        top: limit,
-        orderby: ["receivedDateTime desc"],
-        ...(query ? { subject_contains: query } : {}),
-      });
-      const items = (out as { value?: OutlookApiMessage[] }).value ?? [];
+      const out = await mailRead(ref,"outlook", () =>
+        tenant.outlook.api.messages.list({
+          top: limit,
+          orderby: ["receivedDateTime desc"],
+          ...(query ? { subject_contains: query } : {}),
+        }),
+      );
+      const items=(out as { value?: OutlookApiMessage[] }).value;
+      if(!Array.isArray(items)||items.length>limit||items.some(m=>!m.id))throw Error("Unverified mailbox page");
       return items.map((m: OutlookApiMessage) => ({
         threadId: m.conversationId ?? m.id ?? "",
         subject: m.subject ?? "(no subject)",

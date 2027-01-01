@@ -1,7 +1,8 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { sendEmailSchema, type SendEmailInput } from "@/lib/pending-kinds";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
@@ -62,6 +63,8 @@ export async function readSent(
   binding: string,
   payload: unknown,
   expiresAt?: Date,
+  calls?: { reads: number },
+  current?: () => Promise<boolean>,
 ) {
   if (expiresAt && expiresAt <= new Date()) throw Error("Check expired");
   const draft = sendEmailSchema.parse(payload);
@@ -78,28 +81,43 @@ export async function readSent(
           const signal = AbortSignal.timeout(Math.min(remaining, 10000));
           const token = await getTenant(userId).gmail.keys.get_access_token();
           const get = async (path: string, params: URLSearchParams) => {
-            if (
-              !token ||
-              (await accountKey(userId, "gmail")) !== binding ||
-              (expiresAt && expiresAt <= new Date())
-            )
-              throw Error("Check unavailable");
-            signal.throwIfAborted();
-            const response = await fetch(
-              "https://gmail.googleapis.com/gmail/v1/users/me/messages" +
-                path +
-                "?" +
-                params.toString(),
-              {
-                method: "GET",
-                headers: { Authorization: "Bearer " + token },
-                redirect: "error",
-                cache: "no-store",
-                signal,
+            const check = async () => {
+              if (
+                !token ||
+                (await accountKey(userId, "gmail")) !== binding ||
+                (current && !(await current())) ||
+                (expiresAt && expiresAt <= new Date())
+              )
+                throw Error("Check unavailable");
+              signal.throwIfAborted();
+            };
+            return connector(
+              "gmail",
+              "verify",
+              async (attempt) => {
+                if (calls) calls.reads++;
+                const response = await fetch(
+                  "https://gmail.googleapis.com/gmail/v1/users/me/messages" +
+                    path +
+                    "?" +
+                    params.toString(),
+                  {
+                    method: "GET",
+                    headers: { Authorization: "Bearer " + token },
+                    redirect: "error",
+                    cache: "no-store",
+                    signal: AbortSignal.any([signal, attempt]),
+                  },
+                );
+                if (!response.ok)
+                  throw Object.assign(Error("Gmail unavailable"), {
+                    status: response.status,
+                    headers: response.headers,
+                  });
+                return response.json() as Promise<unknown>;
               },
+              check,
             );
-            if (!response.ok) throw Error("Gmail unavailable");
-            return response.json() as Promise<unknown>;
           };
           const {
             messages: [hit],
@@ -143,7 +161,11 @@ export async function readSent(
     { toolCallId: "gmailReceipt", messages: [] },
   );
   const verified = message.safeParse(result);
-  if (!verified.success || (expiresAt && expiresAt <= new Date()))
+  if (
+    !verified.success ||
+    (current && !(await current())) ||
+    (expiresAt && expiresAt <= new Date())
+  )
     throw Error("Unverified Sent receipt");
   return {
     ...verified.data,

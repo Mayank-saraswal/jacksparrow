@@ -1,4 +1,7 @@
+import { connector } from "@/server/scale/scope";
+import { providerEpoch } from "@/server/privacy/derived";
 import "server-only";
+import type { Fence } from "@/server/scale/intent";
 
 import { goalInput, jobLink, parseJobLink } from "@/lib/goal";
 import { releaseTarget } from "@/lib/release-request";
@@ -12,12 +15,8 @@ import { z } from "zod";
 
 import type { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
-import {
-  getTenant,
-  getOrgTenant,
-  isConnected,
-  type TenantRef,
-} from "@/server/corsair";
+import { getTenant, getOrgTenant } from "@/server/scale/tenant";
+import { isConnected, type TenantRef } from "@/server/corsair";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
 import { resolveTaskProvider } from "@/server/tasks/provider";
@@ -61,6 +60,7 @@ export function buildAgentTools(
   timeZone = "UTC",
   request = "",
   accounts?: Record<string, string>,
+  fence?: Fence,
 ) {
   /** Inserts a pending action and returns the message the model should relay. */
   async function createPending(
@@ -88,7 +88,7 @@ export function buildAgentTools(
     });
     onDraft?.(action.id);
     const summary = summarizePendingAction(kind, payload);
-    return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; tell the user to approve it.`;
+    return `Drafted — awaiting the user's approval: ${summary}. This has NOT been done yet; the server supplies the exact review question. Do not request a button click.`;
   }
 
   const tenant = getTenant(userId);
@@ -213,15 +213,31 @@ export function buildAgentTools(
       }),
       execute: async ({ timeMin, timeMax }) => {
         try {
-          const res = await tenant.googlecalendar.api.events.getMany({
-            calendarId: "primary",
-            timeMin,
-            timeMax,
-            singleEvents: true,
-            orderBy: "startTime",
-            maxResults: 50,
-          });
-          const items = (res.items ?? []) as unknown as RawCalEvent[];
+          const res = await connector("calendar", "read", () =>
+            tenant.googlecalendar.api.events.getMany({
+              calendarId: "primary",
+              timeMin,
+              timeMax,
+              singleEvents: true,
+              orderBy: "startTime",
+              maxResults: 50,
+            }),
+          );
+          if (!Array.isArray(res.items)) throw Error("Missing event list");
+          const identity = z.string().trim().min(1).max(512);
+          const time = z
+            .object({
+              date: z.iso.date().optional(),
+              dateTime: z.iso.datetime({ offset: true }).optional(),
+            })
+            .refine((t) => !!t.date !== !!t.dateTime);
+          const evidence = z
+            .array(z.object({ id: identity, start: time, end: time }))
+            .max(50)
+            .parse(res.items);
+          if (new Set(evidence.map((e) => e.id)).size !== evidence.length)
+            throw Error("Duplicate event");
+          const items = res.items as unknown as RawCalEvent[];
           return items.map(normalizeEvent).map((e) => ({
             eventId: e.id,
             title: e.title,
@@ -241,12 +257,12 @@ export function buildAgentTools(
       inputSchema: z.object({ threadId: z.string() }),
       execute: async ({ threadId }) => {
         try {
-          const provider = getMailProvider(
-            pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref)),
-            ref,
-          );
+          const plugin=pinnedMailbox(accounts) ?? (await resolveMailPlugin(ref));
+          const grant=await providerEpoch(userId,plugin);
+          if(!grant)throw Error("Mailbox unavailable");
+          const provider = getMailProvider(plugin,ref);
           const detail = await provider.getThreadDetail(threadId);
-          const resolved = await resolveThreadSummary({
+          const resolved = await resolveThreadSummary({plugin,grant,
             userId,
             threadId,
             detail,
@@ -879,5 +895,5 @@ export function buildAgentTools(
       },
     }),
   };
-  return gateTools(tools, userId, orgId, readOnly, accounts);
+  return gateTools(tools, userId, orgId, readOnly, accounts, fence);
 }

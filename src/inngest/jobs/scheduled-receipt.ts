@@ -1,3 +1,4 @@
+import { adapter } from "@/server/scale/scope";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { markMailUncertain } from "@/server/agent/mail-review";
@@ -73,16 +74,15 @@ export const scheduledReceipt = inngest.createFunction(
       });
       if (!row) return { skipped: true };
       const deadline = new Date(row.sendAt.getTime() + windowMs);
-      const verified =
-        row.binding &&
-        (await readSent(
-          userId,
-          id,
-          row.binding,
-          row.draftPayload,
-          deadline,
-        ).catch(() => null));
       const claim = { id, userId, status: "verifying", leaseUntil };
+      const binding = row.binding;
+      const verified = binding && (await adapter(
+        { userId, workspace: null }, "scheduled:" + id, () =>
+          readSent(userId, id, binding, row.draftPayload, deadline, undefined,
+            async () => !!(await db.scheduledEmail.findFirst({
+              where: { ...claim, binding }, select: { id: true },
+            })) && leaseUntil > new Date()),
+      ).catch(() => null));
       if (!verified) {
         await markMailUncertain(claim);
         return { verified: false };

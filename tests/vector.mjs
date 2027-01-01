@@ -14,7 +14,24 @@ for (const file of [
   "prisma/migrations/20261225010000_quiet_summary/migration.sql",
   "prisma/migrations/20261225020000_latest_summary/migration.sql",
   "prisma/migrations/20261225030000_summary_continuation/migration.sql",
+  "prisma/migrations/20261230000000_worker_session/migration.sql",
+  "prisma/migrations/20261230010000_scale/migration.sql",
+  "prisma/migrations/20261230020000_bots/migration.sql",
+  "prisma/migrations/20261230030000_memory/migration.sql",
+  "prisma/migrations/20261231000000_effects/migration.sql",
+  "prisma/migrations/20261231010000_privacy/migration.sql",
 ]) {
+  if (file.includes("20261231000000_effects")) {
+    // A case-sensitive predecessor key must not be silently reusable after
+    // clients start normalizing UUIDs. Keep the original history intact.
+    await db.exec(`BEGIN;
+      INSERT INTO users(id,updated_at) VALUES ('legacy-turn',now());
+      INSERT INTO assistant_intents(id,owner_id,channel,digest,grants)
+      VALUES ('CC1CEAED-5BEB-4C13-A630-204670BB10DE','legacy-turn','web','example','')`);
+    await assert.rejects(db.exec(readFileSync(file, "utf8")), /web_request_key_canonical/);
+    await db.exec("ROLLBACK");
+    console.log("Mixed-case legacy web keys block unsafe cutover");
+  }
   await db.exec(readFileSync(file, "utf8"));
   console.log("applied", file);
 }
@@ -54,6 +71,119 @@ assert.deepEqual(
   ["match", "other"],
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
+const recovery=readFileSync("prisma/migrations/20270101010000_recovery/migration.sql","utf8");
+const rollbackWake=readFileSync("prisma/rollback-recovery.sql","utf8");
+await db.exec(recovery);
+const capacity=readFileSync("prisma/migrations/20270101020000_capacity/migration.sql","utf8");
+const rollbackCapacity=readFileSync("prisma/rollback-capacity.sql","utf8");
+await db.exec(capacity);
+const reconcile=readFileSync("prisma/migrations/20270101030000_reconcile/migration.sql","utf8");
+const rollbackMail=readFileSync("prisma/rollback-reconcile.sql","utf8");
+await db.exec(reconcile);
+assert.equal((await db.query("SELECT id FROM assistant_sync_outbox")).rows.length,0);
+await db.exec(`INSERT INTO assistant_mail_cursor(account_id,binding,since_at,until_at,outcome,ready_at)
+ VALUES ('a','fixture',now(),now(),'checking',now()+interval '90 seconds')`);
+await assert.rejects(db.exec(rollbackMail),/Drain mail checks/);
+await db.exec("ROLLBACK; UPDATE assistant_mail_cursor SET outcome='checked'");
+await db.exec("UPDATE corsair_entities SET version='v2',updated_at=now() WHERE id='match'");
+assert.deepEqual((await db.query("SELECT entity,state FROM assistant_sync_outbox")).rows,[{entity:"match",state:"cached"}]);
+await assert.rejects(db.exec(rollbackMail),/Drain mail checks/);
+await db.exec("ROLLBACK; UPDATE assistant_sync_outbox SET applied_at=now() WHERE entity='match'");
+const calendarCheck=readFileSync("prisma/migrations/20270101040000_calendar_recheck/migration.sql","utf8");
+const undoCheck=readFileSync("prisma/rollback-calendar-recheck.sql","utf8");
+await db.exec(calendarCheck);
+const hints=readFileSync("prisma/migrations/20270101050000_turn_hints/migration.sql","utf8");
+const undoHints=readFileSync("prisma/rollback-turn-hints.sql","utf8");
+for(let i=0;i<2;i++){
+ await db.exec(hints);
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname='turn_activity'")).rows[0].n,1);
+ await db.exec(undoHints);
+}
+const sweeps=readFileSync("prisma/migrations/20270101070000_worker_health/migration.sql","utf8");
+const rollbackSweeps=readFileSync("prisma/rollback-worker-health.sql","utf8");
+for(let i=0;i<2;i++){
+  await db.exec(sweeps);
+  await db.exec("INSERT INTO assistant_sweeps(id,scheduled_at,outcome) VALUES ('receipt',now(),'ok')");
+  await assert.rejects(db.exec(rollbackSweeps),/Archive and reconcile/);
+  await db.exec("ROLLBACK; DELETE FROM assistant_sweeps");
+  await db.exec(rollbackSweeps);
+}
+console.log("Worker telemetry upgrade, populated rollback refusal and empty rollback passed");
+const dated = readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
+const undoDated = readFileSync("prisma/rollback-temporal-memory.sql","utf8");
+for (let i=0;i<2;i++) {
+  await db.exec(dated);
+  await db.exec("INSERT INTO memory_sessions(id,owner_id,workspace,channel,evidence,as_of) VALUES ('past','alice','','web','[]','2025-01-01')");
+  await assert.rejects(db.exec(undoDated), /Drain sessions/);
+  await db.exec("ROLLBACK; DELETE FROM memory_sessions WHERE id='past'");
+  await db.exec(undoDated);
+}
+console.log("Dated recall rollback protects active sessions and reapplies cleanly");
+console.log("Turn hint migration reapplies without rewriting intent history");
+assert.deepEqual((await db.query("SELECT calendar_at FROM assistant_sync_outbox WHERE entity='match'")).rows,[{calendar_at:null}]);
+await db.exec("UPDATE assistant_sync_outbox SET calendar_at=now(),calendar_until=now()+interval '1 minute' WHERE entity='match'");
+await assert.rejects(db.exec(undoCheck),/Drain Calendar rechecks/);
+await db.exec("ROLLBACK");
+await assert.rejects(db.exec(rollbackMail),/Calendar rechecks first/);
+await db.exec("ROLLBACK;UPDATE assistant_sync_outbox SET calendar_at=NULL WHERE entity='match'");
+await db.exec(undoCheck);
+await db.exec(calendarCheck);
+assert.deepEqual((await db.query("SELECT entity,calendar_at FROM assistant_sync_outbox WHERE entity='match'")).rows,[{entity:"match",calendar_at:null}]);
+await db.exec(undoCheck);
+console.log("Calendar rollback protects live requests, preserves existing outbox and reapplies inert");
+await db.exec(rollbackMail);
+await db.exec(reconcile);
+assert.deepEqual((await db.query("SELECT account_id,history_id FROM assistant_mail_cursor")).rows,[{account_id:"a",history_id:null}]);
+assert.equal((await db.query("SELECT id FROM assistant_sync_outbox")).rows.length,0);
+await db.exec("DELETE FROM assistant_mail_cursor WHERE account_id='a'");
+await db.exec(rollbackMail);
+console.log("Mail migration rejects active leases and pending projections, preserves account and never backfills");
+await db.exec("INSERT INTO assistant_slots(id,provider,tenant,owner_id,trace,root_key,deadline) VALUES ('probe','model','user:alice','alice','example','abc',now()+interval '90 seconds')");
+await assert.rejects(db.exec(rollbackCapacity),/Drain provider reservations/);
+await db.exec("ROLLBACK;UPDATE assistant_slots SET ended_at=now(),outcome='ok' WHERE id='probe'");
+await db.exec(rollbackCapacity);
+await db.exec(capacity);
+assert.equal((await db.query("SELECT outcome FROM assistant_slots WHERE id='probe'")).rows[0].outcome,"ok");
+await db.exec("DELETE FROM assistant_slots WHERE id='probe'");
+await db.exec(rollbackCapacity);
+console.log("Capacity rollback refused a live attempt and preserved settled outcomes");
+await db.exec("INSERT INTO assistant_intents(id,owner_id,channel,digest,grants,wake_version,wake_until) VALUES ('wake','alice','web','example','',1,now()+interval '1 minute')");
+await assert.rejects(db.exec(rollbackWake),/Drain active wake reservations/);
+await db.exec("ROLLBACK;UPDATE assistant_intents SET wake_until=now() WHERE id='wake'");
+await db.exec(rollbackWake);
+assert.equal((await db.query("SELECT state FROM assistant_intents WHERE id='wake'")).rows[0].state,"queued");
+await db.exec(recovery);
+await db.exec("DELETE FROM assistant_intents WHERE id='wake'");
+await db.exec(rollbackWake);
+console.log("Recovery rollback refused active lease, preserved queued work and reapplied");
+const undoPrivacy = readFileSync("prisma/rollback-privacy.sql","utf8");
+const preview = readFileSync("prisma/migrations/20270101000000_personal_export/migration.sql","utf8");
+const undoPreview = readFileSync("prisma/rollback-personal-export.sql","utf8");
+await db.exec(preview);
+await db.exec("UPDATE users SET personal_export_proof=decode(repeat('00',64),'hex'),personal_export_until=now() WHERE id='alice'");
+await db.exec(undoPreview);
+await db.exec(preview);
+assert.equal((await db.query("SELECT personal_export_proof FROM users WHERE id='alice'")).rows[0].personal_export_proof,null);
+await db.exec(undoPreview);
+console.log("Personal export rollback discarded only ephemeral proofs and reapplied cleanly");
+await db.exec("BEGIN; INSERT INTO privacy_erasure(subject,actor,due,stage) VALUES(privacy_subject('fiction'),'fiction',now(),'grace')");
+await assert.rejects(db.exec(undoPrivacy),/Privacy rollback would remove active fences/);
+await db.exec("ROLLBACK");
+await db.exec(undoPrivacy);
+await db.exec(readFileSync("prisma/migrations/20261231010000_privacy/migration.sql","utf8"));
+await db.exec(undoPrivacy);
+console.log("Privacy rollback refused an active erasure fence and reapplied cleanly");
+await db.exec(readFileSync("prisma/rollback-effects.sql","utf8"));
+const undoMemory=readFileSync("prisma/rollback-memory.sql","utf8");
+await db.exec("INSERT INTO memory_sources(id,owner_id) VALUES ('seen','alice')");
+await assert.rejects(db.exec(undoMemory),/Preserve scoped memory/);
+await db.exec("ROLLBACK");
+assert.equal((await db.query("SELECT id FROM memory_sources")).rows[0].id,"seen");
+await db.exec("DELETE FROM memory_sources WHERE id='seen'");
+await db.exec(undoMemory);
+assert.equal((await db.query("SELECT to_regclass('public.memory_index') AS rel")).rows[0].rel,null);
+await db.exec(readFileSync("prisma/migrations/20261230030000_memory/migration.sql","utf8"));
+console.log("Scoped memory rollback refused replay guards, preserved legacy owners and reapplied cleanly");
 const undo = readFileSync("prisma/rollback-scheduled-receipts.sql", "utf8");
 await db.exec(
   "INSERT INTO users(id,updated_at) VALUES('sender',now()); INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status,lease_until) VALUES ('scheduled','sender','{}',now(),'sending',now())",

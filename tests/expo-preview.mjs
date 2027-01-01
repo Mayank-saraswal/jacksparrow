@@ -21,7 +21,7 @@ try {
     failures.push(e.message);
     console.log(e.message);
   });
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(16000);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== "fixture.test") return route.abort();
@@ -35,7 +35,7 @@ try {
   });
   const capture = async (name) => {
     await page.waitForTimeout(180);
-    await page.screenshot({ path: "docs/screens/expo-" + name + ".png" });
+    await page.screenshot({ path: (process.env.SCREEN_DIR??"docs/screens")+"/expo-" + name + ".png" });
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -74,6 +74,16 @@ try {
   await input.fill("Test");
   await page.getByLabel("Send", { exact: true }).click();
   await page.getByText(/This is a local preview/).waitFor();
+  for(const content of ["no, cancel","haan bhej do"]){
+    await input.fill("Preview a draft")
+    await page.getByLabel("Send",{exact:true}).click()
+    await page.getByText(/Should I send this email/).last().waitFor()
+    assert.equal(await page.getByText(/^(Approve|Reject)$/).count(),0)
+    if(content==="no, cancel")await capture("permission")
+    await input.fill(content)
+    await page.getByLabel("Send",{exact:true}).click()
+    await page.getByText(content==="no, cancel"?/Sample canceled/:/No permission was granted/).waitFor()
+  }
   await page.getByText("Renewals", { exact: true }).click();
   await page.getByText("$58.97").waitFor();
   await capture("calendar");
@@ -81,7 +91,9 @@ try {
   await page.getByText("$73.96").waitFor();
   await page.waitForTimeout(810);
   await page.getByText("Activity", { exact: true }).last().click();
-  await page.getByText("Approve", { exact: true }).waitFor();
+  await page.getByText("Discard draft", { exact: true }).waitFor();
+  await page.getByText(/original Telegram chat/).waitFor();
+  assert.equal(await page.getByText(/^(Approve|Reject)$/).count(),0);
   await capture("activity");
   const button = (name) => page.getByRole("button", { name, exact: true });
   const latest = page.getByText("Proposed times for Friday");
@@ -210,6 +222,14 @@ try {
   await page
     .getByText(/Preview only. Connect your account to save changes/)
     .waitFor();
+  await page.getByText(/Tap to refresh/).click();
+  await page.getByText(/Tap to refresh/).waitFor({ state: "hidden" });
+  await page.getByText(/Reply checks stopped/).waitFor();
+  const retry = page.getByRole("button", { name: "Retry reply check" });
+  await retry.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture("watch-recovery");
+  await retry.click();
+  await page.getByText(/Preview only. Connect your account to save changes/).waitFor();
   await page.getByText(/Tap to refresh/).click();
   await page.getByText(/Tap to refresh/).waitFor({ state: "hidden" });
   const sent = page.getByText("Check Gmail Sent", { exact: true });

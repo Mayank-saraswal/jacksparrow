@@ -1,3 +1,4 @@
+import {available} from "@/server/privacy/access";
 import { auth } from "@clerk/nextjs/server";
 import { env } from "@/env";
 import { isCloudPlugin } from "@/lib/cloud-request";
@@ -61,6 +62,7 @@ async function changeKey(
   } else if (request.method !== "DELETE") return reply(400);
 
   try {
+    if(!await available(userId))return reply(403);
     await setCloudKey(userId, plugin, key);
     return reply(204);
   } catch {

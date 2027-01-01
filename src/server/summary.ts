@@ -1,6 +1,10 @@
+import { adapter } from "@/server/scale/scope";
+import { generateMetered } from "@/server/scale/model-attempt";
+import { providerEpoch, derivedWrite } from "@/server/privacy/derived";
+import { sensitive } from "@/server/privacy/content";
 import "server-only";
 
-import { generateObject } from "ai";
+import { generateObject, NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 
 import { db } from "@/server/db";
@@ -91,6 +95,7 @@ export async function summarizeDocument(input: {
 }): Promise<ThreadSummaryResult | null> {
   if (!aiAvailable) return null;
 
+  if (sensitive(input.title + " " + input.text)) return null;
   const base = [
     `Summarize this ${input.kind ?? "email thread"} for the recipient (the user is "me").`,
     "Be terse and factual. Do not invent information.",
@@ -102,18 +107,22 @@ export async function summarizeDocument(input: {
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { object } = await generateObject({
-        ...generationOptions(SUMMARY_MODEL),
-        schema: summarySchema,
-        prompt:
-          attempt === 0
-            ? base
-            : `${base}\n\nYour previous output failed validation. Return STRICTLY valid JSON matching the schema (tldr ≤ 240 chars, ≤ 5 key points).`,
-      });
+      const signal = AbortSignal.timeout(30000);
+      const { object } = await generateMetered(SUMMARY_MODEL, signal, () =>
+        generateObject({
+          abortSignal: signal,
+          maxOutputTokens: 2048,
+          ...generationOptions(SUMMARY_MODEL),
+          schema: summarySchema,
+          prompt:
+            attempt === 0
+              ? base
+              : `${base}\n\nYour previous output failed validation. Return STRICTLY valid JSON matching the schema (tldr ≤ 240 chars, ≤ 5 key points).`,
+        }),
+      );
       return object;
     } catch (err) {
-      if (attempt === 1) {
-        console.error("[summary] generation failed", err);
+      if (attempt === 1 || !NoObjectGeneratedError.isInstance(err)) {
         return null;
       }
     }
@@ -153,9 +162,16 @@ export async function resolveThreadSummary(args: {
   threadId: string;
   detail: ThreadDetail;
   owner: OwnerRef;
+  plugin: string;
+  grant: string;
   refresh?: boolean;
 }): Promise<ResolvedThreadSummary | null> {
   const { userId, threadId, detail, owner } = args;
+  const { plugin, grant } = args;
+  const workspace = owner.ownerType === "org" ? owner.ownerId : null;
+  const valid = async () =>
+    grant === (await providerEpoch(userId, plugin, workspace));
+  if (!grant || !(await valid())) return null;
   const refresh = args.refresh ?? false;
 
   const currentVersion = await getThreadEntityVersion(userId, threadId, detail);
@@ -179,43 +195,50 @@ export async function resolveThreadSummary(args: {
     generatedAt: row.createdAt.toISOString(),
   });
 
+  if (!(await valid())) return null;
   if (state === "fresh" && cached) return toResolved(cached, false);
   if (state === "stale" && cached && !refresh) return toResolved(cached, true);
 
   // Generating a fresh summary is a paid AI action — enforce the budget.
   await assertWithinLimit(owner, userId, "summary");
 
-  const generated = await generateThreadSummary(detail);
+  const generated = await adapter(
+    { userId, workspace },
+    "summary:" + threadId + ":" + currentVersion,
+    () => generateThreadSummary(detail),
+  );
   if (!generated) {
     if (cached) return toResolved(cached, state === "stale");
     return null;
   }
   void incrementUsage(owner, userId, "summary");
 
-  const saved = await db.threadSummary.upsert({
-    where: {
-      userId_threadId_entityVersion: {
+  const saved = await derivedWrite(userId, plugin, workspace, grant, (tx) =>
+    tx.threadSummary.upsert({
+      where: {
+        userId_threadId_entityVersion: {
+          userId,
+          threadId,
+          entityVersion: currentVersion,
+        },
+      },
+      create: {
         userId,
         threadId,
         entityVersion: currentVersion,
+        summary: generated.tldr,
+        keyPoints: generated.keyPoints,
+        actionItems: generated.actionItems,
+        unansweredQuestions: generated.unansweredQuestions,
+        model: SUMMARY_MODEL,
       },
-    },
-    create: {
-      userId,
-      threadId,
-      entityVersion: currentVersion,
-      summary: generated.tldr,
-      keyPoints: generated.keyPoints,
-      actionItems: generated.actionItems,
-      unansweredQuestions: generated.unansweredQuestions,
-      model: SUMMARY_MODEL,
-    },
-    update: {
-      summary: generated.tldr,
-      keyPoints: generated.keyPoints,
-      actionItems: generated.actionItems,
-      unansweredQuestions: generated.unansweredQuestions,
-    },
-  });
-  return toResolved(saved, false);
+      update: {
+        summary: generated.tldr,
+        keyPoints: generated.keyPoints,
+        actionItems: generated.actionItems,
+        unansweredQuestions: generated.unansweredQuestions,
+      },
+    }),
+  );
+  return saved ? toResolved(saved, false) : null;
 }

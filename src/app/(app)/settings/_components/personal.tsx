@@ -1,10 +1,9 @@
 "use client";
-import { useState } from "react";
+import { MemoryPane } from "./memory-pane";
 import { api } from "@/trpc/react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 export function Personal() {
   const list = api.assistant.list.useQuery(),
+    scope = api.assistant.memoryScope.useQuery(),
     memories = api.assistant.memories.useQuery();
   const links = api.channels.links.useQuery();
   const prefs = list.data?.prefs;
@@ -13,17 +12,11 @@ export function Personal() {
       await list.refetch();
     },
   });
-  const [id, setId] = useState<string>();
-  const [text, setText] = useState("");
   const save = api.assistant.remember.useMutation({
-    onSuccess: () => {
-      setId(undefined);
-      setText("");
-      void memories.refetch();
-    },
+    onSettled: () => void memories.refetch(),
   });
   const remove = api.assistant.forget.useMutation({
-    onSuccess: () => void memories.refetch(),
+    onSettled: () => void memories.refetch(),
   });
   return (
     <section className="mb-10 space-y-4 text-sm">
@@ -91,8 +84,8 @@ export function Personal() {
       </label>
       <p className="text-muted-foreground text-xs">
         When enabled, your query and account ID go to Mem0 if configured.
-        Retrieved inferences may be wrong. Saved facts below are shared across
-        your linked channels and included in AI requests.
+        Retrieved inferences may be wrong. Only personal web and app queries use
+        Mem0. Relevant saved notes can appear in AI requests.
       </p>
       <button
         className="underline"
@@ -105,46 +98,44 @@ export function Personal() {
         Use this device’s time zone for messages (currently{" "}
         {prefs?.timeZone ?? "UTC"})
       </button>
-      <h2 className="text-lg font-semibold">Personal memory</h2>
-      {memories.data?.map((m) => (
-        <article key={m.id} className="rounded-xl border p-3">
-          <p>{m.text}</p>
-          <small className="text-muted-foreground">
-            {m.kind} · {m.source.split("/")[0]} ·{" "}
-            {m.updatedAt.toLocaleDateString()}
-          </small>
-          <div>
-            <button
-              onClick={() => {
-                setText(m.text);
-                setId(m.id);
-              }}
-            >
-              Edit
-            </button>{" "}
-            · <button onClick={() => remove.mutate(m.id)}>Forget</button>
-          </div>
-        </article>
-      ))}
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate({ id, text, kind: "fact" });
-        }}
-      >
-        <Input
-          aria-label="Fact"
-          placeholder="Something to remember…"
-          value={text}
-          required
-          maxLength={500}
-          onChange={(e) => setText(e.target.value)}
+      {memories.error || scope.error ? (
+        <p role="alert">
+          Couldn’t load your memories.{" "}
+          <button
+            onClick={() => {
+              void memories.refetch();
+              void scope.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </p>
+      ) : !memories.data || !scope.data ? (
+        <p role="status">Loading your memories…</p>
+      ) : (
+        <MemoryPane
+          key={String(scope.data.workspace)}
+          rows={memories.data}
+          workspace={scope.data.workspace}
+          pending={save.isPending || remove.isPending}
+          save={(draft, done) => save.mutate(draft, { onSuccess: done })}
+          forget={(input, done) =>
+            remove.mutate(input, {
+              onSuccess: (result) => {
+                if (result.count) done();
+              },
+            })
+          }
         />
-        <Button disabled={save.isPending}>Save</Button>
-      </form>
+      )}
+      {remove.data?.count === 0 && (
+        <p role="alert">That note changed. Check the latest version.</p>
+      )}
       {(remove.error ?? save.error ?? update.error) && (
-        <p role="alert">Could not save changes. Try again.</p>
+        <p role="alert">
+          Couldn’t save. Refresh and use a short fact without secrets or
+          permissions.
+        </p>
       )}
     </section>
   );

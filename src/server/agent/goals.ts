@@ -1,4 +1,5 @@
 import "server-only";
+import { signalReport } from "./report-routines";
 import { activityLabel } from "@/lib/activity-label";
 import { reminderCursor } from "./follow-up";
 import { quietPrefix, summaryReminderPrefix } from "./quiet-hours";
@@ -17,7 +18,8 @@ import {
   type Goal,
 } from "@/lib/goal";
 import { nextLocalRun, nextReminder } from "@/lib/routine";
-import { reportGroups, clearReportNotes } from "./report-plan";
+import { graphBudget, makePlan, wantsGraph } from "./workflow";
+import { compilePlan, reportGroups, clearReportNotes } from "./report-plan";
 import {
   reportBindings,
   type ReportChoice,
@@ -48,7 +50,7 @@ export function routineKey(
     .digest("hex");
 }
 
-export async function schedule(
+async function prepareSchedule(
   identity: Identity,
   input: Goal & { cityAlert?: CityAlert },
   review = false,
@@ -193,6 +195,31 @@ export async function schedule(
       ? ("waiting_for_approval" as const)
       : ("waiting_for_event" as const),
   };
+  return data;
+}
+
+// The atomic chat writer must use the same validation, scope, expiry and
+// activity budget as ordinary reminder creation. Never accepts a tool spec.
+export function prepareReminder(identity: Identity, goal: string, at: Date) {
+  return prepareSchedule(identity, {
+    kind: "reminder",
+    goal,
+    at: at.toISOString(),
+  });
+}
+
+export async function schedule(
+  identity: Identity,
+  input: Goal & { cityAlert?: CityAlert },
+  review = false,
+  fromCityWatch?: { id: string; version: number },
+) {
+  const { userId } = identity;
+  const data = await prepareSchedule(identity, input, review, fromCityWatch);
+  const {
+    kind,
+    scope: { watchKey },
+  } = data;
   if (kind !== "briefing" && !watchKey)
     return db.assistantTask.create({ data });
   return db.$transaction(async (tx) => {
@@ -365,18 +392,22 @@ export async function enqueue(
     choice?.selected,
   );
   const stages = reportGroups(sources).length;
-  const steps = stages > 1 ? stages + 1 : 1;
+  const graph = wantsGraph(goal);
+  const steps = !graph && stages > 1 ? stages + 1 : 1;
   const data = {
     ...identity,
     kind: "work",
     state: "queued" as const,
-    budget: steps + 2,
+    budget: graph ? graphBudget : steps + 2,
     goal,
     scope: {
       source: sources.join(", ") || "conversation only",
       sources,
       accounts,
       stop: "one report",
+      plan: graph
+        ? makePlan({ ...identity, goal }, sources, accounts, choice?.selected)
+        : compilePlan(sources, choice ? choice.task.version + 2 : 1),
       steps,
       progress: 0,
       selected: choice?.selected,
@@ -413,15 +444,27 @@ export async function wakeReport(task: Pick<AssistantTask, "id" | "userId">) {
     .catch(() => undefined);
 }
 
-export async function onReply(input: {
-  userId: string;
-  threadId: string;
-  sender: string;
-  messageId: string;
-  at: Date;
-  labels: string[];
-}) {
+type ReplyEvidence = {
+  source?: {
+    id: string;
+    revision: string;
+    claim?: { id: string; attempt: number };
+  };
+  cursor?: { version: number; binding: string };
+};
+export async function onReply(
+  input: ReplyEvidence & {
+    accountId: string;
+    userId: string;
+    threadId: string;
+    sender: string;
+    messageId: string;
+    at: Date;
+    labels: string[];
+  },
+) {
   if (
+    !input.accountId ||
     !input.messageId ||
     !input.threadId ||
     !isIncomingGmail(input.sender, input.at, input.labels)
@@ -439,6 +482,16 @@ export async function onReply(input: {
     },
   });
   if (!tasks.length) return 0;
+  // A replay can refer to an entity loaded before a disconnect/relink.
+  const account = await db.corsairAccount.findFirst({
+    where: {
+      id: input.accountId,
+      tenantId: input.userId,
+      integration: { name: "gmail" },
+    },
+    select: { updatedAt: true },
+  });
+  if (!account) return 0;
   const key = await accountKey(input.userId, "gmail").catch(() => null);
   let matched = 0;
   for (const task of tasks) {
@@ -459,13 +512,9 @@ export async function onReply(input: {
       scope.sender.toLowerCase() !== input.sender.toLowerCase()
     )
       continue;
+    if (input.cursor && key !== input.cursor.binding) continue;
     if (!key || key !== scope.account) {
-      await settle(
-        task,
-        "failed",
-        "Gmail connection changed. Reconnect and start a new watch.",
-        "connection",
-      );
+      await settle(task, "failed", null, "connection");
       continue;
     }
     matched += await settle(
@@ -476,6 +525,16 @@ export async function onReply(input: {
         " · https://mail.google.com/mail/u/0/#inbox/" +
         encodeURIComponent(input.threadId),
       "gmail:" + input.messageId,
+      null,
+      undefined,
+      undefined,
+      {
+        id: input.accountId,
+        receivedAt: input.at,
+        updatedAt: account.updatedAt,
+        source: input.source,
+        cursor: input.cursor,
+      },
     );
   }
   return matched;
@@ -489,8 +548,75 @@ export function settle(
   wakeAt: Date | null = null,
   baseline?: string,
   failures?: number,
+  origin?: ReplyEvidence & { id: string; updatedAt: Date; receivedAt: Date },
 ) {
   return db.$transaction(async (tx) => {
+    if (origin) {
+      const match = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM corsair_accounts WHERE id=${origin.id} AND tenant_id=${task.userId} AND date_trunc('milliseconds',updated_at)=${origin.updatedAt} FOR SHARE`;
+      if (!match.length) return 0;
+      if (origin.source) {
+        const source = origin.source;
+        const [current] = await tx.$queryRaw<
+          unknown[]
+        >`SELECT 1 FROM corsair_entities e JOIN corsair_accounts a ON e.account_id=a.id
+        WHERE e.account_id=${origin.id} AND e.id=${source.id} AND feed_revision(e,a)=${source.revision} FOR SHARE OF e`;
+        if (!current) return 0;
+        if (source.claim) {
+          const [live] = await tx.$queryRaw<
+            unknown[]
+          >`SELECT 1 FROM assistant_sync_outbox
+            WHERE id=${source.claim.id} AND repairs=${source.claim.attempt} AND applied_at IS NULL AND repair_at>clock_timestamp() FOR SHARE`;
+          if (!live) return 0;
+        }
+      }
+      if (origin.cursor) {
+        const [held] = await tx.$queryRaw<
+          unknown[]
+        >`SELECT 1 FROM assistant_mail_cursor
+         WHERE account_id=${origin.id} AND version=${origin.cursor.version} AND binding=${origin.cursor.binding}
+         AND outcome='checking' AND ready_at>clock_timestamp() FOR SHARE`;
+        if (!held) return 0;
+      }
+      const [visible] = await tx.$queryRaw<
+        unknown[]
+      >`SELECT 1 WHERE privacy_valid(${task.userId},${task.workspace},${task.createdAt})`;
+      if (!visible) return 0;
+      if (task.conversationId) {
+        const conv = await tx.chatConversation.findFirst({
+          where: {
+            id: task.conversationId,
+            userId: task.userId,
+            workspace: task.workspace,
+          },
+          select: { id: true },
+        });
+        if (!conv || conv.id.startsWith("bot-")) return 0;
+      }
+      // Sender-specific and whole-thread watches may share a destination.
+      // Serialize this one occurrence, never distinct audiences or messages.
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${JSON.stringify([task.userId, task.workspace, task.conversationId, key])},618))`;
+      if (
+        await tx.assistantEvent.findFirst({
+          where: {
+            key,
+            task: {
+              userId: task.userId,
+              workspace: task.workspace,
+              conversationId: task.conversationId,
+              kind: "reply",
+              scope: {
+                path: ["account"],
+                equals: (task.scope as { account: string }).account,
+              },
+            },
+          },
+          select: { id: true },
+        })
+      )
+        message = null;
+    }
     const { count } = await tx.assistantTask.updateMany({
       where: {
         id: task.id,
@@ -498,11 +624,18 @@ export function settle(
         version: task.version,
         paused: false,
         state: task.state,
+        ...(task.kind === "work" && { leaseUntil: { gt: new Date() } }),
         ...(state !== "failed" && { expiresAt: { gt: new Date() } }),
       },
       data: {
         state,
         result: message ?? task.result,
+        ...(origin && message && task.kind === "reply" && {
+          scope: {
+            ...(task.scope as Record<string, string>),
+            reportReceived: +origin.receivedAt,
+          },
+        }),
         version: { increment: 1 },
         leaseUntil: null,
         wakeAt,
@@ -553,6 +686,8 @@ export function settle(
               : "queued",
         },
       });
+      if (origin && task.kind === "reply")
+        await signalReport(tx, task, origin.receivedAt, createdAt);
     }
     if (task.attempts)
       await tx.assistantRun.updateMany({

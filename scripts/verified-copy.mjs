@@ -24,6 +24,16 @@ const additions = [
   "assistant_latest_summaries",
   "assistant_runs",
   "assistant_memories",
+  "bot_profiles", "bot_rooms", "bot_turns", "bot_work",
+  "memory_sources", "memory_index", "memory_sessions", "memory_outputs",
+  "assistant_intents",
+  "assistant_effects", "assistant_replays","privacy_erasure","privacy_exports","privacy_webhooks",
+  "assistant_capacity",
+  "assistant_slots",
+  "assistant_sweeps",
+  "assistant_sync_outbox",
+  "assistant_mail_cursor",
+  "assistant_mail_checks",
 ];
 const optional = new Set(["chat_conversations", "chat_messages"]);
 const meta = `SELECT c.relname AS name,
@@ -43,7 +53,9 @@ async function inspect(db, target) {
     if (row.name === "_prisma_migrations") continue;
     if (
       row.filtered ||
-      !row.ordered ||
+      // These destination-only tables are checked for emptiness. No
+      // legacy rows are copied into them and they have non-id primary keys.
+      (!row.ordered && !(target && ["assistant_capacity","assistant_mail_cursor","assistant_effects","assistant_replays","privacy_erasure","privacy_exports","privacy_webhooks"].includes(row.name))) ||
       !(baseline.has(row.name) || (target && additions.includes(row.name)))
     )
       throw Error(
@@ -53,7 +65,9 @@ async function inspect(db, target) {
   if (
     (
       await db.query(
-        "SELECT 1 FROM pg_sequences WHERE schemaname='public' LIMIT 1",
+        target
+          ? "SELECT 1 FROM pg_sequences WHERE schemaname='public' AND sequencename <> 'assistant_intents_seq_seq' LIMIT 1"
+          : "SELECT 1 FROM pg_sequences WHERE schemaname='public' LIMIT 1",
       )
     ).rows.length
   )

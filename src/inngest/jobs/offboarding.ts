@@ -1,3 +1,4 @@
+import { latest } from "@/server/privacy/membership";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { auditSystem } from "@/server/audit";
@@ -20,7 +21,10 @@ export const memberOffboarding = inngest.createFunction(
       orgId: string;
       userId: string;
     };
-    if (eventType !== "organizationMembership.deleted") {
+    if (
+      eventType !== "organizationMembership.deleted" ||
+      !(await latest(event.data))
+    ) {
       return { skipped: "not-a-deletion" };
     }
 
@@ -38,11 +42,12 @@ export const memberOffboarding = inngest.createFunction(
         };
         const list = await client.sessions.getSessionList({ userId });
         for (const s of list.data ?? []) {
-          await client.sessions.revokeSession(s.id).catch(() => undefined);
+          if (await latest(event.data))
+            await client.sessions.revokeSession(s.id).catch(() => undefined);
         }
         return { revoked: list.data?.length ?? 0 };
-      } catch (err) {
-        console.error("[offboarding] session revoke failed:", err);
+      } catch {
+        console.error("[offboarding] session revoke failed");
         return { revoked: 0 };
       }
     });
@@ -54,13 +59,18 @@ export const memberOffboarding = inngest.createFunction(
         select: { id: true },
       });
       if (inboxes.length === 0) return 0;
+      if (!(await latest(event.data))) return 0;
       const result = await db.threadAssignment.updateMany({
         where: {
           sharedInboxId: { in: inboxes.map((i) => i.id) },
           assigneeUserId: userId,
           status: { in: ["open", "assigned"] },
         },
-        data: { assigneeUserId: null, status: "open", updatedByUserId: "system" },
+        data: {
+          assigneeUserId: null,
+          status: "open",
+          updatedByUserId: "system",
+        },
       });
       return result.count;
     });

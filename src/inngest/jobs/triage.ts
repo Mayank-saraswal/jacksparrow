@@ -1,5 +1,5 @@
 import { inngest } from "../client";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { threadPreview } from "@/server/gmail";
 import { scoreThread } from "./shared";
 
