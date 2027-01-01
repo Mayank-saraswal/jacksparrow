@@ -352,13 +352,13 @@ export async function report(
   await active?.();
   // A generated step or a stored plain-text summary is not an observation.
   // Only the actual, policy-checked executor can supply one in this turn.
-  const reserveCall = toolGuard();
+  const reserveCall = contextMode() === "compact" ? toolGuard() : undefined;
   const reads: { tools: string[]; observation?: string }[] = [];
   for (const [name, tool] of Object.entries(config.tools)) {
     const execute = tool.execute;
     if (execute)
       tool.execute = async (input, options) => {
-        if (contextMode() === "compact") reserveCall(options.toolCallId);
+        reserveCall?.(options.toolCallId);
         await active?.();
         const verified: unknown = await execute(input, options);
         const row =
@@ -1477,10 +1477,11 @@ export async function turn(args: {
         "AI is unavailable. Timed reminders and saved memory still work.",
       );
     const guard = fence;
+    const compiled = contextMode() === "compact";
     const memory: MemoryTurn = {
       incomingId: incoming.id,
       channel,
-      resolveDecision: personal && !attachment && !drafts.length && !redirectPhrase(text) && !requestedSources(text).length,
+      resolveDecision: compiled && personal && !attachment && !drafts.length && !redirectPhrase(text) && !requestedSources(text).length,
       root: guard?.id,
       disabled:
         missingPersonal ||
@@ -1490,7 +1491,7 @@ export async function turn(args: {
     // A qualified Roman-Hindi follow-up may resemble a public definition.
     // Check locally for an exact replacement first. Never send that lookup,
     // private context, or an embedding to the public-definition model path.
-    if (memory.resolveDecision && !memory.disabled && contextMode() === "compact" &&
+    if (memory.resolveDecision && !memory.disabled &&
         /\b(?:ka|ki|ke) [\p{L} -]+ kya hai[?.!]?$/iu.test(text) &&
         !/\b(?:matlab|arth|paribhasha|meaning|definition)\b/iu.test(text) &&
         askedProperty(text) &&
@@ -1517,7 +1518,7 @@ export async function turn(args: {
       return reply(memory.corrected.answer, "", undefined, false, memory.selected);
     }
     if (guard) {
-      const reserveCall = toolGuard();
+      const reserveCall = compiled ? toolGuard() : undefined;
       const scope = currentScope();
       if (scope?.kind === "turn" && memory.selected?.compiled) {
         const previous = scope.check;
@@ -1536,7 +1537,7 @@ export async function turn(args: {
         const execute = tool.execute;
         if (execute)
           tool.execute = async (input, opts) => {
-            if (contextMode() === "compact") reserveCall(opts.toolCallId);
+            reserveCall?.(opts.toolCallId);
             const policy = registry[name as keyof typeof registry];
             if (!policy) throw Error("Unknown operation");
             await checkpoint(

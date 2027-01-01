@@ -255,7 +255,7 @@ export async function contextFor(
     !workspace &&
     !space.link &&
     space.channel === "web" &&
-    !currentChoice(query) &&
+    !narrow &&
     safeEvidence(query)
       ? (await searchMemories(userId, query)).filter(safeEvidence).slice(0, 2)
       : [];
@@ -273,7 +273,7 @@ export async function contextFor(
   const incoming = eligible
     ? rows.find((m) => m.id === turn?.incomingId && m.role === "user")
     : undefined;
-  const latest = rows.find((m) => m.role === "user");
+  const latest = eligible ? rows.find((m) => m.role === "user") : undefined;
   if (
     mode === "compact" &&
     eligible &&
@@ -284,8 +284,11 @@ export async function contextFor(
     !!incoming &&
     incoming.id === latest?.id &&
     (rows.length === 14 ||
-      rows.some((m) => m.content.length > 520) ||
-      wireBytes(rows.map((m) => m.content)) > 4096);
+      // The compact projection is mandatory even on a short request. Only
+      // shadow needs this estimate to decide whether to build and discard it.
+      (mode === "shadow" &&
+        (rows.some((m) => m.content.length > 520) ||
+          wireBytes(rows.map((m) => m.content)) > 4096)));
   // Even a single eligible turn needs the current-intent fence. Only the
   // deep window read is conditional on pressure or conversation depth.
   const indexed = !!incoming && mode === "compact";
@@ -327,13 +330,15 @@ export async function contextFor(
     ...older,
     ...(indexed ? earlier : []),
   ]);
-  const olderIds = new Set(older.map((m) => m.id));
-  const summaryRows = indexed
-    ? []
-    : modelHistory(evidence.filter((m) => olderIds.has(m.id)));
-  const recent = indexed
-    ? modelHistory(evidence)
-    : modelHistory(evidence.filter((m) => !olderIds.has(m.id)));
+  // Keep the legacy 14 + 12 projection intact, but do not construct a
+  // summary index, split or score candidates when there are no older rows.
+  const olderIds = older.length ? new Set(older.map((m) => m.id)) : undefined;
+  const summaryRows = olderIds
+    ? modelHistory(evidence.filter((m) => olderIds.has(m.id)))
+    : [];
+  const recent = modelHistory(
+    olderIds ? evidence.filter((m) => !olderIds.has(m.id)) : evidence,
+  );
   const last = recent.at(-1);
   if (last?.role === "user" && last.content === query) recent.pop();
   const selectedHistory =
@@ -457,21 +462,21 @@ export async function saveAnswer(
   if (!conversationId || !text || (selected && ifCurrentRequest)) return false;
   if (selected?.answer && digest(text) !== selected.answer)
     throw Error("Decision changed. Ask again.");
-  const recent =
-    contextMode() === "compact"
-      ? []
-      : await db.chatMessage.findMany({
-          where: {
-            conversationId,
-            conversation: { userId },
-            ...excludeCiDeliveries,
-          },
-          orderBy: { createdAt: "desc" },
-          take: 12,
-          skip: 13,
-        });
+  const compiled = contextMode() === "compact";
+  const recent = compiled
+    ? []
+    : await db.chatMessage.findMany({
+        where: {
+          conversationId,
+          conversation: { userId },
+          ...excludeCiDeliveries,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+        skip: 13,
+      });
   const summary =
-    contextMode() === "compact"
+    compiled || !recent.length
       ? undefined
       : compact(modelHistory(await transcript(recent)));
   if (

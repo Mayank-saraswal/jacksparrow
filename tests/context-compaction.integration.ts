@@ -960,3 +960,45 @@ it.each(["Make that plum.", "I changed it to White.", "I take it back."])(
     expect(turn.corrected?.answer).toContain("Which value");
   },
 );
+
+it.each([2, 36])(
+  "off keeps the legacy path and never enters the compiler (%i)",
+  async (depth) => {
+    vi.stubEnv("HEDWIGS_CONTEXT_MODE", "off");
+    const compiler = await import("@/server/agent/compact");
+    const index = await import("@/server/agent/history-index");
+    const calls = [
+      vi.spyOn(compiler, "wireBytes"),
+      vi.spyOn(compiler, "compactMessages"),
+      vi.spyOn(compiler, "toolGuard"),
+      vi.spyOn(index, "correctedProperty"),
+      vi.spyOn(index, "datedQuery"),
+      vi.spyOn(index, "olderMatches"),
+      vi.spyOn(index, "projectTurns"),
+    ];
+    try {
+      const x = await seed("Correction: Maple emblem is green.", depth);
+      fake.generate.mockImplementation(({ onFinish }) => ({
+        toTextStreamResponse: () =>
+          new Response(
+            new ReadableStream({
+              async start(c) {
+                await onFinish({ text: "Offline reply", finishReason: "stop" });
+                c.enqueue(new TextEncoder().encode("Offline reply"));
+                c.close();
+              },
+            }),
+          ),
+      }));
+      const r = await chat("What is Maple emblem?", x.identity.conversationId);
+      expect(r.text).toContain("Offline reply");
+      expect(fake.generate).toHaveBeenCalledOnce();
+      const body = fake.generate.mock.calls[0]![0].prompt;
+      expect(body.includes("Maple emblem is green")).toBe(depth === 2);
+      expect(body).not.toContain("historyVersion");
+      for (const call of calls) expect(call).not.toHaveBeenCalled();
+    } finally {
+      for (const call of calls) call.mockRestore();
+    }
+  },
+);
