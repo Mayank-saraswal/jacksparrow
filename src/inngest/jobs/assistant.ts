@@ -1,3 +1,4 @@
+import { publishReport, retireDetachedReports } from "@/server/agent/report-routines";
 import { inspectTasks, expireWakes, lockWake } from "@/server/scale/recovery";
 
 import { available } from "@/server/privacy/access";
@@ -254,6 +255,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
     version: task.version,
     run: String(task.attempts),
   };
+  if (task.kind === "routine") return publishReport(task);
   if (task.kind === ciRecheckKind) return inScope(job, () => runCiRecheck(task, readScheduledCi));
   if (task.attempts > task.budget)
     return settle(task, "failed", "Check limit reached.", "budget");
@@ -670,6 +672,7 @@ export async function maintainTasks() {
       WHERE d.phase='dispatch' AND NOT EXISTS (SELECT FROM assistant_effects r
         WHERE r.action_id=a.id AND r.phase IN ('verified','acknowledged')) ON CONFLICT DO NOTHING`,
   ]);
+  await retireDetachedReports(now);
 }
 export async function sweep() {
   await maintainTasks();

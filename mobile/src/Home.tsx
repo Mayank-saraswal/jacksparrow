@@ -47,6 +47,8 @@ import { BotDesk } from "./BotDesk";
 import { ChatWelcome } from "./ChatWelcome";
 import { Calendar } from "./Calendar";
 import { MailReview } from "./MailReview";
+import { ReportCard, ReportEditor } from "./ReportRoutines";
+import type { RoutineAction } from "../../src/lib/report-routine";
 
 const tabs = [
   ["Chat", MessagesSquare],
@@ -136,7 +138,9 @@ export function Home({
     [messages, update] = useState<Message[]>([]),
     [text, write] = useState("");
   const [file, attach] = useState<{ name: string; text: string }>();
-  const [form, setForm] = useState<"subscription" | "reminder" | null>(null),
+  const [form, setForm] = useState<
+      "subscription" | "reminder" | "report" | null
+    >(null),
     [goal, setGoal] = useState(""),
     [value, setValue] = useState(""),
     [when, setWhen] = useState("");
@@ -508,6 +512,12 @@ export function Home({
     );
   }
   const { feed, drafts } = data;
+  const reports = {
+    tasks: feed.tasks,
+    disabled: pending || preview || !active,
+    submit: (input: RoutineAction, after?: () => void) =>
+      void mutate("assistant.routine", input, after),
+  };
   const activeCount = feed.tasks.filter((t) =>
     ["queued", "verifying", "running"].includes(t.state),
   ).length;
@@ -880,6 +890,13 @@ export function Home({
             }}
           />
         )}
+        {tab === "Watches" && !form && ready && !preview && (
+          <Action
+            name="New report routine"
+            disabled={reports.disabled}
+            onPress={() => setForm("report")}
+          />
+        )}
         {tab === "Renewals" && !form && ready && (
           <Calendar
             tasks={feed.tasks}
@@ -889,7 +906,10 @@ export function Home({
             }}
           />
         )}
-        {form && (
+        {form === "report" && (
+          <ReportEditor {...reports} close={() => setForm(null)} />
+        )}
+        {(form === "subscription" || form === "reminder") && (
           <Card>
             <Label style={s.heading}>
               {form === "subscription"
@@ -947,6 +967,18 @@ export function Home({
                     !["work", "approval"].includes(t.kind)),
               )
               .map((t) => {
+                if (t.kind === "routine")
+                  return (
+                    <ReportCard
+                      key={t.id + "/" + t.version}
+                      {...reports}
+                      task={t}
+                      confirm={confirm}
+                      openChat={openConversation}
+                    >
+                      {t.result && <Content text={t.result} />}
+                    </ReportCard>
+                  );
                 const change = (action: string) =>
                   void mutate("assistant.change", {
                     action,

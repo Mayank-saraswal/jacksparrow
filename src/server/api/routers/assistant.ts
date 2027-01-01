@@ -11,7 +11,8 @@ import {
   availableReceipt,
   requestReceiptCheck,
 } from "@/server/agent/receipt-check";
-import { nextReminder } from "@/lib/routine";
+import { configureRoutine, routineAction, routineView } from "@/server/agent/report-routines";
+import { nextReminder, nextLocalRun } from "@/lib/routine";
 import { ciRecheckKind } from "@/lib/developer-request";
 import { goalInput, zone } from "@/lib/goal";
 import { isGraph } from "@/server/agent/workflow";
@@ -33,6 +34,9 @@ const text = z.string().trim().min(1).max(500);
 // A private CI check can only be viewed or canceled in its original chat.
 const activityKind = { not: ciRecheckKind };
 export const assistantRouter = createTRPCRouter({
+  routine: user.input(routineAction).mutation(({ ctx, input }) =>
+    configureRoutine({ userId: ctx.userId, workspace: ctx.orgId }, input),
+  ),
   list: user.query(async ({ ctx }) => {
     const userId = ctx.userId;
     const tenant = {
@@ -66,6 +70,22 @@ export const assistantRouter = createTRPCRouter({
         select: { id: true, message: true, taskId: true, delivery: true },
       }),
     ]);
+    // Never push the controls for a live routine off the activity page.
+    // A space has at most 16 open reports, including drafts.
+    if (tasks.length === 150) {
+      const controls = await ctx.db.assistantTask.findMany({
+        where: {
+          ...tenant,
+          kind: "routine",
+          id: { notIn: tasks.map((task) => task.id) },
+          state: { in: ["waiting_for_approval", "waiting_for_event", "running"] },
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 16,
+      });
+      tasks.unshift(...controls);
+    }
     const status = await mailStatus(
       userId,
       ctx.orgId,
@@ -78,7 +98,11 @@ export const assistantRouter = createTRPCRouter({
     );
     return {
       tasks: tasks.map(({ scope, ...task }) => {
-        const safe = { ...(scope as Record<string, string | number>) };
+        const safe: Record<string, string | number> =
+          task.kind === "routine"
+            ? { source: "Hedwigs" }
+            : { ...(scope as Record<string, string | number>) };
+        delete safe.reportReceived;
         delete safe.account;
         delete safe.accounts;
         delete safe.notes;
@@ -100,6 +124,7 @@ export const assistantRouter = createTRPCRouter({
         return {
           ...task,
           scope: safe,
+          routine: routineView({ ...task, scope }),
           watchStatus: status.get(task.id)?.note,
           canRetryWatch: status.get(task.id)?.retry === true,
           canCheckBooking: check?.kind === "create_event",
@@ -169,6 +194,7 @@ export const assistantRouter = createTRPCRouter({
         expiresAt: { gt: new Date() },
       };
       const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
+      if (current.kind === "routine") throw Error("Use the tested routine controls.");
       if (action === "recheck") {
         if (current.kind === "reply") {
           if (!(await retryWatch(current)))
@@ -276,6 +302,10 @@ export const assistantRouter = createTRPCRouter({
       const scope = current.scope as Record<string, string>;
       const cadence = goalInput.shape.cadence.parse(scope.cadence);
       let nextWake: Date | undefined;
+      if (current.kind === "briefing" && (action === "resume" || action === "activate")) {
+        nextWake = nextLocalRun("daily", 9, 0, current.timeZone);
+        if (nextWake >= current.expiresAt) throw Error("That brief has ended.");
+      }
       if (cadence && scope.at && current.kind === "reminder") {
         if (input.at) {
           if (

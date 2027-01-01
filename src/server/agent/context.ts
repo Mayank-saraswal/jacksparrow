@@ -183,7 +183,8 @@ export async function contextFor(
                 ? [{ conversationId }]
                 : []),
             ],
-            kind: { not: ciRecheckKind },
+            // Synthetic previews are inert and never approve or instruct a turn.
+            kind: { notIn: [ciRecheckKind, "routine"] },
             userId,
             workspace,
             state: {

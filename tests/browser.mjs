@@ -3,6 +3,116 @@ import { chromium } from "playwright";
 import { resolve } from "node:path";
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
+async function checkReportRoutines(page, width, capture) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const actions = () => page.evaluate(() => window.routineActions ?? []);
+  const row = page.getByRole("article").filter({ hasText: /Version \d+/ });
+  const control = (name) => row.getByRole("button", { name, exact: true });
+  const combo = (name) => page.getByRole("combobox", { name, exact: true });
+  const select = (label, value) => combo(label).selectOption(value);
+  await page.goto("http://fixture.test/automations");
+  await button("Test routine").press("Enter");
+  await select("Report", "reply");
+  await page.getByText(/Set up an email reply watch/).waitFor();
+  assert(await button("Preview routine").isDisabled());
+  await page.goto("http://fixture.test/automations?routines");
+  await button("Test routine").waitFor();
+  assert.equal(await combo("Report").count(), 0);
+  await button("Test routine").click();
+  await select("Report", "reply");
+  const watch = combo("Reply watch");
+  assert.deepEqual(await watch.locator("option").allTextContents(), ["Choose an active watch", "Launch plan"]);
+  assert(await button("Preview routine").isDisabled());
+  await watch.selectOption({ label: "Launch plan" });
+  await select("Show reports in", "chat");
+  assert.deepEqual(await actions(), []);
+  if (width < 600) await page.setViewportSize({ width: 320, height: 760 });
+  await capture("routine-test");
+  await button("Preview routine").click();
+  await control("Enable routine").waitFor();
+  const reply = { skill: "reply", trigger: "after_reply", time: "09:00", zone: "UTC", watchId: "synthetic-watch-0", destination: "chat" };
+  const id = "synthetic-routine";
+  assert.deepEqual(await actions(), [{ action: "preview", spec: reply }]);
+  assert.equal(await row.getByRole("status").filter({ hasText: "Sample only" }).textContent(),
+    "Sample only\nLaunch plan · https://mail.google.com/mail/u/0/#inbox/launch.\nOne unread reply. No email will be sent.");
+  assert.equal(await row.getByRole("link").getAttribute("href"), "https://mail.google.com/mail/u/0/#inbox/launch");
+  assert.equal(await row.getByRole("button", { name: /^(Activate|Resume|Approve|Reject)$/ }).count(), 0);
+  assert.doesNotMatch(await row.innerText(), /synthetic-|proof/);
+  await capture("routine-preview");
+  await control("Edit routine").click();
+  assert.equal(await control("Enable routine").count(), 0);
+  await select("Check for a report", "daily");
+  await row.getByLabel("Daily at (UTC)").fill("15:45");
+  await control("Preview routine").click();
+  assert.deepEqual((await actions()).at(-1), {
+    action: "preview", spec: { ...reply, trigger: "daily", time: "15:45" }, target: { id, version: 1 },
+  });
+  await control("Enable routine").press("Enter");
+  assert.deepEqual((await actions()).at(-1), { action: "enable", id, version: 2, proof: "synthetic-proof-2" });
+  assert.equal(await row.getByRole("link", { name: "Open private chat" }).getAttribute("href"), "/dashboard/c/reports");
+  assert.equal(await control("Edit routine").count(), 0);
+  await control("Pause").click();
+  await control("Resume").click();
+  await control("Pause").click();
+  await control("Edit routine").click();
+  assert.equal(await control("Resume").count(), 0);
+  await select("Report", "upcoming");
+  await select("Show reports in", "activity");
+  await control("Preview routine").click();
+  await row.getByText("Upcoming reminders").waitFor();
+  assert.deepEqual((await actions()).slice(-4), [
+    { action: "pause", id, version: 3 },
+    { action: "resume", id, version: 4 },
+    { action: "pause", id, version: 5 },
+    { action: "preview", target: { id, version: 6 }, spec: { skill: "upcoming", trigger: "daily", time: "15:45", zone: "UTC", destination: "activity" } },
+  ]);
+  await row.getByText("Recent history").click();
+  await row.getByText("Resumed · Dec 17", { exact: true }).waitFor();
+  await capture("routine-history");
+  await page.clock.setFixedTime(new Date("2026-12-17T11:50:00Z"));
+  await control("Enable routine").click();
+  await row.getByText(/Preview expired/).waitFor();
+  assert.equal((await actions()).length, 7);
+  await control("Edit routine").click();
+  await control("Preview routine").waitFor();
+  await control("Close editor").click();
+  await control("Decline").click();
+  assert.deepEqual((await actions()).at(-1), { action: "cancel", id, version: 7 });
+  assert.equal(await row.getByRole("button").count(), 0);
+  if (width < 600) await page.setViewportSize({ width, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
+  await page.reload();
+  await button("Test routine").click();
+  await select("Report", "reply");
+  await watch.selectOption({ label: "Launch plan" });
+  await button("Preview routine").click();
+  await control("Enable routine").waitFor();
+  await page.evaluate(() => { window.revokeOnEnable = true; });
+  await control("Enable routine").click();
+  await row.getByRole("alert").filter({hasText: "source changed"}).waitFor();
+  assert.equal((await actions()).length, 1);
+  await page.evaluate(() => window.pauseRoutineWatch());
+  await row.getByText(/watch is no longer available/).waitFor();
+  assert.equal(await control("Enable routine").count(), 0);
+  assert.equal(await row.getByRole("link").count(), 0);
+  await control("Edit routine").click();
+  assert(await control("Preview routine").isDisabled());
+  await select("Report", "upcoming");
+  assert(await control("Preview routine").isEnabled());
+  assert.equal((await actions()).length, 1);
+  await page.goto("http://fixture.test/activity?routines");
+  await control("Stop run").waitFor();
+  await control("Pause").waitFor();
+  assert.equal(await row.getByRole("link", { name: "Open Gmail thread" }).getAttribute("href"),
+    "https://mail.google.com/mail/u/0/#inbox/launch");
+  assert.equal(await row.locator('a[href*="example.invalid"]').count(), 0);
+  await control("Stop run").click();
+  await control("Cancel routine").click();
+  assert.deepEqual(await actions(), [{ action: "stop_run", id, version: 1 }, { action: "cancel", id, version: 2 }]);
+  assert.equal(await page.evaluate(() => window.lastChange), undefined);
+  console.log(width, "report previews, source selection, bound enablement, expiry and lifecycle passed");
+}
+
 const stub = resolve("tests/browser-stubs.jsx");
 const output = await build({
   configFile: false,
@@ -486,6 +596,7 @@ try {
     await capture("watch-recovery");
     if(width>600)await retryWatch.press("Enter");else await retryWatch.click();
     assert.deepEqual(await page.evaluate(()=>window.lastChange),{action:"recheck",id:"reply-retry",version:2});
+    await checkReportRoutines(page, width, capture);
     await page.goto("http://fixture.test/integrations");
     const cards = page.locator('[data-slot="card"]');
     await cards.getByText(/Show my OneDrive files/).waitFor();

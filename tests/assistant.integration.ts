@@ -432,12 +432,30 @@ it("rejects cross-user conversation injection and shares explicit facts with bot
   expect((await chat("unauthorized", id)).status).toBe(404);
   fake.user = userId;
   for (const channel of ["telegram", "whatsapp"]) {
+    // M10 disables personal recall without a currently bound channel link.
+    // A channel name alone is not authority, even with a valid owner ID.
+    const before = fake.stream.mock.calls.length;
     await runChannelAgent(userId, channel, "Which project?");
+    expect(fake.stream).toHaveBeenCalledTimes(before + 1);
     expect(fake.stream).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        prompt: expect.stringContaining("Iris") as unknown,
+        prompt: expect.not.stringContaining("Iris") as unknown,
       }),
     );
+    const link = await db.channelLink.create({
+      data: { userId, channel, externalChatId: randomUUID() },
+    });
+    try {
+      await runChannelAgent(userId, channel, "Which project?", link.id);
+      expect(fake.stream).toHaveBeenCalledTimes(before + 2);
+      expect(fake.stream).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining("Iris") as unknown,
+        }),
+      );
+    } finally {
+      await db.channelLink.delete({ where: { id: link.id } });
+    }
   }
   const memory = (await api.memories())[0]!;
   await api.remember({ id: memory.id, kind: "project", text: "Lily" });
@@ -34758,3 +34776,12 @@ if (process.env.M8_EVAL) {
     120000,
   );
 }
+
+import { routineScenarios } from "./routine-scenarios";
+routineScenarios(() => [
+  fake.dispatch,
+  ...[
+    fake.stream, fake.answer, fake.send, fake.telegram, fake.memoryEmbed,
+    fake.search, fake.notify, fake.calendar, fake.freeBusy,
+  ].map((call) => call.mock.calls.length),
+]);

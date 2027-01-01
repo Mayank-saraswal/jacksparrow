@@ -1,4 +1,5 @@
 import "server-only";
+import { signalReport } from "./report-routines";
 import { activityLabel } from "@/lib/activity-label";
 import { reminderCursor } from "./follow-up";
 import { quietPrefix, summaryReminderPrefix } from "./quiet-hours";
@@ -529,6 +530,7 @@ export async function onReply(
       undefined,
       {
         id: input.accountId,
+        receivedAt: input.at,
         updatedAt: account.updatedAt,
         source: input.source,
         cursor: input.cursor,
@@ -546,7 +548,7 @@ export function settle(
   wakeAt: Date | null = null,
   baseline?: string,
   failures?: number,
-  origin?: ReplyEvidence & { id: string; updatedAt: Date },
+  origin?: ReplyEvidence & { id: string; updatedAt: Date; receivedAt: Date },
 ) {
   return db.$transaction(async (tx) => {
     if (origin) {
@@ -628,6 +630,12 @@ export function settle(
       data: {
         state,
         result: message ?? task.result,
+        ...(origin && message && task.kind === "reply" && {
+          scope: {
+            ...(task.scope as Record<string, string>),
+            reportReceived: +origin.receivedAt,
+          },
+        }),
         version: { increment: 1 },
         leaseUntil: null,
         wakeAt,
@@ -678,6 +686,8 @@ export function settle(
               : "queued",
         },
       });
+      if (origin && task.kind === "reply")
+        await signalReport(tx, task, origin.receivedAt, createdAt);
     }
     if (task.attempts)
       await tx.assistantRun.updateMany({

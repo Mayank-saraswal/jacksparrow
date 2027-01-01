@@ -83,7 +83,7 @@ export async function lockOwner(tx: Tx, o: Owner) {
   )
     throw new RoomError(403);
 }
-async function ensurePrimary(tx: Tx, o: Owner) {
+export async function ensurePrimary(tx: Tx, o: Owner) {
   const u = o.userId,
     s = scope(o);
   await lockOwner(tx, o);

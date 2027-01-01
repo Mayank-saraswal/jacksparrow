@@ -91,16 +91,26 @@ export async function expireWakes(at = new Date()) {
  WHERE id IN (SELECT id FROM assistant_intents WHERE state IN ('queued','running') AND wake_version=version
    AND wake_count>=${maxRounds} AND wake_until<=${at} AND (state='queued' OR lease_until<=${at})
    ORDER BY wake_until LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+  // Routine publication is entirely transactional and in-app. A lost
+  // dispatch has no unknown external effect. Close it without a nudge
+  // instead of exposing a paused "running" lease that cannot be resumed.
   const tasks = await db.$executeRaw`WITH missed AS (
- UPDATE assistant_tasks SET paused=true,version=version+1,
- result='Recovery paused. Check Activity and verify the outcome before retrying.'
+ UPDATE assistant_tasks SET paused=(kind<>'routine'),version=version+1,
+ state=CASE WHEN kind='routine' THEN 'failed' ELSE state END,
+ "leaseUntil"=CASE WHEN kind='routine' THEN NULL ELSE "leaseUntil" END,
+ "wakeAt"=CASE WHEN kind='routine' THEN NULL ELSE "wakeAt" END,
+ scope=CASE WHEN kind='routine' THEN jsonb_set(scope,'{status}','"Recovery limit reached. Test a new routine."') ELSE scope END,
+ result=CASE WHEN kind='routine' THEN NULL ELSE 'Recovery paused. Check Activity and verify the outcome before retrying.' END
  WHERE id IN (SELECT id FROM assistant_tasks WHERE NOT paused AND wake_version=version
     AND wake_count>=${maxRounds} AND wake_until<=${at} AND
     (state IN ('queued','waiting_for_event') OR (state IN ('running','verifying') AND "leaseUntil"<=${at}))
     ORDER BY wake_until LIMIT 200 FOR UPDATE SKIP LOCKED)
- RETURNING id,version,result)
+ RETURNING id,kind,version,result,scope), closed AS (
+ UPDATE assistant_runs a SET state='failed',"endedAt"=${at},session=jsonb_build_object(
+   'reason','dispatch_limit','revision',m.scope#>'{test,revision}','scheduledMs',m.scope->'slot')
+ FROM missed m WHERE m.kind='routine' AND a."taskId"=m.id AND a."endedAt" IS NULL)
  INSERT INTO assistant_events(id,"taskId",key,message)
- SELECT gen_random_uuid()::text,id,'recovery:'||version,result FROM missed ON CONFLICT DO NOTHING`;
+ SELECT gen_random_uuid()::text,id,'recovery:'||version,result FROM missed WHERE kind<>'routine' ON CONFLICT DO NOTHING`;
   return { turns, tasks };
 }
 

@@ -13,6 +13,7 @@ import {
 import { api } from "@/trpc/react";
 import { AiFeed } from "../dashboard/_components/ai-feed";
 import { NewWatch } from "./new-watch";
+import { ReportRoutine } from "./report-routines";
 import { Reviews } from "@/app/_components/review";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,9 @@ export function Work({ automations = false }: { automations?: boolean }) {
         !automations || !["approval", "work", "mail_review"].includes(t.kind),
     ) ?? [];
   const events = query.data?.events ?? [];
+  const watches = tasks.filter(
+    (t) => t.kind === "reply" && t.state === "waiting_for_event" && !t.paused,
+  );
   return (
     <main className="mx-auto w-full max-w-2xl px-5 py-10">
       <h1 className="font-serif text-4xl tracking-tight">
@@ -56,7 +60,10 @@ export function Work({ automations = false }: { automations?: boolean }) {
           : "Review drafts and see what happened while you were away."}
       </p>
       {automations ? (
-        <NewWatch />
+        <>
+          <ReportRoutine watches={watches} refresh={query.refetch} />
+          <NewWatch />
+        </>
       ) : (
         <>
           <Reviews />
@@ -97,6 +104,16 @@ export function Work({ automations = false }: { automations?: boolean }) {
       )}
       {tasks.map((t) => {
         const { id, version } = t;
+        if (t.kind === "routine")
+          return (
+            <ReportRoutine
+              key={id + ":" + version}
+              task={t}
+              unread={events.some((e) => e.taskId === id)}
+              watches={watches}
+              refresh={query.refetch}
+            />
+          );
         if (t.kind === "mail_review") {
           const notice = events.find((event) => event.taskId === id);
           return (

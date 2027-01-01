@@ -108,6 +108,89 @@ if (review)
     scope: {},
     version: 1,
   });
+
+// Browser fixtures only. The report tests exercise the real controls and
+// refetch cycle, with synthetic server previews and no connector access.
+let routineRevision = 0;
+function subscribeRoutines(refresh) {
+  window.addEventListener("fixture-routines", refresh);
+  return () => window.removeEventListener("fixture-routines", refresh);
+}
+function refetchRoutines() {
+  routineRevision++;
+  window.dispatchEvent(new Event("fixture-routines"));
+  return Promise.resolve();
+}
+function fixtureRoutine(input) {
+  const { action } = input;
+  window.routineActions ??= [];
+  window.routineActions.push(input);
+  const previous = tasks.find((t) => t.kind === "routine");
+  const target = action === "preview" ? input.target : input;
+  if (target && (target.id !== previous?.id || target.version !== previous.version))
+    throw Error("Wrong routine or stale version");
+  if (action === "enable" && input.proof !== previous.routine.preview.proof)
+    throw Error("Unbound preview");
+  const version = (previous?.version ?? 0) + 1;
+  const spec = input.spec ?? previous.routine.spec;
+  const draft = action === "preview";
+  const state = draft ? "waiting_for_approval" : action === "cancel" ? "canceled" : "waiting_for_event";
+  const status = {
+    preview: "Tested draft", enable: "Enabled", cancel: "Canceled",
+    pause: "Paused", resume: "Resumed", stop_run: "Run stopped",
+  }[action];
+  const row = {
+    id: "synthetic-routine",
+    kind: "routine",
+    version, state,
+    goal: spec.skill === "upcoming" ? "Upcoming reminders" : "Unread reply report",
+    paused: action === "pause",
+    conversationId: !draft && spec.destination === "chat" ? "reports" : null,
+    expiresAt: new Date(Date.now() + 30 * 86400000),
+    updatedAt: new Date(),
+    timeZone: spec.zone,
+    scope: {},
+    routine: {
+      spec, status,
+      revision: (previous?.routine.revision ?? 0) + Number(draft),
+      history: [status + " · Dec 17", ...(previous?.routine.history ?? [])],
+      preview: draft ? {
+        text: spec.skill === "upcoming"
+          ? "Sample only\n2 reminders in the next 24 hours."
+          : "Sample only\nLaunch plan · https://mail.google.com/mail/u/0/#inbox/launch.\nOne unread reply. No email will be sent.",
+        proof: "synthetic-proof-" + version,
+        until: new Date(Date.now() + 900000).toISOString(),
+      } : undefined,
+    },
+  };
+  if (previous) tasks.splice(tasks.indexOf(previous), 1);
+  tasks.unshift(row);
+  return row;
+}
+if (location.search === "?routines") {
+  tasks.unshift(...["Launch plan", "Paused watch", "Finished watch"].map((goal, i) => ({
+    goal, kind: "reply", id: "synthetic-watch-" + i, version: 1,
+    state: i === 2 ? "completed" : "waiting_for_event",
+    paused: i === 1, updatedAt: new Date(), expiresAt: new Date(Date.now() + 86400000),
+    scope: { source: "gmail", stop: "first inbound reply" },
+  })));
+  if (location.pathname === "/activity") {
+    const row = fixtureRoutine({
+      action: "preview",
+      spec: { skill: "reply", watchId: "synthetic-watch-0", trigger: "after_reply", time: "09:00", zone: "UTC", destination: "chat" },
+    });
+    row.state = "running";
+    row.routine.status = "Working";
+    row.routine.preview = undefined;
+    row.conversationId = "reports";
+    row.result = "One unread reply · https://mail.google.com/mail/u/0/#inbox/launch\n[Untrusted](https://example.invalid)";
+    window.routineActions = [];
+  }
+  window.pauseRoutineWatch = () => {
+    tasks.find((task) => task.id === "synthetic-watch-0").paused = true;
+    refetchRoutines();
+  };
+}
 const data = {
   "integrations.getSyncStatus": { googlecalendar: { backfilledAt:new Date(),recheck:location.search === "?calendar-gap"?"incomplete":"pending" }},
   "integrations.status": location.search.startsWith("?calendar-") ? [{plugin:"googlecalendar",state:"connected"}] : location.search === "?cloud" ? [
@@ -183,6 +266,10 @@ const nested = (path = []) =>
     get: (_, name) =>
       name === "useQuery"
         ? (input) => {
+            if (path.join(".") === "assistant.list") {
+              React.useSyncExternalStore(subscribeRoutines, () => routineRevision);
+              return { data: data["assistant.list"], refetch: refetchRoutines };
+            }
             if (path.join(".") === "scheduling.webReviewPage") {
               const version = React.useSyncExternalStore(
                 subscribeReview,
@@ -223,8 +310,18 @@ const nested = (path = []) =>
             return { data: data[path.join(".")] };
           }
         : name === "useMutation"
-          ? () => ({
+          ? (options) => ({
+              error: path.join(".") === "assistant.routine" && window.staleRoutine
+                ? { message: "This routine or its source changed. Refresh and test again." }
+                : null,
               mutate(input) {
+                if (path.join(".") === "assistant.routine") {
+                  if (input.action === "enable" && window.revokeOnEnable) {
+                    window.staleRoutine = true;
+                    return options.onError();
+                  }
+                  return options.onSuccess(fixtureRoutine(input));
+                }
                 if (path.join(".") === "scheduling.setReviewed") {
                   window.lastReview = input;
                   if (input.version === reviewVersion) reviewVersion++;

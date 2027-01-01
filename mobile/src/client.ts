@@ -32,6 +32,7 @@ function checkCapacity(response: Response) {
 
 export type Message = { role: string; content: string };
 export type Task = {
+  routine?: import("../../src/lib/report-routine").RoutineView;
   watchStatus?: string;
   canRetryWatch?: boolean;
   canCheckBooking?: boolean;
