@@ -10,6 +10,7 @@ import {
   scalar,
   revisedChoice,
 } from "./decision";
+import { fieldType, changeSpan, adjacentChange } from "./field-value";
 import { canonical } from "@/server/memory/time";
 import { safeHistory, safeEvidence } from "@/server/memory/records";
 import { stopPhrase, redirectPhrase } from "@/lib/turn-recovery";
@@ -62,21 +63,26 @@ export async function olderMatches(
   q: string,
   before: string,
 ) {
-  const terms = datedQuery(q)?.terms ?? words(q);
+  const when = datedQuery(q);
+  const terms = when?.terms ?? words(q);
   if (!terms.length) return [];
+  // Resolve authorization and the exact boundary once in this statement.
+  // A missing, foreign or revoked boundary makes the comparison unknown.
+  // Compute the following id before splitting by role. Only user rows need
+  // the later-user veto, so no second sort of all assistant bodies is needed.
   return db.$queryRaw<Row[]>`WITH windowed AS MATERIALIZED (
- SELECT m.id,m.role,m.content,m.created_at,m.summary_after_id FROM chat_messages m
- JOIN chat_conversations c ON c.id=m.conversation_id
- WHERE c.id=${conversation} AND c.user_id=${userId} AND c.workspace IS NOT DISTINCT FROM ${workspace}::text
- AND privacy_valid(c.user_id,c.workspace,c.created_at) AND (m.created_at,m.id)<(
+ SELECT lag(m.id) OVER(ORDER BY m.created_at DESC,m.id DESC) AS following,m.id,m.role,m.content,m.created_at,m.summary_after_id FROM chat_messages m
+ WHERE m.conversation_id=${conversation} AND (m.created_at,m.id)<(
  SELECT boundary.created_at,boundary.id FROM chat_messages boundary
- WHERE boundary.id=${before} AND boundary.conversation_id=c.id)
+ JOIN chat_conversations c ON c.id=boundary.conversation_id
+ WHERE c.id=${conversation} AND c.user_id=${userId} AND c.workspace IS NOT DISTINCT FROM ${workspace}::text
+ AND privacy_valid(c.user_id,c.workspace,c.created_at) AND boundary.id=${before})
  AND m.summary_after_id IS DISTINCT FROM ${ciDeliveryMarker}
  ORDER BY m.created_at DESC,m.id DESC LIMIT 2500
  ), scored AS MATERIALIZED (
- SELECT w.*,lag(id) OVER(ORDER BY created_at DESC,id DESC) AS following,
- CASE WHEN role='user' THEN lag(left(content,160)) OVER(PARTITION BY role ORDER BY created_at DESC,id DESC) END AS newer
- FROM windowed w
+ SELECT w.*,lag(left(content,160)) OVER(ORDER BY created_at DESC,id DESC) AS newer
+ FROM windowed w WHERE role='user'
+ UNION ALL SELECT w.*,null::text AS newer FROM windowed w WHERE role<>'user'
  ), candidates AS MATERIALIZED (
  SELECT id,following,created_at,lower(content) AS folded FROM scored
  WHERE role='user' AND summary_after_id IS NULL AND octet_length(content)<=32768
@@ -85,7 +91,7 @@ export async function olderMatches(
  CROSS JOIN LATERAL (SELECT count(*) AS hits FROM unnest(${terms}::text[]) AS t(word)
     WHERE strpos(folded,word)>0) AS rank
  WHERE hits>=${Math.min(terms.length, 2)}
- ORDER BY hits DESC,created_at DESC,id DESC LIMIT ${datedQuery(q) || askedProperty(q) ? 11 : 10}
+ ORDER BY hits DESC,created_at DESC,id DESC LIMIT ${when || askedProperty(q) ? 11 : 10}
  )
  SELECT id,role,content,created_at AS "createdAt",summary_after_id AS "summaryAfterId"
  ,following,newer, EXISTS (SELECT 1 FROM windowed v WHERE v.role='user' AND
@@ -345,9 +351,10 @@ export function correctedProperty(
   raw: Row[],
   projected: Passage[],
   incoming: string,
+  authorized: Passage[] = projected,
 ):
-  | { answer: string; source: string; topic: string }
-  | { answer: string; source?: never; topic?: never }
+  | { answer: string; source: string; topic: string; antecedent?: string }
+  | { answer: string; source?: never; topic?: never; antecedent?: never }
   | undefined {
   const key = askedProperty(query);
   if (!key) return;
@@ -361,15 +368,66 @@ export function correctedProperty(
   const first = relevant[0];
   if (!first) return;
   const clarify = { answer: clarifyDecision };
-  const marker = /^(?:correction|update|sudhar|सुधार)\s*[:–-]\s*/iu;
+  const valid = (s: string) => scalar(s) === s && fieldType(key, s, query);
+  const marker =
+    /^(?:correction|revision|update|sudhar|सुधार|संशोधन|अपडेट)\s*[:–-]\s*/iu;
   const revised = (s: string) =>
-    marker.test(s) || excerpt(s) !== s || !!revisedChoice(s, key, s);
-  if (!relevant.some((r) => revised(r.content))) return;
+    marker.test(s) ||
+    excerpt(s) !== s ||
+    !!revisedChoice(s, key, s) ||
+    !!changeSpan(s, key, valid);
+  // A single contiguous, still-authorized pair can resolve an implicit
+  // reference only if the newer turn names the precise value it replaces.
+  // Both originals become publication pins even if a withdrawal kept the
+  // old text out of model context. A search snippet is never a pin.
+  const next = raw[raw.indexOf(first) - 1];
+  if (
+    next?.role === "user" &&
+    next.id !== incoming &&
+    relevant.length === 1 &&
+    candidates[0]?.id === next.id &&
+    first.following === undefined &&
+    next.createdAt > first.createdAt &&
+    !candidates.some(
+      (m) =>
+        m.blocked ||
+        (m.id !== next.id &&
+          m.id !== first.id &&
+          m.createdAt >= first.createdAt),
+    ) &&
+    candidates.filter((m) => m.following !== undefined).length <= 10 &&
+    [first, next].every(
+      (m) =>
+        addressable(m) &&
+        m.content.length <= 320 &&
+        safeEvidence(m.content) &&
+        !tentative(m.content) &&
+        m.content.normalize("NFKC") === m.content.normalize("NFC") &&
+        authorized.some((a) => a.id === m.id && a.content === m.content),
+    )
+  ) {
+    const answer = adjacentChange(first.content, next.content, key, valid);
+    if (answer)
+      return { answer, source: next.id, antecedent: first.id, topic: key };
+  }
+  if (!relevant.some((r) => revised(r.content))) {
+    if (
+      /^(?:i (?:changed|switched|revised|updated)|corrected[:,]|actually[,])|[,।.] (?:no|now|ab|अब|नहीं|nahi|sorry|actually|i meant|but) /iu.test(
+        first.content,
+      )
+    )
+      return clarify;
+    return;
+  }
   const adjacent =
     first.newer ?? candidates[candidates.indexOf(first) - 1]?.content ?? "";
   // Only veto. An adjacent negative statement need not mention the
   // subject and must never serve as the replacement itself.
   if (
+    marker.test(adjacent.trim()) ||
+    /^(?:i meant |corrected[:,]|edited[:,]|revision\b|replace |instead |make it |now |ab |अब |संशोधन|अपडेट|बल्कि )/iu.test(
+      adjacent.trim(),
+    ) ||
     // Topic-free corrections can veto evidence, never supply a new
     // value. They may be expressed as a pronoun or edit imperative.
     /\b(?:take|took|taking) (?:it|that|this|my .*?) back\b|\b(?:change[d]?|make|switch(?:ed)?|replace[d]?|update[d]?|revise[d]?|pick(?:ed)?|choose|chose|edit(?:ed)?|swap(?:ped)?) (?:it|this|that|the previous|my mind)\b|\b(?:rather|instead|correction|actually|badal\w*|badl\w*|iski jagah|uski jagah|rehne do|sirf|sudhar)\b|बदल|वापिस|इसकी जगह|उसकी जगह|रहने दो|सुधार|सिर्फ|केवल/iu.test(
@@ -398,8 +456,14 @@ export function correctedProperty(
   const body = first.content.replace(marker, "");
   const head = matchingSubject(body, query);
   if (!head || canonical(head) !== key) {
-    const answer = revisedChoice(first.content, key, pin.content);
-    return answer ? { answer, source: first.id, topic: key } : clarify;
+    const answer =
+      revisedChoice(first.content, key, pin.content) ??
+      (pin.content === first.content
+        ? changeSpan(first.content, key, valid)
+        : undefined);
+    return answer && valid(answer)
+      ? { answer, source: first.id, topic: key }
+      : clarify;
   }
   const remainder = body
     .slice(head.length)
@@ -423,11 +487,16 @@ export function correctedProperty(
       .replace(/[,.!। –—-]+$/u, "");
     if (scalar(prior)) literal = scalar(pin.content);
   }
-  literal ??= revisedChoice(first.content, key, pin.content);
+  if (!literal || !valid(literal))
+    literal =
+      revisedChoice(first.content, key, pin.content) ??
+      (pin.content === first.content
+        ? changeSpan(first.content, key, valid)
+        : undefined);
   // A phrase can itself be an imperative or a fabricated completion in
   // any language. Do not turn unrestricted prose into an assistant claim.
   // Keep the full original in the transcript for user clarification.
-  return literal && /^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*$/u.test(literal)
+  return literal && valid(literal)
     ? {
         answer: literal,
         source: first.id,

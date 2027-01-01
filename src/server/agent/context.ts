@@ -376,6 +376,7 @@ export async function contextFor(
             [...rows, ...earlier],
             selectedHistory,
             incoming.id,
+            recent,
           )
         : undefined;
     const topic = decision?.topic ? digest(decision.topic) : undefined;
@@ -386,6 +387,10 @@ export async function contextFor(
             answer: decision.answer,
             source: decision.source,
           };
+    if (turn.corrected?.source && decision?.antecedent) {
+      projected.add(decision.antecedent);
+      projected.add(turn.corrected.source);
+    }
     turn.selected = await selectEvidence(
       space,
       facts,

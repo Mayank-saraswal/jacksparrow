@@ -1,5 +1,6 @@
 import "server-only";
 import { safeEvidence } from "@/server/memory/records";
+import { fieldQuestion, fieldSafe } from "./field-value";
 import { unverifiedEffect } from "./routing";
 import { canonical, tentative } from "@/server/memory/time";
 
@@ -34,12 +35,13 @@ export function askedProperty(query: string) {
     /^(?:which|what) (?:is |was )?(?:the )?(.+?) (?:was chosen|is final|did (?:i|we) (?:choose|pick|select)|is confirmed)$/u.exec(
       q,
     )?.[1] ??
-    /^what (?:is|was) (?:the )?(?:final |current )?(.+)$/u.exec(q)?.[1] ??
+    fieldQuestion(q) ??
     /^(?:ab |अब )?(.+? (?:ka|ki|ke|का|की|के) .+?) (?:(?:ab |final )?(?:kya|kaunsa|kaun sa|kaunsi)(?: hai| tha| thi| hua| chuna)?|(?:अब |अंतिम )?(?:क्या|कौन[ -]?सा|कौन[ -]?सी)(?: है| था| थी| हुआ| चुना)?)$/u.exec(
       local,
     )?.[1];
   if (
     !key ||
+    !fieldSafe(key) ||
     !/^[\p{L}\p{N}][\p{L}\p{N}\p{M} -]{2,80}$/u.test(key) ||
     /\b(?:and|or|if|not|last|previous|old|before|formerly|first|original|yesterday|tomorrow|earlier|when|aur|pehle|kal|purana|nahi|ya)\b|पहले|पुरान|कल |या | और |नहीं/u.test(
       key,
