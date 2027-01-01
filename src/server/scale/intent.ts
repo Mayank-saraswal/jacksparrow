@@ -293,11 +293,13 @@ export async function claimIntent(
     if (claimed) return claimed;
   }
   return db.$transaction(async (tx) => {
+    // A legacy link is never executable. Its current owner can fence the
+    // stored input immediately even if an old worker still holds a lease.
     const [row] = await tx.$queryRaw<
       Intent[]
     >`SELECT *, privacy_valid(owner_id,workspace,created_at) AND grants=intent_grant(owner_id,workspace,capability) AS unchanged FROM assistant_intents
- WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running') AND available_at<=now()
- AND (state='queued' OR lease_until<=now())
+ WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running')
+ AND (channel<>'web' OR link_id IS NOT NULL OR (available_at<=now() AND (state='queued' OR lease_until<=now())))
  AND (${wake ?? null}::uuid IS NULL OR (wake_token=${wake ?? null}::uuid AND wake_version=version AND wake_until>clock_timestamp()))
  FOR UPDATE SKIP LOCKED`;
     if (!row) return;
@@ -314,7 +316,9 @@ export async function claimIntent(
       !["accepted", "generation"].includes(row.phase) &&
       !(row.phase === "executing" && readerOf(row));
     if (revoked || interrupted || row.attempts >= 3) {
-      await tx.$executeRaw`UPDATE assistant_intents SET state=${interrupted ? "review" : "failed"},reason=${revoked ? "revoked" : interrupted ? "uncertain" : "attempt_limit"},input=null,ended_at=now(),version=version+1 WHERE id=${id}`;
+      await tx.$executeRaw`UPDATE assistant_intents SET state=${interrupted ? "review" : "failed"},reason=${revoked ? "revoked" : interrupted ? "uncertain" : "attempt_limit"},
+      input=null,ended_at=now(),version=version+1,lease_until=null,wake_token=null,wake_version=null,wake_until=null,
+      progress=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN NULL ELSE progress END WHERE id=${id}`;
       return;
     }
     if (row.workspace)
@@ -405,8 +409,11 @@ export async function maintainTurns() {
   if (draining()) return;
   await db.$executeRaw`UPDATE assistant_intents SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
  version=version+1,reason=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN 'revoked' ELSE 'expiry' END,
- lease_until=null,ended_at=now(),input=null WHERE id IN (SELECT id FROM assistant_intents
- WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL OR channel<>'web' OR link_id IS NOT NULL) LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+ lease_until=null,ended_at=now(),input=null,wake_token=null,wake_version=null,wake_until=null,
+ progress=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN NULL ELSE progress END
+ WHERE id IN (SELECT id FROM assistant_intents
+ WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL OR channel<>'web' OR link_id IS NOT NULL)
+ ORDER BY (channel<>'web' OR link_id IS NOT NULL) DESC,expires_at,seq LIMIT 200 FOR UPDATE SKIP LOCKED)`;
   await db.$executeRaw`UPDATE bot_work SET result=NULL WHERE id IN (SELECT id FROM bot_work
  WHERE result IS NOT NULL AND ended_at<now()-interval '24 hours' ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
   // Keep a compact replay tombstone after erasing sensitive inputs.

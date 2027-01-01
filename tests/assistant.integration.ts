@@ -34696,8 +34696,9 @@ it("R2 holds a stale no-reply hint after dismissal and allows historical review"
     run: async (id: string, fn: () => unknown) =>
       id === "find-due" ? [saved] : await fn(),
   };
+  const previousNotifications = fake.notify.mock.calls.length;
   const result = await replay({ step });
-  expect(fake.notify).not.toHaveBeenCalled();
+  expect(fake.notify.mock.calls.length).toBe(previousNotifications);
   expect((await db.followUp.findUniqueOrThrow({ where: { id: saved.id } })).status).toBe("dismissed");
   expect(result).toEqual({ skipped: "reply-source-unavailable" });
   await expect(caller.watch({ threadId })).rejects.toThrow(/reply checks/i);

@@ -498,12 +498,15 @@ it("R3 a tool abort during a blocked checkpoint save rolls back the observation"
       return { items: [] };
     });
     pending = q.execute(q.first, { signal: abort.signal });
-    await vi.waitFor(async () => {
-      const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+    await vi.waitFor(
+      async () => {
+        const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
         SELECT EXISTS(SELECT FROM pg_locks mine JOIN pg_locks waiter USING (transactionid)
           WHERE mine.pid=pg_backend_pid() AND mine.granted AND NOT waiter.granted) AS waiting`;
-      expect(row?.waiting).toBe(true);
-    }, { timeout: 3000, interval: 20 });
+        expect(row?.waiting).toBe(true);
+      },
+      { timeout: 3000, interval: 20 },
+    );
     abort.abort();
   });
   expect(await pending).toHaveProperty("error");
@@ -513,7 +516,54 @@ it("R3 a tool abort during a blocked checkpoint save rolls back the observation"
 
 it("R3 also withholds a partial nonempty agenda", async () => {
   const q = await setup();
-  fixture.list.mockResolvedValueOnce({items:[event], nextPageToken:"more"});
+  fixture.list.mockResolvedValueOnce({ items: [event], nextPageToken: "more" });
   expect(await q.execute(q.first)).toHaveProperty("error");
   expect(await q.progress()).toBeNull();
+});
+
+it("R3 prioritizes revoked channel leases ahead of an expired web backlog without replay", async () => {
+  const { maintainTurns } = await import("@/server/scale/intent");
+  const owner = randomUUID(),
+    first = randomUUID(),
+    second = randomUUID();
+  owners.push(owner);
+  await db.user.create({ data: { id: owner } });
+  const c = await db.chatConversation.create({
+    data: { userId: owner, title: "channel:whatsapp" },
+  });
+  await db.$executeRaw`INSERT INTO assistant_intents(id,owner_id,conversation,channel,phase,state,digest,grants,expires_at)
+    SELECT gen_random_uuid()::text,${owner},${c.id},'web','accepted','queued','fake',intent_grant(${owner},NULL,'*'),now()-interval '1 hour'
+    FROM generate_series(1,401)`;
+  const seed = async (
+    id: string,
+  ) => db.$executeRaw`INSERT INTO assistant_intents
+    (id,owner_id,channel,conversation,link_id,digest,input,progress,grants,phase,state,lease_until)
+    VALUES(${id},${owner},'whatsapp',${c.id},gen_random_uuid()::text,'legacy','{"text":"old"}',
+    '{"delivery":{"answer":"old"}}',intent_grant(${owner},null,'*'),'tool','running',now()+interval '1 minute')`;
+  const receipt = (
+    id: string,
+  ) => db.$queryRaw`SELECT state,reason,input,progress,lease_until
+    FROM assistant_intents WHERE id=${id}`;
+  const closed = [
+    {
+      state: "review",
+      reason: "revoked",
+      input: null,
+      progress: null,
+      lease_until: null,
+    },
+  ];
+  await seed(first);
+  await maintainTurns();
+  expect(await receipt(first)).toEqual(closed);
+  const [batch] = await db.$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int n FROM assistant_intents
+    WHERE owner_id=${owner} AND ended_at IS NOT NULL`;
+  expect(batch!.n).toBeLessThanOrEqual(200);
+  await seed(second);
+  await claimIntent(second, randomUUID());
+  expect(await receipt(second)).toMatchObject([{ state: "running" }]);
+  expect(await claimIntent(second, owner)).toBeUndefined();
+  expect(await receipt(second)).toEqual(closed);
 });
