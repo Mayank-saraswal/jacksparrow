@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import type { PrismaClient } from "../../../../generated/prisma";
-import { inngest } from "@/inngest/client";
+import { currentSnoozes, scheduleSnooze, unsnooze } from "@/server/agent/snooze";
 import {
   getMailProvider,
   resolveMailPlugin,
@@ -71,6 +71,7 @@ async function annotateAndSplit(
   userId: string,
   previews: SyncItemPreview[],
   splitId: string | undefined,
+  workspace:string|null,
 ): Promise<{ threads: PreviewWithSplit[]; splitCounts: Record<string, number> }> {
   const threadIds = previews.map((p) => p.threadId);
 
@@ -85,10 +86,7 @@ async function annotateAndSplit(
     preview.priority = s ? { label: s.label, reason: s.reason ?? "" } : null;
   }
 
-  const snoozed = await db.snoozedThread.findMany({
-    where: { userId, status: "snoozed", threadId: { in: threadIds } },
-    select: { threadId: true },
-  });
+  const snoozed = await currentSnoozes(userId, workspace, threadIds);
   const snoozedSet = new Set(snoozed.map((s) => s.threadId));
 
   const rules = await loadSplitRules(db, userId);
@@ -117,6 +115,7 @@ async function listThreadsLive(
   db: PrismaClient,
   userId: string,
   input: { q: string; limit: number; splitId?: string },
+  workspace:string|null,
 ): Promise<{
   threads: PreviewWithSplit[];
   splitCounts: Record<string, number>;
@@ -146,6 +145,7 @@ async function listThreadsLive(
     userId,
     previews,
     input.splitId,
+    workspace,
   );
   return { threads, splitCounts, nextPageToken: null };
 }
@@ -187,7 +187,7 @@ export const inboxRouter = createTRPCRouter({
 
       // Cold start: no synced items — hydrate live from the provider.
       if (rows.length === 0 && !cursor) {
-        return listThreadsLive(ctx.db, ctx.userId, input);
+        return listThreadsLive(ctx.db, ctx.userId, input, ctx.orgId);
       }
 
       // Realtime sync writes one row per message entity; collapse to one row
@@ -224,6 +224,7 @@ export const inboxRouter = createTRPCRouter({
         ctx.userId,
         previews,
         input.splitId,
+        ctx.orgId,
       );
 
       const last = rows[rows.length - 1];
@@ -363,85 +364,15 @@ export const inboxRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const wakeAt = new Date(input.snoozeUntil);
-      // Reject past times (with a 1-minute grace window).
-      if (wakeAt.getTime() < Date.now() - 60_000) {
-        throw new Error("Snooze time must be in the future");
-      }
-
-      const provider = await userProvider(ctx.userId);
-
-      await ctx.db.user.upsert({
-        where: { id: ctx.userId },
-        create: { id: ctx.userId },
-        update: {},
-      });
-
-      const row = await ctx.db.snoozedThread.upsert({
-        where: {
-          userId_threadId: { userId: ctx.userId, threadId: input.threadId },
-        },
-        create: {
-          userId: ctx.userId,
-          threadId: input.threadId,
-          corsairEntityId: input.threadId,
-          snoozeUntil: wakeAt,
-          status: "snoozed",
-        },
-        update: {
-          snoozeUntil: wakeAt,
-          status: "snoozed",
-          wokenAt: null,
-        },
-      });
-
-      // Remove from inbox while snoozed.
-      await provider.archive(input.threadId);
-
-      await inngest.send({
-        name: "thread/snooze.created",
-        data: { snoozeId: row.id, userId: ctx.userId },
-      });
-
-      return { id: row.id, snoozeUntil: wakeAt.toISOString() };
+      return scheduleSnooze(ctx.userId, input, undefined, ctx.orgId);
     }),
 
-  /** Cancel a snooze early and restore the thread to the inbox. */
+  /** A stale client cannot restore a newer snooze. */
   unsnooze: protectedProcedure
-    .input(z.object({ threadId: z.string().min(1) }))
-    .mutation(async ({ ctx, input }) => {
-      const existing = await ctx.db.snoozedThread.findUnique({
-        where: {
-          userId_threadId: { userId: ctx.userId, threadId: input.threadId },
-        },
-      });
-      if (!existing) throw new Error("Snooze not found");
-      if (existing.userId !== ctx.userId) {
-        throw new Error("Snooze not found");
-      }
+    .input(z.object({ threadId: z.string().min(1), revision: z.string().uuid() }))
+    .mutation(({ ctx, input }) => unsnooze(ctx.userId, input.threadId, input.revision,ctx.orgId)),
 
-      await ctx.db.snoozedThread.update({
-        where: { id: existing.id },
-        data: { status: "canceled" },
-      });
-
-      const provider = await userProvider(ctx.userId);
-      await provider.unarchive(input.threadId);
-      return { ok: true };
-    }),
-
-  /** Threads currently snoozed, soonest wake first. */
-  snoozedThreads: protectedProcedure.query(async ({ ctx }) => {
-    const rows = await ctx.db.snoozedThread.findMany({
-      where: { userId: ctx.userId, status: "snoozed" },
-      orderBy: { snoozeUntil: "asc" },
-      select: { threadId: true, snoozeUntil: true },
-    });
-    return rows.map((r) => ({
-      threadId: r.threadId,
-      snoozeUntil: r.snoozeUntil.toISOString(),
-    }));
-  }),
+  snoozedThreads: protectedProcedure.query(({ ctx }) => currentSnoozes(ctx.userId,ctx.orgId)),
 
   /**
    * Lazy, cached thread summary. Returns a cached summary when the thread's

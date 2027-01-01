@@ -14,6 +14,7 @@ export function releasePolicy(env) {
     ref === "hedwigs-review-20270101-core" ||
     ref === "local/hedwigs-combined-review" ||
     ref === "local/hedwigs-production-budget" ||
+    ref === "local/hedwigs-effect-recovery" ||
     ref === "local/hedwigs-reviewed-fix" ||
     (hosted && !ref)
   )

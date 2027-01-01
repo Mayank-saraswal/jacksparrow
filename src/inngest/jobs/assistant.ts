@@ -1,3 +1,4 @@
+import { recoverSnoozes } from "@/server/agent/snooze";
 import { recordSweep } from "@/server/scale/sweeps";
 import { publishReport, retireDetachedReports } from "@/server/agent/report-routines";
 import { inspectTasks, expireWakes, lockWake } from "@/server/scale/recovery";
@@ -786,6 +787,7 @@ export const mailClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+    await step.run("reconcile-snoozes", () => recoverSnoozes());
     await observe();
   },
 );

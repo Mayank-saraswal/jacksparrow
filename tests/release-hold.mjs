@@ -19,6 +19,7 @@ const reviewBranches = [
   "hedwigs-review-20270101-core",
   "local/hedwigs-combined-review",
   "local/hedwigs-production-budget",
+  "local/hedwigs-effect-recovery",
 ];
 const reviewRefs = reviewBranches.flatMap((name) => [
   name,

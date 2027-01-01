@@ -234,6 +234,20 @@ try {
     console.log("Turn hint rollback and reapply passed.");
     const budget=readFileSync("prisma/migrations/20270101080000_gateway_budget/migration.sql","utf8");
     await db.exec(budget);
+    const mailEffects=readFileSync("prisma/migrations/20270101090000_mail_effects/migration.sql","utf8");
+    await db.exec(mailEffects);
+    await db.exec(readFileSync("prisma/rollback-mail-effects.sql","utf8"));
+    await db.exec(mailEffects);
+    await db.exec(`INSERT INTO users(id,updated_at) VALUES ('mail-rehearsal',now());
+      INSERT INTO snoozed_threads(id,user_id,thread_id,corsair_entity_id,snooze_until,status)
+      VALUES ('mail-timer','mail-rehearsal','abc','abc',now(),'archiving');
+      INSERT INTO mail_snooze(revision,snooze_id,due,grant_stamp,intent,op,fence,dispatched_at)
+      VALUES (gen_random_uuid(),'mail-timer',now(),'fake','fake','archive',gen_random_uuid(),now())`);
+    await assert.rejects(db.exec(readFileSync("prisma/rollback-mail-effects.sql","utf8")),/Retain mail effect history/);
+    await db.exec("ROLLBACK");
+    assert.equal((await db.query("SELECT count(*)::int n FROM mail_snooze")).rows[0].n,1);
+    await db.exec("DELETE FROM users WHERE id='mail-rehearsal'");
+    console.log("Mail rollback, reapply and populated refusal passed.");
     const temporal=readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
     await db.exec(temporal);
     await db.exec(readFileSync("prisma/rollback-temporal-memory.sql","utf8"));

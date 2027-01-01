@@ -350,21 +350,21 @@ export function buildAgentTools(
 
     bulkArchive: tool({
       description:
-        "Archive MANY threads at once (up to 100) by id. Use this instead of calling a single archive repeatedly. Creates one pending action the user must approve.",
+        "Archive MANY threads at once (at most 17 Gmail or 11 Outlook) by id. Use this instead of calling a single archive repeatedly. Creates one pending action the user must approve.",
       inputSchema: bulkArchiveSchema,
       execute: (args) => createPending(userId, channel, "bulk_archive", args),
     }),
 
     bulkLabel: tool({
       description:
-        "Add and/or remove labels (Gmail) or categories (Outlook) on MANY threads at once (up to 100). Provide at least one label to add or remove. Creates one pending action the user must approve.",
+        "Add and/or remove labels (Gmail) or categories (Outlook) on MANY threads at once (at most 17 Gmail or 11 Outlook). Provide at least one label to add or remove. Creates one pending action the user must approve.",
       inputSchema: bulkLabelSchema,
       execute: (args) => createPending(userId, channel, "bulk_label", args),
     }),
 
     snoozeThread: tool({
       description:
-        "Snooze a thread until a time. Pass either an ISO `snoozeUntil` OR a `preset` (later_today, tomorrow, this_weekend, next_week). Creates a pending action the user must approve.",
+        "Snooze a Gmail thread until a time. Pass either an ISO `snoozeUntil` OR a `preset` (later_today, tomorrow, this_weekend, next_week). Creates a pending action the user must approve.",
       inputSchema: z.object({
         threadId: z.string().min(1),
         snoozeUntil: z.string().datetime().optional(),

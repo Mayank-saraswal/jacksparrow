@@ -43,6 +43,7 @@ async function ready() {
               ('assistant_tasks','wake_count'),
               ('users','personal_export_proof'),
               ('users','personal_export_until'),
+              ('assistant_bulk_receipts','snapshot'), ('mail_snooze','grant_stamp'), ('mail_snooze','fence'),
               ('gateway_month','period'),
               ('gateway_month','contract'),
               ('gateway_month','ceiling'),
@@ -151,6 +152,7 @@ async function ready() {
               ('assistant_intents','intent_chat_replay',false),
               ('memory_index','memory_repair',false),
               ('gateway_attempt','gateway_unsettled',false),
+              ('assistant_bulk_receipts','assistant_bulk_receipts_pkey',true), ('mail_snooze','mail_snooze_current',true), ('mail_snooze','mail_snooze_recovery',false),
               ('gateway_month','gateway_month_pkey',true),
               ('gateway_attempt','gateway_attempt_pkey',true)
             ) keys(relation,idx,unique_key)
