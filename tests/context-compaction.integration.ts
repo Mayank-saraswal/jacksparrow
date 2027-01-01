@@ -129,7 +129,7 @@ async function seed(
       createdAt: new Date(Date.now() - 86_400_000),
     },
   });
-  await db.chatMessage.create({
+  const reply = await db.chatMessage.create({
     data: {
       conversationId,
       role: "assistant",
@@ -145,6 +145,7 @@ async function seed(
   return {
     identity: { userId, workspace, conversationId, timeZone: "Asia/Kolkata" },
     source,
+    reply,
   };
 }
 type Fixture = Awaited<ReturnType<typeof seed>>;
@@ -189,7 +190,7 @@ async function chat(text: string, conversationId?: string) {
   return { result, id: requestId, text: await result.text() };
 }
 
-it.each(["none", "edit", "delete", "new input"])(
+it.each(["none", "edit", "delete", "marker", "new input"])(
   "checks old sources at publication after stream started (%s)",
   async (change) => {
     const x = await seed(choice, change === "none" ? 1040 : 16);
@@ -205,6 +206,11 @@ it.each(["none", "edit", "delete", "new input"])(
                 await db.chatMessage.update({
                   where: { id: x.source.id },
                   data: { content: "The fabric changed." },
+                });
+              if (change === "marker")
+                await db.chatMessage.update({
+                  where: { id: x.reply.id },
+                  data: { summaryAfterId: "changed-marker" },
                 });
               if (change === "new input")
                 await db.chatMessage.create({
@@ -228,6 +234,7 @@ it.each(["none", "edit", "delete", "new input"])(
     expect(prompt).toContain(choice);
     expect(prompt).toContain(x.source.id);
     expect(prompt).not.toContain("obsolete-summary");
+    if (change === "marker") expect(prompt).toContain(x.reply.id);
     expect(Buffer.byteLength(prompt)).toBeLessThan(6000);
     expect(observed).toBe(true);
     const output = await db.chatMessage.findUnique({
@@ -649,4 +656,13 @@ it("does not merge two dated sibling decisions or classify a version as a date",
   expect(specific.background).not.toContain("silk");
   const version = await select(x, "Glider version v1.2.3 requirements?");
   expect(version.background).toContain("oak");
+});
+
+it("cannot downgrade a compiled evidence selection to body-only checks", async () => {
+  const x = await seed(choice, 20);
+  const { turn } = await select(x);
+  expect(turn.selected?.compiled).toBe(true);
+  await expect(
+    assertEvidence(db, { ...turn.selected!, compiled: false }),
+  ).rejects.toThrow(/Evidence expired or changed/);
 });

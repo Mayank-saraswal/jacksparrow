@@ -394,6 +394,13 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
   const { id, space: s, refs, remote } = selected;
   const base = await validateSpace(tx, s);
   const { membership, linkDigest } = await binding(tx, s);
+  // Only the compiled projection may read continuation metadata. Bind
+  // the selected mode to the stored manifest so callers cannot downgrade
+  // compiled pins into ordinary body-only evidence on retry.
+  const metadata = selected.compiled
+    ? Prisma.sql`r.at=date_trunc('milliseconds',m.created_at) AND
+      encode(sha256(convert_to(coalesce(m.summary_after_id,''),'UTF8')),'hex')=r.marker`
+    : Prisma.sql`r.marker IS NULL AND r.at IS NULL`;
   const [valid] = await tx.$queryRaw<
     unknown[]
   >`${eligible(s, base, selected.on, selected.match)}
@@ -406,6 +413,7 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
  AND j.as_of IS NOT DISTINCT FROM ${selected.on ?? null}::date
  AND j.checks->>'match' IS NOT DISTINCT FROM ${selected.match ?? null}::text
  AND j.checks->>'stamp'=${selected.stamp ?? null}
+ AND (j.checks ? 'compiler')=${!!selected.compiled}
  AND (NOT (j.checks ? 'compiler') OR EXISTS(
    SELECT FROM chat_messages q JOIN chat_conversations c ON c.id=q.conversation_id
    WHERE c.user_id=j.owner_id AND c.workspace IS NOT DISTINCT FROM nullif(j.workspace,'')
@@ -417,8 +425,7 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
      AND n.created_at>=q.created_at AND n.id<>q.id)))
  AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'messages') AS r(id text,body text,role text,at timestamptz,marker text)
  WHERE NOT EXISTS(SELECT FROM chat_messages m WHERE m.id=r.id AND m.role=r.role AND m.conversation_id=j.room
- AND (r.marker IS NULL OR (r.at=date_trunc('milliseconds',m.created_at) AND
-   encode(sha256(convert_to(coalesce(m.summary_after_id,''),'UTF8')),'hex')=r.marker))
+ AND ${metadata}
  AND encode(sha256(convert_to(m.content,'UTF8')),'hex')=r.body AND NOT EXISTS(SELECT FROM memory_outputs mo WHERE mo.id=m.id)))
  AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'tasks') AS r(id text,body text,version int,state text,wake timestamptz)
  WHERE NOT EXISTS(SELECT FROM assistant_tasks t WHERE t.id=r.id AND t.user_id=j.owner_id AND t.workspace IS NOT DISTINCT FROM nullif(j.workspace,'')
