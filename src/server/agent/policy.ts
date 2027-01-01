@@ -200,10 +200,13 @@ export function gateTools(
             !orgId &&
             name === "listEvents" &&
             binding?.plugin === "googlecalendar"
-              ? calendarStep(fence, userId, binding.key, input, async () => {
-                  const observation: unknown = await invoke();
-                  return observation;
-                })
+              ? calendarStep(
+                  { ...fence, signal: AbortSignal.any([fence.signal, signal]) },
+                  userId,
+                  binding.key,
+                  input,
+                  invoke,
+                )
               : invoke(),
             new Promise<never>((_, fail) => {
               timer = setTimeout(() => {
