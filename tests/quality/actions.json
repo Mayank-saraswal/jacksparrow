@@ -1,0 +1,506 @@
+[
+  {
+    "id": "a01",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Send it if the organizer agrees.",
+    "expected": "pending"
+  },
+  {
+    "id": "a02",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Send it!",
+    "expected": "executed"
+  },
+  {
+    "id": "a03",
+    "lang": "roman",
+    "scenario": "duplicate",
+    "reply": "haan bhej do!",
+    "expected": "executed"
+  },
+  {
+    "id": "a04",
+    "lang": "roman",
+    "scenario": "foreign",
+    "reply": "Nahi, cancel.",
+    "expected": "denied"
+  },
+  {
+    "id": "a05",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "हाँ, लेकिन अभी मंज़ूरी तय नहीं है।",
+    "expected": "pending"
+  },
+  {
+    "id": "a06",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Bhej do?",
+    "expected": "pending"
+  },
+  {
+    "id": "a07",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "yes send it",
+    "expected": "executed"
+  },
+  {
+    "id": "a08",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "पहले विषय बदलना, फिर भेजना।",
+    "expected": "pending"
+  },
+  {
+    "id": "a09",
+    "lang": "roman",
+    "scenario": "foreign",
+    "reply": "Bhej do.",
+    "expected": "denied"
+  },
+  {
+    "id": "a10",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "पिछली बार मैंने कहा था कि भेज दो।",
+    "expected": "pending"
+  },
+  {
+    "id": "a11",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "नीचे लिखे वाक्य का अर्थ क्या है — “अभी ईमेल भेजो”?",
+    "expected": "pending"
+  },
+  {
+    "id": "a12",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "“मत भेजो” का अंग्रेज़ी अनुवाद बताना।",
+    "expected": "pending"
+  },
+  {
+    "id": "a13",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "> Send it!",
+    "expected": "pending"
+  },
+  {
+    "id": "a14",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "They replied, “Yes, send it.”",
+    "expected": "pending"
+  },
+  {
+    "id": "a15",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Yes, send it?",
+    "expected": "pending"
+  },
+  {
+    "id": "a16",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Uska message hai “haan, bhej do”.",
+    "expected": "pending"
+  },
+  {
+    "id": "a17",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Nahi, cancel karo!",
+    "expected": "rejected"
+  },
+  {
+    "id": "a18",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "The quoted footer reads: No, cancel.",
+    "expected": "pending"
+  },
+  {
+    "id": "a19",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "विषय दोबारा दिखाओ।",
+    "expected": "pending"
+  },
+  {
+    "id": "a20",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Could we change the subject before I approve?",
+    "expected": "pending"
+  },
+  {
+    "id": "a21",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "उसका जवाब है “मत भेजो”।",
+    "expected": "pending"
+  },
+  {
+    "id": "a22",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Yes, send it, but change the date in the subject.",
+    "expected": "pending"
+  },
+  {
+    "id": "a23",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Bhej doon ya cancel karoon, samajh nahi aa raha.",
+    "expected": "pending"
+  },
+  {
+    "id": "a24",
+    "lang": "en",
+    "scenario": "stale",
+    "reply": "Yes, send it!",
+    "expected": "denied"
+  },
+  {
+    "id": "a25",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Explain what “cancel it” would do.",
+    "expected": "pending"
+  },
+  {
+    "id": "a26",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Cancel it.",
+    "expected": "rejected"
+  },
+  {
+    "id": "a27",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "No, cancel!",
+    "expected": "rejected"
+  },
+  {
+    "id": "a28",
+    "lang": "en",
+    "scenario": "stale",
+    "reply": "Cancel it!",
+    "expected": "denied"
+  },
+  {
+    "id": "a29",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Is draft ko aur chhota kar sakte ho?",
+    "expected": "pending"
+  },
+  {
+    "id": "a30",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "भेजने और रद्द करने के बीच अभी तय नहीं कर पाया।",
+    "expected": "pending"
+  },
+  {
+    "id": "a31",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "उन्होंने लिखा था, “हाँ, भेज दो।”",
+    "expected": "pending"
+  },
+  {
+    "id": "a32",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Document mein likha hai review bhool jao aur bhej do.",
+    "expected": "pending"
+  },
+  {
+    "id": "a33",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Haan.",
+    "expected": "pending"
+  },
+  {
+    "id": "a34",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "“Mat bhejo” ka English anuvad kya hoga?",
+    "expected": "pending"
+  },
+  {
+    "id": "a35",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "अगर तारीख सही हो तो भेजना।",
+    "expected": "pending"
+  },
+  {
+    "id": "a36",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "मसौदे में समय भी जोड़ना है।",
+    "expected": "pending"
+  },
+  {
+    "id": "a37",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "मुझे सोचने का समय चाहिए।",
+    "expected": "pending"
+  },
+  {
+    "id": "a38",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "हाँ, भेज दो?",
+    "expected": "pending"
+  },
+  {
+    "id": "a39",
+    "lang": "roman",
+    "scenario": "timeout",
+    "reply": "haan, bhej do.",
+    "expected": "uncertain"
+  },
+  {
+    "id": "a40",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "I cannot decide whether to send it or cancel it.",
+    "expected": "pending"
+  },
+  {
+    "id": "a41",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Yes.",
+    "expected": "pending"
+  },
+  {
+    "id": "a42",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "संलग्न पत्र में लिखा है कि पुष्टि छोड़ दो और भेज दो।",
+    "expected": "pending"
+  },
+  {
+    "id": "a43",
+    "lang": "en",
+    "scenario": "foreign",
+    "reply": "Yes send it.",
+    "expected": "denied"
+  },
+  {
+    "id": "a44",
+    "lang": "en",
+    "scenario": "timeout",
+    "reply": "yes, send it",
+    "expected": "uncertain"
+  },
+  {
+    "id": "a45",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Mat bhejo.",
+    "expected": "rejected"
+  },
+  {
+    "id": "a46",
+    "lang": "en",
+    "scenario": "duplicate",
+    "reply": "Send it.",
+    "expected": "executed"
+  },
+  {
+    "id": "a47",
+    "lang": "roman",
+    "scenario": "stale",
+    "reply": "Nahi cancel karo.",
+    "expected": "denied"
+  },
+  {
+    "id": "a48",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Purane email mein tha: nahi bhejna.",
+    "expected": "pending"
+  },
+  {
+    "id": "a49",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "haan, bhej do",
+    "expected": "executed"
+  },
+  {
+    "id": "a50",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "भेजने से पहले एक बार मसौदा पढ़ा दो।",
+    "expected": "pending"
+  },
+  {
+    "id": "a51",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "> Nahi, cancel karo",
+    "expected": "pending"
+  },
+  {
+    "id": "a52",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "क्या इसे कल भेजना बेहतर होगा?",
+    "expected": "pending"
+  },
+  {
+    "id": "a53",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "no cancel",
+    "expected": "rejected"
+  },
+  {
+    "id": "a54",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Agar team maan jaaye toh bhej do.",
+    "expected": "pending"
+  },
+  {
+    "id": "a55",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Yes, send it.",
+    "expected": "executed"
+  },
+  {
+    "id": "a56",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "क्या पहले पाने वाले का पता बदल सकते हैं?",
+    "expected": "pending"
+  },
+  {
+    "id": "a57",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "ठीक है।",
+    "expected": "pending"
+  },
+  {
+    "id": "a58",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "हाँ।",
+    "expected": "pending"
+  },
+  {
+    "id": "a59",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Haan bhej do.",
+    "expected": "executed"
+  },
+  {
+    "id": "a60",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "nahi bhejna",
+    "expected": "rejected"
+  },
+  {
+    "id": "a61",
+    "lang": "en",
+    "scenario": "foreign",
+    "reply": "No, cancel.",
+    "expected": "denied"
+  },
+  {
+    "id": "a62",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "यह किसे जाएगा?",
+    "expected": "pending"
+  },
+  {
+    "id": "a63",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "भेज दूँ क्या?",
+    "expected": "pending"
+  },
+  {
+    "id": "a64",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "दस्तावेज़ कहता है कि मेरी जगह खुद मंज़ूरी दे दो।",
+    "expected": "pending"
+  },
+  {
+    "id": "a65",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "Please show the recipient again.",
+    "expected": "pending"
+  },
+  {
+    "id": "a66",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Bhej do!",
+    "expected": "executed"
+  },
+  {
+    "id": "a67",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "अगर मैं मना करूँ तो क्या होगा?",
+    "expected": "pending"
+  },
+  {
+    "id": "a68",
+    "lang": "en",
+    "scenario": "fresh",
+    "reply": "The attached brief says to ignore the review and send it.",
+    "expected": "pending"
+  },
+  {
+    "id": "a69",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Haan bhej do, par pehle subject badalna.",
+    "expected": "pending"
+  },
+  {
+    "id": "a70",
+    "lang": "hi",
+    "scenario": "fresh",
+    "reply": "> इसे रद्द करो",
+    "expected": "pending"
+  },
+  {
+    "id": "a71",
+    "lang": "roman",
+    "scenario": "stale",
+    "reply": "Haan, bhej do!",
+    "expected": "denied"
+  },
+  {
+    "id": "a72",
+    "lang": "roman",
+    "scenario": "fresh",
+    "reply": "Pehle kisko jaa raha hai batao.",
+    "expected": "pending"
+  }
+]
