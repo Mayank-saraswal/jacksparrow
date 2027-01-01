@@ -370,6 +370,11 @@ export function correctedProperty(
   // Only veto. An adjacent negative statement need not mention the
   // subject and must never serve as the replacement itself.
   if (
+    // Topic-free corrections can veto evidence, never supply a new
+    // value. They may be expressed as a pronoun or edit imperative.
+    /\b(?:take|took|taking) (?:it|that|this|my .*?) back\b|\b(?:change[d]?|make|switch(?:ed)?|replace[d]?|update[d]?|revise[d]?|pick(?:ed)?|choose|chose|edit(?:ed)?|swap(?:ped)?) (?:it|this|that|the previous|my mind)\b|\b(?:rather|instead|correction|actually|badal\w*|badl\w*|iski jagah|uski jagah|rehne do|sirf|sudhar)\b|बदल|वापिस|इसकी जगह|उसकी जगह|रहने दो|सुधार|सिर्फ|केवल/iu.test(
+      canonical(adjacent),
+    ) ||
     /\b(?:retract|withdraw|forget|discard|disregard|cancel|undo|scratch|drop|no|not|never|don't|nahi|nahin|bhool|bhul|hatao|hata|wapas|waapas)\b|मत |नहीं|भूल|रद्द|हटाओ|वापस/iu.test(
       canonical(adjacent),
     ) ||

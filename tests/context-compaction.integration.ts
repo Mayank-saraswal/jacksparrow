@@ -790,6 +790,12 @@ it.each([
   "Wait, no, scratch that, only purple.",
   "Cancel that selection.",
   "I retract that.",
+  "I take it back.",
+  "I changed it to Purple.",
+  "Make that Red.",
+  "Maine woh badal diya.",
+  "उसकी जगह पीला।",
+  "वह बदल दो।",
   "Forget that.",
   "Actually, not green.",
   "Usko bhool jao.",
@@ -937,3 +943,20 @@ it.each([
     true,
   );
 });
+
+it.each(["Make that plum.", "I changed it to White.", "I take it back."])(
+  "will not publish a superseded first-person choice after %s",
+  async (change) => {
+    const x = await seed("I changed my Ridge panel hue to amber.", 32);
+    await db.chatMessage.create({
+      data: {
+        conversationId: x.identity.conversationId,
+        role: "user",
+        content: change,
+        createdAt: new Date(x.source.createdAt.getTime() + 15000),
+      },
+    });
+    const { turn } = await select(x, "What is my current Ridge panel hue?");
+    expect(turn.corrected?.answer).toContain("Which value");
+  },
+);
