@@ -1,4 +1,6 @@
 import "server-only";
+import { currentScope } from "./scale/scope";
+import { contextMode, checkEnvelope } from "./agent/compact";
 import { createOpenAI } from "@ai-sdk/openai";
 import { env } from "@/env";
 import { approvedGateway } from "../../scripts/approved-gateway.mjs";
@@ -19,6 +21,7 @@ export const aiAvailable = hosted
     )
   : usingGateway || Boolean(env.OPENAI_API_KEY);
 const paid: typeof fetch = async (url, init) => {
+  checkEnvelope(init?.body, url);
   const { guardedFetch } = await import("./scale/monthly");
   return guardedFetch(url, init);
 };
@@ -29,11 +32,23 @@ export const llm =
         baseURL: "https://llm.corsair.dev/v1",
         fetch: hosted
           ? paid
-          : (url, init) =>
-              fetch(url, { ...init, redirect: "error", cache: "no-store" }),
+          : async (url, init) => {
+              checkEnvelope(init?.body, url);
+              if (contextMode() === "compact") await currentScope()?.check?.();
+              return fetch(url, {
+                ...init,
+                redirect: "error",
+                cache: "no-store",
+              });
+            },
       })
     : createOpenAI({
         apiKey: env.OPENAI_API_KEY,
+        fetch: async (url, init) => {
+          checkEnvelope(init?.body, url);
+          if (contextMode() === "compact") await currentScope()?.check?.();
+          return fetch(url, init);
+        },
       });
 
 function modelOverride(value?: string) {

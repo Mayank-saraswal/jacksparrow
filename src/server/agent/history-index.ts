@@ -1,0 +1,194 @@
+import "server-only";
+import type { ChatMessage } from "../../../generated/prisma";
+import { db } from "@/server/db";
+import { wireBytes } from "./compact";
+import { stopWords } from "./recall";
+import { safeHistory } from "@/server/memory/records";
+import { stopPhrase, redirectPhrase } from "@/lib/turn-recovery";
+import { send, cancel } from "./approval-proof";
+import { ciDeliveryMarker } from "./follow-up";
+
+type Row = Pick<
+  ChatMessage,
+  "id" | "role" | "content" | "createdAt" | "summaryAfterId"
+> & { following?: string | null };
+type Passage = Pick<Row, "id" | "role" | "content">;
+const tokens = (text: string) =>
+  text
+    .normalize("NFC")
+    .toLowerCase()
+    .match(/[\p{L}\p{M}\p{N}]{2,64}/gu) ?? [];
+const ignored = new Set([
+  ...stopWords,
+  ..."did choose chosen tell kaunsa nahi humne liye tha thi kya kaise hai कौन लिए क्या था थी मैंने हमने से की तो का था में और अभी".split(
+    " ",
+  ),
+]);
+function words(q: string) {
+  return [...new Set(tokens(q))]
+    .filter((w) => !ignored.has(w))
+    .sort(
+      (a, b) =>
+        Number(/\d/.test(b)) - Number(/\d/.test(a)) || b.length - a.length,
+    )
+    .slice(0, 8);
+}
+const addressable = (row: Row) =>
+  !row.summaryAfterId &&
+  safeHistory(row.content) &&
+  !send.test(row.content.trim()) &&
+  !cancel.test(row.content.trim()) &&
+  !stopPhrase(row.content) &&
+  !redirectPhrase(row.content) &&
+  !/^\s*(?:remember\b|(?:mujhe )?yaad (?:rakhna|rakho)\b|yes,? |haan,? |stop (?:this|the) |cancel (?:it|this)|mat bhejo|is run ko |draft for review|हाँ |यह काम रोक)/iu.test(
+    row.content,
+  );
+
+// Never read a stored summary to discover evidence. Search only a bounded,
+// ordered window of this conversation. Project whole user turns and at most
+// their adjacent response. No index, fact mining, or model call per message.
+export async function olderMatches(
+  userId: string,
+  workspace: string | null,
+  conversation: string,
+  q: string,
+  before: Date,
+) {
+  const terms = words(q);
+  if (!terms.length) return [];
+  return db.$queryRaw<Row[]>`WITH windowed AS MATERIALIZED (
+ SELECT m.id,m.role,m.content,m.created_at,m.summary_after_id FROM chat_messages m
+ JOIN chat_conversations c ON c.id=m.conversation_id
+ WHERE c.id=${conversation} AND c.user_id=${userId} AND c.workspace IS NOT DISTINCT FROM ${workspace}::text
+ AND privacy_valid(c.user_id,c.workspace,c.created_at) AND m.created_at<${before}
+ AND m.summary_after_id IS DISTINCT FROM ${ciDeliveryMarker}
+ ORDER BY m.created_at DESC,m.id DESC LIMIT 2500
+ ), scored AS (
+ SELECT w.*,lag(id) OVER(ORDER BY created_at DESC,id DESC) AS following,
+ (SELECT count(*) FROM unnest(${terms}::text[]) AS t(word)
+    WHERE strpos(lower(w.content),word)>0) AS hits FROM windowed w
+
+ ), hits AS (
+ SELECT id,following FROM scored
+ WHERE octet_length(content)<=32768 AND hits>=${Math.min(terms.length, 2)} AND role='user' AND summary_after_id IS NULL
+ ORDER BY hits DESC,created_at DESC,id DESC LIMIT 10
+ )
+ SELECT id,role,content,created_at AS "createdAt",summary_after_id AS "summaryAfterId"
+ ,following FROM scored WHERE octet_length(content)<=32768 AND id IN (SELECT id FROM hits UNION SELECT following FROM hits)
+ ORDER BY created_at DESC,id DESC`;
+}
+
+// Retain only an explicit, exclusive replacement. If a withdrawal is
+// incomplete or contested, suppress the passage, never send its first clause.
+function excerpt(text: string) {
+  const parts = text.split(
+    /\b(?:withdrawn|retracted|scratch that|wapas liya|waapas liya|(?:woh|wo|use) hatao)\b|वापस लिया/iu,
+  );
+  if (parts.length === 1) return text;
+  if (parts.length !== 2 || !parts[0]?.trim()) return;
+  const end = parts[1]!.replace(/^[\s,.!–—-]+/, "").trim();
+  if (
+    !/^(?:(?:now |ab )?(?:only|sirf)|(?:अब )?केवल) [\p{L}\p{M}\p{N} &'’-]{1,160}[.!।]?$/iu.test(
+      end,
+    ) ||
+    /\b(?:or|if|not|never|nahi|nahin|maybe|perhaps|ya|unless|instead|agar|shayad)\b|नहीं|शायद|(?:^|\s)या(?:\s|$)/iu.test(
+      end,
+    )
+  )
+    return;
+  // Repeating the same option does not unambiguously establish a change.
+  const options = (s: string) =>
+    s
+      .normalize("NFC")
+      .toLowerCase()
+      .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const prior = new Set(options(parts[0]));
+  const replacement = options(end).filter(
+    (word) =>
+      !["only", "now", "sirf", "ab", "अब", "केवल", "and", "और", "aur"].includes(
+        word,
+      ),
+  );
+  if (!replacement.length || replacement.some((word) => prior.has(word)))
+    return;
+  return end;
+}
+
+export function needsFiltering(row: Row) {
+  return !addressable(row) || excerpt(row.content) !== row.content;
+}
+
+export function projectTurns(
+  query: string,
+  raw: Row[],
+  history: Passage[],
+  incoming: string,
+  limit = 4096,
+) {
+  const byId = new Map(history.map((m) => [m.id, m]));
+  const terms = words(query);
+  const groups: { at: number; score: number; rows: Passage[] }[] = [];
+  const withdrawn: Set<string>[] = [];
+  for (const [i, source] of raw.entries()) {
+    if (
+      source.role !== "user" ||
+      source.id === incoming ||
+      !addressable(source)
+    )
+      continue;
+    const m = byId.get(source.id);
+    if (!m) continue;
+    const selected = excerpt(m.content);
+    const bag = new Set(tokens(m.content));
+    const matching = terms.filter((w) => bag.has(w));
+    if (
+      withdrawn.some(
+        (set) =>
+          matching.length >= Math.max(1, Math.min(2, terms.length)) &&
+          matching.every((w) => set.has(w)),
+      )
+    )
+      continue;
+    if (selected !== m.content && matching.length) withdrawn.push(bag);
+    if (!selected) continue;
+    const score = terms.reduce((sum, word) => sum + Number(bag.has(word)), 0);
+    const rows = [{ ...m, content: selected }];
+    const answer = raw[i - 1];
+    if (
+      answer?.role === "assistant" &&
+      (source.following === undefined || source.following === answer.id) &&
+      answer.createdAt > source.createdAt &&
+      (source.id.startsWith("in-")
+        ? answer.id === "out-" + source.id.slice(3)
+        : !answer.id.startsWith("out-")) &&
+      addressable(answer) &&
+      selected === m.content
+    ) {
+      const reply = byId.get(answer.id);
+      if (
+        reply?.content === answer.content &&
+        excerpt(reply.content) === reply.content
+      )
+        rows.push(reply);
+    }
+    if ((score >= Math.min(2, terms.length) && score > 0) || i < 5)
+      groups.push({ at: i, score, rows });
+  }
+  // High-scoring evidence first for allocation. Chronological order for the
+  // prompt. Never emit a chopped name, negation, Unicode cluster or half pair.
+  const staged = groups.sort((a, b) => b.score - a.score || a.at - b.at);
+  let used = 2,
+    count = 0;
+  const keep: typeof groups = [];
+  for (const group of staged) {
+    const bytes = wireBytes(group.rows.map((r) => [r.role, r.content, r.id]));
+    // A single highly relevant, indivisible source may cross the soft
+    // watermark. Do not turn an oversized source into a partial assertion.
+    const budget = !count && group.score >= 2 ? 32768 : limit;
+    if (used + bytes > budget || count + group.rows.length > 26) continue;
+    keep.push(group);
+    used += bytes;
+    count += group.rows.length;
+  }
+  return keep.sort((a, b) => b.at - a.at).flatMap((g) => g.rows);
+}

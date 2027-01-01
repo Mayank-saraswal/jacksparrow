@@ -1,3 +1,4 @@
+import { contextMode } from "@/server/agent/compact";
 import "server-only";
 import { procedureParts } from "@/lib/memory-contract";
 import { randomUUID } from "node:crypto";
@@ -76,6 +77,15 @@ function eligible(
 export const decisionFollowUp =
   /^(?:what did we (?:settle on|decide|choose|pick)|(?:toh? )?kya (?:decide|final) hua(?: tha)?)[?.!]?$/i;
 
+export function currentChoice(query: string) {
+  return (
+    decisionFollowUp.test(query) ||
+    (contextMode() === "compact" &&
+      /^(?:तो )?(?:आख़?िर(?:कार)? )?(?:क्या तय हुआ|हमने क्या तय किया|हमने क्या चुना)[।?!]?$/u.test(
+        query.normalize("NFD").trim(),
+      ))
+  );
+}
 type ReadSpace = Space & { incomingId?: string };
 
 // A topic-free question cannot select an arbitrary recent note. Only match a
@@ -150,7 +160,10 @@ export async function recall(
     );
   const writing = /\b(?:draft|write|rewrite|compose|likho)\b/i.test(query);
   const when = point(query);
-  if (when?.invalid || (!when && !words.length && !overview && !writing))
+  if (
+    when?.invalid ||
+    (!when && !words.length && !overview && !writing && !currentChoice(query))
+  )
     return [];
   const base = await validateSpace(db, s);
   const exact = async (topic: string, on?: string) => {
@@ -167,7 +180,7 @@ export async function recall(
   };
   if (when) return exact(when.topic, when.on);
   const filter = eligible(s, base);
-  if (decisionFollowUp.test(query)) return precedingChoice(s, filter);
+  if (currentChoice(query)) return precedingChoice(s, filter);
   type Ranked = Fact & { overflow: boolean; canEmbed: boolean };
   const search = async (embedding: string | null) => db.$queryRaw<
     Ranked[]
@@ -283,6 +296,7 @@ export type Selection = {
   match?: string;
   stamp?: string;
   transcriptOnly?: boolean;
+  compiled?: boolean;
 };
 export async function selectEvidence(
   space: Space,
@@ -290,7 +304,14 @@ export async function selectEvidence(
   root?: string,
   remote = false,
   pins?: {
-    messages: { id: string; content: string; role: string }[];
+    compiler?: { version: 1; incoming: string; digest: string };
+    messages: {
+      id: string;
+      content: string;
+      role: string;
+      createdAt?: Date;
+      summaryAfterId?: string | null;
+    }[];
     tasks: {
       id: string;
       goal: string;
@@ -304,6 +325,7 @@ export async function selectEvidence(
     tasks = pins?.tasks ?? [];
   if (
     !facts.length &&
+    !pins?.compiler &&
     !remote &&
     !space.revision &&
     !messages.length &&
@@ -318,6 +340,7 @@ export async function selectEvidence(
     : undefined;
   const checks = {
     match,
+    compiler: pins?.compiler,
     facts: facts.map((f) => ({
       id: f.id,
       body: digest(f.text),
@@ -330,6 +353,10 @@ export async function selectEvidence(
       id: m.id,
       body: digest(m.content),
       role: m.role,
+      ...(pins?.compiler && {
+        at: m.createdAt,
+        marker: digest(m.summaryAfterId ?? ""),
+      }),
     })),
     tasks: tasks.map((t) => ({
       id: t.id,
@@ -350,6 +377,7 @@ export async function selectEvidence(
     on,
     match,
     stamp,
+    compiled: !!pins?.compiler,
     transcriptOnly: !refs.length && !remote && !tasks.length,
   };
   await db.$transaction(async (tx) => {
@@ -378,8 +406,19 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
  AND j.as_of IS NOT DISTINCT FROM ${selected.on ?? null}::date
  AND j.checks->>'match' IS NOT DISTINCT FROM ${selected.match ?? null}::text
  AND j.checks->>'stamp'=${selected.stamp ?? null}
- AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'messages') AS r(id text,body text,role text)
+ AND (NOT (j.checks ? 'compiler') OR EXISTS(
+   SELECT FROM chat_messages q JOIN chat_conversations c ON c.id=q.conversation_id
+   WHERE c.user_id=j.owner_id AND c.workspace IS NOT DISTINCT FROM nullif(j.workspace,'')
+   AND privacy_valid(c.user_id,c.workspace,c.created_at) AND c.title NOT LIKE 'channel:%'
+   AND q.id=j.checks->'compiler'->>'incoming'
+   AND q.conversation_id=j.room AND q.role='user'
+   AND encode(sha256(convert_to(q.content,'UTF8')),'hex')=j.checks->'compiler'->>'digest'
+   AND NOT EXISTS (SELECT FROM chat_messages n WHERE n.conversation_id=j.room AND n.role='user'
+     AND n.created_at>=q.created_at AND n.id<>q.id)))
+ AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'messages') AS r(id text,body text,role text,at timestamptz,marker text)
  WHERE NOT EXISTS(SELECT FROM chat_messages m WHERE m.id=r.id AND m.role=r.role AND m.conversation_id=j.room
+ AND (r.marker IS NULL OR (r.at=date_trunc('milliseconds',m.created_at) AND
+   encode(sha256(convert_to(coalesce(m.summary_after_id,''),'UTF8')),'hex')=r.marker))
  AND encode(sha256(convert_to(m.content,'UTF8')),'hex')=r.body AND NOT EXISTS(SELECT FROM memory_outputs mo WHERE mo.id=m.id)))
  AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'tasks') AS r(id text,body text,version int,state text,wake timestamptz)
  WHERE NOT EXISTS(SELECT FROM assistant_tasks t WHERE t.id=r.id AND t.user_id=j.owner_id AND t.workspace IS NOT DISTINCT FROM nullif(j.workspace,'')

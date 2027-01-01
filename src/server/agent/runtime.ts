@@ -1,4 +1,6 @@
 import { visibleSince } from "@/server/privacy/access";
+import { compactMessages, contextMode, toolGuard } from "./compact";
+import { currentScope } from "@/server/scale/scope";
 import { modelText } from "@/server/privacy/content";
 import "server-only";
 import {stopPhrase,redirectPhrase} from "@/lib/turn-recovery";
@@ -219,7 +221,7 @@ export async function options(
     const named = sources.includes(source);
     const authorizedDraft = name === "proposeGoal" ? wantsWatch : wantsDraft;
     const limitReads =
-      Boolean(memory?.selected && !memory.selected.transcriptOnly) || analyzeOnly || (fileRequest && !wantsDraft);
+      Boolean(memory?.selected && (memory.selected.compiled === true || !memory.selected.transcriptOnly)) || analyzeOnly || (fileRequest && !wantsDraft);
     if (
       policy.risk === "none" ||
       policy.route === "clarify" ||
@@ -349,11 +351,13 @@ export async function report(
   await active?.();
   // A generated step or a stored plain-text summary is not an observation.
   // Only the actual, policy-checked executor can supply one in this turn.
+  const reserveCall = toolGuard();
   const reads: { tools: string[]; observation?: string }[] = [];
   for (const [name, tool] of Object.entries(config.tools)) {
     const execute = tool.execute;
     if (execute)
       tool.execute = async (input, options) => {
+        if (contextMode() === "compact") reserveCall(options.toolCallId);
         await active?.();
         const verified: unknown = await execute(input, options);
         const row =
@@ -372,10 +376,10 @@ export async function report(
       generateText({
         ...config,
         onStepFinish: meter.step,
-        prepareStep: async ({ stepNumber }) => {
+        prepareStep: async ({ stepNumber, messages }) => {
           await active?.();
           await meter.next(stepNumber);
-          return {};
+          return contextMode()==="compact"?{messages:compactMessages(messages,81920)}:{};
         },
         output: Output.object({ schema }),
       }),
@@ -1493,6 +1497,15 @@ export async function turn(args: {
       fence,
     );
     if (guard) {
+      const reserveCall = toolGuard();
+      const scope = currentScope();
+      if (scope?.kind === "turn" && memory.selected?.compiled) {
+        const previous = scope.check;
+        scope.check = async () => {
+          await previous?.();
+          await assertEvidence(db, memory.selected);
+        };
+      }
       if(redirectPhrase(text)) {
         for (const name of Object.keys(config.tools)) delete config.tools[name];
         config.system+="\nOnly summarize the conversation. No tools or changes are authorized.";
@@ -1503,6 +1516,7 @@ export async function turn(args: {
         const execute = tool.execute;
         if (execute)
           tool.execute = async (input, opts) => {
+            if (contextMode() === "compact") reserveCall(opts.toolCallId);
             const policy = registry[name as keyof typeof registry];
             if (!policy) throw Error("Unknown operation");
             await checkpoint(
@@ -1538,11 +1552,11 @@ export async function turn(args: {
         await meter.close(error ?? Error("Stream failed"));
       },
       ...(guard && {
-        prepareStep: async ({ stepNumber }) => {
+        prepareStep: async ({ stepNumber, messages }) => {
           await checkpoint(guard, "active");
           await assertEvidence(db, memory.selected);
           await meter.next(stepNumber);
-          return {};
+          return contextMode()==="compact"?{messages:compactMessages(messages,81920)}:{};
         },
       }),
       onFinish: async ({ text, totalUsage, finishReason }) => {
