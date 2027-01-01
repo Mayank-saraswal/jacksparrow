@@ -25,7 +25,7 @@ type ProcessWebhookArgs = Parameters<typeof processWebhook>;
  * to the tenant id passed via the query string. We then hand the result off to
  * Inngest (`corsair/webhook.received`) for cache upsert + embedding + realtime.
  *
- * All failures are captured to Sentry (tagged with tenant/plugin/action) and
+ * Failures are captured to Sentry with a fixed category only and
  * returned as well-formed JSON so the upstream provider gets a clean response.
  */
 export async function POST(request: NextRequest) {
@@ -151,8 +151,8 @@ export async function POST(request: NextRequest) {
         ]);
       }
     } else {
-      logger.warn("corsair webhook unmatched", { tenantId });
-      captureMessage("corsair webhook unmatched", "warning", { tenantId });
+      logger.warn("corsair webhook unmatched");
+      captureMessage("corsair webhook unmatched", "warning");
     }
 
     const response = result.response;
@@ -165,10 +165,9 @@ export async function POST(request: NextRequest) {
       headers: response?.responseHeaders,
     });
   } catch {
-    logger.error("corsair webhook processing failed", { tenantId });
+    logger.error("corsair webhook processing failed");
     captureException(Error("Webhook processing failed"), {
       scope: "corsair-webhook.process",
-      tenantId,
     });
     return NextResponse.json(
       { success: false, error: "webhook_processing_failed" },

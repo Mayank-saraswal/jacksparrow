@@ -450,11 +450,7 @@ export const corsairWebhookReceived = inngest.createFunction(
     // not part of the inbox/calendar feed. Don't silently coerce them into the
     // gmail branch — log and skip so we never write bogus sync_items.
     if (!SYNCED_PLUGINS.has(plugin)) {
-      logger.info("sync: skipping non-feed integration webhook", {
-        tenantId,
-        plugin,
-        corsairEntityId,
-      });
+      logger.info("sync: skipping non-feed integration webhook");
       return { skipped: "unsynced-plugin", plugin };
     }
 

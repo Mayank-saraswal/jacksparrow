@@ -62,10 +62,10 @@ export const firefliesTranscriptReady = inngest.createFunction(
     concurrency: { key: "event.data.tenantId", limit: 2 },
     throttle: { key: "event.data.tenantId", limit: 30, period: "1m" },
     triggers: { event: "fireflies/transcript.ready" },
-    onFailure: async ({ error }) => {
-      captureException(error, { fn: "fireflies-transcript-ready" });
+    onFailure: async () => {
+      captureException(Error("Transcript retries exhausted"), { fn: "fireflies-transcript-ready" });
       await pageOnCall(
-        `fireflies-transcript-ready exhausted retries: ${error.message}`,
+        "fireflies-transcript-ready exhausted retries",
         "error",
       );
     },
@@ -118,7 +118,7 @@ export const firefliesTranscriptReady = inngest.createFunction(
       return result;
     });
     if (!summary) {
-      logger.info("fireflies: no summary produced", { tenantId, plugin: "fireflies" });
+      logger.info("fireflies: no summary produced");
       return { skipped: "no-summary" };
     }
 
