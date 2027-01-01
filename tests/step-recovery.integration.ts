@@ -510,3 +510,10 @@ it("R3 a tool abort during a blocked checkpoint save rolls back the observation"
   expect(await q.progress()).toBeNull();
   expect(fixture.list).toHaveBeenCalledTimes(1);
 });
+
+it("R3 also withholds a partial nonempty agenda", async () => {
+  const q = await setup();
+  fixture.list.mockResolvedValueOnce({items:[event], nextPageToken:"more"});
+  expect(await q.execute(q.first)).toHaveProperty("error");
+  expect(await q.progress()).toBeNull();
+});

@@ -224,7 +224,7 @@ export function buildAgentTools(
             }),
           );
           if (!Array.isArray(res.items)) throw Error("Missing event list");
-          if (res.items.length === 0 && res.nextPageToken !== undefined)
+          if (res.nextPageToken !== undefined)
             throw Error("Incomplete event list");
           const identity = z.string().trim().min(1).max(512);
           const time = z
