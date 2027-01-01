@@ -34,6 +34,7 @@ const fake = vi.hoisted(() => {
     deny,
     generate:
       vi.fn<(config: Stream) => { toTextStreamResponse: () => Response }>(),
+    increment: vi.fn(async () => undefined),
     dispatch: vi.fn(async () => ({})),
   };
 });
@@ -73,7 +74,7 @@ vi.mock("@/server/channels/dispatch", () => ({ sendChannelText: fake.deny }));
 vi.mock("@/server/billing/entitlements", () => ({
   ownerForContext: () => ({}),
   assertWithinLimit: async () => undefined,
-  incrementUsage: async () => undefined,
+  incrementUsage: fake.increment,
 }));
 vi.mock("ai", async (original) => ({
   ...(await original<typeof AI>()),
@@ -709,6 +710,7 @@ it.each(retest)(
         ?.content,
     ).toBe(expected);
     expect(out.text).toContain(expected);
+    expect(fake.increment).not.toHaveBeenCalled();
     expect(fake.generate).not.toHaveBeenCalled();
     const [row] = await db.$queryRaw<
       { source: string }[]

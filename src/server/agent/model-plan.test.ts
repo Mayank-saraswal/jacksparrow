@@ -280,6 +280,9 @@ it("requires independently reviewed prices, route versions, deadline, effort and
         maximumNano: 425_627,
       }),
     ).toBeUndefined();
+    inScope({ ...owner(), kind: "work", check: undefined }, () => {
+      expect(pin(chat("compare", { worker: true }))).toBeUndefined();
+    });
     inScope({ ...owner(), kind: "work" }, () => {
       expect(pin(chat("compare", { worker: true }))).toBeDefined();
       expect(

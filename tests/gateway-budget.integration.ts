@@ -22,6 +22,7 @@ import {
   validPeriod,
 } from "@/server/scale/monthly-policy";
 import { guardedFetch } from "@/server/scale/monthly";
+import type * as Scope from "@/server/scale/scope";
 import { inScope } from "@/server/scale/scope";
 
 const fixture = vi.hoisted(() => ({
@@ -340,8 +341,11 @@ it("races 32 independent callers across a shared remaining ceiling, admits exact
   });
   await expect(admit(p, q, 0)).rejects.toThrow();
   expect(
-    (await pool.query("SELECT committed+held AS cost FROM gateway_month"))
-      .rows[0].cost,
+    (
+      await pool.query<{ cost: string }>(
+        "SELECT committed+held AS cost FROM gateway_month",
+      )
+    ).rows[0]!.cost,
   ).toBe(String(p.limitNano - q.reserve + 10000));
 });
 it("rollback is atomic on a failed insert, and an unresolved earlier month or different contract blocks new work", async () => {
@@ -385,7 +389,7 @@ it("charges SDK chat, split SSE and batch embeddings with actual reconciled usag
     );
   const opts = { ...generationOptions(fields.model), ...options };
   expect((await generateText(opts)).text).toBe("ok");
-  const s = streamText({ ...opts, onError: () => {} });
+  const s = streamText({ ...opts, onError: () => undefined });
   expect(await s.text).toBe("ok");
   await s.totalUsage;
   const b = await embedMany({
@@ -404,7 +408,9 @@ it("charges SDK chat, split SSE and batch embeddings with actual reconciled usag
     known_input: "22",
     known_output: "2",
   });
-  const rows = (await pool.query("SELECT * FROM gateway_attempt")).rows;
+  const rows = (
+    await pool.query<{ charged: string }>("SELECT * FROM gateway_attempt")
+  ).rows;
   expect(rows.map((r) => Number(r.charged)).sort()).toEqual([
     10000, 10000, 6000,
   ]);
@@ -430,7 +436,8 @@ it("an ambiguous timeout blocks redispatch even if the provider reports zero spe
     held_attempts: "1",
   });
   expect(
-    (await pool.query("SELECT held FROM gateway_month")).rows[0].held,
+    (await pool.query<{ held: string }>("SELECT held FROM gateway_month"))
+      .rows[0]!.held,
   ).toBe(String(quote().reserve));
 });
 it("cancellation before admission and revocation after reservation never dispatch a paid call", async () => {
@@ -540,7 +547,7 @@ it("retains a crashed reservation and fails closed if PostgreSQL cannot accept n
   });
 });
 it("redacts provider metadata and doesn't expose model names, aliases, or key echoes to operators", async () => {
-  const out = vi.spyOn(console, "log").mockImplementation(() => {});
+  const out = vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.stubEnv("LITELLM_API_KEY", fixture.key);
   calls.mockResolvedValueOnce(
     Response.json({
@@ -593,7 +600,7 @@ vi.mock("@/server/scale/tenant", () => ({
   }),
 }));
 vi.mock("@/server/scale/scope", async (original) => {
-  const scope = await original<typeof import("@/server/scale/scope")>();
+  const scope = await original<typeof Scope>();
   return {
     ...scope,
     connector: (_p: string, _op: string, f: () => unknown) => f(),
@@ -660,3 +667,34 @@ it.each([true, false])(
     }
   },
 );
+
+it("rechecks the worker after pricing and never posts model input after revocation", async () => {
+  let revoked = false;
+  calls.mockImplementationOnce(async () => {
+    revoked = true;
+    return info();
+  });
+  const check = vi.fn(async () => {
+    if (revoked) throw Error("Lease or account changed");
+  });
+  await expect(
+    inScope(
+      {
+        kind: "work",
+        userId: "u",
+        workspace: null,
+        root: "w",
+        version: 1,
+        check,
+      },
+      () => guardedFetch(endpoint, args),
+    ),
+  ).rejects.toThrow();
+  expect(check).toHaveBeenCalledOnce();
+  expect(calls.mock.calls.map(([, init]) => init?.method)).toEqual(["GET"]);
+  expect(await metrics()).toMatchObject({
+    held_attempts: "0",
+    declined: "1",
+    consistent: true,
+  });
+});

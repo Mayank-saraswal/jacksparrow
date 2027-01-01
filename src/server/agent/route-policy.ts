@@ -74,7 +74,7 @@ export function review(
     scope?.kind !== (need.mode === "schema" ? "work" : "turn") ||
     scope.signal?.aborted ||
     !scope.version ||
-    (scope.kind === "turn" && !scope.check) ||
+    !scope.check ||
     (need.baseline === "reasoning" && need.floor !== "reasoning")
   )
     return;
@@ -163,6 +163,7 @@ export function review(
       try {
         if (
           scope !== currentScope() ||
+          !scope.check ||
           scope.version !== version ||
           scope.root !== root ||
           scope.userId !== userId ||

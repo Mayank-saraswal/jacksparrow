@@ -30,3 +30,7 @@ env -i PATH="$PATH" HOME=/tmp CI=1 node node_modules/.bin/vitest run --no-file-p
 | Always reasoning | 12/21 | 0 / 0 | 9 | 17 / 17 |
 
 The candidate selects six more reasoning paths than the previous policy. The fixtures do not establish that stronger models answer better or that this mix saves money. No provider is invoked in the paired test. Negative and wire tests separately exercise missing, expired, duplicate, underpriced or unapproved profiles, unsupported features, access scope changes, aborts, malformed or widened requests, and a scripted 429. The SDK serializes a stream, a structured worker request with a synthetic tool, and a bounded room evidence choice. The final monthly transport is mocked and every unguarded network operation fails the fixture. Real model compatibility, invoice rates, application latency, quality, and authorization of a production contract remain unverified.
+
+### Final authority
+
+The worker scope retains a live lease check. The graph or staged report supplies the current membership and account checks before a metered dispatch. Tool names must already respect the particular stage, comparison or redirect when the generation is pinned. The SDK may omit tools and cannot add new ones. Local corrected answers bypass route selection and the AI action increment. The usage counter still represents admission, not proof of billing. Gateway settlement remains independent.

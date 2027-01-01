@@ -130,7 +130,15 @@ import { buildAgentTools } from "./tools";
 import { aiAvailable } from "@/server/models";
 import { plannedGeneration, primaryNeed } from "./model-plan";
 
-export async function options(
+// Workers must always prepare a generation. A personal turn may instead
+// finish locally from pinned evidence before routing or charging usage.
+export async function options(...args: Parameters<typeof prepareOptions>) {
+  const config = await prepareOptions(...args);
+  if (!config) throw Error("Generation not required");
+  return config;
+}
+
+async function prepareOptions(
   identity: Identity,
   text: string,
   channel: string,
@@ -140,6 +148,7 @@ export async function options(
   accounts?: Record<string, string>,
   memory?: MemoryTurn,
   fence?: Fence,
+  permitted?: (name: string) => boolean,
 ) {
   const { userId, workspace, conversationId } = identity;
   if (!aiAvailable) throw new Error("AI unavailable");
@@ -166,7 +175,7 @@ export async function options(
           background: "{}",
         }
       : await contextFor(identity, text, memory);
-  await incrementUsage(owner, userId, "ai_action");
+  if (!readOnly && memory?.resolveDecision && memory.selected?.compiled && memory.corrected) return;
   const tools = buildAgentTools(
     userId,
     channel,
@@ -222,6 +231,7 @@ export async function options(
     const limitReads =
       Boolean(memory?.selected && (memory.selected.compiled === true || !memory.selected.transcriptOnly)) || analyzeOnly || (fileRequest && !wantsDraft);
     if (
+      (permitted && !permitted(name)) ||
       policy.risk === "none" ||
       policy.route === "clarify" ||
       policy.route === "local" ||
@@ -247,8 +257,10 @@ export async function options(
     draft,
     !!fence && !fence.resume && !attachment,
   );
+  const generation = await plannedGeneration(need);
+  await incrementUsage(owner, userId, "ai_action");
   return {
-    ...(await plannedGeneration(need)),
+    ...generation,
     system:
       context.system +
       (readOnly
@@ -293,17 +305,31 @@ export async function report(
     grants.source !== (sources.join(", ") || "conversation only")
   )
     throw Error("Scope changed");
-  const current = await reportBindings(
-    identity,
-    goal,
-    sources,
-    grants.selected,
-  );
-  if (
-    Object.keys(current).length !== Object.keys(grants.accounts).length ||
-    Object.entries(current).some(([name, key]) => key !== grants.accounts[name])
-  )
-    throw Error("Connection changed. Authorize the report again.");
+  const verifyAccounts = async () => {
+    const current = await reportBindings(
+      identity,
+      goal,
+      sources,
+      grants.selected,
+    );
+    if (
+      Object.keys(current).length !== Object.keys(grants.accounts).length ||
+      Object.entries(current).some(([name, key]) => key !== grants.accounts[name])
+    )
+      throw Error("Connection changed. Authorize the report again.");
+  };
+  await verifyAccounts();
+  const worker = currentScope();
+  if (worker?.kind === "work" && active) {
+    worker.check = async () => {
+      if (identity.workspace)
+        await db.membership.findFirstOrThrow({
+          where: { orgId: identity.workspace, userId: identity.userId },
+        });
+      await verifyAccounts();
+      await active();
+    };
+  }
   const groups = reportGroups(sources);
   const staged = groups.length > 1 && grants.steps === groups.length + 1;
   const notes = grants.notes;
@@ -330,6 +356,12 @@ export async function report(
     undefined,
     undefined,
     grants.accounts,
+    undefined,
+    undefined,
+    staged ? (name) => {
+      const source = registry[name as keyof typeof registry].source;
+      return required.includes(source === "gmail" ? "mail" : source);
+    } : undefined,
   );
   if (grants.selected)
     config.system +=
@@ -337,11 +369,6 @@ export async function report(
       grants.selected +
       " for the ambiguous pair. Do not imply you checked the other app.";
   if (staged) {
-    for (const name of Object.keys(config.tools)) {
-      const source = registry[name as keyof typeof registry].source;
-      if (!required.includes(source === "gmail" ? "mail" : source))
-        delete config.tools[name];
-    }
     if (research) {
       config.system +=
         "\nThis stage only collects evidence from " +
@@ -1506,7 +1533,8 @@ export async function turn(args: {
       if (memory.selected?.compiled && memory.corrected)
         return reply(memory.corrected.answer, "", undefined, false, memory.selected);
     }
-    const config = await options(
+    const redirect = !!guard && redirectPhrase(text);
+    const config = await prepareOptions(
       identity,
       text,
       channel,
@@ -1516,12 +1544,14 @@ export async function turn(args: {
       undefined,
       memory,
       fence,
+      redirect ? () => false : undefined,
     );
     // The compiler found one explicit source or an unresolved conflict.
     // Use the normal fenced publisher, with no model or tool dispatch.
     if (memory.resolveDecision && memory.selected?.compiled && memory.corrected) {
       return reply(memory.corrected.answer, "", undefined, false, memory.selected);
     }
+    if (!config) throw Error("Decision no longer available");
     if (guard) {
       const reserveCall = compiled ? toolGuard() : undefined;
       const scope = currentScope();
@@ -1532,8 +1562,7 @@ export async function turn(args: {
           await assertEvidence(db, memory.selected);
         };
       }
-      if(redirectPhrase(text)) {
-        for (const name of Object.keys(config.tools)) delete config.tools[name];
+      if (redirect) {
         config.system+="\nOnly summarize the conversation. No tools or changes are authorized.";
       }
       await checkpoint(guard, "generation");

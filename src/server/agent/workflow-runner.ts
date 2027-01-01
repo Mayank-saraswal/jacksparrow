@@ -14,6 +14,7 @@ import {
   type Fact,
 } from "./release-observations";
 import { unverifiedEffect } from "./routing";
+import { currentScope } from "@/server/scale/scope";
 import { options } from "./runtime";
 import { registry } from "./policy";
 import { requestedSources, restrictsAccess } from "./goals";
@@ -132,6 +133,13 @@ export async function runWorker(
     return child.role === "synthesis" ? graph.complete(checked, []) : checked;
   }
   await check();
+  const worker = currentScope();
+  if (worker?.kind === "work") worker.check = check;
+  const eligible = (name: string) => {
+    const source = toolSource(name);
+    return !!source && child.scope.includes(source) &&
+      (!comparison || ["listThreads", "listEvents"].includes(name));
+  };
   const config = await options(
     identity,
     task.goal,
@@ -140,6 +148,9 @@ export async function runWorker(
     undefined,
     undefined,
     accounts,
+    undefined,
+    undefined,
+    eligible,
   );
   const started = Date.now();
   const controller = new AbortController();

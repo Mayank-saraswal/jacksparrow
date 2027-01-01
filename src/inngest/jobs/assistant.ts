@@ -334,7 +334,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
         });
       };
       const outcome = await inScope(
-        { ...job, step: String(child?.id) },
+        { ...job, step: String(child?.id), check: active },
         async () =>
           graph
             ? runWorker(task, graph, active, measure)
