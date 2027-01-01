@@ -111,6 +111,8 @@ function Conversation({
   const control =
     thread &&
     journal !== null &&
+    !journal?.ambiguous &&
+    !(journal?.task && (row || local)) &&
     (!local || !row || local.id === row.id) &&
     (journal?.items.filter(isWorking).length ?? 0) < 2
       ? foreground

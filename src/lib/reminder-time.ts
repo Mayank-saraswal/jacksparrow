@@ -7,6 +7,28 @@ const hindi =
 const relative =
   /^(?:mujhe )?(\d{1,4}) (minute|minutes|min|ghant[ae]|hours?|din) (?:ke )?baad (?:yaad dila(?:na|o| dena)|remind kar(?:na|o| dena))(?: (?:ki )?(.+))?$/i;
 
+// Only a single person and a complete, affirmative reminder command.
+// Normalize into the existing wall-clock parser so DST and invalid times
+// have exactly the same behavior as "remind me tomorrow at ...".
+export function participantReminder(text: string) {
+  const hi =
+    /^(aaj|kal) ([\p{L}][\p{L}'’-]{0,39}) ke saath (\d{1,2}(?::\d{2})?(?: *(?:am|pm))?)(?: baje)?(?: confirmed| pakka)? reminder[.!]?$/iu.exec(
+      text,
+    );
+  const en =
+    /^(today|tomorrow) at (\d{1,2}(?::\d{2})?(?: *(?:am|pm))?)(?: confirmed)? reminder with ([\p{L}][\p{L}'’-]{0,39})[.!]?$/iu.exec(
+      text,
+    );
+  const first =
+    /^reminder with ([\p{L}][\p{L}'’-]{0,39}) (today|tomorrow) at (\d{1,2}(?::\d{2})?(?: *(?:am|pm))?)(?: confirmed)?[.!]?$/iu.exec(
+      text,
+    );
+  if (hi) return hi[1] + " " + hi[3] + " yaad dilana ki " + hi[2] + " ke saath";
+  if (en) return "remind me " + en[1] + " at " + en[2] + " to meet " + en[3];
+  if (first)
+    return "remind me " + first[2] + " at " + first[3] + " to meet " + first[1];
+}
+
 export function meridianReply(text: string) {
   if (/^(am|subah)[.!]?$/i.test(text)) return "am";
   if (/^(pm|shaam|sham|raat)[.!]?$/i.test(text)) return "pm";
@@ -22,6 +44,7 @@ export function reminderTime(
   now = new Date(),
   calendarDate = now,
 ): Result | undefined {
+  text = participantReminder(text) ?? text;
   const offset = relative.exec(text);
   if (offset) {
     const units = /din/i.test(offset[2]!)

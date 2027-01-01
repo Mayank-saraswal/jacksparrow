@@ -1,6 +1,6 @@
 import "server-only";
 import { meridianReply } from "@/lib/reminder-time";
-import { confirmedReminder } from "./follow-up";
+import { confirmedReminder, previousReply } from "./follow-up";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { day, type Identity } from "./goals";
@@ -37,15 +37,16 @@ export async function askMeridian(
   identity: Identity,
   goal: string,
   options: z.infer<typeof optionsSchema>,
+  direct = false,
 ) {
   if (!identity.conversationId) throw Error("Missing conversation");
-  await db.$transaction(async (tx) => {
+  const question = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM users WHERE id=${identity.userId} FOR UPDATE`;
     await tx.assistantTask.updateMany({
       where: pending(identity),
       data: { state: "canceled", version: { increment: 1 } },
     });
-    await tx.assistantTask.create({
+    return tx.assistantTask.create({
       data: {
         ...identity,
         kind: "reminder",
@@ -55,6 +56,7 @@ export async function askMeridian(
         scope: {
           source: "Choose AM or PM in chat",
           options,
+          ...(direct && { direct: true }),
           stop: "reply or 15 minutes",
         },
       },
@@ -65,25 +67,67 @@ export async function askMeridian(
     hour: "numeric",
     minute: "2-digit",
   });
-  return (
+  const text =
     "Did you mean " +
     local +
     " or " +
     local.replace("AM", "PM") +
     " (" +
     identity.timeZone +
-    ")? Reply AM or PM in this chat within 15 minutes."
-  );
+    ")? Reply AM or PM in this chat within 15 minutes.";
+  return { text, cursor: choiceCursor(question) };
 }
-export async function chooseMeridian(identity: Identity, text: string) {
-  const answer = meridianReply(text);
+function choiceCursor(t: { id: string; version: number }) {
+  return "clock-question:v1:" + t.id + ":" + t.version;
+}
+export async function chooseMeridian(
+  identity: Identity,
+  text: string,
+  incomingId: string,
+  personal: boolean,
+) {
+  const explicit =
+    /^(\d{1,2})(?::(\d{2}))? *(am|pm)(?: confirmed| pakka)?[.!]?$/i.exec(text);
+  const answer = meridianReply(explicit?.[3] ?? text);
   if (!answer || !identity.conversationId) return;
   const where = { ...pending(identity), expiresAt: { gt: new Date() } };
-  const task = await db.assistantTask.findFirst({ where });
+  const [task, other] = await db.assistantTask.findMany({ where, take: 2 });
   if (!task)
     return "There isn’t a pending time question here. Please repeat the reminder with its time.";
-  const { options } = z.object({ options: optionsSchema }).parse(task.scope);
+  const { options, direct } = z
+    .object({ options: optionsSchema, direct: z.boolean().optional() })
+    .parse(task.scope);
+  if (other || task.timeZone !== identity.timeZone || task.version !== 0)
+    return "That time question changed. Repeat the reminder with the full time.";
+  if (explicit || direct) {
+    const previous =
+      personal &&
+      (await previousReply(
+        db,
+        identity.userId,
+        identity.conversationId,
+        incomingId,
+      ));
+    if (!previous || previous.expired || previous.cursor !== choiceCursor(task))
+      return "I couldn’t match that reply to the last time question. Please repeat the reminder.";
+  }
   const at = new Date(options[answer]);
+  if (explicit) {
+    const wall = at.toLocaleTimeString("en-US", {
+      timeZone: task.timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    if (
+      wall !==
+      Number(explicit[1]) +
+        ":" +
+        (explicit[2] ?? "00") +
+        " " +
+        answer.toUpperCase()
+    )
+      return "That doesn’t match the time I asked about. Repeat the reminder with the full time.";
+  }
   if (at.getTime() <= Date.now())
     return "That time has passed. Please give a future reminder time.";
   const { count } = await db.assistantTask.updateMany({

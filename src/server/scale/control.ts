@@ -109,6 +109,7 @@ export async function resume(o: Owner, p: URLSearchParams) {
           : [];
       const task = tasks.length === 1 ? tasks[0] : null;
       return {
+        ...(tasks.length > 1 && { ambiguous: true }),
         task:
           task && "kind" in task && task.kind === "work"
             ? { kind: task.kind, id: task.id, version: task.version }

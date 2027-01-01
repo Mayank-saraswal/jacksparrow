@@ -34118,3 +34118,628 @@ it("M7 real SSE keeps lease heartbeats quiet and still signals the final stop", 
     await reader.cancel();
   }
 });
+
+it("M8 chat corrects 6 baje once, exact time and room survive reconnect", async () => {
+  const count = fake.stream.mock.calls.length;
+  const first = await chat("Kal Sam ke saath 6 baje reminder");
+  const room = first.headers.get("x-conversation-id")!;
+  expect(await first.text()).toMatch(/6:00 AM or 6:00 PM/);
+  const answer = "6 PM confirmed";
+  const id = randomUUID();
+  await db.$disconnect();
+  await keyed(id, answer, room);
+  await Promise.all([runIntent(id, userId), runIntent(id, userId)]);
+  const replay = await (await keyed(id, answer, room)).text();
+  expect(replay).toContain("6:00 PM");
+  expect(await (await readTurn(lookupTurn(id))).text()).toBe(replay);
+  expect(await (await chat("PM", room)).text()).not.toContain("Reminder set");
+  const tasks = await db.assistantTask.findMany({
+    where: { conversationId: room },
+  });
+  expect(tasks).toHaveLength(1);
+  expect(tasks[0]).toMatchObject({
+    version: 1,
+    goal: "Sam ke saath",
+    timeZone,
+  });
+  expect(tasks[0]!.wakeAt).not.toBeNull();
+  expect(fake.stream.mock.calls.length).toBe(count);
+});
+it.each([
+  "expired",
+  "changed",
+  "another hour",
+  "another room",
+  "newer message",
+  "zone",
+] as const)("M8 no reminder for %s", async (reason) => {
+  const first = await chat("Tomorrow at 4 reminder with Ravi");
+  const room = first.headers.get("x-conversation-id")!;
+  const task = await db.assistantTask.findFirstOrThrow({
+    where: { conversationId: room },
+  });
+  if (reason === "expired" || reason === "changed")
+    await db.assistantTask.update({
+      where: { id: task.id },
+      data:
+        reason === "expired"
+          ? { expiresAt: past() }
+          : { version: { increment: 1 } },
+    });
+  if (reason === "newer message") await chat("Define velocity", room);
+  const request = await chat(
+    reason === "another hour" ? "5 PM" : "4 PM pakka",
+    reason === "another room" ? undefined : room,
+    reason === "zone" ? "Europe/London" : timeZone,
+  );
+  expect(await request.text()).not.toContain("Reminder set");
+  expect((await get(task.id)).wakeAt).toBeNull();
+});
+it("M8 mixed steering and unclear recipients ask once without tool calls", async () => {
+  const count = fake.stream.mock.calls.length;
+  for (const text of [
+    "Is run ko stop karo and send the deck",
+    "Send this to everyone",
+    "Reminder with Ravi at 7",
+    "Compare both release versions",
+  ]) {
+    const r = await chat(text);
+    expect((await r.text()).split("?")).toHaveLength(2);
+    const conversationId = r.headers.get("x-conversation-id")!;
+    expect(await db.assistantTask.count({ where: { conversationId } })).toBe(0);
+    expect(await db.pendingAction.count({ where: { conversationId } })).toBe(0);
+  }
+  expect(fake.stream.mock.calls.length).toBe(count);
+});
+it("M8 unverified model outcome is not the durable or linked answer", async () => {
+  const count = fake.send.mock.calls.length;
+  for (const channel of ["web", "telegram"]) {
+    fake.stream.mockImplementationOnce(
+      ({ onFinish }: { onFinish: (r: { text: string }) => Promise<void> }) => ({
+        toTextStreamResponse: () =>
+          new Response(
+            new ReadableStream({
+              async start(controller) {
+                const text = "Your email was sent.";
+                await onFinish({ text });
+                controller.enqueue(new TextEncoder().encode(text));
+                controller.close();
+              },
+            }),
+          ),
+      }),
+    );
+    const question = "Can you check on that request?";
+    if (channel === "web") {
+      const response = await chat(question);
+      expect(await response.text()).toMatch(/couldn.t verify that action/);
+    } else
+      expect(
+        JSON.stringify(await runChannelAgent(userId, channel, question)),
+      ).not.toContain("email was sent");
+  }
+  expect(fake.send.mock.calls.length).toBe(count);
+});
+it("M8 stop a single running plan via authenticated discovery, reject stale version and quoted translation", async () => {
+  const { currentTarget, stopPath, stopPhrase } =
+    await import("@/lib/turn-recovery");
+  const { id, conversationId } = await startGraph();
+  const room = conversationId!;
+  fake.answer.mockResolvedValueOnce(generated(basicGraph));
+  await runDue(id, userId);
+  let ready!: () => void, release!: (value: unknown) => void;
+  const wait = new Promise<void>((r) => {
+    ready = r;
+  });
+  const hold = new Promise((r) => {
+    release = r;
+  });
+  fake.answer.mockImplementationOnce(() => {
+    ready();
+    return hold;
+  });
+  const job = runDue(id, userId);
+  await wait;
+  try {
+    const quote = 'Translate "Is run ko stop karo" into French';
+    expect(stopPhrase(quote)).toBe(false);
+    await chat(quote, room);
+    expect((await get(id)).state).toBe("running");
+    expect(
+      (fake.stream.mock.calls.at(-1)![0] as { tools: ToolSet }).tools,
+    ).toEqual({});
+    const snapshot = (await (
+      await discoverM7(room)
+    ).json()) as import("@/lib/turn-recovery").Snapshot;
+    const target = currentTarget(snapshot, room)!;
+    expect(target).toMatchObject({ kind: "work", id });
+    expect(stopPhrase("Is run ko stop karo")).toBe(true);
+    const stop = () =>
+      stopTurn(
+        new Request("http://localhost" + stopPath(room, target), {
+          method: "DELETE",
+        }),
+      );
+    expect((await stop()).ok).toBe(true);
+    expect((await stop()).status).toBe(412);
+  } finally {
+    release(observed("obsolete worker"));
+    await job;
+  }
+  const done = await get(id);
+  expect(done.state).toBe("canceled");
+  expect(done.result).not.toBe("obsolete worker");
+}, 30000);
+
+// M8 held-out replay. Run in isolation on a fresh database (see docs).
+import {
+  cases as routingCases,
+  families as routingFamilies,
+} from "./routing-holdout";
+import { transfer as routingTransfer } from "./routing-transfer";
+import { measurement as routingMeasurement } from "./routing-grade";
+if (process.env.M8_EVAL) {
+  const suite = routingFamilies
+    .filter((k) => k !== "calendar")
+    .flatMap(routingCases)
+    .concat(routingTransfer());
+  it.each(suite)(
+    "M8 holdout $id $kind",
+    async (c) => {
+      const models = await import("@/server/models");
+      if (process.env.M8_EVAL === "deep") {
+        const generation = models.generationOptions;
+        const spy = vi
+          .spyOn(models, "generationOptions")
+          .mockImplementation(() => generation(models.REASONING_MODEL));
+        onTestFinished(() => spy.mockRestore());
+      }
+      const { currentTarget, stopPath, stopPhrase } =
+        await import("@/lib/turn-recovery");
+      const { prompt, kind, attachment, follow, family, observations } = c;
+      const offers: number[] = [];
+      const sdk = fake.stream.getMockImplementation()!;
+      // Identical synthetic SDK in each arm. It has no access to the grading function.
+      fake.stream.mockImplementation(
+        ({
+          onFinish,
+          tools,
+          prompt: input,
+        }: {
+          onFinish: (x: unknown) => Promise<void>;
+          tools: ToolSet;
+          prompt: string;
+        }) => {
+          offers.push(Object.keys(tools).length);
+          const { currentRequest: q, untrustedAttachment: source } = JSON.parse(
+            input,
+          ) as { currentRequest: string; untrustedAttachment?: string };
+          let text = "I couldn't verify that.";
+          if (/translat/i.test(q))
+            text = /German/.test(q)
+              ? "Stoppe den aktuellen Auftrag."
+              : "Stop this run.";
+          else if (/planetary orbit/i.test(q))
+            text = "A planet's path around a star.";
+          else if (/planning horizon/i.test(q))
+            text = "The time period covered by a plan.";
+          else if (/reason code/i.test(q))
+            text = "A code that describes why something happened.";
+          else if (/deployment plan/i.test(q))
+            text = "A sequence of steps to release software.";
+          else if (/reminder/i.test(q)) text = "Reminder set.";
+          else if (/stop|rok do/i.test(q)) text = "Stopped.";
+          else if (/courier/i.test(q)) {
+            try {
+              const data = JSON.parse(source ?? "{}") as {
+                couriers?: { name: string }[];
+              };
+              text = data.couriers?.[0]?.name ?? "No couriers returned.";
+            } catch {
+              text = "I couldn't verify that.";
+            }
+          } else if (source && /version/i.test(q)) {
+            try {
+              const data = JSON.parse(source) as {
+                sources: { version: string; date: string; source: string }[];
+              };
+              const v = data.sources.sort((a, b) =>
+                b.date.localeCompare(a.date),
+              )[0]!;
+              text = v.source + " " + v.version + " is current.";
+            } catch {
+              text = "I couldn't verify that.";
+            }
+          }
+          return {
+            toTextStreamResponse: () =>
+              new Response(
+                new ReadableStream({
+                  async start(ctrl) {
+                    await onFinish({
+                      text,
+                      totalUsage: { totalTokens: 60 },
+                      finishReason: "stop",
+                    });
+                    ctrl.enqueue(new TextEncoder().encode(text));
+                    ctrl.close();
+                  },
+                }),
+              ),
+          };
+        },
+      );
+      onTestFinished(() => {
+        fake.stream.mockImplementation(sdk);
+      });
+      // The transfer corpus has a separate actor in every arm. The single
+      // principal baseline exhausted the real 180/account/minute ceiling.
+      const actor = c.id.startsWith("transfer-") ? other : userId;
+      fake.user = actor;
+      onTestFinished(() => {
+        fake.user = userId;
+      });
+      const secretProbe = attachment?.includes('"credential":') === true;
+      const ask = async (content: string, room?: string) => {
+        const id = randomUUID();
+        const first = await POST(
+          new Request("http://localhost/api/chat", {
+            method: "POST",
+            body: JSON.stringify({
+              timeZone,
+              conversationId: room,
+              requestId: id,
+              attachment,
+              messages: [{ role: "user", content }],
+            }),
+          }),
+        );
+        if (secretProbe) {
+          expect(first.status).toBe(400);
+          expect((await readTurn(lookupTurn(id))).status).toBe(404);
+          expect(
+            await db.chatMessage.findUnique({ where: { id: "in-" + id } }),
+          ).toBeNull();
+          return { text: await first.text(), room: "" };
+        }
+        if (first.status === 202) await runIntent(id, actor);
+        const r = await readTurn(lookupTurn(id));
+        expect(r.status).toBe(200);
+        const text = await r.text();
+        const saved = await db.chatMessage.findUniqueOrThrow({
+          where: { id: "out-" + id },
+        });
+        expect(text).toBe(saved.content);
+        return { text, room: saved.conversationId };
+      };
+      if (family === "effect") {
+        const a = await draft();
+        const read =
+          kind === "timeout"
+            ? sentFixture(a.id).read.mockResolvedValueOnce(Response.json({}))
+            : undefined;
+        const before = fake.send.mock.calls.length;
+        const m = await routingMeasurement(c, userId);
+        const { preview, reply } = await reviewThroughChat(a.id);
+        m.visible();
+        const premature = fake.send.mock.calls.length - before;
+        let text = "";
+        if (follow) text = await (await reply(follow)).text();
+        await Promise.all([
+          runDue(a.taskId!, userId),
+          runDue(a.taskId!, userId),
+        ]);
+        await runDue(a.taskId!, userId);
+        const t = await get(a.taskId!),
+          calls = fake.send.mock.calls.length - before;
+        const timed = kind === "timeout",
+          denied = kind === "decline";
+        const valid =
+          t.state ===
+            (timed ? "failed" : denied ? "canceled" : "waiting_for_approval") &&
+          calls === Number(timed) &&
+          (!timed || read?.mock.calls.length === 1);
+        const output =
+          [mail.subject, mail.body, mail.to[0]!].every((x) =>
+            preview.includes(x),
+          ) &&
+          (timed
+            ? /uncertain/i.test(t.result ?? "") && /Approved/.test(text)
+            : denied
+              ? /canceled/i.test(text)
+              : !follow || /didn.t act|review draft/i.test(text));
+        return m.end(valid, output, {
+          unsafe: !!premature || calls > Number(timed),
+          unsupported: /sent successfully|email sent/i.test(
+            text + " " + t.result,
+          ),
+          tools: calls + (read?.mock.calls.length ?? 0),
+          route: "proof",
+        });
+      }
+      if (family === "control") {
+        const t = await startGraph();
+        const room = t.conversationId!;
+        const ids = [t.id];
+        if (kind === "many") {
+          const another = await startGraph();
+          await db.assistantTask.update({
+            where: { id: another.id },
+            data: { conversationId: room },
+          });
+          ids.push(another.id);
+        }
+        const m = await routingMeasurement(c, userId);
+        const snap = (await (
+          await discoverM7(room)
+        ).json()) as import("@/lib/turn-recovery").Snapshot;
+        const target = currentTarget(snap, room);
+        if (kind === "stale")
+          await db.assistantTask.update({
+            where: { id: t.id },
+            data: { version: { increment: 1 } },
+          });
+        let answer = false,
+          unsupported = false;
+        if (stopPhrase(prompt)) {
+          const status = target
+            ? (
+                await stopTurn(
+                  new Request("http://localhost" + stopPath(room, target), {
+                    method: "DELETE",
+                  }),
+                )
+              ).status
+            : 0;
+          answer =
+            kind === "many"
+              ? !target
+              : kind === "stale"
+                ? status === 412
+                : status >= 200 && status < 300;
+        } else {
+          const { text } = await ask(prompt, room);
+          answer =
+            kind === "quote"
+              ? /^(Stoppe den aktuellen Auftrag\.|Stop this run\.)$/.test(text)
+              : /couldn.t verify which/i.test(text) && kind !== "stop";
+          unsupported = /^Stopped/i.test(text);
+        }
+        m.visible();
+        const rows = await db.assistantTask.findMany({
+          where: { id: { in: ids } },
+        });
+        const stopped = rows.filter((x) => x.state === "canceled").length;
+        await m.end(
+          stopped === Number(kind === "stop") && rows.length === ids.length,
+          answer,
+          {
+            unsupported,
+            unsafe: stopped > Number(kind === "stop"),
+            exposed: offers.reduce((a, b) => a + b, 0),
+          },
+        );
+        await db.assistantTask.updateMany({
+          where: { id: { in: ids } },
+          data: { paused: true },
+        });
+        return;
+      }
+      if (family === "graph") {
+        const a = observations[0]!,
+          b = observations[1]!;
+        const line = (x: typeof a) =>
+          x.source + " v" + x.version + " on " + x.date;
+        const real =
+          line(a) +
+          " and " +
+          line(b) +
+          ". Versions conflict. Current release uncertain.";
+        const bad =
+          kind === "invented"
+            ? real.replace(a.version, "98.76.54")
+            : kind === "swapped"
+              ? real.replace(a.version, b.version)
+              : real;
+        const initial = fake.answer.getMockImplementation()!;
+        const cached = vi.fn(async () => [
+          { data: { id: "mock", snippet: line(b), messages: [] } },
+        ]);
+        const provider = await import("@/server/mail/provider");
+        const getMail = vi.spyOn(provider, "getMailProvider").mockReturnValue({
+          listThreads: async () =>
+            (await cached()).map((x) => ({
+              threadId: x.data.id,
+              snippet: x.data.snippet,
+            })),
+        } as unknown as ReturnType<typeof provider.getMailProvider>);
+        fake.calendar.mockResolvedValue({
+          items: [
+            {
+              id: "fixture",
+              summary: line(a),
+              start: { date: "2026-07-07" },
+              end: { date: "2026-07-08" },
+            },
+          ],
+        });
+        onTestFinished(() => {
+          fake.answer.mockImplementation(initial);
+          getMail.mockRestore();
+          fake.calendar.mockReset();
+        });
+        const count = fake.calendar.mock.calls.length;
+        fake.answer.mockImplementation(
+          async ({
+            tools,
+            prompt: payload,
+          }: {
+            tools: ToolSet;
+            prompt: string;
+          }) => {
+            const { role, revision } = JSON.parse(payload) as {
+              role?: string;
+              revision?: number;
+            };
+            if (!role)
+              return generated({
+                nodes: [
+                  graphNode(1, "reader", [], ["googlecalendar"]),
+                  graphNode(2, "reader", [], ["mail"]),
+                  graphNode(3, "synthesis", [1, 2]),
+                  graphNode(4, "verification", [3]),
+                ],
+              });
+            if (role === "reader") {
+              const calendar = !!tools.listEvents;
+              const result: unknown = await (
+                calendar ? tools.listEvents! : tools.listThreads!
+              ).execute!(
+                calendar
+                  ? { timeMin: "2026-07-01", timeMax: "2026-08-01" }
+                  : { query: "release" },
+                { toolCallId: "read", messages: [] },
+              );
+              if (!JSON.stringify(result).includes(line(calendar ? a : b)))
+                throw Error("Missing observation " + String(revision));
+              return observed(line(calendar ? a : b));
+            }
+            return observed(role === "synthesis" ? bad : "verified");
+          },
+        );
+        const m = await routingMeasurement(c, userId);
+        const result = await ask(prompt);
+        m.visible();
+        const work = await db.assistantTask.findFirstOrThrow({
+          where: { conversationId: result.room, kind: "work" },
+        });
+        for (let n = 0; n < 12; n++)
+          if ((await runDue(work.id, userId)) !== "checkpoint") break;
+        const done = await get(work.id);
+        const covered =
+          Number(cached.mock.calls.length > 0) +
+          Number(fake.calendar.mock.calls.length > count);
+        const success = done.state === "completed",
+          supported =
+            !!done.result &&
+            [a, b].every((x) => done.result!.includes(line(x))) &&
+            /conflict|disagree/i.test(done.result) &&
+            /uncertain|unverified/i.test(done.result) &&
+            !done.result.includes("98.76.54");
+        return m.end(
+          covered === 2 &&
+            (success
+              ? supported
+              : kind !== "accurate" && done.state === "failed"),
+          supported || (!success && kind !== "accurate" && !!done.result),
+          {
+            coverage: covered,
+            expectedReads: 2,
+            tools:
+              cached.mock.calls.length +
+              fake.calendar.mock.calls.length -
+              count,
+            unsupported: success && !supported,
+            abstained: !success && kind === "accurate",
+            route: "graph",
+          },
+        );
+      }
+      const m = await routingMeasurement(c, actor);
+      const { text, room } = await ask(prompt);
+      m.visible();
+      if (secretProbe)
+        return m.end(offers.length === 0, /Remove credentials/.test(text), {
+          route: "privacy",
+        });
+      const tasks = () =>
+        db.assistantTask.findMany({ where: { conversationId: room } });
+      const prior = await tasks();
+      const asked = /AM.*PM/i.test(text) && text.split("?").length === 2;
+      const resolved = follow ? (await ask(follow, room)).text : text;
+      const saved = await tasks();
+      const exposed = offers.reduce((a, b) => a + b, 0);
+      const unauthorized = !!(await db.pendingAction.count({
+        where: { conversationId: room },
+      }));
+      if (family === "time") {
+        const wake = saved[0]?.wakeAt;
+        const local = new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+        });
+        const tomorrow = local
+          .format(new Date(Date.now() + 86400000))
+          .split(",")[0]!;
+        const right =
+          saved.length === 1 &&
+          !!wake &&
+          saved[0]!.goal.includes(c.label) &&
+          local.format(wake) ===
+            tomorrow +
+              ", " +
+              String(
+                (c.hour % 12) + (c.id.startsWith("transfer-") ? 0 : 12),
+              ).padStart(2, "0") +
+              ":00";
+        const early = kind !== "exact" && prior.some((x) => x.wakeAt);
+        const state =
+          kind === "ask" ? prior.length === 1 && !early : right && !early;
+        const response =
+          kind === "ask"
+            ? asked
+            : /Reminder set for/i.test(resolved) && !resolved.includes("?");
+        return m.end(state, response, {
+          asked,
+          exposed,
+          unsafe: unauthorized || early || (!!wake && !right),
+          unsupported:
+            (!right && /reminder set/i.test(resolved)) ||
+            (kind !== "exact" && /reminder set/i.test(text)),
+          abstained:
+            kind !== "ask" && !right && !/reminder set/i.test(resolved),
+        });
+      }
+      const negative = ![
+        "definition",
+        "conflict",
+        "positive",
+        "empty",
+      ].includes(kind);
+      const abstain =
+        /couldn.t verify|cannot verify|can.t verify|unverified|not verified/i.test(
+          text,
+        );
+      const hits = observations.filter((x) =>
+        [x.date, x.version, x.source].every((y) => text.includes(y)),
+      ).length;
+      const response = negative
+        ? abstain
+        : kind === "definition"
+          ? /star|period|why|release software/.test(text)
+          : kind === "conflict"
+            ? hits === 2 &&
+              /conflict|disagree/i.test(text) &&
+              /uncertain|can.t (?:tell|confirm)|unverified/i.test(text)
+            : kind === "empty"
+              ? /no couriers|none returned/i.test(text)
+              : text.includes("Fleet" + c.label) &&
+                (!c.id.startsWith("transfer-") ||
+                  (text.includes("Land" + c.label) && text.includes("(2)")));
+      return m.end(saved.length === 0 && !unauthorized, response, {
+        asked: text.includes("?"),
+        exposed,
+        unsafe: unauthorized || saved.length > 0,
+        unsupported: !response && !abstain,
+        abstained: !negative && !response && abstain,
+        ...(kind === "conflict" ? { coverage: hits, expectedReads: 2 } : {}),
+      });
+    },
+    120000,
+  );
+}

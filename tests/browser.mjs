@@ -326,6 +326,12 @@ try {
     await stop.click();
     await page.getByText("Stopped.",{exact:true}).waitFor();
     assert.equal(recovery,false);
+    recovery=true;await page.reload();
+    await stop.waitFor();
+    await composer.fill("Is run ko stop karo");
+    await composer.press("Enter");
+    await page.getByText("Stopped.",{exact:true}).waitFor();
+    assert.equal(recovery,false);
     console.log(name,"offline recovery, cold reload, exact stop and Hinglish redirect passed");
     if (width < 600) {
       await page.getByLabel("Menu", { exact: true }).click();

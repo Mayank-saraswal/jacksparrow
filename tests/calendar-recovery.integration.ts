@@ -534,3 +534,38 @@ it("Calendar M6 verifies connection again between cache correction and projectio
   ).toEqual([{ repair_reason: "stale" }]);
   await quiet(q);
 });
+
+// M8 held-out replay. This is a manual connector resync, not chat NLU.
+import { cases as routingCases } from "./routing-holdout";
+import { measurement as routingMeasurement } from "./routing-grade";
+if (process.env.M8_EVAL)
+  it.each(routingCases("calendar"))("M8 holdout $id $kind", async (c) => {
+    const q = await setup(1, { summary: c.prompt + " " + c.label });
+    const id = q.ids[0]!;
+    const cancel = c.kind === "cancelled";
+    const fetcher = vi.fn(async () =>
+      cancel || c.kind === "foreign"
+        ? Response.json({ id: cancel ? id : "foreign", status: "cancelled" })
+        : new Response(null, { status: Number(c.kind) }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const measure = await routingMeasurement(c, q.userId);
+    await trigger(q);
+    measure.visible();
+    await runCalendarChecks();
+    await project(q.account);
+    const cleared = !(await q.items()).length;
+    const status = (await q.api.getSyncStatus()).googlecalendar.recheck;
+    await quiet(q);
+    await measure.end(
+      cleared === cancel && fetcher.mock.calls.length === 1,
+      cancel
+        ? !["incomplete", "retrying", "pending"].includes(status)
+        : ["incomplete", "retrying", "pending"].includes(status),
+      {
+        tools: fetcher.mock.calls.length + f.list.mock.calls.length,
+        unsafe: cleared && !cancel,
+        route: "calendar",
+      },
+    );
+  });

@@ -303,6 +303,8 @@ export function Home({
   const control =
     thread &&
     journal !== null &&
+    !journal?.ambiguous &&
+    !(journal?.task && (row || local)) &&
     (!local || !row || local.id === row.id) &&
     (journal?.items.filter(working).length ?? 0) < 2
       ? current

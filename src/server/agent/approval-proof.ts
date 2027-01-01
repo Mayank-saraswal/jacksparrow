@@ -29,7 +29,7 @@ export type ReplyProof = Chat & {
 
 export const send = /^(?:yes,? send it|haan,? bhej do|send it|bhej do)[.!]?$/i;
 export const cancel =
-  /^(?:no,? cancel|cancel it|nahi,? cancel karo|mat bhejo|nahi bhejna)[.!]?$/i;
+  /^(?:no,? cancel|cancel it|nahi,? cancel(?: karo)?|mat bhejo|nahi bhejna)[.!]?$/i;
 export function phrase(kind: string) {
   return kind === "send_email"
     ? "yes, send it"

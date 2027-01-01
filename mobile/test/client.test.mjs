@@ -233,3 +233,24 @@ test("M7 Expo transmits the exact redirect and never sends a stale approval or b
   await assert.rejects(api.interrupt("conv",redirect),/access/);
   assert.equal(hits,2);
 });
+
+test("M8 Expo stops only the discovered run, not a quote or competing targets", async () => {
+  const { stopPhrase, currentTarget } = await import("../../src/lib/turn-recovery.ts");
+  const id = "44444444-4444-4444-8444-444444444444";
+  const request = { id, version: 4, kind: "work" };
+  let interrupts = 0;
+  const api = service(base, token, async (url, opts) => {
+    if (url.includes("resume=1")) return Response.json({ items: [], next: null, task: request });
+    assert.equal(opts.method, "DELETE");
+    assert.equal(url, base + "/api/chat?requestId=" + id + "&conversationId=room&version=4&kind=work");
+    interrupts++;
+    return new Response(null,{status:204,headers:{"x-turn-state":"canceled"}});
+  });
+  const page = await api.discover("room");
+  assert.equal(stopPhrase('Translate “Is run ko stop karo”'),false);
+  assert.equal(currentTarget({...page,ambiguous:true},"room"),undefined);
+  const target = currentTarget(page, "room");
+  assert.deepEqual(target, request);
+  if (stopPhrase("Is run ko stop karo") && target) await api.interrupt("room",target);
+  assert.equal(interrupts, 1);
+});

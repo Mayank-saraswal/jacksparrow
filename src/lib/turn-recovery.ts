@@ -14,6 +14,7 @@ export type Snapshot = {
   items: TurnRow[];
   next: string | null;
   task: Target | null;
+  ambiguous?: boolean;
 };
 export const working = (r: TurnRow) =>
   r.state === "queued" || r.state === "running";
@@ -22,7 +23,7 @@ export const redirectPhrase = (s: string) =>
     s.trim(),
   );
 export const stopPhrase = (s: string) =>
-  /^(?:pehle wali rok do|stop (?:the )?(?:current|previous) (?:request|task))[.!]?$/i.test(
+  /^(?:pehle wali rok do|is (?:run|task|request) ko (?:stop karo|rok do)|stop (?:this (?:run|task|request)|(?:the )?(?:current|previous) (?:request|task|run)))[.!]?$/i.test(
     s.trim(),
   );
 export function position(row: TurnRow): Cursor {
@@ -251,12 +252,12 @@ export function currentTarget(
   snapshot: Snapshot | undefined,
   room: string | undefined,
 ): Target | undefined {
-  if (!room || !snapshot) return;
+  if (!room || !snapshot || snapshot.ambiguous) return;
   const active = snapshot.items.filter(
     (x) => working(x) && x.conversation === room,
   );
   if (active.length)
-    return active.length === 1 && active[0]!.canStop
+    return !snapshot.task && active.length === 1 && active[0]!.canStop
       ? position(active[0]!)
       : undefined;
   return snapshot.task ?? undefined;

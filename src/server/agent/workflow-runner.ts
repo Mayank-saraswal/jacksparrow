@@ -5,6 +5,14 @@ import { generateText, NoObjectGeneratedError, Output, stepCountIs } from "ai";
 import { z } from "zod";
 import type { AssistantTask } from "../../../generated/prisma";
 import { db } from "@/server/db";
+import {
+  checkedComparison,
+  comparisonPlan,
+  observe,
+  versionPair,
+  type Fact,
+} from "./release-observations";
+import { unverifiedEffect } from "./routing";
 import { options } from "./runtime";
 import { registry } from "./policy";
 import { requestedSources, restrictsAccess } from "./goals";
@@ -91,6 +99,37 @@ export async function runWorker(
       throw new InvalidGraph();
   };
   await check();
+  const comparison = versionPair(task.goal, sources);
+  const evidence: Fact[] = [];
+  if (comparison && child.role !== "reader") {
+    // The same bounded checkpoints, no LLM choosing or grading its own claims.
+    const started = Date.now();
+    const checked = checkedComparison(graph.notes);
+    const finish = async (outcome: string) => {
+      await check();
+      await measure({
+        tools: [],
+        elapsed: Date.now() - started,
+        tokens: 0,
+        outcome,
+      });
+    };
+    if (child.role === "planner") {
+      const next = graph.planned(comparisonPlan);
+      await finish("planned");
+      return next;
+    }
+    if (
+      !checked ||
+      child.role === "analysis" ||
+      (child.role === "verification" && inputs.at(-1)?.summary !== checked)
+    ) {
+      await finish("insufficient_evidence");
+      throw new InvalidGraph();
+    }
+    await finish("complete");
+    return child.role === "synthesis" ? graph.complete(checked, []) : checked;
+  }
   const config = await options(
     identity,
     task.goal,
@@ -112,12 +151,17 @@ export async function runWorker(
   for (const [name, tool] of Object.entries(config.tools)) {
     const source = toolSource(name);
     const execute = tool.execute;
-    if (!source || !child.scope.includes(source) || !execute) {
+    if (
+      !source ||
+      !child.scope.includes(source) ||
+      !execute ||
+      (comparison && !["listThreads", "listEvents"].includes(name))
+    ) {
       delete config.tools[name];
       continue;
     }
     tool.execute = async (input, opts) => {
-      if (closed || ++calls > 4) {
+      if (closed || ++calls > (comparison ? 1 : 4)) {
         failed = true;
         throw new InvalidGraph();
       }
@@ -131,6 +175,10 @@ export async function runWorker(
       ) {
         failed = true;
         return { error: "Evidence unavailable" };
+      }
+      if (comparison) {
+        const record = observe(name, value);
+        if (record) evidence.push(record);
       }
       tools.push(name);
       return value;
@@ -257,6 +305,7 @@ export async function runWorker(
     }
     if (
       answer.status === "revise" ||
+      (child.role === "synthesis" && unverifiedEffect(answer.answer)) ||
       /(?:https?:|www\.|\]\s*\()/i.test(answer.answer)
     )
       return revise(
@@ -264,6 +313,11 @@ export async function runWorker(
           ? "verification_failed"
           : "insufficient_evidence",
       );
+    if (comparison) {
+      if (evidence.length !== 1) return revise("insufficient_evidence");
+      await measure({ ...usage, outcome: "complete" });
+      return graph.complete(JSON.stringify(evidence[0]), tools);
+    }
     await measure({ ...usage, outcome: "complete" });
     if (child.role === "verification") {
       const synthesis = inputs.at(-1)!;
