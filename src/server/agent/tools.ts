@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import { providerEpoch } from "@/server/privacy/derived";
 import "server-only";
 import type { Fence } from "@/server/scale/intent";
@@ -216,15 +217,30 @@ export function buildAgentTools(
       }),
       execute: async ({ timeMin, timeMax }) => {
         try {
-          const res = await tenant.googlecalendar.api.events.getMany({
-            calendarId: "primary",
-            timeMin,
-            timeMax,
-            singleEvents: true,
-            orderBy: "startTime",
-            maxResults: 50,
-          });
+          const res = await connector("calendar", "read", () =>
+            tenant.googlecalendar.api.events.getMany({
+              calendarId: "primary",
+              timeMin,
+              timeMax,
+              singleEvents: true,
+              orderBy: "startTime",
+              maxResults: 50,
+            }),
+          );
           if (!Array.isArray(res.items)) throw Error("Missing event list");
+          const identity = z.string().trim().min(1).max(512);
+          const time = z
+            .object({
+              date: z.iso.date().optional(),
+              dateTime: z.iso.datetime({ offset: true }).optional(),
+            })
+            .refine((t) => !!t.date !== !!t.dateTime);
+          const evidence = z
+            .array(z.object({ id: identity, start: time, end: time }))
+            .max(50)
+            .parse(res.items);
+          if (new Set(evidence.map((e) => e.id)).size !== evidence.length)
+            throw Error("Duplicate event");
           const items = res.items as unknown as RawCalEvent[];
           return items.map(normalizeEvent).map((e) => ({
             eventId: e.id,

@@ -1,4 +1,14 @@
 // Keep one key until a full answer is consumed. Reconciliation only reads.
+// Only known terminal states become actionable notices. Keep uncertain
+// outcomes on the existing reconciliation path.
+export class TurnUnavailable extends Error {}
+function checkCapacity(response: Response) {
+  if (response.status !== 409 || response.headers.get("x-turn-state") !== "failed") return;
+  const notice = response.headers.get("x-turn-notice");
+  if (notice === "busy") throw new TurnUnavailable("The service is busy. I couldn’t complete this request.");
+  if (notice === "budget") throw new TurnUnavailable("This request reached its usage limit. Try a narrower request.");
+}
+
 export type Attempt = { body: string; id: string; accepted?: string };
 function key() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -66,5 +76,6 @@ export async function sendTurn(
     signal.throwIfAborted();
     response = await read(version);
   }
+  checkCapacity(response);
   return response;
 }

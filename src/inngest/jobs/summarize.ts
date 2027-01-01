@@ -1,3 +1,4 @@
+import { adapter } from "@/server/scale/scope";
 import { providerEpoch, derivedWrite } from "@/server/privacy/derived";
 import { inngest } from "../client";
 import { db } from "@/server/db";
@@ -72,7 +73,11 @@ async function generateAndPersistSummary(
     const mailPlugin = await resolveMailPlugin(ref);
     if (mailPlugin !== "gmail") return { outcome: "skipped", reason: "grant" };
     const provider = getMailProvider(mailPlugin, ref);
-    detail = await provider.getThreadDetail(threadId);
+    detail = await adapter(
+      { userId, workspace: null },
+      "thread:" + threadId + ":" + grant,
+      () => provider.getThreadDetail(threadId),
+    );
   } catch {
     return { outcome: "failed" };
   }
@@ -80,7 +85,11 @@ async function generateAndPersistSummary(
   const currentVersion = await getThreadEntityVersion(userId, threadId, detail);
   if (grant !== (await providerEpoch(userId, "gmail")))
     return { outcome: "skipped", reason: "grant" };
-  const generated = await generateThreadSummary(detail);
+  const generated = await adapter(
+    { userId, workspace: null },
+    "summary:" + threadId + ":" + currentVersion,
+    () => generateThreadSummary(detail),
+  );
   if (!generated) {
     return { outcome: "failed" };
   }

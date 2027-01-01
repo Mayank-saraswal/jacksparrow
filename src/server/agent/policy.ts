@@ -1,3 +1,4 @@
+import { inStep } from "@/server/scale/scope";
 import { sensitive } from "@/server/privacy/content";
 import "server-only";
 import { cloudPlugins, isCloudPlugin } from "@/lib/cloud-request";
@@ -7,7 +8,7 @@ import { db } from "@/server/db";
 import { resolveMailPlugin } from "@/server/mail/provider";
 import { pinnedMailbox } from "./read-grants";
 import { calendarStep } from "@/server/scale/steps";
-import { checkpoint,type Fence } from "@/server/scale/intent";
+import { checkpoint, type Fence } from "@/server/scale/intent";
 import { accountKey } from "./binding";
 
 const output = z.union([
@@ -169,22 +170,47 @@ export function gateTools(
             if (accounts && current !== accounts[plugin])
               return { error: "Authorization changed" };
           }
-          if(fence)await checkpoint(fence,"active");
+          if (fence) await checkpoint(fence, "active");
+          const timeout = new AbortController();
+          const signal = options.abortSignal
+            ? AbortSignal.any([timeout.signal, options.abortSignal])
+            : timeout.signal;
+          const check = async () => {
+            if (
+              binding &&
+              binding.key !== (await accountKey(userId, binding.plugin))
+            )
+              throw Error("Authorization changed");
+          };
+          const invoke = (): Promise<unknown> =>
+            inStep(
+              options.toolCallId,
+              signal,
+              binding?.key,
+              check,
+              async () => {
+                const result: unknown = await execute(input, {
+                  ...options,
+                  abortSignal: signal,
+                });
+                return result;
+              },
+            );
           const result: unknown = await Promise.race([
             fence &&
             !orgId &&
             name === "listEvents" &&
             binding?.plugin === "googlecalendar"
               ? calendarStep(fence, userId, binding.key, input, async () => {
-                  const observation: unknown = await execute(input, options);
+                  const observation: unknown = await invoke();
                   return observation;
                 })
-              : execute(input, options),
+              : invoke(),
             new Promise<never>((_, fail) => {
-              timer = setTimeout(
-                () => fail(new Error("timeout")),
-                rule.timeoutMs,
-              );
+              timer = setTimeout(() => {
+                timeout.abort(new DOMException("timeout", "TimeoutError"));
+                fail(new Error("timeout"));
+              }, rule.timeoutMs);
             }),
           ]);
           if (
@@ -192,7 +218,7 @@ export function gateTools(
             binding.key !== (await accountKey(userId, binding.plugin))
           )
             return { error: "Authorization changed" };
-          if(fence)await checkpoint(fence,"active");
+          if (fence) await checkpoint(fence, "active");
           const raw = JSON.stringify(result);
           if (!raw || raw.length > 48000 || sensitive(raw))
             return { error: "Narrow your search" };

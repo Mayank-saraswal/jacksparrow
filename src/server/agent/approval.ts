@@ -1,3 +1,4 @@
+import { inScope } from "@/server/scale/scope";
 import "server-only";
 import { lockWake } from "@/server/scale/recovery";
 import {
@@ -457,15 +458,29 @@ export async function runApproved(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      executePendingAction(
-        userId,
-        kind,
-        action.draftPayload,
-        id,
-        action.binding,
-        deadline,
-        calls,
-        () => stillAuthorized(action, task.workspace),
+      inScope(
+        {
+          kind: "effect",
+          root: taskId,
+          version: task.version + 1,
+          userId,
+          workspace: task.workspace,
+          account: action.binding,
+          run: "1",
+          step: id,
+          signal: AbortSignal.timeout(executionTimeoutMs),
+        },
+        () =>
+          executePendingAction(
+            userId,
+            kind,
+            action.draftPayload,
+            id,
+            action.binding!,
+            deadline,
+            calls,
+            () => stillAuthorized(action, task.workspace),
+          ),
       ),
       new Promise<never>((_, fail) => {
         timer = setTimeout(
@@ -566,6 +581,7 @@ export async function recoverReceipt(
     });
     return {
       attempt,
+      version: task.version + 1,
       requested,
       actionId: marker?.id,
       // Leases from before receipt markers were Calendar-only.
@@ -612,26 +628,38 @@ export async function recoverReceipt(
       action.kind === "create_event"
         ? primaryBooking(action.draftPayload)
         : null;
-    const verified =
-      action.kind === "send_email"
-        ? await readSent(
-            userId,
-            action.id,
-            action.binding,
-            action.draftPayload,
-            action.expiresAt,
-            calls,
-            permitted,
-          ).catch(() => null)
-        : draft
-          ? await readBooking(
+    const verified = await inScope(
+      {
+        kind: "effect",
+        root: taskId,
+        version: claim.version,
+        userId,
+        workspace: claim.workspace,
+        run: String(claim.attempt),
+        step: action.id,
+        account: action.binding,
+      },
+      async () =>
+        action.kind === "send_email"
+          ? await readSent(
               userId,
               action.id,
-              action.binding,
-              draft,
+              action.binding!,
+              action.draftPayload,
+              action.expiresAt!,
+              calls,
               permitted,
             ).catch(() => null)
-          : null;
+          : draft
+            ? await readBooking(
+                userId,
+                action.id,
+                action.binding!,
+                draft,
+                permitted,
+              ).catch(() => null)
+            : null,
+    );
     if (verified && action.expiresAt > new Date()) summary = verified.summary;
   }
   return finishApproval(

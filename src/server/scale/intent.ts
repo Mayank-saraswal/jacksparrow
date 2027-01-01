@@ -58,7 +58,7 @@ export type Fence = {
   resume: boolean;
   reader?: "cloud" | "replacement";
   signal: AbortSignal;
-  startModel?: () => Promise<void>;
+  closeModel?: (error?: unknown) => Promise<void>;
   modelError?: (error: unknown) => void;
 };
 type Tx = Prisma.TransactionClient;
@@ -422,11 +422,17 @@ export async function status(owner: Owner, id: string) {
       state: string;
       version: number;
       content: string | null;
+      notice: "busy" | "budget" | null;
     }[]
   >`
- SELECT a.conversation,a.state,a.version,CASE WHEN a.reason='superseded_hi'
+ SELECT a.conversation,a.state,a.version,
+ CASE WHEN a.state IN ('queued','failed') AND a.reason IN ('busy','budget') THEN a.reason END notice,
+ CASE WHEN a.reason='superseded_hi'
     THEN 'Is beech naya message aaya. Latest reply dekho. Kuch book nahi kiya.'
     WHEN a.reason='superseded' THEN 'A newer message arrived. Check the latest reply. Nothing booked.'
+    WHEN a.reason='busy' AND a.state='queued' THEN 'The service is busy. I’ll retry while this request is active.'
+    WHEN a.reason='busy' AND a.state='failed' THEN 'The service is busy. I couldn’t complete this request.'
+    WHEN a.reason='budget' AND a.state='failed' THEN 'This request reached its usage limit. Try a narrower request.'
     ELSE m.content END AS content FROM assistant_intents a
  JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.workspace IS NOT DISTINCT FROM a.workspace
  LEFT JOIN chat_messages m ON m.id='out-'||a.id AND m.conversation_id=c.id AND m.role='assistant' AND a.state='completed'

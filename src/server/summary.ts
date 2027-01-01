@@ -1,8 +1,10 @@
+import { adapter } from "@/server/scale/scope";
+import { generateMetered } from "@/server/scale/model-attempt";
 import { providerEpoch, derivedWrite } from "@/server/privacy/derived";
 import { sensitive } from "@/server/privacy/content";
 import "server-only";
 
-import { generateObject } from "ai";
+import { generateObject, NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 
 import { db } from "@/server/db";
@@ -105,18 +107,22 @@ export async function summarizeDocument(input: {
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { object } = await generateObject({
-        ...generationOptions(SUMMARY_MODEL),
-        schema: summarySchema,
-        prompt:
-          attempt === 0
-            ? base
-            : `${base}\n\nYour previous output failed validation. Return STRICTLY valid JSON matching the schema (tldr ≤ 240 chars, ≤ 5 key points).`,
-      });
+      const signal = AbortSignal.timeout(30000);
+      const { object } = await generateMetered(SUMMARY_MODEL, signal, () =>
+        generateObject({
+          abortSignal: signal,
+          maxOutputTokens: 2048,
+          ...generationOptions(SUMMARY_MODEL),
+          schema: summarySchema,
+          prompt:
+            attempt === 0
+              ? base
+              : `${base}\n\nYour previous output failed validation. Return STRICTLY valid JSON matching the schema (tldr ≤ 240 chars, ≤ 5 key points).`,
+        }),
+      );
       return object;
     } catch (err) {
-      if (attempt === 1) {
-        console.error("[summary] generation failed", err);
+      if (attempt === 1 || !NoObjectGeneratedError.isInstance(err)) {
         return null;
       }
     }
@@ -196,7 +202,11 @@ export async function resolveThreadSummary(args: {
   // Generating a fresh summary is a paid AI action — enforce the budget.
   await assertWithinLimit(owner, userId, "summary");
 
-  const generated = await generateThreadSummary(detail);
+  const generated = await adapter(
+    { userId, workspace },
+    "summary:" + threadId + ":" + currentVersion,
+    () => generateThreadSummary(detail),
+  );
   if (!generated) {
     if (cached) return toResolved(cached, state === "stale");
     return null;

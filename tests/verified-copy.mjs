@@ -26,6 +26,7 @@ try {
     "20261231010000_privacy",
     "20270101000000_personal_export",
     "20270101010000_recovery",
+    "20270101020000_capacity",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),

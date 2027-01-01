@@ -1,3 +1,4 @@
+import { inScope } from "@/server/scale/scope";
 import "server-only";
 import { db } from "@/server/db";
 import { reserveBotAction } from "@/server/billing/entitlements";
@@ -74,7 +75,19 @@ export async function enrich(t: Ticket) {
     if (!note) return 0;
     const tags = terms(note.text);
     const requested = note.semantic && note.status === "confirmed";
-    const value = requested ? await vector(note.text, 1800) : null;
+    const value = requested
+      ? await inScope(
+          {
+            kind: "memory",
+            userId: note.owner_id,
+            workspace: note.workspace || null,
+            root: id,
+            version,
+            run: String(attempt),
+          },
+          () => vector(note.text, 1800),
+        )
+      : null;
     if (requested && !value) throw Error("No vector");
     return await db.$executeRaw`UPDATE memory_index x SET job='done',tags=${tags}::text[],embedding=${value}::vector,model=${value ? EMBED_MODEL : null}
   FROM memory_authorized a JOIN assistant_memories m ON m.id=a.id

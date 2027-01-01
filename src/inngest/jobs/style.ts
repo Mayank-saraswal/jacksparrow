@@ -1,3 +1,4 @@
+import { adapter } from "@/server/scale/scope";
 import { styleGrant, styleWrite } from "@/server/privacy/derived";
 import { inngest } from "../client";
 import { db } from "@/server/db";
@@ -207,7 +208,11 @@ export const styleProfileRegenerate = inngest.createFunction(
       });
       if (!samples.length || grant !== (await styleGrant(userId)))
         return { skipped: "no-samples" };
-      const profile = await generateStyleProfile(samples);
+      const profile = await adapter(
+        { userId, workspace: null },
+        "profile:" + grant + ":" + samples.length,
+        () => generateStyleProfile(samples),
+      );
       if (!profile) return { skipped: "no-llm" };
       const sampleCount = samples.length;
       const saved = await styleWrite(userId, grant, (tx) =>

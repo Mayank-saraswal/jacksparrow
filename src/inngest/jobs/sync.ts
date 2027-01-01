@@ -1,3 +1,4 @@
+import { adapter } from "@/server/scale/scope";
 import {
   embeddingWrite,
   providerEpoch,
@@ -430,7 +431,11 @@ export const corsairWebhookReceived = inngest.createFunction(
           WHERE a.tenant_id=${tenantId} AND e.id=${corsairEntityId} AND privacy_open(a.tenant_id)`;
         if (!snapshot || entity.stamp !== (await load())?.stamp)
           return { skipped: "revoked" };
-        const vector = await embedText(`${meta.title}\n${meta.snippet}`);
+        const vector = await adapter(
+          { userId, workspace: orgId },
+          "sync:" + corsairEntityId + ":" + snapshot.stamp,
+          () => embedText(`${meta.title}\n${meta.snippet}`),
+        );
         if (!vector) return { embedded: false };
         const literal = toVectorLiteral(vector);
         if (

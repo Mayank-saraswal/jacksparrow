@@ -214,6 +214,7 @@ async function readTurn(owner: Owner, id: string, after?: string | null) {
     "x-request-id": id,
     "x-turn-version": String(row.version),
     "x-turn-state": row.state,
+    ...(row.notice && { "x-turn-notice": row.notice }),
     "content-type": "text/plain; charset=utf-8",
   };
   if (after === String(row.version))
@@ -221,14 +222,15 @@ async function readTurn(owner: Owner, id: string, after?: string | null) {
   if (row.state === "completed" && row.content)
     return new Response(row.content, { headers });
   if (["queued", "running"].includes(row.state))
-    return new Response("Working…", {
+    return new Response(row.content ?? "Working…", {
       status: 202,
       headers: { ...headers, "Retry-After": "1" },
     });
   return new Response(
     row.state === "canceled"
       ? "Stopped."
-      : "I couldn’t verify the result. Check Activity and Connectors before retrying.",
+      : (row.content ??
+          "I couldn’t verify the result. Check Activity and Connectors before retrying."),
     { status: 409, headers },
   );
 }

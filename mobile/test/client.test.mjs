@@ -166,3 +166,18 @@ test("keyed chat reconnects by authenticated cursor without reposting", async ()
   );
   assert.deepEqual([posts, gets, result], [1, 2, "Final"]);
 });
+
+test("capacity notices are fixed text and never replace an uncertain receipt", async () => {
+  for (const [state, notice, message] of [
+    ["failed", "busy", /service is busy/],
+    ["failed", "budget", /usage limit/],
+    ["review", "busy", /Could not confirm/],
+    ["failed", "canary", /Could not confirm/],
+  ]) {
+    const api = service(base, token, async () => new Response("private-provider-canary", {
+      status: 409,
+      headers: { "x-turn-state": state, "x-turn-notice": notice },
+    }));
+    await assert.rejects(api.chat({ text: "Question" }, () => {}), message);
+  }
+});

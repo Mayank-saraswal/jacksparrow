@@ -94,30 +94,40 @@ export async function reconcilePage(userId: string, accountId: string) {
       params: URLSearchParams,
       thread?: string,
     ) =>
-      boundedRead({ userId, workspace: null }, "gmail", accountId, async () => {
-        await current(thread);
-        if (!token || ++calls > 11) throw Error("Unavailable");
-        signal.throwIfAborted();
-        const response = await fetch(
-          "https://gmail.googleapis.com/gmail/v1/users/me/messages" +
-            path +
-            "?" +
-            params.toString(),
-          {
-            method: "GET",
-            headers: { Authorization: "Bearer " + token },
-            redirect: "error",
-            cache: "no-store",
-            signal,
+      boundedRead(
+        { userId, workspace: null },
+        "gmail",
+        accountId + ":" + cursor.version,
+        async (attempt) => {
+          const response = await fetch(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages" +
+              path +
+              "?" +
+              params.toString(),
+            {
+              method: "GET",
+              headers: { Authorization: "Bearer " + token },
+              redirect: "error",
+              cache: "no-store",
+              signal: attempt,
+            },
+          );
+          if (!response.ok)
+            throw Object.assign(Error("Gmail unavailable"), {
+              status: response.status,
+              headers: { "retry-after": response.headers.get("retry-after") },
+            });
+          return response.json() as Promise<unknown>;
+        },
+        {
+          signal,
+          account: binding,
+          before: async () => {
+            await current(thread);
+            if (!token || ++calls > 11) throw Error("Unavailable");
           },
-        );
-        if (!response.ok)
-          throw Object.assign(Error("Gmail unavailable"), {
-            status: response.status,
-            headers: { "retry-after": response.headers.get("retry-after") },
-          });
-        return response.json() as Promise<unknown>;
-      });
+        },
+      );
     const start = Math.floor(cursor.since_at.getTime() / 1000),
       end = Math.ceil(cursor.until_at.getTime() / 1000);
     const listing = page.parse(

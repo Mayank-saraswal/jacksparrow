@@ -1,3 +1,4 @@
+import { connector, DispatchBlocked } from "@/server/scale/scope";
 import "server-only";
 import { createHash } from "node:crypto";
 import { tool } from "ai";
@@ -102,10 +103,11 @@ export async function bookPrimaryEvent(
         attendees: draft.attendees,
         withMeet,
       },
-      { id, binding },
+      { id, binding, current },
     );
     result = match(inserted, id, draft);
-  } catch {
+  } catch (error) {
+    if (error instanceof DispatchBlocked) throw error;
     result = "unknown";
   }
   if (result === "unknown")
@@ -133,11 +135,13 @@ export async function readBooking(
         execute: async () => {
           if (current && !(await current()))
             throw Error("Receipt scope changed");
-          const event = await getTenant(userId).googlecalendar.api.events.get({
-            calendarId: "primary",
-            id,
-            timeZone: "UTC",
-          });
+          const event = await connector("calendar", "verify", () =>
+            getTenant(userId).googlecalendar.api.events.get({
+              calendarId: "primary",
+              id,
+              timeZone: "UTC",
+            }),
+          );
           return match(event, id, draft);
         },
       }),

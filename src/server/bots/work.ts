@@ -25,7 +25,7 @@ import {
   FAST_MODEL,
   REASONING_MODEL,
 } from "@/server/models";
-import { boundedRead } from "@/server/scale/capacity";
+import { generateMetered } from "@/server/scale/model-attempt";
 import {
   currentTurn,
   hash,
@@ -218,29 +218,36 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
   });
   try {
     if (sensitive(prompt+system)||Buffer.byteLength(prompt + system) > 11000) throw new RoomError();
-    const response = await boundedRead(r.owner, "model", work.key, async () => {
-      await guarded(r, async (tx) => {
-        try {
-          await reserveBotAction(tx, r.owner.userId, r.owner.workspace);
-        } catch (error) {
-          if (error instanceof TRPCError && error.code === "FORBIDDEN")
-            throw new BotBudgetError();
-          throw error;
-        }
-        await checkpoint(r.fence, "read", tx, undefined, "botText");
-      });
-      const ms = Math.min(18000, work.deadline.getTime() - Date.now());
-      if (ms < 1) throw new RoomError();
-      r.fence.signal.throwIfAborted();
-      const signal = AbortSignal.any([r.fence.signal, AbortSignal.timeout(ms)]);
-      return generateText({
-        ...generationOptions(model),
-        system,
-        prompt,
-        maxOutputTokens: 640,
-        abortSignal: signal,
-      });
-    });
+    const ms = Math.min(18000, work.deadline.getTime() - Date.now());
+    if (ms < 1) throw new RoomError();
+    r.fence.signal.throwIfAborted();
+    const signal = AbortSignal.any([r.fence.signal, AbortSignal.timeout(ms)]);
+    const response = await generateMetered(
+      model,
+      signal,
+      (meter) =>
+        generateText({
+          onStepFinish: meter.step,
+          ...generationOptions(model),
+          system,
+          prompt,
+          maxOutputTokens: 640,
+          abortSignal: signal,
+        }),
+      work.key,
+      async () => {
+        await guarded(r, async (tx) => {
+          try {
+            await reserveBotAction(tx, r.owner.userId, r.owner.workspace);
+          } catch (error) {
+            if (error instanceof TRPCError && error.code === "FORBIDDEN")
+              throw new BotBudgetError();
+            throw error;
+          }
+          await checkpoint(r.fence, "read", tx, undefined, "botText");
+        });
+      },
+    );
     const text = safeText(response.text);
     if (!text) throw Error("Empty answer");
     const u = response.usage;

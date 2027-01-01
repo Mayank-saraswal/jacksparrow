@@ -5,7 +5,8 @@ import { drainMemory } from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
 import { flushSync } from "@/server/scale/outbox";
-import { boundedRead, trimSlots } from "@/server/scale/capacity";
+import { inScope, connector } from "@/server/scale/scope";
+import { AdmissionDenied, trimSlots } from "@/server/scale/capacity";
 import { maintainTurns, draining } from "@/server/scale/intent";
 import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
@@ -158,38 +159,41 @@ async function checkOpening(task: AssistantTask) {
       jobId +
       "?mode=json",
   }[board];
-  const res = await fetch(url, {
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => {
-    throw new TemporaryReadFailure();
-  });
-  const baseline = (task.scope as Record<string, string>).baseline;
-  if (res.status === 404 && board !== "ashby")
-    return {
-      baseline,
-      message: baseline
-        ? "This opening is no longer listed. " + link
-        : "I couldn’t locate this opening. Check its URL.",
-      closed: true,
-    };
-  if (res.status === 429 || res.status >= 500)
-    throw new TemporaryReadFailure(
-      parseRetryAfter(res.headers.get("Retry-After")) ?? 0,
+  return connector("jobs", "read", async (signal) => {
+    const res = await fetch(url, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    }).catch(() => {
+      throw new TemporaryReadFailure();
+    });
+    const baseline = (task.scope as Record<string, string>).baseline;
+    if (res.status === 404 && board !== "ashby")
+      return {
+        baseline,
+        message: baseline
+          ? "This opening is no longer listed. " + link
+          : "I couldn’t locate this opening. Check its URL.",
+        closed: true,
+      };
+    if (res.status === 429 || res.status >= 500)
+      throw new TemporaryReadFailure(
+        parseRetryAfter(res.headers.get("Retry-After")) ?? 0,
+      );
+    if (!res.ok) throw Error("Provider unavailable");
+    const data: unknown = await readPosting(res);
+    const expected = { company, jobId, link, goal: task.goal, baseline };
+    if (city) return checkCity(data, expected, city);
+    if (board === "ashby") return ashbyUpdate(data, expected);
+    if (board === "smartrecruiters")
+      return smartRecruitersUpdate(data, expected);
+    return postingUpdate(
+      board,
+      data,
+      expected,
+      (task.scope as Record<string, unknown>).jobFields,
     );
-  if (!res.ok) throw Error("Provider unavailable");
-  const data: unknown = await readPosting(res);
-  const expected = { company, jobId, link, goal: task.goal, baseline };
-  if (city) return checkCity(data, expected, city);
-  if (board === "ashby") return ashbyUpdate(data, expected);
-  if (board === "smartrecruiters") return smartRecruitersUpdate(data, expected);
-  return postingUpdate(
-    board,
-    data,
-    expected,
-    (task.scope as Record<string, unknown>).jobFields,
-  );
+  });
 }
 
 export async function runDue(id: string, userId: string, wake?: string) {
@@ -242,6 +246,14 @@ export async function runDue(id: string, userId: string, wake?: string) {
     return row;
   });
   if (!task) return "skipped";
+  const job = {
+    kind: "work" as const,
+    root: id,
+    userId,
+    workspace: task.workspace,
+    version: task.version,
+    run: String(task.attempts),
+  };
   if (task.kind === ciRecheckKind) return runCiRecheck(task, readScheduledCi);
   if (task.attempts > task.budget)
     return settle(task, "failed", "Check limit reached.", "budget");
@@ -297,21 +309,23 @@ export async function runDue(id: string, userId: string, wake?: string) {
           data: { session: { ...session, ...usage } },
         });
       };
-      const outcome = await boundedRead(task, "model", task.id, async () =>
-        graph
-          ? runWorker(task, graph, active, measure)
-          : report(
-              {
-                userId,
-                conversationId: task.conversationId ?? undefined,
-                workspace: task.workspace,
-                timeZone: task.timeZone,
-              },
-              task.goal,
-              task.scope,
-              active,
-              measure,
-            ),
+      const outcome = await inScope(
+        { ...job, step: String(child?.id) },
+        async () =>
+          graph
+            ? runWorker(task, graph, active, measure)
+            : report(
+                {
+                  userId,
+                  conversationId: task.conversationId ?? undefined,
+                  workspace: task.workspace,
+                  timeZone: task.timeZone,
+                },
+                task.goal,
+                task.scope,
+                active,
+                measure,
+              ),
       );
       if (typeof outcome !== "string") {
         if (task.attempts >= task.budget)
@@ -369,7 +383,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
         baseline = update.baseline;
         if (!update.matched) wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "release") {
-        const update = await boundedRead(task, "github", task.id, () =>
+        const update = await inScope(job, () =>
           checkRelease(
             scope.repository!,
             (task.scope as Record<string, string>).baseline,
@@ -389,7 +403,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
         baseline = update.baseline;
         wakeAt = new Date(Date.now() + day);
       } else if (task.kind === "opening") {
-        const update = await checkOpening(task);
+        const update = await inScope(job, () => checkOpening(task));
         // Settle both snapshots in the existing version-checked transaction.
         if ("jobFields" in update && typeof update.jobFields === "string")
           nextScope = {
@@ -461,6 +475,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
     if (
       task.attempts >= task.budget ||
       failures >= 3 ||
+      error instanceof AdmissionDenied ||
       error instanceof InvalidGraph ||
       (task.kind === "opening" && !(error instanceof TemporaryReadFailure)) ||
       task.kind === "document"
@@ -479,7 +494,6 @@ export async function runDue(id: string, userId: string, wake?: string) {
         error instanceof TemporaryReadFailure ? error.retryAfterMs : 0,
       );
     if (
-      (task.kind === "opening" || task.kind === "release") &&
       retryAt >= task.expiresAt.getTime()
     ) {
       return settle(
@@ -487,7 +501,9 @@ export async function runDue(id: string, userId: string, wake?: string) {
         "failed",
         task.kind === "release"
           ? "I can’t check GitHub again before the release watch expires."
-          : "I can’t retry this job check before the watch expires.",
+          : task.kind === "opening"
+            ? "I can’t retry this job check before the watch expires."
+            : "The service is unavailable before this task expires.",
         "blocked",
       );
     }

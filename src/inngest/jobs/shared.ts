@@ -1,10 +1,11 @@
+import { adapter } from "@/server/scale/scope";
 import { db } from "@/server/db";
 import { classifyEmail, TRIAGE_MODEL } from "@/server/triage";
 import { getAffinityContext } from "@/server/triage-feedback";
 import { parseAddress } from "@/lib/email";
 import { extractDomain } from "@/lib/split-rules";
 import { knownSenderDecision } from "@/lib/known-sender";
-import { withRetry } from "@/server/rate-limit";
+
 
 /**
  * Helpers shared across Inngest jobs. Kept dependency-light so both the realtime
@@ -63,14 +64,17 @@ export async function scoreThread(args: {
 
   const knownSender = await isKnownSender(args.userId, args.sender);
   const affinity = await getAffinityContext(args.userId, args.sender);
-  const result = await withRetry(() =>
-    classifyEmail({
-      subject: args.subject,
-      sender: args.sender,
-      snippet: args.snippet,
-      knownSender,
-      affinity: { score: affinity.effectiveScore, notes: affinity.notes },
-    }),
+  const result = await adapter(
+    { userId: args.userId, workspace: null },
+    "triage:" + args.corsairEntityId,
+    () =>
+      classifyEmail({
+        subject: args.subject,
+        sender: args.sender,
+        snippet: args.snippet,
+        knownSender,
+        affinity: { score: affinity.effectiveScore, notes: affinity.notes },
+      }),
   );
   if (!result) return { skipped: "no-llm" };
 

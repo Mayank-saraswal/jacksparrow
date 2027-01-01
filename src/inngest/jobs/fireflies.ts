@@ -1,3 +1,4 @@
+import { adapter } from "@/server/scale/scope";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { getTenant, parseTenantId } from "@/server/corsair";
@@ -102,11 +103,16 @@ export const firefliesTranscriptReady = inngest.createFunction(
       } catch {
         return null;
       }
-      const result = await summarizeDocument({
-        title: transcript.title ?? "Meeting",
-        text: transcriptText(transcript),
-        kind: "meeting transcript",
-      });
+      const result = await adapter(
+        { userId, workspace: null },
+        "transcript:" + corsairEntityId,
+        () =>
+          summarizeDocument({
+            title: transcript.title ?? "Meeting",
+            text: transcriptText(transcript),
+            kind: "meeting transcript",
+          }),
+      );
       if (result) void incrementUsage(owner, userId, "summary");
       return result;
     });

@@ -1,5 +1,5 @@
 "use client";
-import { sendTurn, type Attempt } from "@/lib/turn-client";
+import { TurnUnavailable, sendTurn, type Attempt } from "@/lib/turn-client";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUp, Paperclip, X, ArrowUpRight } from "@phosphor-icons/react";
 import Link from "next/link";
@@ -123,8 +123,8 @@ export function DashboardChat({
       }
       if (!answer) throw Error("No response");
       attempt.current = null;
-    } catch {
-      setError("Couldn’t confirm a result. Check Activity before retrying.");
+    } catch (error) {
+      setError(error instanceof TurnUnavailable ? error.message : "Couldn’t confirm a result. Check Activity before retrying.");
       setMessages(messages);
       setInput((draft) => draft || content);
     } finally {

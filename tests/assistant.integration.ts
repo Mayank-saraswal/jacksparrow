@@ -13997,8 +13997,12 @@ function hoursFixture() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(slotWindow.timeMin));
   fake.freeBusy.mockResolvedValue(savedDay);
-  onTestFinished(() => {
+  onTestFinished(async () => {
     vi.useRealTimers();
+    // Independent synthetic calendars share one fixture login and reset JS
+    // time. End only the completed test's rolling load, after all assertions.
+    await db.$executeRaw`DELETE FROM assistant_slots WHERE owner_id=${userId}
+      AND provider='calendar' AND ended_at IS NOT NULL AND outcome='ok'`;
     fake.calendarConnected = true;
     fake.freeBusy.mockReset();
   });
@@ -15813,8 +15817,8 @@ const optionTwo = {
   timeMin: "2026-07-08T04:00:00.000Z",
   timeMax: "2026-07-08T04:30:00.000Z",
 };
-async function showPair() {
-  fake.freeBusy.mockResolvedValueOnce(morning);
+async function showPair(day = morning) {
+  fake.freeBusy.mockResolvedValueOnce(day);
   const response = await chat(pairTomorrow);
   expect(await response.text()).toContain("9:30 AM–10:00 AM");
   return response.headers.get("x-conversation-id")!;
@@ -16071,9 +16075,9 @@ const busyOption = {
 };
 const residual = { ...morning, timeMin: optionTwo.timeMax };
 const replaceSlot = "Find another slot";
-async function requestAfterConflict() {
-  const id = await showPair();
-  fake.freeBusy.mockResolvedValueOnce(busyOption);
+async function requestAfterConflict(day = morning, busy = busyOption) {
+  const id = await showPair(day);
+  fake.freeBusy.mockResolvedValueOnce(busy);
   expect(await (await chat(optionQuestion, id)).text()).toContain("now busy");
   fake.freeBusy.mockClear();
   return id;
@@ -17068,9 +17072,9 @@ const holdSlot = {
   timeMax: "2026-07-08T05:00:00.000Z",
 };
 const holdRequest = "Book this slot";
-async function offerHold() {
-  const id = await requestAfterConflict();
-  fake.freeBusy.mockResolvedValueOnce(residual);
+async function offerHold(day = morning, busy = busyOption, rest = residual) {
+  const id = await requestAfterConflict(day, busy);
+  fake.freeBusy.mockResolvedValueOnce(rest);
   expect(await (await chat(replaceSlot, id)).text()).toContain(
     "10:00 AM–10:30 AM",
   );
@@ -17081,8 +17085,8 @@ async function offerHold() {
 const chooseSecond = "Hold the second slot";
 const optionOne = { ...morning, timeMax: optionTwo.timeMin };
 
-async function recheckSecond(id: string) {
-  fake.freeBusy.mockResolvedValueOnce(optionTwo);
+async function recheckSecond(id: string, checked = optionTwo) {
+  fake.freeBusy.mockResolvedValueOnce(checked);
   expect(await (await chat(optionQuestion, id)).text()).toContain("still free");
   fake.freeBusy.mockClear();
 }
@@ -17139,11 +17143,11 @@ it("rechecked hold asks before searching if the free time becomes busy", async (
   );
 });
 
-async function showSingle() {
+async function showSingle(day = morning, second = optionTwo) {
   fake.freeBusy.mockResolvedValueOnce({
-    ...morning,
+    ...day,
     calendars: {
-      primary: { busy: [{ start: morning.timeMin, end: optionTwo.timeMin }] },
+      primary: { busy: [{ start: day.timeMin, end: second.timeMin }] },
     },
   });
   const response = await chat(tomorrowSlot + " between 9 AM and 12 PM");
@@ -17588,30 +17592,56 @@ it("rechecked hold keeps the second interval and deadline across reconnect and w
 it("single opening survives reconnect and books once after review and worker replay", () =>
   bookAfterReview("single"));
 
-async function bookAfterReview(source: "selected" | "rechecked" | "single") {
+// Dispatch checks real Postgres expiry too. Preserve weekday, local slots,
+// and the exact 15-minute consent window on a clock that hasn't expired.
+function bookingWeek() {
+  const start = Date.parse(slotWindow.timeMin);
+  const week = 7 * 86400_000;
+  const shift = Math.ceil((Date.now() + 3600_000 - start) / week) * week;
   hoursFixture();
+  vi.setSystemTime(start + shift);
+  const move = (value: string) => new Date(Date.parse(value) + shift).toISOString();
+  const slot = (row: typeof morning) => ({
+    ...row,
+    timeMin: move(row.timeMin),
+    timeMax: move(row.timeMax),
+  });
+  const second = slot(optionTwo);
+  return {
+    day: slot(morning),
+    second,
+    busy: { ...second, calendars: {
+      primary: { busy: [{start: second.timeMin, end: second.timeMax}] },
+    }},
+    rest: slot(residual),
+    hold: slot(holdSlot),
+  };
+}
+
+async function bookAfterReview(source: "selected" | "rechecked" | "single") {
+  const { day, second } = bookingWeek();
   await chat(clearHours);
   mockCalendarInsert();
   const before = fake.stream.mock.calls.length;
   const deadline = Date.now() + 15 * 60_000;
   const requestText = source === "selected" ? chooseSecond : "Hold this slot";
   const conversationId =
-    source === "single" ? await showSingle() : await showPair();
+    source === "single" ? await showSingle(day, second) : await showPair(day);
   if (source === "rechecked") {
     vi.setSystemTime(deadline - 60_000);
-    await recheckSecond(conversationId);
+    await recheckSecond(conversationId, second);
     expect(
       await db.pendingAction.count({ where: { userId, conversationId } }),
     ).toBe(0);
   }
-  fake.freeBusy.mockClear().mockResolvedValue(optionTwo);
+  fake.freeBusy.mockClear().mockResolvedValue(second);
   await db.$disconnect();
   const request = async () => (await chat(requestText, conversationId)).text();
   expect(await request()).toContain("9:30 AM–10:00 AM");
   expect(await request()).toContain("Nothing booked");
   const where = { conversationId, userId };
   const action = await db.pendingAction.findFirstOrThrow({ where });
-  const { timeMin, timeMax } = optionTwo;
+  const { timeMin, timeMax } = second;
   expect(await db.pendingAction.count({ where })).toBe(1);
   expect(action.status).toBe("pending");
   expect(action.expiresAt).toEqual(new Date(deadline));
@@ -17951,20 +17981,20 @@ it("replacement recheck closes the offer if the provider returns different bound
 });
 
 it("replacement hold survives reconnect and creates exactly one reviewed, guest-free event", async () => {
-  hoursFixture();
+  const { day, busy, rest, hold } = bookingWeek();
   await chat(clearHours);
   mockCalendarInsert();
   const before = fake.stream.mock.calls.length;
-  const id = await offerHold();
+  const id = await offerHold(day, busy, rest);
   await db.$disconnect();
-  fake.freeBusy.mockResolvedValue(holdSlot);
+  fake.freeBusy.mockResolvedValue(hold);
   const response = await (await chat(holdRequest, id)).text();
   expect(response).toContain("10:00 AM–10:30 AM");
   expect(response).toContain("approval");
   expect(response).toContain("Nothing booked");
   const where = { userId, conversationId: id };
   const action = await db.pendingAction.findFirstOrThrow({ where });
-  const { timeMin, timeMax } = holdSlot;
+  const { timeMin, timeMax } = hold;
   expect(action).toMatchObject({
     status: "pending",
     channel: "web",
@@ -20937,6 +20967,7 @@ function observeProductReads(){
     if (
       statement === "SELECT*FROMadmit_direct(,,::text,,,,::jsonb)" ||
       statement === "SELECT*FROMclaim_direct(,)" ||
+      statement === "SELECTadmit_attempt(::jsonb)ASdelay" ||
       /assistant_intents|assistant_replays|pg_advisory_xact_lock/.test(query)
     ) return original(sql, ...args);
     return product(sql,...args);
@@ -31805,4 +31836,553 @@ it("M4 brief read probe still counts financial and watch SQL after queue batchin
   await db.$queryRaw`SELECT id FROM assistant_tasks WHERE false`;
   await db.$queryRaw`SELECT id FROM assistant_events WHERE false`;
   expect(reads).toHaveBeenCalledTimes(2);
+});
+
+it("M5 captures first admission and a partial model report once through POST, worker, replay and metrics", async () => {
+  await isolatedRecovery(async (owner) => {
+    const id = randomUUID(),
+      text = "Explain why tides occur in one line.";
+    const before = fake.stream.mock.calls.length;
+    mockTurn();
+    const pair = await Promise.all([keyed(id, text), keyed(id, text)]);
+    expect(pair.every((res) => res.status === 202)).toBe(true);
+    await Promise.all([runIntent(id, owner), runIntent(id, owner)]);
+    expect((await keyed(id, text)).status).toBe(200);
+    expect(fake.stream.mock.calls.length - before).toBe(1);
+    const response = await readTurn(
+      new Request("http://localhost/api/chat?metrics=1"),
+    );
+    const report = (await response.json()) as {
+      snapshot: { accounting: unknown };
+    };
+    expect(report.snapshot.accounting).toMatchObject({
+      attempts: 1,
+      reportedTokens: 42,
+      unpriced: 1,
+      estimatedMicros: null,
+      billedMicros: null,
+    });
+    expect(JSON.stringify(report)).not.toContain(text);
+    expect(JSON.stringify(report)).not.toContain(id);
+  });
+});
+
+it("M5 slow success cannot close a 429 date cooldown from a Headers response", async () => {
+  const { reserve } = await import("@/server/scale/capacity");
+  await isolatedRecovery(async (userId) => {
+    const owner = { userId, workspace: null };
+    const a = await reserve(owner, "jobs", randomUUID()),
+      b = await reserve(owner, "jobs", randomUUID());
+    await a({
+      response: {
+        status: 429,
+        headers: new Headers({
+          "Retry-After": new Date(Date.now() + 95000).toUTCString(),
+        }),
+      },
+    });
+    await b();
+    const blocked = await reserve(owner, "jobs", randomUUID()).catch(
+      (e: unknown) => e,
+    );
+    expect((blocked as { retryAfterMs: number }).retryAfterMs).toBeGreaterThan(
+      85000,
+    );
+  });
+});
+
+it("M5 accounts for SDK tool steps and reported cache detail without charging aggregate usage twice", async () => {
+  const { generateText, stepCountIs, tool } =
+    await vi.importActual<typeof AI>("ai");
+  const { MockLanguageModelV3 } = await import("ai/test");
+  const { generateMetered } = await import("@/server/scale/model-attempt");
+  const { inScope, connector } = await import("@/server/scale/scope");
+  const { health } = await import("@/server/scale/metrics");
+  const { z } = await import("zod");
+  let modelCalls = 0,
+    toolCalls = 0;
+  const secret = "private-tenant-canary";
+  const model = new MockLanguageModelV3({
+    doGenerate: async () => {
+      const first = ++modelCalls === 1;
+      return {
+        content: first
+          ? [
+              {
+                type: "tool-call",
+                toolCallId: "one",
+                toolName: "events",
+                input: "{}",
+              },
+            ]
+          : [{ type: "text", text: "Verified" }],
+        finishReason: first
+          ? { unified: "tool-calls", raw: "tool_calls" }
+          : { unified: "stop", raw: "stop" },
+        usage: {
+          inputTokens: { total: 50, noCache: 30, cacheRead: 14, cacheWrite: 6 },
+          outputTokens: { total: 12, text: 10, reasoning: 2 },
+        },
+        warnings: [],
+      };
+    },
+  });
+  await isolatedRecovery(async (userId) => {
+    const owner = { userId, workspace: null };
+    const signal = new AbortController().signal;
+    const result = await inScope(
+      {
+        ...owner,
+        kind: "adapter",
+        root: secret,
+        step: secret,
+        account: secret,
+      },
+      () =>
+        generateMetered(secret, signal, (meter) =>
+          generateText({
+            model,
+            prompt: secret,
+            stopWhen: stepCountIs(2),
+            maxRetries: 0,
+            tools: {
+              events: tool({
+                inputSchema: z.object({}),
+                execute: async () =>
+                  connector("calendar", "read", async () => {
+                    toolCalls++;
+                    return { value: secret };
+                  }),
+              }),
+            },
+            prepareStep: async ({ stepNumber }) => {
+              await meter.next(stepNumber);
+              return {};
+            },
+            onStepFinish: meter.step,
+          }),
+        ),
+    );
+    expect(result.text).toBe("Verified");
+    expect([modelCalls, toolCalls]).toEqual([2, 1]);
+    const stats = await health(owner);
+    expect(stats?.snapshot).toMatchObject({
+      accounting: {
+        attempts: 3,
+        reportedTokens: 124,
+        counters: expect.arrayContaining([
+          { name: "read", total: 28, n: 2 },
+          { name: "write", total: 12, n: 2 },
+          { name: "uncached", total: 60, n: 2 },
+          { name: "reasoning", total: 4, n: 2 },
+        ]),
+      },
+    });
+    const [rows] = await db.$queryRaw<
+      { data: string; n: number }[]
+    >`SELECT jsonb_agg(to_jsonb(s))::text data,count(distinct root_key)::int n FROM assistant_slots s WHERE owner_id=${userId}`;
+    expect(rows?.n).toBe(1);
+    expect(rows?.data).not.toContain(secret);
+    expect(JSON.stringify(stats)).not.toContain(secret);
+  });
+});
+
+it("M5 serializes global, tenant, shared-account and rolling caps across concurrent replicas and releases healthy traffic", async () => {
+  const { reserve } = await import("@/server/scale/capacity");
+  const owners = Array.from({ length: 18 }, () => ({
+    userId: randomUUID(),
+    workspace: null,
+  }));
+  await db.user.createMany({ data: owners.map((o) => ({ id: o.userId })) });
+  const account = randomUUID(),
+    org = randomUUID();
+  await db.organization.create({
+    data: {
+      id: org,
+      name: "Fixture org",
+      memberships: { create: owners.map(({ userId }) => ({ userId })) },
+    },
+  });
+  async function round(n: number, sharedOrg = false, sharedAccount = false) {
+    const work = await Promise.allSettled(
+      owners.map((o) =>
+        reserve(
+          { ...o, workspace: sharedOrg ? org : null },
+          "outlook",
+          randomUUID(),
+          { account: sharedAccount ? account : undefined },
+        ),
+      ),
+    );
+    const claimed = work.flatMap((r) =>
+      r.status === "fulfilled" ? [r.value] : [],
+    );
+    expect(claimed.length).toBe(n);
+    for (const r of work)
+      if (r.status === "rejected")
+        expect(r.reason).toMatchObject({ retryAfterMs: 2500 });
+    await Promise.all(claimed.map((done) => done()));
+  }
+  await round(12);
+  await round(4, true);
+  await round(2, false, true);
+  const key = randomUUID();
+  const active = await reserve(owners[0]!, "outlook", key, { account });
+  await active();
+  await db.$executeRaw`INSERT INTO assistant_slots(id,trace,tenant,owner_id,provider,deadline,account_key,ended_at,sent)
+ SELECT gen_random_uuid()::text,trace,tenant,owner_id,provider,deadline,account_key,now(),true FROM assistant_slots,generate_series(1,180) WHERE trace=${key}`;
+  await expect(
+    reserve(owners[8]!, "outlook", randomUUID(), { account }),
+  ).rejects.toMatchObject({ retryAfterMs: 60000 });
+  await (
+    await reserve(owners[8]!, "outlook", randomUUID(), {
+      account: randomUUID(),
+    })
+  )();
+});
+
+it("M5 atomic root spans children and providers, concurrent finalizers and unknown usage cannot release the envelope twice", async () => {
+  const { reserve } = await import("@/server/scale/capacity");
+  const { inScope } = await import("@/server/scale/scope");
+  await isolatedRecovery(async (userId) => {
+    const owner = { userId, workspace: null },
+      root = randomUUID();
+    const enter = (provider: "model" | "embedding", step: string) =>
+      inScope({ ...owner, root, kind: "adapter", step }, () =>
+        reserve(owner, provider, root),
+      );
+    for (let i = 0; i < 7; i++) {
+      const finish = await enter("model", String(i));
+      await Promise.all([
+        finish(Error("unreported")),
+        finish(Error("unreported")),
+      ]);
+      await finish(undefined, { totalTokens: 0 });
+    }
+    const last = await Promise.allSettled([
+      enter("model", "child A"),
+      enter("embedding", "child B"),
+    ]);
+    expect(last.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const r of last)
+      if (r.status === "fulfilled") await r.value();
+      else expect(r.reason).toMatchObject({ reason: "budget" });
+    await expect(enter("model", "overflow")).rejects.toMatchObject({
+      reason: "budget",
+    });
+    const [held] = await db.$queryRaw<
+      { n: number; held: number }[]
+    >`SELECT count(*)::int n,sum(held)::int held FROM assistant_slots WHERE owner_id=${userId}`;
+    expect(held?.n).toBe(8);
+    expect(held?.held).toBeGreaterThan(7 * 131072);
+    expect(held?.held).toBeLessThanOrEqual(8 * 131072);
+    await (
+      await reserve(owner, "model", randomUUID())
+    )();
+  });
+});
+
+it("M5 a failed reservation transaction leaves no spend or breaker, an abandoned one remains uncertain and fenced", async () => {
+  const { reserve, trimSlots } = await import("@/server/scale/capacity");
+  const { health } = await import("@/server/scale/metrics");
+  await isolatedRecovery(async (userId) => {
+    const owner = { userId, workspace: null },
+      root = randomUUID();
+    const p = {
+      actor: userId,
+      org: null,
+      id: randomUUID(),
+      root,
+      kind: "adapter",
+      provider: "model",
+      ceiling: 131072,
+      trace: root,
+    };
+    await expect(
+      db.$transaction(async (tx) => {
+        const [decision] = await tx.$queryRaw<
+          { n: number }[]
+        >`SELECT admit_attempt(${JSON.stringify(p)}::jsonb) n`;
+        expect(decision?.n).toBe(0);
+        throw Error("crash");
+      }),
+    ).rejects.toThrow("crash");
+    expect(
+      await db.$queryRaw`SELECT id FROM assistant_slots WHERE owner_id=${userId}`,
+    ).toHaveLength(0);
+    expect(
+      await db.$queryRaw`SELECT tenant FROM assistant_capacity WHERE tenant=${"user:" + userId}`,
+    ).toHaveLength(0);
+    const stale = await reserve(owner, "model", root);
+    await db.$executeRaw`UPDATE assistant_slots SET deadline=now() WHERE owner_id=${userId}`;
+    await trimSlots();
+    await stale(undefined, { totalTokens: 1 });
+    expect(
+      await db.$queryRaw`SELECT outcome,held,sent FROM assistant_slots WHERE owner_id=${userId}`,
+    ).toEqual([{ outcome: "expired", held: 131072, sent: null }]);
+    expect((await health(owner))?.snapshot).toMatchObject({
+      accounting: {
+        attempts: 0,
+        uncertain: 1,
+        billedMicros: null,
+        estimatedMicros: null,
+      },
+    });
+  });
+});
+
+it("M5 cancellation before and after dispatch, half-open contention and stale membership prevent a second attempt", async () => {
+  const { boundedRead, reserve } = await import("@/server/scale/capacity");
+  const { health } = await import("@/server/scale/metrics");
+  await isolatedRecovery(async (userId) => {
+    const owner = { userId, workspace: null },
+      root = randomUUID(),
+      controller = new AbortController();
+    let dispatches = 0;
+    await expect(
+      boundedRead(
+        owner,
+        "github",
+        root,
+        async (signal) => {
+          dispatches++;
+          controller.abort();
+          expect(signal.aborted).toBe(true);
+          return "late";
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(
+      boundedRead(owner, "github", root, async () => ++dispatches, {
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      boundedRead(owner, "github", root, async () => ++dispatches, {
+        before: async () => {
+          throw Error("revoked");
+        },
+      }),
+    ).rejects.toThrow("revoked");
+    expect(dispatches).toBe(1);
+    const org = randomUUID();
+    await db.organization.create({
+      data: { id: org, name: "Fixture", memberships: { create: { userId } } },
+    });
+    await db.membership.deleteMany({ where: { userId, orgId: org } });
+    await expect(
+      reserve({ userId, workspace: org }, "github", root),
+    ).rejects.toMatchObject({ reason: "revoked" });
+    expect(await health({ userId, workspace: org })).toBeUndefined();
+    for (let i = 0; i < 3; i++)
+      await (
+        await reserve(owner, "jobs", root)
+      )({ statusCode: 503, responseHeaders: { "Retry-After": "120" } });
+    await expect(reserve(owner, "jobs", root)).rejects.toMatchObject({
+      retryAfterMs: expect.any(Number),
+    });
+    await db.$executeRaw`UPDATE assistant_capacity SET ready_at=now() WHERE tenant=${"user:" + userId}`;
+    const probes = await Promise.allSettled([
+      reserve(owner, "jobs", root),
+      reserve(owner, "jobs", root),
+    ]);
+    expect(probes.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const p of probes) if (p.status === "fulfilled") await p.value();
+  });
+});
+
+it("M5 durable chat backs off on SDK responseHeaders, resumes once and retains first start, or stops at deadline", async () => {
+  await isolatedRecovery(async (userId) => {
+    const root = randomUUID(),
+      text = "Why is the sky blue?",
+      before = fake.stream.mock.calls.length;
+    const throttle = (seconds: number) =>
+      fake.stream.mockImplementationOnce(() => {
+        throw Object.assign(Error("PRIVATE-CANARY"), {
+          statusCode: 429,
+          responseHeaders: { "retry-after": String(seconds) },
+        });
+      });
+    throttle(67);
+    await keyed(root, text);
+    await runIntent(root, userId);
+    expect(await (await readTurn(lookupTurn(root))).text()).toContain("busy");
+    await runIntent(root, userId);
+    expect(fake.stream.mock.calls.length - before).toBe(1);
+    const [row] = await db.$queryRaw<
+      { delayed: boolean }[]
+    >`SELECT available_at>now()+interval '60 seconds' delayed FROM assistant_intents WHERE id=${root}`;
+    expect(row?.delayed).toBe(true);
+    await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${root}`;
+    await db.$executeRaw`UPDATE assistant_capacity SET ready_at=now() WHERE tenant=${"user:" + userId}`;
+    mockTurn();
+    await runIntent(root, userId);
+    expect((await readTurn(lookupTurn(root))).status).toBe(200);
+    expect(
+      await db.$queryRaw`SELECT first_started_at=claim_times[1] AND started_at=claim_times[2] AND started_at>first_started_at ok FROM assistant_intents WHERE id=${root}`,
+    ).toEqual([{ ok: true }]);
+    const later = randomUUID();
+    throttle(86400);
+    await keyed(later, text);
+    await runIntent(later, userId);
+    const failed = await readTurn(lookupTurn(later));
+    expect(failed.status).toBe(409);
+    expect(failed.headers.get("x-turn-notice")).toBe("busy");
+    expect(await failed.text()).toContain("busy");
+    const stats = await (
+      await readTurn(new Request("http://localhost/api/chat?metrics=1"))
+    ).text();
+    expect(stats).not.toContain("PRIVATE-CANARY");
+    expect(JSON.parse(stats) as unknown).toMatchObject({
+      snapshot: {
+        accounting: { attempts: 3, reportedTokens: 42, unpriced: 3 },
+      },
+    });
+  });
+});
+
+it("M5 prices a complete retry cohort from versioned rates and leaves a failed unreported call unpriced", async () => {
+  const { FAST_MODEL, usingGateway } = await import("@/server/models");
+  const { health } = await import("@/server/scale/metrics");
+  vi.stubEnv(
+    "HEDWIGS_ATTEMPT_RATES",
+    JSON.stringify({
+      version: 7,
+      rates: [
+        {
+          provider: "model",
+          route: usingGateway ? "gateway" : "direct",
+          model: FAST_MODEL,
+          input: 1000000,
+          output: 2000000,
+        },
+      ],
+    }),
+  );
+  try {
+    await isolatedRecovery(async (userId) => {
+      const turn = randomUUID(),
+        text = "How does a kite fly?";
+      const reply = (finishReason: string) =>
+        fake.stream.mockImplementationOnce(
+          ({ onFinish }: { onFinish: (args: unknown) => Promise<void> }) => ({
+            toTextStreamResponse: () =>
+              new Response(
+                new ReadableStream({
+                  async start(c) {
+                    await onFinish({
+                      finishReason,
+                      text: "Synthetic answer",
+                      totalUsage: {
+                        inputTokens: 10,
+                        outputTokens: 5,
+                        totalTokens: 15,
+                      },
+                    });
+                    c.close();
+                  },
+                }),
+              ),
+          }),
+        );
+      reply("error");
+      await keyed(turn, text);
+      await runIntent(turn, userId);
+      await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${turn}`;
+      reply("stop");
+      await runIntent(turn, userId);
+      expect((await readTurn(lookupTurn(turn))).status).toBe(200);
+      const owner = { userId, workspace: null };
+      expect((await health(owner))?.snapshot).toMatchObject({
+        accounting: {
+          attempts: 2,
+          reportedTokens: 30,
+          estimatedMicros: 40,
+          estimatedMicrosPerSuccess: 40,
+          billedMicros: null,
+          successfulRoots: 1,
+        },
+      });
+      const { reserve } = await import("@/server/scale/capacity");
+      const finish = await reserve(owner, "model", randomUUID(), {
+        model: FAST_MODEL,
+        route: usingGateway ? "gateway" : "direct",
+      });
+      await finish(Error("unknown"));
+      await finish(undefined, { inputTokens: 1, outputTokens: 1 });
+      expect((await health(owner))?.snapshot).toMatchObject({
+        accounting: {
+          attempts: 3,
+          reportedTokens: 30,
+          estimatedMicros: null,
+          billedMicros: null,
+          unpriced: 1,
+        },
+      });
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("M5 effect slot denial never sends or retries, confirmed Gmail uses one slot plus two separate verified reads", async () => {
+  const { reserve } = await import("@/server/scale/capacity");
+  const { taskTrace } = await import("@/server/agent/task-trace");
+  const owner = { userId, workspace: null };
+  const first = await draft();
+  await approveThroughChat(first.id);
+  const a = await reserve(owner, "gmail", randomUUID()),
+    b = await reserve(owner, "gmail", randomUUID());
+  fake.send.mockClear();
+  try {
+    await runDue(first.taskId!, userId);
+  } finally {
+    await a();
+    await b();
+  }
+  await runDue(first.taskId!, userId);
+  expect(fake.send).not.toHaveBeenCalled();
+  expect((await taskTrace(userId, null, first.taskId!)).receipt?.status).toBe(
+    "blocked",
+  );
+  const second = await draft();
+  const { read, list, metadata } = sentFixture(second.id);
+  read
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(metadata));
+  await approveThroughChat(second.id);
+  await Promise.all([
+    runDue(second.taskId!, userId),
+    runDue(second.taskId!, userId),
+  ]);
+  await runDue(second.taskId!, userId);
+  const trace = await taskTrace(userId, null, second.taskId!);
+  expect(trace.receipt?.status).toBe("executed");
+  expect(fake.send).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(trace.attempts).toMatchObject([
+    { provider: "gmail", operation: "write", sent: true },
+    { provider: "gmail", operation: "verify", sent: true },
+    { provider: "gmail", operation: "verify", sent: true },
+  ]);
+  expect(JSON.stringify(trace.attempts)).not.toContain(mail.subject);
+});
+
+it("M5 concurrent quota responses keep the longer cooldown, separate accounts cannot defeat the owner cap", async () => {
+  const { reserve } = await import("@/server/scale/capacity");
+  await isolatedRecovery(async (userId) => {
+    const owner = { userId, workspace: null };
+    const enter = () =>
+      reserve(owner, "calendar", randomUUID(), { account: randomUUID() });
+    const a = await enter(),
+      b = await enter();
+    await expect(enter()).rejects.toMatchObject({ retryAfterMs: 2500 });
+    await a({ status: 429, headers: { "Retry-After": "65" } });
+    await b({ status: 429, headers: { "Retry-After": "145" } });
+    const denied = await enter().catch((err: unknown) => err);
+    expect((denied as { retryAfterMs: number }).retryAfterMs).toBeGreaterThan(
+      135000,
+    );
+  });
 });

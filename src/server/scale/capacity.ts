@@ -1,30 +1,52 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import {
   retryAfterFromError,
   TemporaryReadFailure,
   isRateLimitError,
+  responseStatus,
 } from "@/server/rate-limit";
-import { type Owner, draining } from "./intent";
+import type { Owner } from "./intent";
+import { currentScope } from "./scope";
+import { counters, quote } from "./usage";
 
-type Provider = "gmail" | "github" | "model" | "jobs";
-function category(error: unknown) {
-  if (!error) return "ok";
+type Provider =
+  | "gmail"
+  | "calendar"
+  | "outlook"
+  | "github"
+  | "model"
+  | "jobs"
+  | "embedding";
+type Options = {
+  op?: "generate" | "embed" | "read" | "verify" | "write";
+  route?: "direct" | "gateway";
+  tier?: "fast" | "reasoning" | "custom" | "embedding";
+  before?: () => Promise<void>;
+  envelope?: number;
+  model?: string;
+  step?: string;
+  account?: string;
+  signal?: AbortSignal;
+};
+export class AdmissionDenied extends Error {
+  constructor(readonly reason: "budget" | "revoked" | "expired") {
+    super("Provider admission unavailable");
+  }
+}
+export class Congested extends TemporaryReadFailure {}
+export function category(error: unknown) {
+  if (error === undefined) return "ok";
   if (isRateLimitError(error)) return "quota";
-  // Adapter-local backoffs have their own persisted deadline. Do not
-  // turn an operation-specific throttle into a tenant-wide outage.
   if (error instanceof TemporaryReadFailure) return "temporary";
-  if (
-    error instanceof Error &&
-    ["TimeoutError", "AbortError"].includes(error.name)
-  )
-    return "timeout";
-  const status = Number((error as { status?: number }).status);
+  if (error instanceof Error && error.name === "AbortError") return "aborted";
+  if (error instanceof Error && error.name === "TimeoutError") return "timeout";
+  const status = responseStatus(error) ?? 0;
   if (status === 401 || status === 403) return "access";
   return status >= 500 && status < 600 ? "server" : "error";
 }
-function wait(error: unknown) {
+export function wait(error: unknown) {
   const requested =
     error instanceof TemporaryReadFailure
       ? error.retryAfterMs
@@ -34,76 +56,148 @@ function wait(error: unknown) {
     Math.max(1000, requested) + Math.floor(Math.random() * 500),
   );
 }
-// No network call inside the lock. Limits are enforced across replicas.
+function opaque(key: string) {
+  return createHash("sha256").update(key).digest("hex");
+}
+
 export async function reserve(
   { userId, workspace }: Owner,
   provider: Provider,
   trace: string,
+  options: Options = {},
 ) {
-  if (draining()) throw new TemporaryReadFailure(60000);
+  if (process.env.HEDWIGS_DRAIN === "1") throw new Congested(60000);
+  const scope = currentScope();
+  if (scope && (scope.userId !== userId || scope.workspace !== workspace))
+    throw new AdmissionDenied("revoked");
+  scope?.signal?.throwIfAborted();
+  options.signal?.throwIfAborted();
   const tenant = workspace ? "org:" + workspace : "user:" + userId;
-  const id = randomUUID();
-  await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${provider},515))`;
-    if (workspace)
-      await tx.membership.findFirstOrThrow({
-        where: { orgId: workspace, userId },
-      });
-    const [limits] = await tx.$queryRaw<
-      { total: number; shared: number; mine: number }[]
-    >`
- SELECT count(*)::int total,count(*) filter(where tenant=${tenant})::int shared,count(*) filter(where owner_id=${userId})::int mine
- FROM assistant_slots WHERE provider=${provider} AND ended_at IS NULL AND deadline>now()`;
-    if (limits!.total >= 12 || limits!.shared >= 4 || limits!.mine >= 2)
-      throw new TemporaryReadFailure(2500);
-    const [breaker] = await tx.$queryRaw<{ delay: number | null }[]>`
- INSERT INTO assistant_capacity(provider,tenant) VALUES(${provider},${tenant})
- ON CONFLICT(provider,tenant) DO UPDATE SET updated_at=clock_timestamp()
- RETURNING ceil(extract(epoch FROM ready_at-clock_timestamp())*1000)::int AS delay`;
-    if (breaker!.delay && breaker!.delay > 0)
-      throw new TemporaryReadFailure(breaker!.delay);
-    if (breaker!.delay !== null) {
-      // Only one half-open probe, including after a previous probe crashed.
-      await tx.$executeRaw`UPDATE assistant_capacity SET ready_at=clock_timestamp()+interval '90 seconds' WHERE provider=${provider} AND tenant=${tenant}`;
-    }
-    await tx.$executeRaw`INSERT INTO assistant_slots(id,provider,tenant,owner_id,trace,deadline)
- VALUES(${id},${provider},${tenant},${userId},${trace},clock_timestamp()+interval '90 seconds')`;
-  });
-  return async (error?: unknown) => {
-    const outcome = category(error),
+  const id = randomUUID(),
+    kind = scope?.kind ?? "adapter",
+    source = scope?.root ?? trace;
+  const root = opaque(kind + ":" + source),
+    run = opaque(root + ":" + (scope?.run ?? scope?.version ?? 0));
+  const ceiling =
+    provider === "model"
+      ? 131072
+      : provider === "embedding"
+        ? Math.max(16384, options.envelope ?? 0)
+        : 0;
+  if (ceiling > 1048576 || !Number.isSafeInteger(ceiling))
+    throw new AdmissionDenied("budget");
+  const price = quote(provider, options.model, options.route ?? "connector");
+  const p = {
+    id,
+    actor: userId,
+    org: workspace,
+    provider,
+    kind,
+    source: kind === "adapter" ? undefined : scope?.root,
+    version: scope?.version,
+    attempt: kind === "memory" ? scope?.run : undefined,
+    trace:
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        trace,
+      )
+        ? trace
+        : root,
+    root,
+    run,
+    step: opaque([run, scope?.step, options.step].join(":")),
+    account: opaque(
+      provider + ":" + (options.account ?? scope?.account ?? userId),
+    ),
+    op: options.op ?? "read",
+    tier: options.tier,
+    model: options.model
+      ? opaque(options.route + ":" + options.model)
+      : undefined,
+    ceiling,
+  };
+  const [result] = await db.$queryRaw<
+    { delay: number }[]
+  >`SELECT admit_attempt(${JSON.stringify(p)}::jsonb) AS delay`;
+  const delay = result!.delay;
+  if (delay > 0) throw new Congested(delay);
+  if (delay < 0)
+    throw new AdmissionDenied(
+      delay === -1 ? "budget" : delay === -3 ? "expired" : "revoked",
+    );
+  return async (error?: unknown, raw?: unknown, sent = true) => {
+    const outcome = sent ? category(error) : "skipped",
       transient = ["quota", "server", "timeout"].includes(outcome);
-    const delay = wait(error);
-    // A slow pre-breaker success must never close another worker's circuit.
+    const after = wait(error),
+      u = counters(sent ? raw : undefined);
+    const held = sent && ceiling ? (u.total ?? ceiling) : 0;
+    const estimate = sent ? (price?.estimate(u) ?? null) : null;
+    // CAS and breaker transition are one statement. A late success cannot
+    // close a newer generation, and an interrupted probe reopens on expiry.
     await db.$executeRaw`WITH finished AS (
- UPDATE assistant_slots SET outcome=${outcome},ended_at=clock_timestamp()
- WHERE id=${id} AND ended_at IS NULL AND deadline>clock_timestamp() RETURNING started_at)
- UPDATE assistant_capacity SET failures=CASE WHEN ${transient} THEN failures+1 ELSE 0 END,
- ready_at=CASE WHEN ${outcome}='quota' OR (${transient} AND failures>=2)
- THEN clock_timestamp()+make_interval(secs=>greatest(${delay}::int,30000)/1000.0)
- ELSE NULL END, updated_at=clock_timestamp() FROM finished
- WHERE provider=${provider} AND tenant=${tenant} AND (updated_at<=finished.started_at OR ready_at IS NULL)`;
+ UPDATE assistant_slots SET outcome=${outcome},ended_at=clock_timestamp(),sent=${sent},
+ usage_report=${JSON.stringify(u)}::jsonb,held=${held}::int,rate_key=${price?.key ?? null},estimate_micros=${estimate}::bigint
+ WHERE id=${id} AND ended_at IS NULL AND deadline>clock_timestamp() RETURNING generation,id)
+ UPDATE assistant_capacity c SET failures=CASE WHEN ${transient} THEN failures+1 WHEN ${outcome}='ok' THEN 0 ELSE failures END,
+ ready_at=CASE WHEN ${outcome}='quota' OR (${transient} AND failures>=2) OR (probe IS NOT NULL AND ${outcome}<>'ok')
+ THEN greatest(CASE WHEN c.generation<>f.generation THEN c.ready_at END,
+    clock_timestamp()+make_interval(secs=>greatest(${after}::int,30000)/1000.0)) ELSE NULL END,
+ generation=c.generation+CASE WHEN probe IS NOT NULL OR ${outcome}='quota' OR (${transient} AND failures>=2) THEN 1 ELSE 0 END,
+ probe=NULL, updated_at=clock_timestamp() FROM finished f WHERE c.provider=${provider} AND c.tenant=${tenant}
+ AND ((c.generation=f.generation AND (probe IS NULL OR probe=f.id))
+ OR (${outcome}='quota' AND c.ready_at>clock_timestamp() AND probe IS NULL))`;
   };
 }
+
 export async function boundedRead<T>(
   owner: Owner,
   provider: Provider,
   trace: string,
-  read: () => Promise<T>,
+  read: (signal: AbortSignal) => Promise<T>,
+  options: Options & { usage?: (value: T) => unknown } = {},
 ) {
-  const finish = await reserve(owner, provider, trace);
-  let error: unknown;
+  const scope = currentScope();
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(75000),
+    ...[scope?.signal, options.signal].filter((s): s is AbortSignal => !!s),
+  ]);
+  const finish = await reserve(owner, provider, trace, { ...options, signal });
+  let error: unknown,
+    usage: unknown,
+    sent = false;
+  let stop: (() => void) | undefined;
   try {
-    return await read();
+    await options.before?.();
+    signal.throwIfAborted();
+    const interrupted = new Promise<never>((_, reject) => {
+      stop = () =>
+        reject(
+          signal.reason instanceof Error
+            ? signal.reason
+            : new DOMException("Stopped", "AbortError"),
+        );
+      signal.addEventListener("abort", stop, { once: true });
+    });
+    sent = true;
+    const result = await Promise.race([read(signal), interrupted]);
+    signal.throwIfAborted();
+    usage = options.usage?.(result);
+    return result;
   } catch (e) {
-    error = e;
-    if (["quota", "server", "timeout"].includes(category(e)))
-      throw new TemporaryReadFailure(wait(e));
-    throw e;
+    error = e ?? Error("Unavailable");
+    if (
+      options.op !== "write" &&
+      ["quota", "server", "timeout"].includes(category(error))
+    )
+      throw new TemporaryReadFailure(wait(error));
+    throw error;
   } finally {
-    await finish(error);
+    if (stop) signal.removeEventListener("abort", stop);
+    await finish(error, usage, sent);
   }
 }
 export async function trimSlots() {
+  await db.$executeRaw`UPDATE assistant_slots SET outcome='expired',ended_at=deadline WHERE id IN
+ (SELECT id FROM assistant_slots WHERE ended_at IS NULL AND deadline<=now() ORDER BY deadline LIMIT 500 FOR UPDATE SKIP LOCKED) AND ended_at IS NULL`;
   await db.$executeRaw`DELETE FROM assistant_slots WHERE id IN (SELECT id FROM assistant_slots WHERE deadline<now()-interval '7 days' LIMIT 500)`;
   await db.$executeRaw`DELETE FROM assistant_capacity WHERE (provider,tenant) IN (SELECT provider,tenant FROM assistant_capacity WHERE updated_at<now()-interval '7 days' LIMIT 200) AND updated_at<now()-interval '7 days'`;
 }

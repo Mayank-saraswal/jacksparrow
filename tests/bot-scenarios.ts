@@ -764,6 +764,13 @@ export function botScenarios(
       expect(
         await db.$queryRaw`SELECT state FROM assistant_intents WHERE id=${id} AND available_at>clock_timestamp()`,
       ).toEqual([{ state: "queued" }]);
+      const used = await db.usageRecord.findMany({where:{userId:u}});
+      const attempted = fake.answer.mock.calls.length;
+      // A redelivery during the cooldown must not consume another plan action.
+      await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${id}`;
+      await runIntent(id, u);
+      expect(fake.answer.mock.calls.length).toBe(attempted);
+      expect(await db.usageRecord.findMany({where:{userId:u}})).toEqual(used);
       const u2 = fresh(),
         second = await team(),
         key = randomUUID();

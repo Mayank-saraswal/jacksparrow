@@ -17,7 +17,8 @@ import {
 } from "./intent";
 import { finishMorning } from "./morning";
 import { runLinked } from "./linked";
-import { reserve } from "./capacity";
+import { AdmissionDenied, category } from "./capacity";
+import { inScope } from "./scope";
 import { TemporaryReadFailure, retryAfterFromError } from "@/server/rate-limit";
 
 async function fail(task: Intent, reason: string, delay = 0) {
@@ -62,13 +63,24 @@ export async function runIntent(
     reader: readerOf(task),
     signal,
   };
-  let finish: Awaited<ReturnType<typeof reserve>> | undefined,
-    modelError: unknown;
-  fence.startModel = async () => {
-    finish = await reserve({ userId, workspace: task.workspace }, "model", id);
-  };
+  let modelError: unknown;
   fence.modelError = (error) => {
     modelError = error;
+  };
+  const retry = (error: unknown, otherwise: string) => {
+    const busy =
+      error instanceof TemporaryReadFailure || category(error) === "quota";
+    return fail(
+      task,
+      error instanceof AdmissionDenied
+        ? error.reason
+        : busy
+          ? "busy"
+          : otherwise,
+      error instanceof TemporaryReadFailure
+        ? error.retryAfterMs
+        : (retryAfterFromError(error) ?? 0),
+    );
   };
   let checking = false;
   const alive = setInterval(() => {
@@ -110,7 +122,17 @@ export async function runIntent(
       await response.text();
     };
     await Promise.race([
-      execute(),
+      inScope(
+        {
+          userId,
+          workspace: task.workspace,
+          kind: "turn",
+          root: id,
+          version: task.version,
+          signal,
+        },
+        execute,
+      ),
       new Promise<never>((_, reject) =>
         signal.addEventListener("abort", () => reject(Error("Stopped")), {
           once: true,
@@ -118,15 +140,12 @@ export async function runIntent(
       ),
     ]);
     // A response without a committed answer cannot be reported as success.
-    if (
-      !committed &&
-      (await fail(task, "incomplete", retryAfterFromError(modelError) ?? 0))
-    )
+    if (!committed && (await retry(modelError, "incomplete")))
       modelError ??= Error("Incomplete");
   } catch (error) {
-    modelError ??= error;
-    await fail(
-      task,
+    modelError ??= signal.aborted ? signal.reason : error;
+    await retry(
+      modelError,
       error instanceof RoomError
         ? error instanceof BotBudgetError
           ? "budget"
@@ -134,14 +153,11 @@ export async function runIntent(
         : signal.aborted
           ? "stopped"
           : "interrupted",
-      error instanceof TemporaryReadFailure
-        ? error.retryAfterMs
-        : (retryAfterFromError(error) ?? 0),
     );
   } finally {
     clearInterval(alive);
     abort.abort();
-    await finish?.(modelError);
+    await fence.closeModel?.(modelError);
   }
   const [next] = await db.$queryRaw<
     { id: string }[]

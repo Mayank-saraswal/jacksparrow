@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 
 import { accountKey } from "@/server/agent/binding";
@@ -51,7 +52,7 @@ export async function createGoogleCalendarEvent(
 export async function insertGoogleCalendarEvent(
   userId: string,
   input: GoogleEventInput,
-  approval?: { id: string; binding: string },
+  approval?: { id: string; binding: string; current?: () => Promise<boolean> },
 ): Promise<CalendarEventResponse> {
   const signal = approval ? AbortSignal.timeout(9000) : undefined;
   const tenant = getTenant(userId);
@@ -65,13 +66,17 @@ export async function insertGoogleCalendarEvent(
   const accessToken = await tenant.googlecalendar.keys.get_access_token();
   if (!accessToken) throw new Error("Google Calendar is not connected");
 
-  if (
-    approval &&
-    (input.calendarId !== "primary" ||
-      approval.binding !== (await accountKey(userId, "googlecalendar")))
-  )
-    throw Error("Calendar access changed");
-  signal?.throwIfAborted();
+  const check = async () => {
+    if (
+      approval &&
+      (input.calendarId !== "primary" ||
+        approval.binding !== (await accountKey(userId, "googlecalendar")))
+    )
+      throw Error("Calendar access changed");
+    if (approval?.current && !(await approval.current()))
+      throw Error("Calendar access changed");
+    signal?.throwIfAborted();
+  };
   const body: Record<string, unknown> = {
     ...(approval && { id: approval.id }),
     summary: input.summary,
@@ -92,27 +97,38 @@ export async function insertGoogleCalendarEvent(
   if (input.withMeet) params.set("conferenceDataVersion", "1");
   params.set("sendUpdates", input.attendees.length > 0 ? "all" : "none");
 
-  const res = await fetch(
-    `${CALENDAR_BASE}/calendars/${encodeURIComponent(input.calendarId)}/events?${params.toString()}`,
-    {
-      method: "POST",
-      redirect: "error",
-      signal,
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
+  return connector(
+    "calendar",
+    "write",
+    async (attempt) => {
+      const res = await fetch(
+        `${CALENDAR_BASE}/calendars/${encodeURIComponent(input.calendarId)}/events?${params.toString()}`,
+        {
+          method: "POST",
+          redirect: "error",
+          signal: signal ? AbortSignal.any([signal, attempt]) : attempt,
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+      );
+
+      if (!res.ok) {
+        if (approval)
+          throw Object.assign(Error("Google Calendar insert unconfirmed"), {
+            status: res.status,
+            headers: res.headers,
+          });
+        const text = await res.text();
+        throw new Error(
+          `Failed to create Google Calendar event (${res.status}): ${text.slice(0, 200)}`,
+        );
+      }
+
+      return (await res.json()) as CalendarEventResponse;
     },
+    check,
   );
-
-  if (!res.ok) {
-    if (approval) throw Error("Google Calendar insert unconfirmed");
-    const text = await res.text();
-    throw new Error(
-      `Failed to create Google Calendar event (${res.status}): ${text.slice(0, 200)}`,
-    );
-  }
-
-  return (await res.json()) as CalendarEventResponse;
 }

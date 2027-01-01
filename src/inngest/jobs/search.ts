@@ -1,3 +1,4 @@
+import { adapter } from "@/server/scale/scope";
 import { inngest } from "../client";
 import { db } from "@/server/db";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
@@ -45,7 +46,11 @@ export const searchEmbeddingsBackfill = inngest.createFunction(
         } catch {
           return false;
         }
-        const vec = await embedText(source.snippet);
+        const vec = await adapter(
+          { userId: u, workspace: null },
+          "index:" + row.id + ":" + row.stamp,
+          () => embedText(source.snippet),
+        );
         if (!vec) return false;
         void incrementUsage(owner, u, "embedding");
         return embeddingWrite(

@@ -1,3 +1,4 @@
+import { connector, DispatchBlocked } from "@/server/scale/scope";
 import "server-only";
 import type { Acknowledgment } from "./effects";
 
@@ -117,7 +118,7 @@ function firstHubspotId(res: unknown): number | null {
 }
 
 /** Executes an approved pending action against Corsair. */
-export class DispatchBlocked extends Error {}
+export { DispatchBlocked };
 
 export async function executePendingAction(
   userId: string,
@@ -142,7 +143,7 @@ export async function executePendingAction(
   // Never switch accounts across the commit-to-provider boundary. Keep
   // the later checks for adapters that do preparatory reads of their own.
   try {
-    await authorized();
+    if (kind !== "send_email") await authorized();
   } catch {
     throw new DispatchBlocked("Authorization changed before dispatch");
   }
@@ -156,6 +157,7 @@ export async function executePendingAction(
         deadline,
         calls,
         current,
+        authorized,
       );
       return {
         summary: res.summary,
@@ -242,18 +244,24 @@ export async function executePendingAction(
         description = injectMeetingIntoDescription(description, meeting);
       }
 
-      const created = await tenant.googlecalendar.api.events.create({
-        calendarId: p.calendarId,
-        sendUpdates: p.attendees.length > 0 ? "all" : "none",
-        event: {
-          summary: p.summary,
-          description,
-          location: p.location,
-          start: { dateTime: p.start, timeZone: tz },
-          end: { dateTime: p.end, timeZone: tz },
-          attendees: p.attendees.map((email) => ({ email })),
-        },
-      });
+      const created = await connector(
+        "calendar",
+        "write",
+        () =>
+          tenant.googlecalendar.api.events.create({
+            calendarId: p.calendarId,
+            sendUpdates: p.attendees.length > 0 ? "all" : "none",
+            event: {
+              summary: p.summary,
+              description,
+              location: p.location,
+              start: { dateTime: p.start, timeZone: tz },
+              end: { dateTime: p.end, timeZone: tz },
+              attendees: p.attendees.map((email) => ({ email })),
+            },
+          }),
+        authorized,
+      );
       if (!created.id?.trim() || created.status === "cancelled")
         throw Error("Unverified Calendar receipt");
       const suffix = p.meetingProvider === "zoom" ? " with zoom link" : "";
@@ -261,11 +269,17 @@ export async function executePendingAction(
     }
     case "delete_event": {
       const p = deleteEventSchema.parse(payload);
-      await tenant.googlecalendar.api.events.delete({
-        calendarId: p.calendarId,
-        id: p.eventId,
-        sendUpdates: "all",
-      });
+      await connector(
+        "calendar",
+        "write",
+        () =>
+          tenant.googlecalendar.api.events.delete({
+            calendarId: p.calendarId,
+            id: p.eventId,
+            sendUpdates: "all",
+          }),
+        authorized,
+      );
       return { summary: `Deleted event ${p.eventId}` };
     }
     case "respond_invite": {
@@ -273,11 +287,18 @@ export async function executePendingAction(
       await authorized();
       let eventId = p.eventId;
       if (!eventId && p.iCalUID) {
-        if (calls) calls.reads++;
-        const found = await tenant.googlecalendar.api.events.getMany({
-          calendarId: p.calendarId,
-          iCalUID: p.iCalUID,
-        });
+        const found = await connector(
+          "calendar",
+          "read",
+          () => {
+            if (calls) calls.reads++;
+            return tenant.googlecalendar.api.events.getMany({
+              calendarId: p.calendarId,
+              iCalUID: p.iCalUID,
+            });
+          },
+          authorized,
+        );
         if (
           found.items?.length !== 1 ||
           found.nextPageToken ||
@@ -288,12 +309,18 @@ export async function executePendingAction(
       }
       if (!eventId) throw new Error("Event not found for RSVP");
 
-      await authorized();
-      if (calls) calls.reads++;
-      const existing = await tenant.googlecalendar.api.events.get({
-        calendarId: p.calendarId,
-        id: eventId,
-      });
+      const existing = await connector(
+        "calendar",
+        "read",
+        () => {
+          if (calls) calls.reads++;
+          return tenant.googlecalendar.api.events.get({
+            calendarId: p.calendarId,
+            id: eventId,
+          });
+        },
+        authorized,
+      );
       const own = existing.attendees?.filter((a) => a.self);
       if (
         existing.id !== eventId ||
@@ -307,31 +334,44 @@ export async function executePendingAction(
       const attendees = (existing.attendees ?? []).map((a) =>
         a.self ? { ...a, responseStatus: p.response } : a,
       );
-      await authorized();
-      if (calls) calls.writes++;
       try {
-        await tenant.googlecalendar.api.events.update({
-          calendarId: p.calendarId,
-          id: eventId,
-          sendUpdates: "all",
-          event: {
-            summary: existing.summary,
-            description: existing.description,
-            location: existing.location,
-            start: existing.start,
-            end: existing.end,
-            attendees,
+        await connector(
+          "calendar",
+          "write",
+          () => {
+            if (calls) calls.writes++;
+            return tenant.googlecalendar.api.events.update({
+              calendarId: p.calendarId,
+              id: eventId,
+              sendUpdates: "all",
+              event: {
+                summary: existing.summary,
+                description: existing.description,
+                location: existing.location,
+                start: existing.start,
+                end: existing.end,
+                attendees,
+              },
+            });
           },
-        });
-      } catch {
+          authorized,
+        );
+      } catch (error) {
+        if (error instanceof DispatchBlocked) throw error;
         /* Read back once. Never replay a possibly committed update. */
       }
-      await authorized();
-      if (calls) calls.reads++;
-      const check = await tenant.googlecalendar.api.events.get({
-        calendarId: p.calendarId,
-        id: eventId,
-      });
+      const check = await connector(
+        "calendar",
+        "read",
+        () => {
+          if (calls) calls.reads++;
+          return tenant.googlecalendar.api.events.get({
+            calendarId: p.calendarId,
+            id: eventId,
+          });
+        },
+        authorized,
+      );
       const self = check.attendees?.filter((a) => a.self);
       if (
         check.id !== eventId ||

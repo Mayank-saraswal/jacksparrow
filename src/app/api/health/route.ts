@@ -48,6 +48,7 @@ async function ready() {
             AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
           AND to_regclass('public.privacy_erasure') IS NOT NULL
+          AND to_regprocedure('public.admit_attempt(jsonb)') IS NOT NULL
           AND to_regprocedure('public.admit_direct(text,text,text,text,text,text,jsonb)') IS NOT NULL
           AND to_regprocedure('public.claim_direct(text,text)') IS NOT NULL
           AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'

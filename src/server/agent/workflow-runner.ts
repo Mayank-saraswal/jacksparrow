@@ -1,5 +1,6 @@
 import { sensitive } from "@/server/privacy/content";
 import "server-only";
+import { generateMetered } from "@/server/scale/model-attempt";
 import { generateText, NoObjectGeneratedError, Output, stepCountIs } from "ai";
 import { z } from "zod";
 import type { AssistantTask } from "../../../generated/prisma";
@@ -181,27 +182,33 @@ export async function runWorker(
   }, 2500);
   try {
     await active();
-    if(sensitive(prompt+system))throw Error("Private data withheld");
-    const generation = generateText({
-      ...config,
-      system,
-      prompt,
-      abortSignal: signal,
-      maxOutputTokens: session.maxOutputTokens,
-      stopWhen: stepCountIs(child.role === "reader" ? 2 : 1),
-      prepareStep: async ({ stepNumber }) => {
-        await active();
-        signal.throwIfAborted();
-        if (stepNumber > 0) {
-          closed = true;
-          return { activeTools: [] };
-        }
-        return {};
-      },
-      output: Output.object<z.infer<typeof proposal> | z.infer<typeof result>>({
-        schema: planning ? proposal : result,
+    if (sensitive(prompt + system)) throw Error("Private data withheld");
+    const generation = generateMetered(config.model.modelId, signal, (meter) =>
+      generateText({
+        onStepFinish: meter.step,
+        ...config,
+        system,
+        prompt,
+        abortSignal: signal,
+        maxOutputTokens: session.maxOutputTokens,
+        stopWhen: stepCountIs(child.role === "reader" ? 2 : 1),
+        prepareStep: async ({ stepNumber }) => {
+          await active();
+          signal.throwIfAborted();
+          await meter.next(stepNumber);
+          if (stepNumber > 0) {
+            closed = true;
+            return { activeTools: [] };
+          }
+          return {};
+        },
+        output: Output.object<
+          z.infer<typeof proposal> | z.infer<typeof result>
+        >({
+          schema: planning ? proposal : result,
+        }),
       }),
-    });
+    );
     const response = await Promise.race([
       generation,
       new Promise<never>((_, reject) => {

@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 import { z } from "zod";
 import { githubRepository } from "@/lib/goal";
@@ -16,36 +17,38 @@ const release = z.object({
 export async function checkRelease(repository: string, baseline?: string) {
   const repo = githubRepository.parse(repository);
   const api = "https://api.github.com/repos/" + repo;
-  const fetchPublic = async (url: string) => {
-    const response = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "Hedwigs-release-watch",
-      },
-      signal: AbortSignal.timeout(6000),
-      redirect: "error",
-      cache: "no-store",
+  const fetchPublic = async (url: string) =>
+    connector("github", "read", async (signal) => {
+      const response = await fetch(url, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "Hedwigs-release-watch",
+        },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
+        redirect: "error",
+        cache: "no-store",
+      });
+      const { status, headers } = response;
+      const exhausted = headers.get("x-ratelimit-remaining") === "0";
+      // Even a 404 can use the last request before the visibility check.
+      if (
+        status === 403 ||
+        status === 429 ||
+        status >= 500 ||
+        (status === 404 && exhausted)
+      ) {
+        const now = Date.now();
+        const reset = exhausted ? headers.get("x-ratelimit-reset") : null;
+        // GitHub reset is an absolute UTC epoch in seconds. Retry-After may
+        // independently request a longer wait for a secondary limit.
+        const resetAt =
+          reset && /^\d{1,10}$/.test(reset) ? Number(reset) * 1000 : 0;
+        const retryAfter =
+          parseRetryAfter(headers.get("retry-after"), now) ?? 0;
+        throw new TemporaryReadFailure(Math.max(retryAfter, resetAt - now));
+      }
+      return response;
     });
-    const { status, headers } = response;
-    const exhausted = headers.get("x-ratelimit-remaining") === "0";
-    // Even a 404 can use the last request before the visibility check.
-    if (
-      status === 403 ||
-      status === 429 ||
-      status >= 500 ||
-      (status === 404 && exhausted)
-    ) {
-      const now = Date.now();
-      const reset = exhausted ? headers.get("x-ratelimit-reset") : null;
-      // GitHub reset is an absolute UTC epoch in seconds. Retry-After may
-      // independently request a longer wait for a secondary limit.
-      const resetAt =
-        reset && /^\d{1,10}$/.test(reset) ? Number(reset) * 1000 : 0;
-      const retryAfter = parseRetryAfter(headers.get("retry-after"), now) ?? 0;
-      throw new TemporaryReadFailure(Math.max(retryAfter, resetAt - now));
-    }
-    return response;
-  };
   const res = await fetchPublic(api + "/releases/latest");
   if (res.status === 404) {
     // GitHub uses the same status for an inaccessible repo and no releases.

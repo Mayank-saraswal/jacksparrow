@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
@@ -61,12 +62,12 @@ export async function checkPrimaryInterval(
         calendarConflict: tool({
           inputSchema: z.strictObject({}),
           execute: async () => {
-            const raw = await getTenant(
-              userId,
-            ).googlecalendar.api.calendar.getAvailability({
-              ...window,
-              items: [{ id: "primary" }],
-            });
+            const raw = await connector("calendar", "read", () =>
+              getTenant(userId).googlecalendar.api.calendar.getAvailability({
+                ...window,
+                items: [{ id: "primary" }],
+              }),
+            );
             return checkedBusyTimes(raw, window).some(
               (b) => b.start < end && b.end > start,
             )

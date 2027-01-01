@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, ScrollView, Text, Switch } from "react-native";
 import { randomUUID } from "expo-crypto";
 import { Action, Label, Card, Field, s, usePalette } from "./theme";
+import { TurnUnavailable } from "./client";
 import type { Service, BotService } from "./client";
 import type {
   Roster,
@@ -470,10 +471,10 @@ function Thread({
         () => undefined,
       );
       pending.current = null;
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted) {
         if (!attempt.accepted) write(message);
-        fail("Couldn’t verify the reply. Check this chat before retrying.");
+        fail(error instanceof TurnUnavailable ? error.message : "Couldn’t verify the reply. Check this chat before retrying.");
       }
     } finally {
       lock(false);

@@ -16,6 +16,7 @@ import { z } from "zod";
 import { reportGroups, reportNotes } from "./report-plan";
 import { reportBindings, reportChoice, choiceFor } from "./read-grants";
 import { registry } from "./policy";
+import { beginModel, generateMetered } from "@/server/scale/model-attempt";
 import { Output, streamText, generateText, stepCountIs } from "ai";
 import { db } from "@/server/db";
 import { nextLocalRun, parseRoutine, routineLabel } from "@/lib/routine";
@@ -345,14 +346,21 @@ export async function report(
       };
   }
   const started = Date.now();
-  const result = await generateText({
-    ...config,
-    prepareStep: async () => {
-      await active?.();
-      return {};
-    },
-    output: Output.object({ schema }),
-  });
+  const result = await generateMetered(
+    config.model.modelId,
+    config.abortSignal,
+    (meter) =>
+      generateText({
+        ...config,
+        onStepFinish: meter.step,
+        prepareStep: async ({ stepNumber }) => {
+          await active?.();
+          await meter.next(stepNumber);
+          return {};
+        },
+        output: Output.object({ schema }),
+      }),
+  );
   const tools = result.steps.flatMap((step) =>
     step.content.flatMap((p) =>
       p.type === "tool-result" && Object.hasOwn(config.tools, p.toolName)
@@ -1476,8 +1484,6 @@ export async function turn(args: {
     );
     if (guard) {
       await checkpoint(guard, fence ? "generation" : "active");
-      await guard.startModel?.();
-      await checkpoint(guard, "active");
       config.abortSignal = AbortSignal.any([config.abortSignal, guard.signal]);
       for (const [name, tool] of Object.entries(config.tools)) {
         const execute = tool.execute;
@@ -1502,17 +1508,33 @@ export async function turn(args: {
     }
     await assertEvidence(db, memory.selected);
     let suffix = "";
+    const meter = await beginModel(config.model.modelId, config.abortSignal);
+    if (guard) guard.closeModel = meter.close;
     const stream = streamText({
+      onStepFinish: meter.step,
       ...config,
-      onError: ({ error }) => guard?.modelError?.(error),
+      onAbort: async () => {
+        const reason:unknown=config.abortSignal.reason??new DOMException("Stopped","AbortError");
+        guard?.modelError?.(reason);
+        await meter.close(reason);
+      },
+      onError: async ({ error }) => {
+        guard?.modelError?.(error);
+        await meter.close(error ?? Error("Stream failed"));
+      },
       ...(guard && {
-        prepareStep: async () => {
+        prepareStep: async ({ stepNumber }) => {
           await checkpoint(guard, "active");
           await assertEvidence(db, memory.selected);
+          await meter.next(stepNumber);
           return {};
         },
       }),
       onFinish: async ({ text, totalUsage, finishReason }) => {
+        await meter.close(
+          finishReason === "error" ? Error("Stream failed") : undefined,
+          totalUsage,
+        );
         if (guard && (finishReason === "error" || finishReason === "length"))
           return;
         if (args.linkedFence)

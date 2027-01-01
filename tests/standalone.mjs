@@ -209,6 +209,10 @@ try {
     assert.equal((await fetch(origin+"/api/health")).status,503);
     await db.exec(readFileSync("prisma/migrations/20270101010000_recovery/migration.sql","utf8"));
     console.log("Missing recovery schema refused.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101020000_capacity/migration.sql","utf8"));
+    console.log("Missing capacity ledger refused.");
     console.log("Missing effect receipts refused and empty rollback passed.");
     await delay(5100);
     response = await fetch(origin + "/api/health", {

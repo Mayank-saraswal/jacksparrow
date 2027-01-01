@@ -45,7 +45,7 @@ export async function taskTrace(
       select: { userId: true },
     });
   const task = await db.assistantTask.findFirstOrThrow({
-    where: { id, userId, ...await ownerScope(userId,workspace) },
+    where: { id, userId, ...(await ownerScope(userId, workspace)) },
     select: {
       state: true,
       createdAt: true,
@@ -65,10 +65,16 @@ export async function taskTrace(
       events: { select: { delivery: true, createdAt: true, seen: true } },
     },
   });
-  const [queued, receipt] = await Promise.all([
-    db.assistantTask.count({
-      where: { userId, workspace, state: "queued", paused: false },
-    }),
+  const tenant = workspace ? "org:" + workspace : "user:" + userId;
+  const [[summary], receipt] = await Promise.all([
+    db.$queryRaw<{ queued: number; attempts: unknown }[]>`
+      SELECT (SELECT count(*)::int FROM assistant_tasks WHERE user_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text
+        AND state='queued' AND NOT paused) queued, jsonb_agg(a) attempts
+      FROM (SELECT operation,provider,tier,outcome,sent,held,estimate_micros,run_key,step_key,
+        extract(epoch FROM ended_at-started_at)*1000 ms,(usage_report->>'total')::int tokens
+        FROM assistant_slots WHERE owner_id=${userId} AND tenant=${tenant}
+        AND root_key IN (encode(sha256(convert_to('effect:'||${id},'UTF8')),'hex'),encode(sha256(convert_to('work:'||${id},'UTF8')),'hex'))
+        AND privacy_valid(owner_id,${workspace},started_at) ORDER BY started_at LIMIT 96) a`,
     db.pendingAction.findFirst({
       where: { userId, taskId: id, status: { not: "superseded" } },
       select: { status: true, claimedAt: true, resolvedAt: true },
@@ -76,7 +82,8 @@ export async function taskTrace(
   ]);
   return {
     id,
-    queued,
+    queued: summary!.queued,
+    attempts: summary!.attempts,
     receipt,
     ...task,
     runs: task.runs.map(({ session, ...run }) => {

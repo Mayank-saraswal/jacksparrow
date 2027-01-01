@@ -1,6 +1,16 @@
 import { createTRPCUntypedClient, httpBatchLink } from "@trpc/client";
 import superjson from "superjson";
 
+// Only known terminal states become actionable notices. Keep uncertain
+// outcomes on the existing reconciliation path.
+export class TurnUnavailable extends Error {}
+function checkCapacity(response: Response) {
+  if (response.status !== 409 || response.headers.get("x-turn-state") !== "failed") return;
+  const notice = response.headers.get("x-turn-notice");
+  if (notice === "busy") throw new TurnUnavailable("The service is busy. I couldn’t complete this request.");
+  if (notice === "budget") throw new TurnUnavailable("This request reached its usage limit. Try a narrower request.");
+}
+
 export type Message = { role: string; content: string };
 export type Task = {
   canCheckBooking?: boolean;
@@ -309,6 +319,7 @@ export function service(
           if (controller.signal.aborted) throw Error("Stopped");
           response = await read(version);
         }
+        checkCapacity(response);
         const id = response.headers.get("x-conversation-id");
         if (!response.ok || !id) throw Error("Could not confirm the response");
         let textSoFar = "";

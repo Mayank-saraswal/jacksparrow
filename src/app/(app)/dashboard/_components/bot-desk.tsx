@@ -16,7 +16,7 @@ import type {
   Roster,
   Timeline,
 } from "@/lib/bot-contract";
-import { sendTurn, type Attempt } from "@/lib/turn-client";
+import { TurnUnavailable, sendTurn, type Attempt } from "@/lib/turn-client";
 
 const button =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium hover:bg-muted focus-visible:ring-2 disabled:opacity-50";
@@ -561,10 +561,10 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
         throw Error("Rejected");
       }
       pending.current = null;
-    } catch {
+    } catch (err) {
       if (c.signal.aborted && !pending.current) return;
       fail(
-        c.signal.aborted
+        err instanceof TurnUnavailable ? err.message : c.signal.aborted
           ? "Check the latest status below."
           : "Couldn’t verify a reply. Check the chat before retrying.",
       );

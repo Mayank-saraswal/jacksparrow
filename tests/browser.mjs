@@ -65,6 +65,9 @@ try {
         assert.match(key,/^[a-f0-9-]{36}$/)
         return route.fulfill({status:202,headers:{"x-turn-version":"3"}})
       }
+      if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Capacity"){
+        return route.fulfill({status:409,body:"private-provider-canary",headers:{"x-turn-state":"failed","x-turn-notice":"busy"}})
+      }
       if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Slow request"){
         await new Promise(resolve=>setTimeout(resolve,1500))
         return route.abort()
@@ -278,6 +281,10 @@ try {
     await composer.press("Enter")
     await page.getByText("Recovered response").waitFor()
     assert.equal(poll,2)
+    await composer.fill("Capacity")
+    await composer.press("Enter")
+    await page.getByText(/The service is busy/).waitFor()
+    assert.equal(await page.getByText("private-provider-canary").count(),0)
     await composer.fill("Slow request")
     await composer.press("Enter")
     await page.getByRole("button",{name:"Stop waiting"}).click()

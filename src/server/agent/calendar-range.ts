@@ -1,3 +1,4 @@
+import { connector } from "@/server/scale/scope";
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
@@ -509,12 +510,12 @@ async function readReplacement(
       calendarBrief: tool({
         inputSchema: z.strictObject({}),
         execute: async () => {
-          const raw = await getTenant(
-            userId,
-          ).googlecalendar.api.calendar.getAvailability({
-            ...window,
-            items: [{ id: "primary" }],
-          });
+          const raw = await connector("calendar", "read", () =>
+            getTenant(userId).googlecalendar.api.calendar.getAvailability({
+              ...window,
+              items: [{ id: "primary" }],
+            }),
+          );
           return findOpenings(raw, window, { minutes }, Date.now()).starts;
         },
       }),

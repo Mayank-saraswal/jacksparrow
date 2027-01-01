@@ -27,6 +27,7 @@ import Radio from "lucide-react-native/icons/radio";
 import { MemoryPane } from "./MemoryPane";
 import { getDocumentAsync } from "expo-document-picker";
 import { File } from "expo-file-system";
+import { TurnUnavailable } from "./client";
 import type { Service, Account, Data, Message } from "./client";
 import { Label, Card, s, Field, Action, usePalette } from "./theme";
 import { BotDesk } from "./BotDesk";
@@ -316,9 +317,9 @@ export function Home({
       attempt.current = null;
       attach(undefined);
       setThread(id);
-    } catch {
+    } catch (error) {
       issue(
-        "I couldn’t confirm this request. Check Activity and recent chats before resending.",
+        error instanceof TurnUnavailable ? error.message : "I couldn’t confirm this request. Check Activity and recent chats before resending.",
       );
       update(messages);
       write(content);

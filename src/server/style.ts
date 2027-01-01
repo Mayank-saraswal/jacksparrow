@@ -1,3 +1,5 @@
+import { adapter } from "@/server/scale/scope";
+import { generateMetered } from "@/server/scale/model-attempt";
 import { styleGrant, styleWrite } from "@/server/privacy/derived";
 import { sensitive } from "@/server/privacy/content";
 import "server-only";
@@ -78,17 +80,22 @@ export async function generateStyleProfile(
     .slice(0, 12_000);
 
   if (sensitive(corpus)) return null;
-  const { object } = await generateObject({
-    ...generationOptions(SUMMARY_MODEL),
-    schema: styleProfileSchema,
-    prompt: [
-      "Analyse the following emails written BY one person and describe their",
-      "writing style as structured data. Focus on reusable habits, not the",
-      "content of any single message. Be concise.",
-      "",
-      corpus,
-    ].join("\n"),
-  });
+  const signal = AbortSignal.timeout(30000);
+  const { object } = await generateMetered(SUMMARY_MODEL, signal, () =>
+    generateObject({
+      abortSignal: signal,
+      maxOutputTokens: 2048,
+      ...generationOptions(SUMMARY_MODEL),
+      schema: styleProfileSchema,
+      prompt: [
+        "Analyse the following emails written BY one person and describe their",
+        "writing style as structured data. Focus on reusable habits, not the",
+        "content of any single message. Be concise.",
+        "",
+        corpus,
+      ].join("\n"),
+    }),
+  );
 
   return object;
 }
@@ -174,7 +181,11 @@ export async function persistSamples(
   if (fresh.length === 0) return 0;
 
   if (!grant || grant !== (await styleGrant(userId))) return 0;
-  const vectors = await embedBatch(fresh.map((s) => s.bodyText));
+  const vectors = await adapter(
+    { userId, workspace: null },
+    "samples:" + grant + ":" + fresh[0]!.messageId,
+    () => embedBatch(fresh.map((s) => s.bodyText)),
+  );
 
   return (
     (await styleWrite(userId, grant, async (tx) => {
