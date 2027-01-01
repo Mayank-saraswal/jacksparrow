@@ -39,7 +39,6 @@ async function ready() {
           AND to_regclass('public.memory_index') IS NOT NULL
           AND to_regclass('public.memory_sessions') IS NOT NULL
           AND to_regclass('public.memory_timeline') IS NOT NULL
-          AND EXISTS(SELECT FROM pg_trigger WHERE tgname='retire_summary' AND tgrelid=to_regclass('public.chat_messages') AND tgenabled IN ('O','A'))
           AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.memory_sessions') AND attname='checks' AND NOT attisdropped)
           AND to_regclass('public.memory_outputs') IS NOT NULL
           AND to_regclass('public.bot_profiles') IS NOT NULL
@@ -47,8 +46,6 @@ async function ready() {
           AND to_regclass('public.bot_turns') IS NOT NULL
           AND to_regclass('public.bot_work') IS NOT NULL
           AND to_regprocedure('public.bot_current(text)') IS NOT NULL
-          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='bot_stopped'
-            AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
           AND to_regclass('public.privacy_erasure') IS NOT NULL
           AND to_regprocedure('public.admit_attempt(jsonb)') IS NOT NULL
@@ -62,29 +59,76 @@ async function ready() {
             WHERE table_schema='public' AND table_name='users'
             AND column_name IN ('personal_export_proof','personal_export_until')) = 2
           AND to_regclass('public.privacy_webhooks') IS NOT NULL
-          AND EXISTS(SELECT FROM pg_trigger WHERE tgname='prevent_recreation' AND tgrelid=to_regclass('public.users') AND tgenabled IN ('O','A'))
-          AND EXISTS(SELECT FROM pg_trigger WHERE tgname='retire_authority' AND tgrelid=to_regclass('public.memberships') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_replays') IS NOT NULL
           AND to_regclass('public.one_effect_dispatch') IS NOT NULL
-          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='protect_effect'
-            AND tgrelid=to_regclass('public.assistant_effects') AND tgenabled IN ('O','A'))
-          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='clear_progress'
-            AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_slots') IS NOT NULL
           AND to_regclass('public.assistant_capacity') IS NOT NULL
           AND to_regclass('public.assistant_mail_cursor') IS NOT NULL
           AND to_regclass('public.assistant_mail_checks') IS NOT NULL
-          AND EXISTS (SELECT FROM pg_trigger WHERE tgname='capture_feed_revision'
-            AND tgrelid=to_regclass('public.corsair_entities') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_sync_outbox') IS NOT NULL
           AND to_regclass('public.calendar_check_due') IS NOT NULL
           AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.assistant_sync_outbox')
             AND attname='calendar_until' AND NOT attisdropped)
           AND to_regprocedure('public.hedwigs_quiet_at(timestamptz,text,smallint,smallint)') IS NOT NULL
-          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
-            AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))
-          AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='immutable_review'
-            AND tgrelid='public.pending_actions'::regclass AND tgenabled IN ('O','A'))
+          AND (SELECT count(*) FROM pg_attribute
+            WHERE attrelid=to_regclass('public.assistant_sweeps') AND NOT attisdropped
+            AND attname IN ('id','scheduled_at','finished_at','last_success_at','outcome','offered','fallback','failed'))=8
+          AND NOT EXISTS (
+            SELECT FROM (VALUES
+              ('assistant_effects','protect_effect','immutable_effect'),
+              ('assistant_intents','bot_stopped','bot_close_work'),
+              ('assistant_intents','clear_progress','erase_intent_progress'),
+              ('assistant_intents','intent_attempt','remember_intent_start'),
+              ('assistant_intents','intent_finished','notify_intent'),
+              ('assistant_intents','protect_intent','privacy_write'),
+              ('assistant_intents','turn_activity','hint_active_turn'),
+              ('assistant_memories','invalidate_note','privacy_invalidate'),
+              ('assistant_memories','protect_note','privacy_write'),
+              ('assistant_tasks','protect_task','privacy_write'),
+              ('assistant_tasks','task_changed','hedwigs_changed'),
+              ('audit_logs','audit_logs_no_delete','audit_logs_no_mutate'),
+              ('audit_logs','audit_logs_no_update','audit_logs_no_mutate'),
+              ('bot_rooms','invalidate_bot','privacy_invalidate'),
+              ('channel_links','detach_authority','privacy_detach'),
+              ('channel_links','invalidate_link','privacy_invalidate'),
+              ('chat_conversations','invalidate_chat','privacy_invalidate'),
+              ('chat_messages','retire_summary','forget_summary'),
+              ('corsair_accounts','protect_connector','privacy_write'),
+              ('corsair_accounts','retire_mail','privacy_mail_retired'),
+              ('corsair_entities','capture_feed_revision','capture_feed'),
+              ('link_codes','protect_link','privacy_write'),
+              ('memberships','protect_membership','privacy_write'),
+              ('memberships','renew_authority','privacy_grant'),
+              ('memberships','retire_authority','privacy_retire'),
+              ('pending_actions','immutable_review','hedwigs_freeze_review'),
+              ('pending_actions','pending_changed','hedwigs_changed'),
+              ('sync_items','protect_sync','privacy_write'),
+              ('sync_items','sync_changed','hedwigs_changed'),
+              ('users','prevent_recreation','privacy_write')
+            ) guards(relation,trigger_name,fn)
+            WHERE NOT EXISTS (
+              SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+              WHERE t.tgrelid=to_regclass('public.'||guards.relation)
+                AND t.tgname=guards.trigger_name AND NOT t.tgisinternal
+                AND t.tgenabled IN ('O','A') AND p.proname=guards.fn
+                AND p.pronamespace='public'::regnamespace))
+          AND NOT EXISTS (
+            SELECT FROM (VALUES
+              ('bot_profiles','bot_primary_once',true),
+              ('bot_rooms','bot_one_direct',true),
+              ('assistant_effects','one_effect_dispatch',true),
+              ('assistant_effects','one_effect_result',true),
+              ('assistant_mail_checks','mail_check_due',false),
+              ('assistant_tasks','reply_pending',false),
+              ('assistant_sync_outbox','sync_repair_source',false),
+              ('assistant_sync_outbox','calendar_check_due',false),
+              ('assistant_intents','intent_chat_replay',false),
+              ('memory_index','memory_repair',false)
+            ) keys(relation,idx,unique_key)
+            WHERE NOT EXISTS (
+              SELECT FROM pg_index i WHERE i.indrelid=to_regclass('public.'||keys.relation)
+                AND i.indexrelid=to_regclass('public.'||keys.idx)
+                AND i.indisvalid AND i.indisready AND i.indisunique=keys.unique_key))
           AS ready`,
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(Error("timeout")), 5000);

@@ -98,8 +98,8 @@ export function CalendarApp() {
   return (
     <div className="flex h-[calc(100vh-3rem)] flex-col">
       {/* Toolbar */}
-      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+        <div className="flex max-w-full items-center gap-2 max-sm:w-full">
           <Button
             size="sm"
             variant="outline"
@@ -110,6 +110,7 @@ export function CalendarApp() {
           <Button
             size="icon-sm"
             variant="ghost"
+            aria-label={view === "day" ? "Previous day" : "Previous week"}
             onClick={() =>
               setViewDate((d) => addDays(d, view === "day" ? -1 : -7))
             }
@@ -119,21 +120,23 @@ export function CalendarApp() {
           <Button
             size="icon-sm"
             variant="ghost"
+            aria-label={view === "day" ? "Next day" : "Next week"}
             onClick={() =>
               setViewDate((d) => addDays(d, view === "day" ? 1 : 7))
             }
           >
             <CaretRight />
           </Button>
-          <span className="text-sm font-semibold">{label}</span>
+          <span className="text-sm font-semibold max-sm:ml-auto">{label}</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2 max-sm:w-full">
           {calendars.data && calendars.data.length > 1 && (
             <select
+              aria-label="Calendar"
               value={calendarId}
               onChange={(e) => setCalendarId(e.target.value)}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+              className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-xs max-sm:w-full"
             >
               {calendars.data.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -142,8 +145,9 @@ export function CalendarApp() {
               ))}
             </select>
           )}
-          <div className="flex items-center overflow-hidden rounded-md border border-border">
+          <div className="flex shrink-0 items-center overflow-hidden rounded-md border border-border">
             <button
+              aria-pressed={view === "day"}
               onClick={() => setView("day")}
               className={cn(
                 "px-2.5 py-1 text-xs",
@@ -153,6 +157,7 @@ export function CalendarApp() {
               Day
             </button>
             <button
+              aria-pressed={view === "week"}
               onClick={() => setView("week")}
               className={cn(
                 "px-2.5 py-1 text-xs",
@@ -162,7 +167,7 @@ export function CalendarApp() {
               Week
             </button>
           </div>
-          <Button size="sm" className="rounded-full" onClick={() => setDialog({ open: true })}>
+          <Button size="sm" className="rounded-full max-sm:ml-auto" onClick={() => setDialog({ open: true })}>
             <Plus weight="bold" /> New event
           </Button>
         </div>
@@ -194,7 +199,7 @@ export function CalendarApp() {
             {days.map((day) => (
               <div
                 key={day.toISOString()}
-                className="border-l border-border px-2 py-1 text-center"
+                className="min-w-0 border-l border-border px-1 py-1 text-center lg:px-2"
               >
                 <div className="text-[11px] text-muted-foreground">
                   {WEEKDAYS[day.getDay()]}

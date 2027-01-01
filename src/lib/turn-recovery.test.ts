@@ -193,7 +193,7 @@ it("M7 quiet reads and foreground hint vs dropped hint latency on the real web c
     (i % 2 === 0 ? visibility : fallback).push(visible - end);
   }
   expect(Math.max(...visibility)).toBeLessThan(2000);
-  expect(Math.max(...fallback)).toBeLessThan(14500);
+  expect(Math.max(...fallback)).toBeLessThan(8900);
   console.log("M7POLL", JSON.stringify({ visibility, fallback, reads }));
 });
 it("M7 a hint arriving while a conditional read is in flight forces a bounded trailing read", async () => {

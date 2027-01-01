@@ -99,6 +99,16 @@ for(let i=0;i<2;i++){
  assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname='turn_activity'")).rows[0].n,1);
  await db.exec(undoHints);
 }
+const sweeps=readFileSync("prisma/migrations/20270101070000_worker_health/migration.sql","utf8");
+const rollbackSweeps=readFileSync("prisma/rollback-worker-health.sql","utf8");
+for(let i=0;i<2;i++){
+  await db.exec(sweeps);
+  await db.exec("INSERT INTO assistant_sweeps(id,scheduled_at,outcome) VALUES ('receipt',now(),'ok')");
+  await assert.rejects(db.exec(rollbackSweeps),/Archive and reconcile/);
+  await db.exec("ROLLBACK; DELETE FROM assistant_sweeps");
+  await db.exec(rollbackSweeps);
+}
+console.log("Worker telemetry upgrade, populated rollback refusal and empty rollback passed");
 const dated = readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
 const undoDated = readFileSync("prisma/rollback-temporal-memory.sql","utf8");
 for (let i=0;i<2;i++) {

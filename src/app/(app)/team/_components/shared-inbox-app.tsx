@@ -42,6 +42,15 @@ export function SharedInboxApp() {
   const activeInbox = inboxId ?? inboxes.data?.[0]?.id ?? null;
 
   const [threadId, setThreadId] = React.useState<string | null>(null);
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const back = React.useRef<HTMLButtonElement>(null);
+
+  // On narrow screens the thread replaces the list. Keep keyboard focus
+  // on a visible control when entering and leaving that view.
+  React.useEffect(() => {
+    if (threadId) back.current?.focus();
+    else opener.current?.focus();
+  }, [threadId]);
 
   const threads = api.sharedInbox.threads.useQuery(
     { sharedInboxId: activeInbox ?? "" },
@@ -172,16 +181,21 @@ export function SharedInboxApp() {
   const status = thread.data?.assignment.status ?? currentThread?.status ?? "open";
 
   return (
-    <div className="flex h-[calc(100vh-3rem)]">
+    <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
       {/* Sidebar: shared inboxes */}
-      <aside className="w-56 shrink-0 border-r border-border p-2">
+      <aside className={cn(
+        "shrink-0 overflow-y-auto border-border p-2 max-xl:max-h-[40%] max-xl:border-b xl:w-56 xl:border-r",
+        threadId && "max-xl:hidden",
+      )}>
         <p className="px-2 py-1.5 font-mono text-[11px] tracking-[0.18em] text-muted-foreground uppercase">
           Shared inboxes
         </p>
         {inboxes.data.map((i) => (
           <button
             key={i.id}
+            aria-pressed={activeInbox === i.id}
             onClick={() => {
+              opener.current = null;
               setInboxId(i.id);
               setThreadId(null);
             }}
@@ -199,7 +213,7 @@ export function SharedInboxApp() {
           </button>
         ))}
         {counts.data && (
-          <div className="mt-3 space-y-1 px-2 text-[11px] text-muted-foreground">
+          <div className="mt-3 px-2 text-[11px] text-muted-foreground max-xl:flex max-xl:flex-wrap max-xl:gap-x-4 xl:space-y-1">
             <p>Open: {counts.data.open}</p>
             <p>Mine: {counts.data.mine}</p>
             <p>Unassigned: {counts.data.unassigned}</p>
@@ -208,7 +222,10 @@ export function SharedInboxApp() {
       </aside>
 
       {/* Thread list */}
-      <div className="w-80 shrink-0 overflow-y-auto border-r border-border">
+      <div className={cn(
+        "min-h-0 overflow-y-auto border-border max-xl:flex-1 xl:w-80 xl:shrink-0 xl:border-r",
+        threadId && "max-xl:hidden",
+      )}>
         {threads.isLoading ? (
           <p className="p-4 text-xs text-muted-foreground">Loading threads…</p>
         ) : (threads.data ?? []).length === 0 ? (
@@ -217,7 +234,10 @@ export function SharedInboxApp() {
           (threads.data ?? []).map((t) => (
             <button
               key={t.threadId}
-              onClick={() => setThreadId(t.threadId)}
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+                setThreadId(t.threadId);
+              }}
               className={cn(
                 "block w-full border-b border-border px-3 py-2.5 text-left",
                 threadId === t.threadId ? "bg-accent" : "hover:bg-muted",
@@ -252,14 +272,27 @@ export function SharedInboxApp() {
       </div>
 
       {/* Thread view */}
-      <div className="min-w-0 flex-1 overflow-y-auto">
+      <div className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]",
+        !threadId && "max-xl:hidden",
+      )}>
+        {threadId && (
+          <Button
+            ref={back}
+            className="mt-2 ml-2 xl:hidden"
+            variant="ghost"
+            onClick={() => setThreadId(null)}
+          >
+            ← Back to threads
+          </Button>
+        )}
         {!threadId || !thread.data ? (
-          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            Select a thread to triage it.
+          <div role="status" className="flex h-full items-center justify-center text-xs text-muted-foreground">
+            {!threadId ? "Select a thread to triage it." : thread.isLoading ? "Loading thread…" : "This thread is unavailable."}
           </div>
         ) : (
           <div className="p-4">
-            <div className="mb-3 flex items-center gap-1.5">
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
               <Button size="xs" variant="outline" onClick={() => doAct("take")}>
                 <UserCircle /> Take
               </Button>
@@ -281,6 +314,7 @@ export function SharedInboxApp() {
                 </Button>
               )}
               <select
+                aria-label="Assign thread"
                 className="h-7 rounded border border-border bg-background px-1.5 text-xs"
                 value={thread.data.assignment.assigneeUserId ?? ""}
                 onChange={(e) =>
@@ -303,7 +337,7 @@ export function SharedInboxApp() {
               {thread.data.detail.subject}
             </h2>
 
-            <div className="mt-3 grid grid-cols-[1fr_18rem] gap-4">
+            <div className="mt-3 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
               {/* Messages */}
               <div className="space-y-3">
                 {thread.data.detail.messages.map((m, i) => (
@@ -320,6 +354,7 @@ export function SharedInboxApp() {
                 {/* Reply box */}
                 <div className="rounded-md border border-border p-3">
                   <Textarea
+                    aria-label="Write a reply"
                     value={replyBody}
                     onChange={(e) => setReplyBody(e.target.value)}
                     placeholder="Write a reply (goes to the actions tray for approval)…"
@@ -370,12 +405,14 @@ export function SharedInboxApp() {
                   </div>
                   <div className="mt-2 flex gap-1.5">
                     <Input
+                      aria-label="Internal note"
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
                       placeholder="Add a note… @mention"
                       className="h-8 text-xs"
                     />
                     <Button
+                      aria-label="Add note"
                       size="xs"
                       variant="outline"
                       disabled={!comment.trim() || addComment.isPending}

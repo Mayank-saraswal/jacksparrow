@@ -1,3 +1,4 @@
+import { recordSweep } from "@/server/scale/sweeps";
 import { z } from "zod";
 import { inngest } from "../client";
 import { runIntent } from "@/server/scale/worker";
@@ -120,7 +121,13 @@ function clock(id: string, lane: Lane) {
       concurrency: { limit: 2 },
       triggers: { cron: "* * * * *" },
     },
-    async ({ step }) => recover(lane, (key, fn) => step.run(key, fn)),
+    async ({ step, event }) => {
+      const summary = await recover(lane, (key, fn) => step.run(key, fn));
+      await step.run("observe-sweep", () =>
+        recordSweep(lane, event?.ts, summary),
+      );
+      return summary;
+    },
   );
 }
 export const assistantClock = clock("assistant-clock", "deadline");

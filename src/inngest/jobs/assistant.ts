@@ -1,3 +1,4 @@
+import { recordSweep } from "@/server/scale/sweeps";
 import { publishReport, retireDetachedReports } from "@/server/agent/report-routines";
 import { inspectTasks, expireWakes, lockWake } from "@/server/scale/recovery";
 
@@ -226,7 +227,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
         AND (kind='reminder')=${urgent} AND (user_id=${userId} OR workspace=${record.workspace}::text)`;
       if (busy?.blocked) return null;
     }
-    const claim = await tx.assistantTask.updateMany({
+    const [row] = await tx.assistantTask.updateManyAndReturn({
       where: { id, userId, ...due(now) },
       data: {
         state: "running",
@@ -235,8 +236,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
         leaseUntil: new Date(now.getTime() + 120000),
       },
     });
-    if (!claim.count) return null;
-    const row = await tx.assistantTask.findUniqueOrThrow({ where: { id } });
+    if (!row) return null;
     await tx.assistantRun.updateMany({
       where: { taskId: id, endedAt: null },
       data: { state: "failed", endedAt: now },
@@ -686,8 +686,13 @@ export const notificationClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
-    if (draining()) return;
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("delivery", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
     const notices = await step.run("outbox", dueNotifications);
     if (notices.length)
       await step.sendEvent(
@@ -697,6 +702,7 @@ export const notificationClock = inngest.createFunction(
           data: { id: row.id, userId: row.task.userId },
         })),
       );
+    await observe();
   },
 );
 export const mailReceiptClock = inngest.createFunction(
@@ -706,8 +712,13 @@ export const mailReceiptClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
-    if (draining()) return;
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("verification", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
     const interrupted = await step.run(
       "interrupted-mail",
       dueScheduledReceipts,
@@ -720,6 +731,7 @@ export const mailReceiptClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+    await observe();
   },
 );
 export const mailClock = inngest.createFunction(
@@ -729,8 +741,13 @@ export const mailClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
-    if (draining()) return;
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("mail", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
     const mail = await step.run(
       "unsent",
       () =>
@@ -748,6 +765,7 @@ export const mailClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+    await observe();
   },
 );
 export const memoryClock = inngest.createFunction(
@@ -757,9 +775,24 @@ export const memoryClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
-    if (draining()) return;
-    await step.run("memory-enrichment", drainMemory);
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("memory", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
+    const { claimed, completed } = await step.run(
+      "memory-enrichment",
+      drainMemory,
+    );
+    await step.run("observe-sweep", () =>
+      recordSweep("memory", event?.ts, {
+        offered: claimed,
+        local: 0,
+        failed: claimed - completed,
+      }),
+    );
   },
 );
 export const exportClock = inngest.createFunction(
@@ -769,11 +802,17 @@ export const exportClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
-    if (draining()) return;
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("exports", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
     await step.run("private-exports", async () =>
       (await import("./gdpr")).maintainExports(),
     );
+    await observe();
   },
 );
 
@@ -784,11 +823,15 @@ export const syncClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("sync", event?.ts));
     if (!draining()) await step.run("sync-outbox", flushSync);
-    if (!draining()) await step.run("calendar-rechecks", async () =>
-      (await import("@/server/scale/calendar-recheck")).runCalendarChecks(),
-    );
+    if (!draining())
+      await step.run("calendar-rechecks", async () =>
+        (await import("@/server/scale/calendar-recheck")).runCalendarChecks(),
+      );
+    await observe();
   },
 );
 export const maintenanceClock = inngest.createFunction(
@@ -798,13 +841,19 @@ export const maintenanceClock = inngest.createFunction(
     concurrency: { limit: 1 },
     triggers: { cron: "* * * * *" },
   },
-  async ({ step }) => {
-    if (draining()) return;
+  async ({ step, event }) => {
+    const observe = () =>
+      step.run("observe-sweep", () => recordSweep("maintenance", event?.ts));
+    if (draining()) {
+      await observe();
+      return;
+    }
     await Promise.all([
       step.run("trim-slots", trimSlots),
       step.run("retire-turns", maintainTurns),
       step.run("retire-tasks", maintainTasks),
       step.run("exhausted", () => expireWakes()),
     ]);
+    await observe();
   },
 );

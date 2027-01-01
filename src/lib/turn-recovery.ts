@@ -68,9 +68,9 @@ export function wakeTurns() {
   invalidation++;
   for (const fn of [...listeners]) fn();
 }
-export const delayFor = (n: number, background = false) =>
+export const delayFor = (n: number, background = false, cap = 13000) =>
   Math.round(
-    (background ? 25000 : Math.min(13000, 1000 * 2 ** Math.min(n, 4))) *
+    (background ? 25000 : Math.min(cap, 1000 * 2 ** Math.min(n, 4))) *
       (0.9 + Math.random() * 0.2),
   );
 
@@ -157,7 +157,11 @@ export async function finalTurn(
       });
     }
     const hidden = typeof document !== "undefined" && document.hidden;
-    if (checked === invalidation) await wait(delayFor(quiet++, hidden), signal);
+    // A visible in-flight answer needs a tighter bound when LISTEN drops.
+    // Keep background and idle journal polling unchanged.
+    if (checked === invalidation) {
+      await wait(delayFor(quiet++, hidden, 8000), signal);
+    }
     // Coalesce bursts of stale, duplicate or out-of-order notifications.
     const rest = 350 - (Date.now() - latest);
     if (rest > 0) await new Promise<void>((done) => setTimeout(done, rest));

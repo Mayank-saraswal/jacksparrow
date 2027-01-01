@@ -1,5 +1,6 @@
 -- Drain versioned consumers and clocks first. Preserve every queue and effect row.
 BEGIN;
+LOCK TABLE assistant_intents, assistant_tasks IN ACCESS EXCLUSIVE MODE NOWAIT;
 DO $$ BEGIN
  IF EXISTS(SELECT FROM assistant_intents WHERE wake_version=version AND state IN ('queued','running') AND wake_until>now())
  OR EXISTS(SELECT FROM assistant_tasks WHERE wake_version=version AND wake_until>now() AND state NOT IN ('canceled','completed','failed'))

@@ -24,6 +24,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "ngrok:dev": "ngrok http --url=vast-lemur-notable.ngrok-free.app 3000",
+    "release:acceptance": "node scripts/release-acceptance.mjs",
     "test:integration": "vitest run --config vitest.integration.ts --reporter=verbose",
     "test:browser": "node tests/browser.mjs",
     "test:db": "node scripts/test-database.mjs",

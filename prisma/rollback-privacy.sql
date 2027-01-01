@@ -1,4 +1,7 @@
 -- Offline only. Never drop a purge fence, webhook watermark or outstanding private archive.
+BEGIN;
+LOCK TABLE users, memberships, assistant_intents, privacy_erasure, privacy_exports, privacy_webhooks
+ IN ACCESS EXCLUSIVE MODE NOWAIT;
 DO $$ BEGIN
  IF EXISTS(SELECT FROM users WHERE style_version IS NULL) OR EXISTS(SELECT FROM privacy_erasure) OR EXISTS(SELECT FROM privacy_exports) OR EXISTS(SELECT FROM privacy_webhooks)
  OR EXISTS(SELECT FROM memberships WHERE access_since<>'-infinity') OR EXISTS(SELECT FROM assistant_intents WHERE capability<>'*')
@@ -50,3 +53,4 @@ ALTER TABLE memberships DROP COLUMN access_since,DROP COLUMN access_key;
 ALTER TABLE users DROP COLUMN deletion_version,DROP COLUMN style_version;
 DROP TABLE privacy_erasure,privacy_exports,privacy_webhooks;
 DROP FUNCTION privacy_subject(text);
+COMMIT;

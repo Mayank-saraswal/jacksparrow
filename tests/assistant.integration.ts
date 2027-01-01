@@ -34785,3 +34785,84 @@ routineScenarios(() => [
     fake.search, fake.notify, fake.calendar, fake.freeBusy,
   ].map((call) => call.mock.calls.length),
 ]);
+
+it("M12 a drain acknowledges once, surfaces outstanding work, then recovers one reminder on restart", async () => {
+  const previous = fake.user;
+  const owner = randomUUID(),
+    id = randomUUID();
+  fake.user = owner;
+  try {
+    vi.stubEnv("HEDWIGS_DRAIN", "1");
+    expect((await keyed(id)).status).toBe(202);
+    expect((await keyed(id)).status).toBe(202);
+    expect(await runIntent(id, owner)).toBe("skipped");
+    expect((await readTurn(lookupTurn(id))).status).toBe(202);
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(0);
+    vi.unstubAllEnvs();
+    await runIntent(id, owner);
+    expect((await readTurn(lookupTurn(id))).status).toBe(200);
+    expect(await runIntent(id, owner)).toBe("skipped");
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(1);
+  } finally {
+    vi.unstubAllEnvs();
+    fake.user = previous;
+  }
+});
+
+it("M12 real clock, silence, fallback, drain and stale replays are distinct from web readiness", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { recordSweep } = await import("@/server/scale/sweeps");
+  const sql = readFileSync("scripts/worker-health.sql", "utf8");
+  const status = async () =>
+    (
+      await db.$queryRawUnsafe<
+        { id: string; status: string; last_success_at: Date | null }[]
+      >(sql)
+    ).find((r) => r.id === "deadline");
+  const clock = assistantClock as unknown as (p: unknown) => Promise<unknown>;
+  const t = Date.now();
+  await db.$executeRaw`DELETE FROM assistant_sweeps WHERE id='deadline'`;
+  try {
+    expect((await status())?.status).toBe("missing");
+    expect(await recordSweep("deadline", undefined)).toBe(0);
+    await recordSweep("deadline", t - 240000);
+    expect((await status())?.status).toBe("silent");
+    await clock({
+      event: { ts: t },
+      step: {
+        ...instantSteps,
+        run: (name: string, fn: () => unknown) =>
+          name.endsWith("-reserve") ? [] : fn(),
+      },
+    });
+    const ok = await status();
+    expect(ok?.status).toBe("ok");
+    expect(ok?.last_success_at).toBeInstanceOf(Date);
+    await recordSweep("deadline", t + 1, { offered: 12, local: 5, failed: 1 });
+    expect(await status()).toMatchObject({
+      status: "degraded",
+      last_success_at: ok?.last_success_at,
+    });
+    vi.stubEnv("HEDWIGS_DRAIN", "1");
+    await clock({ event: { ts: t + 2 }, step: instantSteps });
+    vi.unstubAllEnvs();
+    expect(
+      await Promise.all(
+        [t + 1, t + 2].map((ts) => recordSweep("deadline", ts)),
+      ),
+    ).toEqual([0, 0]);
+    expect(await status()).toMatchObject({
+      status: "draining",
+      last_success_at: ok?.last_success_at,
+    });
+    expect(
+      (
+        await Promise.all([0, 1].map(() => recordSweep("deadline", t + 3)))
+      ).sort(),
+    ).toEqual([0, 1]);
+    expect((await status())?.status).toBe("ok");
+  } finally {
+    vi.unstubAllEnvs();
+    await db.$executeRaw`DELETE FROM assistant_sweeps WHERE id='deadline'`;
+  }
+});

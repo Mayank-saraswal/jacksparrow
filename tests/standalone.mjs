@@ -239,6 +239,10 @@ try {
     assert.equal((await fetch(origin+"/api/health")).status,503);
     await db.exec(temporal);
     console.log("Temporal memory rollback, refusal and reapply passed.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health",{signal:AbortSignal.timeout(8000)})).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101070000_worker_health/migration.sql","utf8"));
+    console.log("Missing worker telemetry schema refused.");
     console.log("Missing effect receipts refused and empty rollback passed.");
     await delay(5100);
     response = await fetch(origin + "/api/health", {
@@ -248,6 +252,21 @@ try {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true });
     assert.equal(response.headers.get("cache-control"), "no-store");
+    const assertStatus=async code=>{
+      await delay(5100);
+      const res=await fetch(origin+"/api/health",{signal:AbortSignal.timeout(8000)});
+      assert.equal(res.status,code);
+      assert.deepEqual(await res.json(),{ok:code===200});
+    };
+    await db.exec("ALTER TABLE assistant_effects DISABLE TRIGGER protect_effect");
+    await assertStatus(503);
+    await db.exec("ALTER TABLE assistant_effects ENABLE TRIGGER protect_effect");
+    await assertStatus(200);
+    await db.exec("ALTER INDEX one_effect_dispatch RENAME TO offline_dispatch");
+    await assertStatus(503);
+    await db.exec("ALTER INDEX offline_dispatch RENAME TO one_effect_dispatch");
+    await assertStatus(200);
+    console.log("Disabled receipt guard and missing dispatch index independently refused.");
     console.log(
       "Standalone readiness returned HTTP 200 with pgvector, assistant, scheduled mail, quiet hours, summary, receipt and continuation migrations.",
     );

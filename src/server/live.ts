@@ -31,7 +31,7 @@ async function connect() {
   }
   current.on("error", lost).on("end", lost);
   current.on("notification", ({ payload }) => {
-    if (!payload) return;
+    if (current !== client || !payload) return;
     try {
       const { owner, type } = hint.parse(JSON.parse(payload));
       for (const send of subscribers) send(owner, type);
@@ -42,7 +42,8 @@ async function connect() {
   try {
     await current.connect();
     await current.query("LISTEN hedwigs_changes");
-    for (const send of subscribers) send(null, "refresh");
+    if (client === current)
+      for (const send of subscribers) send(null, "refresh");
   } catch {
     lost();
   }
@@ -54,6 +55,10 @@ export function subscribe(send: Subscriber) {
   void connect();
   return () => {
     subscribers.delete(send);
+    if (!subscribers.size && retry) {
+      clearTimeout(retry);
+      retry = undefined;
+    }
     if (!subscribers.size && client) {
       const old = client;
       client = undefined;

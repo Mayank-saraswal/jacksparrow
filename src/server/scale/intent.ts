@@ -180,6 +180,19 @@ export async function admit(
       ? cloudTurn(input.text)
       : undefined;
   const capability = request && "plugin" in request ? request.plugin : "*";
+  // New plain private chats already have an atomic admission path. The
+  // function pins the same wildcard grant, actor, digest and queue limits.
+  if (
+    workspace === null &&
+    !linked &&
+    !scoped &&
+    conversationId === undefined &&
+    !input.redirect &&
+    input.attachment === undefined &&
+    input.draftRef === undefined &&
+    !request
+  )
+    return admitDirect(userId, id, input, digest);
   return db.$transaction(async (tx) => {
     // Transaction locks work on a pooled Neon connection. Always use this order.
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`;

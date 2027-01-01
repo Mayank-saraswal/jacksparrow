@@ -1,4 +1,10 @@
 FROM node:22-bookworm-slim AS base
+# The Docker context has no trusted Git ref. Missing Railway metadata must
+# never silently release main. Only an isolated local build may opt in.
+ARG RAILWAY_GIT_BRANCH
+ARG RAILWAY_ENVIRONMENT_NAME
+ARG HEDWIGS_LOCAL_REHEARSAL
+RUN test -z "$RAILWAY_GIT_BRANCH" && test -z "$RAILWAY_ENVIRONMENT_NAME" && test "$HEDWIGS_LOCAL_REHEARSAL" = "offline-only"
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && apt-get clean
 WORKDIR /usr/src/app
 

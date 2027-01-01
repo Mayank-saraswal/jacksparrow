@@ -30,6 +30,7 @@ const additions = [
   "assistant_effects", "assistant_replays","privacy_erasure","privacy_exports","privacy_webhooks",
   "assistant_capacity",
   "assistant_slots",
+  "assistant_sweeps",
   "assistant_sync_outbox",
   "assistant_mail_cursor",
   "assistant_mail_checks",

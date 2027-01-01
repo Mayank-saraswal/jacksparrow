@@ -98,11 +98,11 @@ export async function runWorker(
     )
       throw new InvalidGraph();
   };
-  await check();
   const comparison = versionPair(task.goal, sources);
   const evidence: Fact[] = [];
   if (comparison && child.role !== "reader") {
-    // The same bounded checkpoints, no LLM choosing or grading its own claims.
+    // Pure local computation on the fenced checkpoint. No I/O or model
+    // here. Revalidate immediately before recording the result in finish().
     const started = Date.now();
     const checked = checkedComparison(graph.notes);
     const finish = async (outcome: string) => {
@@ -130,6 +130,7 @@ export async function runWorker(
     await finish("complete");
     return child.role === "synthesis" ? graph.complete(checked, []) : checked;
   }
+  await check();
   const config = await options(
     identity,
     task.goal,
