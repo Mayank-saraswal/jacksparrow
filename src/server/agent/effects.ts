@@ -19,14 +19,20 @@ export type Acknowledgment = {
 
 // Short, read-only preparation may be recovered. Dispatch itself never is.
 // The task version, authorization receipt and immutable action must still match.
-export async function reserveEffect(a: PendingAction, task: AssistantTask) {
+export async function reserveEffect(
+  a: PendingAction,
+  task: AssistantTask,
+  wake?: string,
+) {
   const operation = fingerprint(a, task.workspace);
   const evidence = hash(task.version, task.scope);
   return db.$transaction(async (tx) => {
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM assistant_tasks WHERE id=${task.id} AND user_id=${a.userId}
       AND version=${task.version} AND state='queued' AND NOT paused AND attempts=0
-      AND kind='approval' FOR UPDATE SKIP LOCKED`;
+      AND kind='approval' AND (${wake ?? null}::uuid IS NULL OR
+       (wake_version=version AND wake_token=${wake ?? null}::uuid AND wake_until>clock_timestamp()))
+      FOR UPDATE SKIP LOCKED`;
     if (!locked) return;
     const [prior] = await tx.$queryRaw<
       {

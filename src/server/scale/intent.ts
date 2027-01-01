@@ -1,3 +1,4 @@
+import { reservePage } from "./recovery";
 import { visibleSince } from "@/server/privacy/access";
 import { sensitive } from "@/server/privacy/content";
 import { cloudTurn } from "@/lib/cloud-request";
@@ -69,63 +70,43 @@ export class AdmissionError extends Error {
   }
 }
 export const draining = () => process.env.HEDWIGS_DRAIN === "1";
-export async function dispatchIntent(id: string, userId: string) {
+export async function dispatchIntent(
+  id: string,
+  userId: string,
+  predecessor?: string,
+) {
   // Losing the hint is safe. The indexed row is the outbox.
   await Promise.race([
     inngest
-      .send({ name: "assistant/turn", data: { id, userId } })
+      .send({
+        // A predecessor finishing makes a previously blocked head eligible.
+        // Its earlier ingress hint may already have been consumed and skipped.
+        id: "turn-" + hash(id, userId, predecessor ?? null),
+        name: "assistant/turn",
+        data: { id, userId },
+      })
       .catch(() => undefined),
     new Promise<void>((resolve) => {
       setTimeout(resolve, 350).unref();
     }),
   ]);
 }
-// Batch only the new personal one-shot path. Preserve lock order and take
-// a NEW snapshot after both locks. A replay or full queue writes nothing.
-async function admitMorning(
+// Direct private chat uses the same admission locks in a single database
+// call. Never trust a replay as a result: status() still checks live access.
+async function admitDirect(
   userId: string,
   id: string,
   input: Content,
   digest: string,
+  room?: string,
 ) {
-  const conversation = randomUUID();
-  const [, , rows] = await db.$transaction([
-    db.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${id},511))`,
-    db.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},513))`,
-    db.$queryRaw<
-      { fresh: boolean; conversation: string | null; expired: boolean }[]
-    >`
-      WITH prior AS (
-        SELECT CASE WHEN owner_id=${userId} AND workspace IS NULL AND channel='web'
-          AND digest=${digest} THEN conversation END AS conversation,false AS expired
-        FROM assistant_intents WHERE id=${id}
-        UNION ALL SELECT null,actor_hash=replay_actor(${userId},NULL,'web') AND digest=${digest}
-        FROM assistant_replays WHERE key_hash=sha256(convert_to(${id}::text,'UTF8'))
-      ), allowed AS (
-        SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM prior)
-          AND (SELECT count(*) FROM assistant_intents
-            WHERE owner_id=${userId} AND state IN ('queued','running')) < ${ownerLimit}
-      ), ensure_owner AS (
-        INSERT INTO users(id,updated_at) SELECT ${userId},clock_timestamp() FROM allowed
-        ON CONFLICT (id) DO NOTHING
-      ), chat AS (
-        INSERT INTO chat_conversations(id,user_id,title,updated_at)
-        SELECT ${conversation},${userId},${input.text.slice(0, 60)},clock_timestamp() FROM allowed
-        RETURNING id,user_id
-      ), accepted AS (
-        INSERT INTO assistant_intents(id,owner_id,channel,conversation,digest,input,grants)
-        SELECT ${id},user_id,'web',id,${digest},${JSON.stringify(input)}::jsonb,
-          assistant_grants(user_id,NULL) FROM chat
-        RETURNING conversation
-      )
-      SELECT true AS fresh,conversation,false AS expired FROM accepted
-      UNION ALL SELECT false,conversation,expired FROM prior`,
-  ]);
-  const [row] = rows;
-  if (!row) throw new AdmissionError(429);
-  if (row.expired) throw new AdmissionError(410);
-  if (!row.conversation) throw new AdmissionError(409);
-  return { fresh: row.fresh, id, conversation: row.conversation };
+  const [row] = await db.$queryRaw<
+    { code: number; room: string | null }[]
+  >`SELECT * FROM admit_direct(
+    ${id},${userId},${room ?? null}::text,${randomUUID()},${input.text.slice(0, 60)},${digest},${JSON.stringify(input)}::jsonb)`;
+  if (!row?.room || ![200, 201].includes(row.code))
+    throw new AdmissionError(row?.code ?? 503);
+  return { fresh: row.code === 201, id, conversation: row.room };
 }
 
 export async function admit(
@@ -166,11 +147,11 @@ export async function admit(
   );
   if (
     workspace === null &&
-    conversationId === undefined &&
+    !scoped &&
     !linked &&
-    morningLabel(input)
+    (conversationId !== undefined || morningLabel(input))
   )
-    return admitMorning(userId, id, input, digest);
+    return admitDirect(userId, id, input, digest, conversationId);
   const request =
     !linked &&
     !scoped &&
@@ -210,11 +191,11 @@ export async function admit(
     }
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},513))`;
     const [count] = await tx.$queryRaw<
-      { mine: number; shared: number }[]
+      { mine: number; shared: number; congested: boolean }[]
     >`SELECT
- count(*) FILTER(WHERE owner_id=${userId})::int mine,count(*)::int shared
+ count(*) FILTER(WHERE owner_id=${userId})::int mine,count(*)::int shared,turn_congested() congested
  FROM assistant_intents WHERE state IN ('queued','running') AND (owner_id=${userId} OR workspace=${workspace})`;
-    if (count!.mine >= ownerLimit || count!.shared >= 80)
+    if (count!.mine >= ownerLimit || count!.shared >= 80 || count!.congested)
       throw new AdmissionError(429);
     if (link)
       await tx.channelLink.findFirstOrThrow({
@@ -266,19 +247,7 @@ export async function admit(
           data: { userId, workspace, title: input.text.slice(0, 60) },
         })
       ).id;
-    // Supersede only recoverable personal reads. A data-changing CTE
-    // sees the pre-insert snapshot and commits with the replacement turn.
-    // Keep the no-reader case to a single round trip.
-    const previous =
-      conversationId && !workspace && !linked && !scoped
-        ? Prisma.sql`WITH superseded AS (
-        UPDATE assistant_intents SET state='completed',version=version+1,
-        reason=CASE WHEN progress->>'language'='hi' THEN 'superseded_hi' ELSE 'superseded' END,
-        ended_at=now(),input=null,lease_until=null WHERE conversation=${conversationId}
-        AND owner_id=${userId} AND workspace IS NULL AND channel='web' AND state IN ('running','queued')
-        AND phase='executing' AND progress->>'reader' IN ('cloud','replacement'))`
-        : Prisma.empty;
-    await tx.$executeRaw`${previous} INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants,capability)
+    await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants,capability)
  VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,intent_grant(${userId},${workspace},${capability}),${capability})`;
     if (audience !== undefined)
       await appendRoom(tx, owner, conversation, audience, id, input.text);
@@ -286,14 +255,27 @@ export async function admit(
   });
 }
 
-export async function claimIntent(id: string, userId: string) {
+export async function claimIntent(
+  id: string,
+  userId: string,
+  wake?: string,
+  immediate = false,
+) {
   if (draining()) return;
+  if (immediate && !wake) {
+    const [claimed] = await db.$queryRaw<
+      Intent[]
+    >`SELECT * FROM claim_direct(${id},${userId})`;
+    if (claimed) return claimed;
+  }
   return db.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<
       Intent[]
     >`SELECT *, privacy_valid(owner_id,workspace,created_at) AND grants=intent_grant(owner_id,workspace,capability) AS unchanged FROM assistant_intents
  WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running') AND available_at<=now()
- AND (state='queued' OR lease_until<=now()) FOR UPDATE SKIP LOCKED`;
+ AND (state='queued' OR lease_until<=now())
+ AND (${wake ?? null}::uuid IS NULL OR (wake_token=${wake ?? null}::uuid AND wake_version=version AND wake_until>clock_timestamp()))
+ FOR UPDATE SKIP LOCKED`;
     if (!row) return;
     const revoked =
       !row.unchanged ||
@@ -321,6 +303,7 @@ export async function claimIntent(id: string, userId: string) {
     >`UPDATE assistant_intents a SET state='running',attempts=attempts+1,
  lease_until=clock_timestamp()+interval '75 seconds',started_at=clock_timestamp(),version=version+1
  WHERE id=${id} AND expires_at>clock_timestamp()
+ AND (${wake ?? null}::uuid IS NULL OR (wake_token=${wake ?? null}::uuid AND wake_version=version AND wake_until>clock_timestamp()))
  AND NOT EXISTS(SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running'))
  AND (SELECT count(*) FROM assistant_intents b WHERE b.owner_id=a.owner_id AND b.state='running' AND b.lease_until>now())<3
  AND (a.workspace IS NULL OR (SELECT count(*) FROM assistant_intents b WHERE b.workspace=a.workspace AND b.state='running' AND b.lease_until>now())<8)
@@ -405,8 +388,8 @@ export async function checkpoint(
   if (!changed) throw Error("Turn no longer current");
 }
 
-export async function dueIntents() {
-  if (draining()) return [];
+export async function maintainTurns() {
+  if (draining()) return;
   await db.$executeRaw`UPDATE assistant_intents SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
  version=version+1,reason='expiry',ended_at=now(),input=null WHERE id IN (SELECT id FROM assistant_intents
  WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL) LIMIT 200 FOR UPDATE SKIP LOCKED)`;
@@ -425,12 +408,11 @@ export async function dueIntents() {
   ) DELETE FROM assistant_replays WHERE key_hash IN (
      SELECT key_hash FROM assistant_replays WHERE forget_at<=now()
      ORDER BY forget_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
-  return db.$queryRaw<{ id: string; userId: string }[]>`WITH due AS (
- SELECT a.id,owner_id AS "userId",seq,row_number() over(partition by coalesce(workspace,owner_id) order by seq) AS n
- FROM assistant_intents a WHERE state IN ('queued','running') AND (state='queued' OR lease_until<=now())
- AND available_at<=now() AND expires_at>now() AND NOT EXISTS(
- SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running')))
- SELECT id,"userId" FROM due ORDER BY n,seq LIMIT 100`;
+}
+export async function dueIntents() {
+  if (draining()) return [];
+  await maintainTurns();
+  return (await reservePage("turn")).map(({ id, userId }) => ({ id, userId }));
 }
 
 export async function status(owner: Owner, id: string) {

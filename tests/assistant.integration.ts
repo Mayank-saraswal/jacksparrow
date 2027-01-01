@@ -1,3 +1,4 @@
+import { assistantClock, recover } from "@/inngest/jobs/recovery";
 import { botScenarios } from "./bot-scenarios";
 import { GET as readTurn, DELETE as stopTurn } from "@/app/api/chat/route";
 import {
@@ -25,7 +26,9 @@ import { channelMessageReceived } from "@/inngest/jobs/channels";
 import * as insights from "@/inngest/jobs/insight";
 import { recoverReplies } from "@/inngest/jobs/recover-replies";
 import {
-  assistantClock,
+  notificationClock,
+  mailReceiptClock,
+  mailClock,
   sweep,
   runDue,
   wakeAssistant,
@@ -19015,9 +19018,22 @@ function clockMail(
 function clockMail(name: string): Promise<MailWake[]>;
 async function clockMail(name: string): Promise<unknown[]> {
   const emitted: unknown[] = [];
-  const worker = assistantClock as unknown as (
-    args: unknown,
-  ) => Promise<unknown>;
+  if (name === "assistant/wake") {
+    await recover(
+      "background",
+      async (_, fn) => fn(),
+      async (events) => {
+        for (const e of events)
+          emitted.push({ id: e.data.id, userId: e.data.userId });
+      },
+    );
+    return emitted;
+  }
+  const worker = (name === "assistant/notify"
+    ? notificationClock
+    : name === "email/scheduled.verify"
+      ? mailReceiptClock
+      : mailClock) as unknown as (args: unknown) => Promise<unknown>;
   await worker({
     step: {
       ...instantSteps,
@@ -20915,7 +20931,14 @@ function observeProductReads(){
   const product=vi.fn(original);
   const spy=vi.spyOn(db,"$queryRaw").mockImplementation((sql,...args)=>{
     const query=("strings" in sql?sql.strings:sql).join(" ");
-    if(/assistant_intents|assistant_replays|pg_advisory_xact_lock/.test(query))return original(sql,...args);
+    // The two compact queue operations replace the same ingress and claim
+    // statements below. Match only their exact parameterized calls.
+    const statement = query.replace(/\s/g, "");
+    if (
+      statement === "SELECT*FROMadmit_direct(,,::text,,,,::jsonb)" ||
+      statement === "SELECT*FROMclaim_direct(,)" ||
+      /assistant_intents|assistant_replays|pg_advisory_xact_lock/.test(query)
+    ) return original(sql, ...args);
     return product(sql,...args);
   });
   onTestFinished(()=>{spy.mockRestore()});
@@ -31288,4 +31311,498 @@ it("personal export v2 follows a keyed chat through worker and reconnect, then e
   } finally {
     fake.user = before;
   }
+});
+
+it("M4 offline recovery rotates overdue heads even when workers have not started", async () => {
+  const owner = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  const conversation = await db.chatConversation.create({
+    data: { userId: owner },
+  });
+  const id = randomUUID();
+  await db.$executeRaw`INSERT INTO assistant_intents(id,owner_id,conversation,channel,digest,grants)
+  VALUES(${id},${owner},${conversation.id},'web','fixture','')`;
+  const first = await dueIntents();
+  expect(first).toContainEqual({ id, userId: owner });
+  expect(await dueIntents()).not.toContainEqual({ id, userId: owner });
+});
+it("M4 deadline clock reaches due reminders despite a dead sync step", async () => {
+  const id = randomUUID();
+  await db.assistantTask.create({
+    data: {
+      id,
+      userId,
+      goal: "synthetic",
+      scope: { kind: "reminder", goal: "synthetic" },
+      kind: "reminder",
+      wakeAt: new Date(0),
+      expiresAt: new Date(Date.now() + 60000),
+    },
+  });
+  const ran: string[] = [];
+  const worker = assistantClock as unknown as (
+    arg: unknown,
+  ) => Promise<unknown>;
+  await worker({
+    step: {
+      run: (name: string, run: () => unknown) => {
+        ran.push(name);
+        if (name === "sync-outbox") throw Error("sync unavailable");
+        return run();
+      },
+      sendEvent: () => {},
+    },
+  });
+  expect((await get(id)).state).toBe("completed");
+  expect(ran).not.toContain("sync-outbox");
+  expect(ran.some((key) => key.startsWith("deadline"))).toBe(true);
+});
+
+if (process.env.HEDWIGS_RECOVERY_PROFILE === "loopback")
+  it("M4 recovery load profile with zero event delivery", async () => {
+    const { profileRecovery } = await import("./recovery-profile");
+    await profileRecovery((id) => keyed(id));
+  }, 180000);
+
+async function isolatedRecovery(fn: (owner: string) => Promise<void>) {
+  const previous = fake.user;
+  try {
+    const owner = randomUUID();
+    fake.user = owner;
+    await db.user.create({ data: { id: owner } });
+    await fn(owner);
+  } finally {
+    fake.user = previous;
+  }
+}
+const later = "Remind me in 15 minutes to water marigolds";
+it("M4 races two dispatchers, kills one, fences old delivery and preserves FIFO across a new wave", async () => {
+  const { reservePage } = await import("@/server/scale/recovery");
+  const { inngest } = await import("@/inngest/client");
+  const { dispatchIntent } = await import("@/server/scale/intent");
+  const events = vi.spyOn(inngest, "send");
+  onTestFinished(() => {
+    events.mockRestore();
+  });
+  await isolatedRecovery(async (owner) => {
+    const id = randomUUID(),
+      next = randomUUID(),
+      wave = randomUUID();
+    const res = await keyed(id, later);
+    expect(res.status).toBe(202);
+    const room = res.headers.get("x-conversation-id")!;
+    expect((await keyed(next, later, room)).status).toBe(202);
+    await dispatchIntent(next, owner);
+    const pages = (
+      await Promise.all([reservePage("turn"), reservePage("turn")])
+    )
+      .flat()
+      .filter((w) => w.userId === owner);
+    expect(pages.map((w) => w.id)).toEqual([id]);
+    const dead = pages[0]!;
+    expect(await claimIntent(next, owner)).toBeUndefined();
+    expect(await runIntent(id, other, dead.token)).toBe("skipped");
+    expect((await keyed(wave, later)).status).toBe(202);
+    const second = (await reservePage("turn")).filter(
+      (w) => w.userId === owner,
+    );
+    expect(second.map((w) => w.id)).toEqual([wave]);
+    await stopTurn(lookupTurn(wave));
+    expect(await runIntent(wave, owner, second[0]!.token)).toBe("skipped");
+    await db.$executeRaw`UPDATE assistant_intents SET wake_until=now()-interval '1s' WHERE id=${id}`;
+    const resumed = (await reservePage("turn")).find((w) => w.id === id)!;
+    expect(resumed.round).toBe(2);
+    expect(resumed.token).not.toBe(dead.token);
+    expect(await runIntent(id, owner, dead.token)).toBe("skipped");
+    const raced = await Promise.all([
+      runIntent(id, owner, resumed.token),
+      runIntent(id, owner, resumed.token),
+    ]);
+    expect(raced.sort()).toEqual(["checked", "skipped"]);
+    expect((await readTurn(lookupTurn(id))).status).toBe(200);
+    const hints = events.mock.calls.flatMap(([event]) =>
+      !Array.isArray(event) &&
+      event.name === "assistant/turn" &&
+      event.data?.id === next
+        ? [event.id]
+        : [],
+    );
+    expect(hints).toHaveLength(3);
+    expect(hints[0]).toMatch(/^turn-/);
+    expect(hints[1]).toBe(hints[0]);
+    expect(hints[2]).not.toBe(hints[0]);
+    const last = (await reservePage("turn")).find((w) => w.id === next)!;
+    await runIntent(next, owner, last.token);
+    expect((await readTurn(lookupTurn(next))).status).toBe(200);
+    expect(
+      await db.assistantTask.count({
+        where: { userId: owner, conversationId: room },
+      }),
+    ).toBe(2);
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(2);
+  });
+});
+it("M4 bounds repeated dispatcher and worker crashes separately with visible exhaustion", async () => {
+  const { reservePage, expireWakes } = await import("@/server/scale/recovery");
+  const { health } = await import("@/server/scale/metrics");
+  await isolatedRecovery(async (owner) => {
+    const id = randomUUID(),
+      task = randomUUID(),
+      work = randomUUID();
+    await keyed(id, later);
+    await db.assistantTask.create({
+      data: {
+        id: task,
+        userId: owner,
+        kind: "reminder",
+        goal: "unclaimed",
+        wakeAt: new Date(0),
+        expiresAt: new Date(Date.now() + 900000),
+      },
+    });
+    for (let n = 1; n <= 4; n++) {
+      expect((await reservePage("turn")).find((w) => w.id === id)?.round).toBe(
+        n,
+      );
+      expect(
+        (await reservePage("deadline")).find((w) => w.id === task)?.round,
+      ).toBe(n);
+      await db.$executeRaw`UPDATE assistant_intents SET wake_until=now()-interval '1s' WHERE id=${id}`;
+      await db.$executeRaw`UPDATE assistant_tasks SET wake_until=now()-interval '1s' WHERE id=${task}`;
+    }
+    expect((await reservePage("turn")).some((w) => w.id === id)).toBe(false);
+    await Promise.all([expireWakes(), expireWakes()]);
+    expect((await readTurn(lookupTurn(id))).headers.get("x-turn-state")).toBe(
+      "failed",
+    );
+    expect(
+      await db.assistantTask.findUnique({ where: { id: task } }),
+    ).toMatchObject({ paused: true, attempts: 0 });
+    expect(
+      await db.assistantEvent.count({
+        where: { taskId: task, delivery: "in_app" },
+      }),
+    ).toBe(1);
+    expect(
+      (await health({ userId: owner, workspace: null }))?.snapshot,
+    ).toMatchObject({
+      recovery: expect.arrayContaining(
+        ["turn", "deadline"].map((lane) =>
+          expect.objectContaining({ lane, dispatch_exhausted: 1, redrives: 3 }),
+        ),
+      ),
+    });
+    await keyed(work, later);
+    for (let n = 1; n <= 3; n++) {
+      const w = (await reservePage("turn")).find((w) => w.id === work)!;
+      expect(w.round).toBe(1);
+      const lost = (await claimIntent(work, owner, w.token))!;
+      expect(lost.attempts).toBe(n);
+      await db.$executeRaw`UPDATE assistant_intents SET lease_until=now()-interval '1s' WHERE id=${work}`;
+      await expect(
+        checkpoint(
+          {
+            id: work,
+            version: lost.version,
+            resume: false,
+            signal: new AbortController().signal,
+          },
+          "active",
+        ),
+      ).rejects.toThrow();
+    }
+    expect(await runIntent(work, owner)).toBe("skipped");
+    expect(
+      await db.$queryRaw`SELECT attempts,reason,state FROM assistant_intents WHERE id=${work}`,
+    ).toEqual([{ attempts: 3, reason: "attempt_limit", state: "failed" }]);
+  });
+});
+it("M4 isolates five stalled sync waves and a slow background task from a real deadline", async () => {
+  const { syncClock } = await import("@/inngest/jobs/assistant");
+  const { inngest } = await import("@/inngest/client");
+  const { enqueueSync } = await import("@/server/scale/outbox");
+  const entities = Array.from({ length: 20 }, () => ({
+    id: randomUUID(),
+    accountId,
+    entityType: "messages",
+    entityId: randomUUID(),
+    version: "1",
+    data: {},
+  }));
+  await db.corsairEntity.createMany({ data: entities });
+  const keys = await enqueueSync(
+    userId,
+    "gmail",
+    entities.map((e) => e.id),
+  );
+  expect(keys).toHaveLength(20);
+  await db.$executeRaw`UPDATE assistant_sync_outbox SET due_at=to_timestamp(0) WHERE id=ANY(${keys})`;
+  const releases: (() => void)[] = [];
+  const send = vi.spyOn(inngest, "send").mockImplementation(async (event) => {
+    if (!Array.isArray(event) && event.name === "corsair/webhook.received")
+      await new Promise<void>((r) => releases.push(r));
+    throw Error("unavailable");
+  });
+  const run = (clock: unknown) =>
+    (clock as (arg: unknown) => Promise<unknown>)({
+      step: { run: (_: string, fn: () => unknown) => fn() },
+    });
+  let release!: () => void;
+  const slow = new Promise<void>((r) => {
+    release = r;
+  });
+  const task = await db.assistantTask.create({
+    data: {
+      userId,
+      goal: "slow",
+      kind: "work",
+      wakeAt: new Date(0),
+      expiresAt: new Date(Date.now() + 90000),
+    },
+  });
+  let blocked = false;
+  const background = recover(
+    "background",
+    async (_, fn) => fn(),
+    async () => {
+      throw Error("offline");
+    },
+    async (_, w) => {
+      if (w.id === task.id) {
+        blocked = true;
+        await slow;
+      }
+    },
+  );
+  const sync = run(syncClock);
+  try {
+    for (let n = 0; n < 5; n++) {
+      await vi.waitFor(() => expect(releases.length).toBe((n + 1) * 4), {
+        timeout: 2800,
+        interval: 10,
+      });
+      expect(blocked).toBe(true);
+      const id = randomUUID();
+      await db.assistantTask.create({
+        data: {
+          id,
+          userId,
+          goal: "urgent",
+          scope: { kind: "reminder", goal: "urgent" },
+          kind: "reminder",
+          wakeAt: new Date(Date.now() - 60000),
+          expiresAt: new Date(Date.now() + 90000),
+        },
+      });
+      const start = performance.now();
+      await run(assistantClock);
+      const ms = performance.now() - start;
+      expect(ms).toBeLessThan(10000);
+      expect(
+        await db.assistantTask.findUnique({ where: { id } }),
+      ).toMatchObject({ attempts: 1, state: "completed" });
+      expect(await db.assistantEvent.count({ where: { taskId: id } })).toBe(1);
+      console.log("DEADLINE_MS", ms);
+      releases.slice(n * 4).forEach((r) => r());
+    }
+  } finally {
+    send.mockRestore();
+    release();
+    releases.forEach((r) => r());
+    await Promise.all([sync, background]);
+    await db.assistantTask.update({
+      where: { id: task.id },
+      data: { state: "canceled" },
+    });
+  }
+});
+
+if (process.env.HEDWIGS_RECOVERY_PROFILE === "loopback")
+  it("M4 real chat outage profile across three arrival waves and actor limits", async () => {
+    const { inline } = await import("@/inngest/jobs/recovery");
+    const previous = fake.user;
+    const owners = Array.from({ length: 12 }, () => randomUUID());
+    const ids = new Map<string, string>(),
+      ack: number[] = [],
+      drainMs: number[] = [];
+    const model = fake.stream.mock.calls.length + fake.answer.mock.calls.length,
+      sends = fake.send.mock.calls.length;
+    const before = fake.dispatch;
+    const stats = (list: number[]) => {
+      const a = [...list].sort((x, y) => x - y);
+      return [50, 95, 99].map((n) =>
+        Number(a[Math.ceil((n * a.length) / 100) - 1]!.toFixed(2)),
+      );
+    };
+    await db.user.createMany({ data: owners.map((id) => ({ id })) });
+    const cpu = process.cpuUsage(),
+      start = performance.now();
+    let dispatch = 0,
+      local = 0;
+    try {
+      for (let wave = 0; wave < 3; wave++) {
+        for (const owner of owners) {
+          fake.user = owner;
+          await Promise.all(
+            Array.from(
+              { length: owner === owners[0] ? 12 : 2 },
+              async (_, n) => {
+                const id = randomUUID();
+                ids.set(id, owner);
+                const t = performance.now();
+                const response = await keyed(id, later + " " + wave + " " + n);
+                ack.push(performance.now() - t);
+                expect(response.status).toBe(202);
+              },
+            ),
+          );
+        }
+        const t = performance.now();
+        const result = await recover(
+          "turn",
+          async (_, fn) => fn(),
+          async () => {
+            dispatch++;
+            throw Error("unavailable");
+          },
+          async (l, w) => {
+            expect(ids.get(w.id)).toBe(w.userId);
+            return inline(l, w);
+          },
+        );
+        expect(result.failed).toBe(0);
+        local += result.local;
+        drainMs.push(performance.now() - t);
+        expect(
+          await db.assistantTask.count({ where: { userId: { in: owners } } }),
+        ).toBe(ids.size);
+      }
+      const elapsed = performance.now() - start,
+        used = process.cpuUsage(cpu);
+      const rows = await db.$queryRaw<
+        { id: string; owner: string; queue: number; complete: number }[]
+      >`
+  SELECT a.id,a.owner_id AS owner, (1000*extract(epoch FROM a.started_at-a.created_at))::float8 AS queue,
+   (1000*extract(epoch FROM a.ended_at-a.created_at))::float8 AS complete
+   FROM assistant_intents a JOIN assistant_tasks t ON t.user_id=a.owner_id AND t.conversation_id=a.conversation
+   WHERE a.id=ANY(${[...ids.keys()]}) AND a.state='completed' AND a.attempts=1 AND a.input IS NULL`;
+      expect(new Set(rows.map((r) => r.id)).size).toBe(ids.size);
+      expect(rows).toHaveLength(ids.size);
+      for (const row of rows) {
+        expect(row.owner).toBe(ids.get(row.id));
+        fake.user = row.owner;
+        expect((await readTurn(lookupTurn(row.id))).status).toBe(200);
+      }
+      expect(
+        fake.stream.mock.calls.length + fake.answer.mock.calls.length - model,
+      ).toBe(0);
+      expect(fake.send.mock.calls.length - sends).toBe(0);
+      expect(local).toBe(ids.size);
+      console.log(
+        "OUTAGE_POST",
+        JSON.stringify({
+          n: rows.length,
+          owners: owners.length,
+          ack: stats(ack),
+          queue: stats(rows.map((r) => r.queue)),
+          complete: stats(rows.map((r) => r.complete)),
+          throughput: (rows.length * 1000) / elapsed,
+          elapsed,
+          cpuMs: (used.system + used.user) / 1000,
+          dispatch,
+          initial: fake.dispatch - before,
+          local,
+          drainMs,
+          model: 0,
+          sends: 0,
+          duplicates: 0,
+          foreign: 0,
+        }),
+      );
+    } finally {
+      fake.user = previous;
+    }
+  }, 120000);
+
+it("M4 redrives acknowledged but lost publication and a replayed durable step without repeating the effect", async () => {
+  const { inline } = await import("@/inngest/jobs/recovery");
+  await isolatedRecovery(async (owner) => {
+    const id = randomUUID();
+    expect((await keyed(id, later)).status).toBe(202);
+    const sent: string[] = [];
+    const capture = async (
+      events: { id: string; data: { id: string; token: string } }[],
+    ) => {
+      for (const e of events) if (e.data.id === id) sent.push(e.id);
+    };
+    const run = async (
+      _: string,
+      fn: () => Promise<import("@/server/scale/recovery").Wake[]>,
+    ) => fn();
+    const replay = async (
+      lane: import("@/server/scale/recovery").Lane,
+      w: import("@/server/scale/recovery").Wake,
+    ) => {
+      if (w.id !== id) return;
+      expect(w.round).toBe(2);
+      expect(await inline(lane, w)).toBe("checked");
+      expect(await inline(lane, w)).toBe("skipped");
+    };
+    await recover("turn", run, capture, replay);
+    await recover("turn", run, capture, replay);
+    expect(sent).toHaveLength(1);
+    expect((await readTurn(lookupTurn(id))).status).toBe(202);
+    await db.$executeRaw`UPDATE assistant_intents SET wake_until=now()-interval '1 second' WHERE id=${id}`;
+    const result = await recover("turn", run, capture, replay);
+    expect(result.failed).toBe(0);
+    expect(sent).toHaveLength(1);
+    expect((await readTurn(lookupTurn(id))).status).toBe(200);
+    expect(await db.assistantTask.count({ where: { userId: owner } })).toBe(1);
+  });
+});
+
+it("M4 fences rescheduled and canceled reminders even on late same-id deliveries", async () => {
+  const { reservePage } = await import("@/server/scale/recovery");
+  await isolatedRecovery(async (owner) => {
+    const t = await db.assistantTask.create({
+      data: {
+        userId: owner,
+        goal: "old",
+        kind: "reminder",
+        wakeAt: new Date(0),
+        expiresAt: new Date(Date.now() + 600000),
+      },
+    });
+    const wake = async () =>
+      (await reservePage("deadline")).find((w) => w.id === t.id)!;
+    const old = await wake();
+    await db.assistantTask.update({
+      where: { id: t.id },
+      data: { goal: "updated", version: { increment: 1 } },
+    });
+    const current = await wake();
+    expect(current.round).toBe(1);
+    expect(await runDue(t.id, owner, old.token)).toBe("skipped");
+    expect(await runDue(t.id, other, current.token)).toBe("skipped");
+    await db.assistantTask.update({
+      where: { id: t.id },
+      data: { state: "canceled", version: { increment: 1 } },
+    });
+    expect(await runDue(t.id, owner, current.token)).toBe("skipped");
+    expect(await db.assistantRun.count({ where: { taskId: t.id } })).toBe(0);
+    expect(await db.assistantEvent.count({ where: { taskId: t.id } })).toBe(0);
+  });
+});
+
+it("M4 brief read probe still counts financial and watch SQL after queue batching", async () => {
+  const functions = await db.$queryRaw<{ source: string }[]>`
+    SELECT pg_get_functiondef(oid) AS source FROM pg_proc
+    WHERE pronamespace='public'::regnamespace AND proname IN ('admit_direct','claim_direct')`;
+  expect(functions).toHaveLength(2);
+  for (const { source } of functions)
+    expect(source).not.toMatch(/assistant_tasks|assistant_events|scheduled_emails/i);
+  const reads = observeProductReads();
+  await db.$queryRaw`SELECT id FROM assistant_tasks WHERE false`;
+  await db.$queryRaw`SELECT id FROM assistant_events WHERE false`;
+  expect(reads).toHaveBeenCalledTimes(2);
 });

@@ -1,5 +1,6 @@
 import { visibleSince } from "@/server/privacy/access";
 import "server-only";
+import { finishReview } from "@/server/scale/review";
 import {
   checkpoint,
   currentTurn,
@@ -238,6 +239,7 @@ export async function saveAnswer(
   tokens?: number,
   selected?: Selection,
   delivery?: { fence: Fence; drafts: string[] },
+  directReview = false,
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text) return false;
@@ -255,6 +257,23 @@ export async function saveAnswer(
         )
         .join("\n")
     : undefined;
+  if (
+    directReview &&
+    fence &&
+    !identity.workspace &&
+    !delivery &&
+    !selected &&
+    !ifCurrentRequest &&
+    tokens === undefined
+  )
+    return finishReview(
+      fence,
+      userId,
+      conversationId,
+      text,
+      summaryAfterId,
+      summary,
+    );
   const key = fence ?? delivery?.fence;
   const answerId = key ? "out-" + key.id : randomUUID();
   const update = {

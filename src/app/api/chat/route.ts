@@ -111,7 +111,10 @@ export async function POST(req: Request) {
               input.text,
             ))
         ) {
-          if ((await runIntent(requestId, userId)) === "skipped")
+          if (
+            (await runIntent(requestId, userId, undefined, !workspace)) ===
+            "skipped"
+          )
             await dispatchIntent(requestId, userId);
         } else await dispatchIntent(requestId, userId);
       }

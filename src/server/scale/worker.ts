@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
 import { BotBudgetError, runRoom } from "@/server/bots/work";
@@ -44,8 +45,13 @@ async function fail(task: Intent, reason: string, delay = 0) {
  WHERE id=${task.id} AND version=${task.version} AND state='running' AND lease_until>now()`;
 }
 
-export async function runIntent(id: string, userId: string) {
-  const task = await claimIntent(id, userId);
+export async function runIntent(
+  id: string,
+  userId: string,
+  wake?: string,
+  immediate = false,
+) {
+  const task = await claimIntent(id, userId, wake, immediate);
   if (!task?.conversation) return "skipped";
   const abort = new AbortController();
   const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60000)]);
@@ -140,18 +146,24 @@ export async function runIntent(id: string, userId: string) {
   const [next] = await db.$queryRaw<
     { id: string }[]
   >`SELECT id FROM assistant_intents WHERE conversation=${task.conversation} AND seq>${task.seq} AND state='queued' ORDER BY seq LIMIT 1`;
-  if (next) await dispatchIntent(next.id, userId);
+  if (next) await dispatchIntent(next.id, userId, task.id);
   return linked ?? "checked";
 }
 export const wakeTurn = inngest.createFunction(
   {
     id: "assistant-turn",
     retries: 2,
-    concurrency: { limit: 3, key: "event.data.userId" },
+    concurrency: [{ limit: 32 }, { limit: 3, key: "event.data.userId" }],
     triggers: { event: "assistant/turn" },
   },
   async ({ event, step }) => {
-    const { id, userId } = event.data as { id: string; userId: string };
-    return step.run("consume-intent", () => runIntent(id, userId));
+    const { id, userId, token } = z
+      .object({
+        id: z.string(),
+        userId: z.string(),
+        token: z.string().uuid().optional(),
+      })
+      .parse(event.data);
+    return step.run("consume-intent", () => runIntent(id, userId, token));
   },
 );

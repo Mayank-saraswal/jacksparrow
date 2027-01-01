@@ -48,6 +48,11 @@ async function ready() {
             AND tgrelid=to_regclass('public.assistant_intents') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_intents') IS NOT NULL
           AND to_regclass('public.privacy_erasure') IS NOT NULL
+          AND to_regprocedure('public.admit_direct(text,text,text,text,text,text,jsonb)') IS NOT NULL
+          AND to_regprocedure('public.claim_direct(text,text)') IS NOT NULL
+          AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+            AND table_name IN ('assistant_intents','assistant_tasks')
+            AND column_name IN ('wake_token','wake_version','wake_until','wake_count'))=8
           AND to_regclass('public.privacy_exports') IS NOT NULL
           AND (SELECT count(*) FROM information_schema.columns
             WHERE table_schema='public' AND table_name='users'

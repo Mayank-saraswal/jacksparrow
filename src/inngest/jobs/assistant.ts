@@ -1,3 +1,4 @@
+import { inspectTasks, expireWakes, lockWake } from "@/server/scale/recovery";
 
 import { available } from "@/server/privacy/access";
 import { drainMemory } from "@/server/memory/enrich";
@@ -5,7 +6,7 @@ import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
 import { flushSync } from "@/server/scale/outbox";
 import { boundedRead, trimSlots } from "@/server/scale/capacity";
-import { dueIntents, draining } from "@/server/scale/intent";
+import { maintainTurns, draining } from "@/server/scale/intent";
 import { workerStep } from "@/server/agent/report-plan";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -191,18 +192,35 @@ async function checkOpening(task: AssistantTask) {
   );
 }
 
-export async function runDue(id: string, userId: string) {
+export async function runDue(id: string, userId: string, wake?: string) {
   if (draining() || !(await available(userId))) return "skipped";
   const now = new Date();
   const record = await db.assistantTask.findFirst({
     where: { id, userId },
-    select: { kind: true, state: true },
+    select: { kind: true, state: true, workspace: true },
   });
-  if (record?.kind === "approval")
+  if (!record) return "skipped";
+  if (record.kind === "approval")
     return record.state === "verifying"
-      ? recoverReceipt(id, userId)
-      : runApproved(id, userId);
+      ? recoverReceipt(id, userId, wake)
+      : runApproved(id, userId, wake);
   const task = await db.$transaction(async (tx) => {
+    if (wake) {
+      if (!(await lockWake(tx, id, userId, wake))) return null;
+      // A separate recovery pool per class. Concurrency is also bounded in
+      // PostgreSQL when the event service is down or several ticks overlap.
+      const urgent = record.kind === "reminder";
+      const tenant = record.workspace ?? userId;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${tenant},${urgent ? 531 : 532}::bigint))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${userId},${urgent ? 533 : 534}::bigint))`;
+      const [busy] = await tx.$queryRaw<
+        { blocked: boolean }[]
+      >`SELECT count(*) FILTER(WHERE user_id=${userId})>=2
+        OR count(*) FILTER(WHERE workspace=${record.workspace}::text)>=8 AS blocked
+        FROM assistant_tasks WHERE state='running' AND "leaseUntil">clock_timestamp()
+        AND (kind='reminder')=${urgent} AND (user_id=${userId} OR workspace=${record.workspace}::text)`;
+      if (busy?.blocked) return null;
+    }
     const claim = await tx.assistantTask.updateMany({
       where: { id, userId, ...due(now) },
       data: {
@@ -511,18 +529,22 @@ export const wakeAssistant = inngest.createFunction(
   {
     id: "assistant-wake",
     retries: 2,
-    concurrency: { limit: 2, key: "event.data.userId" },
+    concurrency: [{ limit: 16 }, { limit: 2, key: "event.data.userId" }],
     triggers: { event: "assistant/wake" },
   },
   async ({ event, step }) => {
-    const { id, userId } = z
-      .object({ id: z.string(), userId: z.string() })
+    const { id, userId, token } = z
+      .object({
+        id: z.string(),
+        userId: z.string(),
+        token: z.string().uuid().optional(),
+      })
       .parse(event.data);
-    return step.run("claim-and-verify", () => runDue(id, userId));
+    return step.run("claim-and-verify", () => runDue(id, userId, token));
   },
 );
 
-export async function sweep() {
+export async function maintainTasks() {
   const now = new Date();
   const cutoff = new Date(now.getTime() - approvalTimeoutMs);
   await db.$transaction([
@@ -619,39 +641,21 @@ export async function sweep() {
       WHERE d.phase='dispatch' AND NOT EXISTS (SELECT FROM assistant_effects r
         WHERE r.action_id=a.id AND r.phase IN ('verified','acknowledged')) ON CONFLICT DO NOTHING`,
   ]);
-  // Match due(now) at selection and again at atomic claim. Age eventually
-  // outranks priority, with one head per tenant and then per user.
-  return db.$queryRaw<{ id: string; userId: string }[]>`WITH eligible AS (
-    SELECT id,user_id,coalesce(workspace,user_id) tenant,
-    (CASE WHEN state IN ('queued','waiting_for_event') THEN "wakeAt" ELSE "leaseUntil" END)
-    - CASE WHEN kind='approval' THEN interval '90 seconds' WHEN kind='reminder' THEN interval '30 seconds' ELSE interval '0' END AS priority
-    FROM assistant_tasks WHERE NOT paused AND "expiresAt">${now} AND (
-    (state IN ('queued','waiting_for_event') AND "wakeAt"<=${now}) OR
-    (state IN ('running','verifying') AND "leaseUntil"<=${now} AND
-    (kind!='approval' OR (state='verifying' AND
-    ((attempts=1 AND budget>=2) OR (attempts=2 AND budget>=3 AND scope#>'{receipt,requested}'='true'::jsonb)))))
-    )), ranked AS (SELECT *, row_number() OVER(PARTITION BY tenant,user_id ORDER BY priority,id) u FROM eligible),
-    fair AS (SELECT *, row_number() OVER(PARTITION BY tenant ORDER BY u,priority,id) t FROM ranked)
-    SELECT id,user_id AS "userId" FROM fair ORDER BY t,priority,id LIMIT 200`;
 }
-export const assistantClock = inngest.createFunction(
-  { id: "assistant-clock", triggers: { cron: "* * * * *" } },
+export async function sweep() {
+  await maintainTasks();
+  return inspectTasks(new Date());
+}
+// Independent functions avoid a failing step blocking a different deadline.
+export const notificationClock = inngest.createFunction(
+  {
+    id: "assistant-notices",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
   async ({ step }) => {
     if (draining()) return;
-    await step.run("trim-slots", trimSlots);
-    await step.run("sync-outbox", flushSync);
-    const turns = await step.run("turn-outbox", dueIntents);
-    if (turns.length)
-      await step.sendEvent(
-        "resume-turns",
-        turns.map((data) => ({ name: "assistant/turn", data })),
-      );
-    const tasks = await step.run("due", sweep);
-    if (tasks.length)
-      await step.sendEvent(
-        "resume",
-        tasks.map((data) => ({ name: "assistant/wake", data })),
-      );
     const notices = await step.run("outbox", dueNotifications);
     if (notices.length)
       await step.sendEvent(
@@ -661,6 +665,17 @@ export const assistantClock = inngest.createFunction(
           data: { id: row.id, userId: row.task.userId },
         })),
       );
+  },
+);
+export const mailReceiptClock = inngest.createFunction(
+  {
+    id: "assistant-mail-receipts",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step }) => {
+    if (draining()) return;
     const interrupted = await step.run(
       "interrupted-mail",
       dueScheduledReceipts,
@@ -673,12 +688,25 @@ export const assistantClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
-    const mail = await step.run("unsent", () =>
-      db.scheduledEmail.findMany({
-        where: { status: "scheduled", sendAt: { lte: new Date() } },
-        take: 100,
-        select: { id: true, userId: true },
-      }),
+  },
+);
+export const mailClock = inngest.createFunction(
+  {
+    id: "assistant-scheduled",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step }) => {
+    if (draining()) return;
+    const mail = await step.run(
+      "unsent",
+      () =>
+        db.$queryRaw<
+          { id: string; userId: string }[]
+        >`SELECT id,user_id AS "userId" FROM scheduled_emails
+        WHERE status='scheduled' AND send_at<=${new Date()}
+        ORDER BY row_number() OVER(PARTITION BY user_id ORDER BY send_at,id),send_at,id LIMIT 100`,
     );
     if (mail.length)
       await step.sendEvent(
@@ -688,7 +716,60 @@ export const assistantClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+  },
+);
+export const memoryClock = inngest.createFunction(
+  {
+    id: "assistant-enrichment",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step }) => {
+    if (draining()) return;
     await step.run("memory-enrichment", drainMemory);
-    await step.run("private-exports",async()=> (await import("./gdpr")).maintainExports());
+  },
+);
+export const exportClock = inngest.createFunction(
+  {
+    id: "assistant-private-exports",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step }) => {
+    if (draining()) return;
+    await step.run("private-exports", async () =>
+      (await import("./gdpr")).maintainExports(),
+    );
+  },
+);
+
+export const syncClock = inngest.createFunction(
+  {
+    id: "assistant-sync-outbox",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step }) => {
+    if (!draining()) await step.run("sync-outbox", flushSync);
+  },
+);
+export const maintenanceClock = inngest.createFunction(
+  {
+    id: "assistant-maintenance",
+    retries: 1,
+    concurrency: { limit: 1 },
+    triggers: { cron: "* * * * *" },
+  },
+  async ({ step }) => {
+    if (draining()) return;
+    await Promise.all([
+      step.run("trim-slots", trimSlots),
+      step.run("retire-turns", maintainTurns),
+      step.run("retire-tasks", maintainTasks),
+      step.run("exhausted", () => expireWakes()),
+    ]);
   },
 );

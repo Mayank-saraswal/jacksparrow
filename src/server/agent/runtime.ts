@@ -1,5 +1,6 @@
 import { modelText } from "@/server/privacy/content";
 import "server-only";
+import { enterReview } from "@/server/scale/review";
 import {
   checkpoint,
   markReader,
@@ -552,46 +553,56 @@ export async function turn(args: {
       ? await summaryContinuation(identity, text)
       : undefined;
   const fence = args.fence;
-  const incoming = fence
-    ? await db.$transaction(async (tx) => {
-        const id = "in-" + fence.id;
-        if (fence.resume || fence.reader) {
-          await checkpoint(fence, "active", tx);
-          return tx.chatMessage.findFirstOrThrow({
-            where: { id, role: "user", conversationId, content: text },
-          });
-        }
-        await checkpoint(fence, "executing", tx);
-        return tx.chatMessage.create({
-          data: { id, conversationId, role: "user", content: text },
-        });
-      })
-    : args.linkedFence
+  const directReview =
+    personal &&
+    !attachment &&
+    fence &&
+    !fence.reader &&
+    !fence.resume &&
+    (/^review draft$/i.test(text) || args.draftRef !== undefined);
+  const incoming = directReview
+    ? await enterReview(fence, userId, conversationId, text)
+    : fence
       ? await db.$transaction(async (tx) => {
-          const linked = args.linkedFence!;
-          await checkpoint(linked, "executing", tx);
+          const id = "in-" + fence.id;
+          if (fence.resume || fence.reader) {
+            await checkpoint(fence, "active", tx);
+            return tx.chatMessage.findFirstOrThrow({
+              where: { id, role: "user", conversationId, content: text },
+            });
+          }
+          await checkpoint(fence, "executing", tx);
           return tx.chatMessage.create({
+            data: { id, conversationId, role: "user", content: text },
+          });
+        })
+      : args.linkedFence
+        ? await db.$transaction(async (tx) => {
+            const linked = args.linkedFence!;
+            await checkpoint(linked, "executing", tx);
+            return tx.chatMessage.create({
+              data: {
+                id: ids?.incoming ?? "in-" + linked.id,
+                conversationId,
+                role: "user",
+                content: text,
+              },
+            });
+          })
+        : await db.chatMessage.create({
             data: {
-              id: ids?.incoming ?? "in-" + linked.id,
+              id: ids?.incoming,
               conversationId,
               role: "user",
               content: text,
             },
           });
-        })
-      : await db.chatMessage.create({
-          data: {
-            id: ids?.incoming,
-            conversationId,
-            role: "user",
-            content: text,
-          },
-        });
   type Reply = string | { text: string; cursor: string };
   async function reply(
     result: Reply,
     prefix = "",
     guard?: { requestId: string; staleReply: string },
+    review = false,
   ) {
     if (drafts.length && canReview) {
       const lead = (typeof result === "string" ? result : result.text) + "\n\n";
@@ -616,6 +627,7 @@ export async function turn(args: {
       undefined,
       undefined,
       args.linkedFence && { fence: args.linkedFence, drafts },
+      review && directReview,
     );
     if (!saved && guard && fence)
       await staleRead(fence, guard.staleReply.startsWith("Is beech"));
@@ -699,7 +711,7 @@ export async function turn(args: {
     canReview || Boolean(telegram?.receipt),
     fence ?? args.linkedFence,
   );
-  if (decision) return reply(decision);
+  if (decision) return reply(decision, "", undefined, true);
   const exactTask =
     /^(?:status of task|task status|task ka status) #?([a-z0-9_-]{6,128})[?]?$/i.exec(
       text,
@@ -767,7 +779,7 @@ export async function turn(args: {
       "I didn’t act. Ask “review draft” for the exact proposal, then use Reply on that message.",
     );
   if (canReview && /^review draft$/i.test(text))
-    return reply(await question(identity, incoming.id));
+    return reply(await question(identity, incoming.id), "", undefined, true);
   if (priorityRequest.test(text))
     return reply(
       personal && attachment === undefined

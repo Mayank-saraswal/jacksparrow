@@ -1,4 +1,5 @@
 import "server-only";
+import { lockWake } from "@/server/scale/recovery";
 import {
   confirmed,
   consumeReply,
@@ -275,7 +276,11 @@ export async function decide(
 
 // The write claim commits before dispatch. Only a verifiable Calendar
 // booking gets a lease for one subsequent read, never another write.
-export async function runApproved(taskId: string, userId: string) {
+export async function runApproved(
+  taskId: string,
+  userId: string,
+  wake?: string,
+) {
   const action = await db.pendingAction.findFirst({
     where: { userId, taskId, status: "approved" },
   });
@@ -335,6 +340,7 @@ export async function runApproved(taskId: string, userId: string) {
       const message =
         "Fresh review required. Ask “review draft” in the original chat.";
       await db.$transaction(async (tx) => {
+        if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
         const held = await tx.assistantTask.updateMany({
           where: { ...queued, expiresAt: { gt: new Date() } },
           data: {
@@ -357,7 +363,7 @@ export async function runApproved(taskId: string, userId: string) {
     }
     return "skipped";
   }
-  const reservation = await reserveEffect(action, task);
+  const reservation = await reserveEffect(action, task, wake);
   if (!reservation) return "skipped";
   // Booking inspection can involve a private provider read. Check the receipt
   // before that read and always repeat the check inside the write claim.
@@ -492,10 +498,15 @@ export async function runApproved(taskId: string, userId: string) {
   );
 }
 
-export async function recoverReceipt(taskId: string, userId: string) {
-  const persisted = await db.$transaction((tx) =>
-    readAnswer(tx, taskId, userId),
-  );
+export async function recoverReceipt(
+  taskId: string,
+  userId: string,
+  wake?: string,
+) {
+  const persisted = await db.$transaction(async (tx) => {
+    if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
+    return readAnswer(tx, taskId, userId);
+  });
   if (persisted)
     return finishApproval(
       { ...persisted, userId, taskId },
@@ -508,6 +519,7 @@ export async function recoverReceipt(taskId: string, userId: string) {
     );
   const now = new Date();
   const claim = await db.$transaction(async (tx) => {
+    if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
     const where = {
       id: taskId,
       userId,

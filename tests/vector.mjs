@@ -71,6 +71,18 @@ assert.deepEqual(
   ["match", "other"],
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
+const recovery=readFileSync("prisma/migrations/20270101010000_recovery/migration.sql","utf8");
+const rollbackWake=readFileSync("prisma/rollback-recovery.sql","utf8");
+await db.exec(recovery);
+await db.exec("INSERT INTO assistant_intents(id,owner_id,channel,digest,grants,wake_version,wake_until) VALUES ('wake','alice','web','example','',1,now()+interval '1 minute')");
+await assert.rejects(db.exec(rollbackWake),/Drain active wake reservations/);
+await db.exec("ROLLBACK;UPDATE assistant_intents SET wake_until=now() WHERE id='wake'");
+await db.exec(rollbackWake);
+assert.equal((await db.query("SELECT state FROM assistant_intents WHERE id='wake'")).rows[0].state,"queued");
+await db.exec(recovery);
+await db.exec("DELETE FROM assistant_intents WHERE id='wake'");
+await db.exec(rollbackWake);
+console.log("Recovery rollback refused active lease, preserved queued work and reapplied");
 const undoPrivacy = readFileSync("prisma/rollback-privacy.sql","utf8");
 const preview = readFileSync("prisma/migrations/20270101000000_personal_export/migration.sql","utf8");
 const undoPreview = readFileSync("prisma/rollback-personal-export.sql","utf8");
