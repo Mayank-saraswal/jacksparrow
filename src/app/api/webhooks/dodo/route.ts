@@ -26,8 +26,8 @@ export async function POST(req: NextRequest) {
         "webhook-timestamp": req.headers.get("webhook-timestamp") ?? "",
       },
     });
-  } catch (err) {
-    console.error("[dodo webhook] signature verification failed:", err);
+  } catch {
+    console.error("[dodo webhook] signature verification failed");
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
 
@@ -39,8 +39,8 @@ export async function POST(req: NextRequest) {
       name: "dodo/webhook.received",
       data: { webhookId, payload },
     });
-  } catch (err) {
-    console.error("[dodo webhook] enqueue failed:", err);
+  } catch {
+    console.error("[dodo webhook] enqueue failed");
     // 500 so Dodo retries; the Inngest handler dedupes by webhook id.
     return NextResponse.json({ error: "enqueue failed" }, { status: 500 });
   }

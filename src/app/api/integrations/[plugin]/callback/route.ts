@@ -144,9 +144,7 @@ export async function GET(
       });
 
       if (!tokenResponse.ok) {
-        console.error(
-          `[zendesk oauth] Token exchange failed: ${tokenResponse.status}`,
-        );
+        console.error("[zendesk oauth] Token exchange failed");
         return redirectWith("error", "token_exchange_failed");
       }
 
@@ -247,7 +245,7 @@ export async function GET(
 
     return redirectWith("connected", result.plugin);
   } catch {
-    console.error(`[corsair oauth] callback failed for ${plugin}`);
+    console.error("[corsair oauth] callback failed");
     return redirectWith("error", "oauth_failed");
   }
 }

@@ -29,8 +29,8 @@ export async function getDemoLoginUrl(email: string) {
     });
 
     return token.url;
-  } catch (error) {
-    console.error("Error generating demo token:", error);
+  } catch {
+    console.error("Error generating demo token");
     throw new Error("Failed to generate demo login link");
   }
 }

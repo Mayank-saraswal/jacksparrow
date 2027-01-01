@@ -34,7 +34,7 @@ export async function uploadExport(
 ): Promise<string | null> {
   const client = getServiceClient();
   if (!client) {
-    console.warn(`[storage] not configured; skipping upload of ${path}`);
+    console.warn("[storage] upload skipped because storage is unconfigured");
     return null;
   }
   await client.storage
@@ -45,7 +45,7 @@ export async function uploadExport(
     .from(BUCKET)
     .upload(path, body, { contentType, upsert: true });
   if (error) {
-    console.error("[storage] upload failed:", error.message);
+    console.error("[storage] upload failed");
     return null;
   }
   const { data } = await client.storage
