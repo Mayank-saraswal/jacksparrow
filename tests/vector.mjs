@@ -72,6 +72,15 @@ assert.deepEqual(
 );
 console.log("pgvector cosine order and tenant/account isolation passed");
 const undoPrivacy = readFileSync("prisma/rollback-privacy.sql","utf8");
+const preview = readFileSync("prisma/migrations/20270101000000_personal_export/migration.sql","utf8");
+const undoPreview = readFileSync("prisma/rollback-personal-export.sql","utf8");
+await db.exec(preview);
+await db.exec("UPDATE users SET personal_export_proof=decode(repeat('00',64),'hex'),personal_export_until=now() WHERE id='alice'");
+await db.exec(undoPreview);
+await db.exec(preview);
+assert.equal((await db.query("SELECT personal_export_proof FROM users WHERE id='alice'")).rows[0].personal_export_proof,null);
+await db.exec(undoPreview);
+console.log("Personal export rollback discarded only ephemeral proofs and reapplied cleanly");
 await db.exec("BEGIN; INSERT INTO privacy_erasure(subject,actor,due,stage) VALUES(privacy_subject('fiction'),'fiction',now(),'grace')");
 await assert.rejects(db.exec(undoPrivacy),/Privacy rollback would remove active fences/);
 await db.exec("ROLLBACK");

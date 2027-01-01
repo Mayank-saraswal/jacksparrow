@@ -122,6 +122,7 @@ vi.mock("@/env", () => ({
   env: {
     DIRECT_URL: process.env.TEST_DATABASE_URL,
     NODE_ENV: "test",
+    APP_URL: "http://localhost",
     OPENAI_API_KEY: "fixture",
     TELEGRAM_WEBHOOK_SECRET: "synthetic-webhook",
     TELEGRAM_BOT_TOKEN: "999:synthetic",
@@ -129,7 +130,7 @@ vi.mock("@/env", () => ({
   },
 }));
 vi.mock("@clerk/nextjs/server", () => ({
-  auth: () => ({ userId: fake.user, orgId: fake.org }),
+  auth: () => ({ userId: fake.user, orgId: fake.org, sessionId: "fictional-session" }),
 }));
 vi.mock("@/server/corsair", () => ({
   getCloudBindings: async (owner: string, plugin: CloudPlugin) => {
@@ -31230,4 +31231,61 @@ it("M3 credentials in an attachment are refused before storage or inference", as
   expect(response.status).toBe(400);
   expect(await claimIntent(id, userId)).toBeUndefined();
   expect(fake.stream.mock.calls.length).toBe(before);
+});
+
+it("personal export v2 follows a keyed chat through worker and reconnect, then exports only my side", async () => {
+  const { POST: personal } = await import("@/app/api/account/export/route");
+  const submit = (body: object) =>
+    personal(
+      new Request("http://localhost/api/account/export", {
+        method: "POST",
+        headers: {
+          origin: "http://localhost",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ version: 2, ...body }),
+      }),
+    );
+  const before = fake.user;
+  try {
+    fake.user = randomUUID();
+    await db.user.create({ data: { id: fake.user } });
+    const text = "Remind me tomorrow morning to review marigolds";
+    expect(await (await chat(text)).text()).toContain("9:00 AM");
+    const memory = "Remember that my project is Acacia";
+    expect((await chat(memory)).status).toBe(200);
+    const first = await submit({ action: "preview" });
+    expect(first.status).toBe(200);
+    const preview = await first.json();
+    expect(preview.counts).toMatchObject({ messages: 2, tasks: 1, memory: 1 });
+    expect(JSON.stringify(preview)).not.toContain("marigolds");
+    const download = await submit({
+      action: "download",
+      ticket: preview.ticket,
+      confirm: "EXPORT_PERSONAL_DATA",
+    });
+    expect(download.status).toBe(200);
+    const file = await download.text();
+    expect(file).toContain(text);
+    expect(file).toContain(memory);
+    const pages = (
+      JSON.parse(file) as {
+        pages: {
+          kind: string;
+          records: { body: string; parent: string; key: string }[];
+        }[];
+      }
+    ).pages;
+    const source = pages
+      .find((p) => p.kind === "messages")!
+      .records.find((r) => r.body === memory)!;
+    expect(pages.find((p) => p.kind === "memory")!.records[0]).toMatchObject({
+      source: "web",
+      parent: source.key,
+    });
+    expect(file).not.toContain("9:00 AM");
+    expect(file.split("marigolds")).toHaveLength(2);
+  } finally {
+    fake.user = before;
+  }
 });

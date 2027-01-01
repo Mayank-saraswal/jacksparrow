@@ -201,6 +201,10 @@ try {
     await db.exec(readFileSync("prisma/rollback-privacy.sql","utf8"));
     await db.exec(privacy);
     console.log("Missing privacy fences refused and empty rollback passed.");
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(readFileSync("prisma/migrations/20270101000000_personal_export/migration.sql","utf8"));
+    console.log("Missing personal export proof refused.");
     console.log("Missing effect receipts refused and empty rollback passed.");
     await delay(5100);
     response = await fetch(origin + "/api/health", {

@@ -21,9 +21,13 @@ Postgres remains authoritative for membership and grants mirrored into Hedwigs. 
 
 The authoritative local transition occurs when the signed webhook commits. No external IdP is consulted synchronously for every read. During an upstream delay, the last accepted mirror can remain valid. Before rollout, reconcile existing memberships, drain old workers and establish webhook delivery monitoring. On a suspected stale mirror, suspend affected processing and verify membership before resuming. Unknown, unsigned or unverifiable scopes fail closed. A trusted provider may already have accepted an operation when permission is withdrawn. Local checks can stop the next call, suppress publication and preserve uncertainty. They cannot revoke bytes already received by a client or unwind an in-flight remote request. Corsair's OAuth exchange persists inside its own SDK boundary. A revocation during that exchange requires operator reconciliation of the provider grant. Connection and delivery checks do not supply a distributed transaction.
 
-## Inventory and retention
+## Personal content export
 
-The export is a deliberately limited personal data inventory. It is useful for reviewing what categories exist. It omits free-form text, raw payloads, keys and shared records. It is not a complete portability or legal-discovery archive. Ownership below describes the product's access rules. Jurisdictional retention and legal-hold scope require review before release.
+The [version 2 option](personal-export.md) in web Account settings adds a confirmed download of eligible personal text and structured outcomes. It has separate authorization, size and retention rules. The existing inventory and its worker remain available.
+
+## Version 1 inventory and retention
+
+The original export is a deliberately limited personal data inventory. It is useful for reviewing what categories exist. It omits free-form text, raw payloads, keys and shared records. It is not a complete portability or legal-discovery archive. Ownership below describes the product's access rules. Jurisdictional retention and legal-hold scope require review before release.
 
 | Data and authority | Export allowlist | Retention and deletion |
 | --- | --- | --- |

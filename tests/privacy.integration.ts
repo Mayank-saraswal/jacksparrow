@@ -2,7 +2,8 @@ import { afterAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { accountRouter } from "@/server/api/routers/account";
-import { GET } from "@/app/api/account/export/route";
+import { GET, POST } from "@/app/api/account/export/route";
+import { editMemory, forget } from "@/server/memory/records";
 import {
   accountDelete,
   accountExport,
@@ -29,6 +30,8 @@ const f = vi.hoisted(() => {
     objects: new Map<string, string>(),
     absent: new Set<string>(),
     actor: "",
+    session: "fictional-export-session",
+    impersonator: undefined as object | undefined,
     mail: "owner@example.test",
     drop: vi.fn(),
     send: vi.fn().mockResolvedValue({}),
@@ -50,7 +53,9 @@ vi.mock("@/server/embeddings", () => ({
   toVectorLiteral: (v: number[]) => JSON.stringify(v),
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/env", () => ({ env: { NODE_ENV: "test" } }));
+vi.mock("@/env", () => ({
+  env: { NODE_ENV: "test", APP_URL: "http://localhost" },
+}));
 vi.mock("@/server/audit", () => ({ audit: f.audit, auditSystem: f.audit }));
 vi.mock("@/server/corsair", () => ({
   getTenant: vi.fn(),
@@ -84,7 +89,12 @@ vi.mock("@/server/storage", () => ({
   purgeLegacyExports: f.legacy,
 }));
 vi.mock("@clerk/nextjs/server", () => ({
-  auth: () => ({ userId: f.actor, orgId: f.org }),
+  auth: () => ({
+    userId: f.actor,
+    orgId: f.org,
+    sessionId: f.session,
+    actor: f.impersonator,
+  }),
   clerkClient: () => ({
     users: {
       getUser: async (id: string) => {
@@ -770,3 +780,425 @@ it("M3 delete style data wins against in-flight embedding, delayed regeneration 
   f.embed.mockResolvedValueOnce(null);
   expect(await persistSamples(userId, records, next)).toBe(1);
 });
+
+const personal = (body: object, origin = "http://localhost") =>
+  POST(
+    new Request("http://localhost/api/account/export", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ version: 2, ...body }),
+    }),
+  );
+const preview = async (u: string) => {
+  f.actor = u;
+  const r = await personal({ action: "preview" });
+  expect(r.status).toBe(200);
+  expect(r.headers.get("cache-control")).toContain("no-store");
+  return (await r.json()) as {
+    ticket: string;
+    counts: Record<string, number>;
+    bytes: number;
+    redacted: number;
+    total: number;
+    pageCount: number;
+  };
+};
+const download = (ticket: string) =>
+  personal({ action: "download", ticket, confirm: "EXPORT_PERSONAL_DATA" });
+async function inputs(
+  userId: string,
+  texts: string[],
+  opts: {
+    workspace?: string;
+    bot?: boolean;
+    linked?: boolean;
+    actor?: string;
+  } = {},
+) {
+  const c = await db.chatConversation.create({
+    data: {
+      userId,
+      workspace: opts.workspace,
+      title: "untrusted-title",
+      id: opts.bot ? "bot-" + randomUUID() : randomUUID(),
+    },
+  });
+  await db.$executeRaw`WITH raw AS MATERIALIZED (
+ SELECT gen_random_uuid()::text AS id,body FROM unnest(${texts}::text[]) body
+ ), admission AS (
+ INSERT INTO assistant_intents(id,owner_id,workspace,conversation,channel,link_id,digest,grants,input)
+ SELECT id,${opts.actor ?? userId},${opts.workspace ?? null},${c.id},${opts.linked ? "telegram" : "web"},${opts.linked ? "private-link" : null},'test','', '{"attachment":"untrusted-attachment"}'::jsonb FROM raw RETURNING id)
+ INSERT INTO chat_messages(id,conversation_id,role,content)
+ SELECT 'in-'||raw.id,${c.id},'user',body FROM raw JOIN admission USING(id)`;
+  return c;
+}
+
+it("M3 personal export v2 accounts for every in-scope key across pages without disclosing provider or other audience data", async () => {
+  const userId = await owner(),
+    foreign = await owner();
+  const clean = Array.from(
+    { length: 201 },
+    (_, i) => "कल meeting ki list " + i,
+  );
+  const risky = [
+    "pass\u200Bword is sentinel",
+    "API_KEY=sentinel",
+    "Bearer sentinel",
+    "https://example.test/sentinel",
+    "sentinel@example.test",
+    "From: sentinel",
+    "नया पासवर्ड sentinel",
+    "OTP ४५६७ sentinel",
+    "sentinel" + "x".repeat(16000),
+  ];
+  const c = await inputs(userId, [...clean, ...risky]);
+  await inputs(foreign, ["untrusted-foreign"]);
+  await inputs(userId, ["untrusted-workspace"], { workspace: randomUUID() });
+  await inputs(userId, ["untrusted-linked"], { linked: true });
+  await inputs(userId, ["untrusted-group"], { bot: true });
+  await inputs(userId, ["untrusted-impersonation"], { actor: foreign });
+  await db.chatMessage.createMany({
+    data: ["user", "tool", "assistant", "data", "system"].map((role) => ({
+      role,
+      content: "untrusted-" + role,
+      conversationId: c.id,
+    })),
+  });
+  await db.userPreference.create({
+    data: {
+      userId,
+      timeZone: "Asia/Kolkata",
+      notify: false,
+      followUpDays: 4,
+      splitInboxRules: { body: "untrusted-connector" },
+      quietSummary: "hi",
+      quietStart: 60,
+      quietEnd: 360,
+      quietZone: "Asia/Kolkata",
+      primaryMailPlugin: "untrusted-plugin",
+    },
+  });
+  await db.assistantMemory.createMany({
+    data: [
+      {
+        userId,
+        kind: "preference",
+        source: "settings",
+        text: "I like mornings",
+      },
+      { userId, kind: "fact", source: "connector", text: "untrusted-remote" },
+    ],
+  });
+  await editMemory(
+    { userId, workspace: null },
+    { kind: "preference", text: "Use short answers" },
+  );
+  await editMemory(
+    { userId, workspace: null },
+    { kind: "interest", text: "untrusted tentative", candidate: true },
+  );
+  await editMemory(
+    { userId, workspace: null },
+    { kind: "fact", text: "untrusted shared", audience: "shared" },
+  );
+  await editMemory(
+    { userId: foreign, workspace: null },
+    { kind: "preference", text: "untrusted foreign" },
+  );
+  const expired = await editMemory(
+    { userId, workspace: null },
+    { kind: "fact", text: "untrusted expired" },
+  );
+  await db.$executeRaw`UPDATE memory_index SET expires_at=now()-interval '1 second' WHERE id=${expired.id}`;
+  const task = {
+    userId,
+    goal: "untrusted-goal",
+    kind: "reminder",
+    expiresAt: new Date(),
+    result: "untrusted-result",
+    scope: { cadence: "weekdays", token: "untrusted-token" },
+    state: "completed" as const,
+  };
+  const taskId = randomUUID();
+  await db.assistantTask.createMany({
+    data: [
+      { ...task, id: taskId },
+      { ...task, workspace: randomUUID() },
+      { ...task, userId: foreign },
+    ],
+  });
+  await db.assistantRun.create({
+    data: {
+      taskId,
+      attempt: 1,
+      state: "completed",
+      session: { input: "untrusted-session" },
+    },
+  });
+  const calls = f.send.mock.calls.length,
+    objects = f.objects.size;
+  const p = await preview(userId);
+  expect(p.counts).toEqual({
+    settings: 1,
+    messages: 210,
+    memory: 2,
+    preferences: 1,
+    tasks: 1,
+    runs: 1,
+  });
+  expect(p.redacted).toBe(risky.length + 1);
+  expect(JSON.stringify(p)).not.toMatch(
+    /untrusted|sentinel|short answers|mornings|meeting/,
+  );
+  const r = await download(p.ticket);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("content-disposition")).toContain("attachment");
+  expect(r.headers.get("cache-control")).toContain("no-store");
+  const text = await r.text();
+  expect(Buffer.byteLength(text)).toBe(p.bytes);
+  expect(text).not.toMatch(/untrusted|sentinel|private-link|owner@example/);
+  for (const secret of [p.ticket, f.session, userId, foreign, c.id, expired.id])
+    expect(text).not.toContain(secret);
+  const file = JSON.parse(text) as {
+    version: number;
+    pages: { kind: string; records: { key: string; body?: string | null }[] }[];
+  };
+  const rows = (kind: string) =>
+    file.pages.filter((x) => x.kind === kind).flatMap((x) => x.records);
+  expect(file.version).toBe(2);
+  expect(file.pages).toHaveLength(p.pageCount);
+  expect(file.pages.every((x) => x.records.length <= 100)).toBe(true);
+  for (const [kind, count] of Object.entries(p.counts)) {
+    expect(rows(kind)).toHaveLength(count);
+    expect(new Set(rows(kind).map((x) => x.key)).size).toBe(count);
+  }
+  expect(file.pages.flatMap((x) => x.records)).toHaveLength(p.total);
+  expect(
+    rows("messages")
+      .map((x) => x.body)
+      .filter(Boolean)
+      .sort(),
+  ).toEqual([...clean].sort());
+  expect(rows("settings")[0]).toMatchObject({
+    notify: false,
+    follow_up_days: 4,
+    quiet_summary: "hi",
+    primary_mail: null,
+  });
+  expect(rows("preferences")[0]).toMatchObject({
+    body: "I like mornings",
+    source: "settings",
+  });
+  expect(rows("memory")).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        body: "Use short answers",
+        version: 1,
+        status: "confirmed",
+        source: "settings",
+      }),
+      expect.objectContaining({ body: null, status: "candidate" }),
+    ]),
+  );
+  expect(rows("runs")[0]).toMatchObject({
+    outcome: "completed",
+    parent: rows("tasks")[0]!.key,
+    attempt: 1,
+  });
+  expect(rows("tasks")[0]).toMatchObject({
+    cadence: "weekdays",
+    outcome: "completed",
+    has_result: true,
+  });
+  expect(f.send.mock.calls).toHaveLength(calls);
+  expect(f.objects.size).toBe(objects);
+  console.log(
+    "Personal export v2",
+    JSON.stringify({
+      counts: p.counts,
+      redacted: p.redacted,
+      total: p.total,
+      pages: p.pageCount,
+      bytes: p.bytes,
+    }),
+  );
+});
+
+it("M3 personal export v2 requires personal session, same origin, explicit confirmation and a single live ticket", async () => {
+  const u = await owner();
+  const { ticket } = await preview(u);
+  expect((await personal({ action: "download", ticket })).status).toBe(400);
+  expect(
+    (await personal({ action: "download", ticket, confirm: "yes" })).status,
+  ).toBe(400);
+  expect((await personal({ action: "preview", userId: u })).status).toBe(400);
+  expect((await personal({ action: "preview", version: 1 })).status).toBe(400);
+  expect(
+    (await personal({ action: "preview", pad: "x".repeat(1024) })).status,
+  ).toBe(400);
+  expect(
+    (await personal({ action: "preview" }, "https://other.test")).status,
+  ).toBe(403);
+  expect((await get(ticket)).status).toBe(404);
+  f.actor = "";
+  expect((await download(ticket)).status).toBe(401);
+  f.actor = await owner();
+  expect((await download(ticket)).status).toBe(409);
+  f.actor = u;
+  f.org = randomUUID();
+  expect((await download(ticket)).status).toBe(403);
+  f.org = null;
+  f.impersonator = { sub: "impersonation" };
+  expect((await download(ticket)).status).toBe(403);
+  f.impersonator = undefined;
+  const session = f.session;
+  f.session = "foreign-session";
+  expect((await download(ticket)).status).toBe(409);
+  f.session = session;
+  const replacement = await preview(u);
+  expect((await download(ticket)).status).toBe(409);
+  await db.$executeRaw`UPDATE users SET personal_export_until=now() WHERE id=${u}`;
+  expect((await download(replacement.ticket)).status).toBe(409);
+  const current = await preview(u);
+  const pair = await Promise.all([
+    download(current.ticket),
+    download(current.ticket),
+  ]);
+  expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect(await pair.find((r) => !r.ok)!.text()).toBe("");
+  expect((await download(current.ticket)).status).toBe(409);
+});
+
+it("M3 personal export v2 invalidates old content after forget, revoked proof, expiry, edits and deletion even after cancellation", async () => {
+  const userId = await owner();
+  const c = await inputs(userId, ["My own sentence"]);
+  const m = await editMemory(
+    { userId, workspace: null },
+    { text: "Blue sky", kind: "preference" },
+  );
+  let p = await preview(userId);
+  await editMemory(
+    { userId, workspace: null },
+    { id: m.id, version: 1, text: "Red sky", kind: "preference" },
+  );
+  expect((await download(p.ticket)).status).toBe(409);
+  p = await preview(userId);
+  expect(await forget({ userId, workspace: null }, m.id, 2)).toEqual({
+    count: 1,
+  });
+  expect((await download(p.ticket)).status).toBe(409);
+  p = await preview(userId);
+  expect(p.counts.memory).toBe(0);
+  await db.$executeRaw`DELETE FROM assistant_intents WHERE conversation=${c.id}`;
+  expect((await download(p.ticket)).status).toBe(409);
+  const expires = await editMemory(
+    { userId, workspace: null },
+    { text: "Fictional note", kind: "fact", days: 1 },
+  );
+  p = await preview(userId);
+  expect(p.counts.messages).toBe(0);
+  await db.$executeRaw`UPDATE memory_index SET expires_at=now() WHERE id=${expires.id}`;
+  expect((await download(p.ticket)).status).toBe(409);
+  p = await preview(userId);
+  const { ticket } = await caller(userId).requestDeletion({
+    version: (await caller(userId).deletionStatus()).version!,
+    confirmEmail: f.mail,
+  });
+  expect((await download(p.ticket)).status).toBe(409);
+  await caller(userId).cancelDeletion({ ticket });
+  expect((await download(p.ticket)).status).toBe(409);
+  const clean = await preview(userId);
+  expect(clean.total).toBe(0);
+  expect((await download(clean.ticket)).status).toBe(200);
+});
+
+it("M3 personal export v2 cannot publish a chat deleted while a confirmed snapshot waits on its row", async () => {
+  const u = await owner(),
+    c = await inputs(u, ["Withdrawn chat"]);
+  const p = await preview(u);
+  let response!: Promise<Response>;
+  await db.$transaction(
+    async (tx) => {
+      await tx.chatConversation.delete({ where: { id: c.id } });
+      response = download(p.ticket);
+      await vi.waitFor(
+        async () => {
+          const [r] = await tx.$queryRaw<
+            { blocked: boolean }[]
+          >`SELECT EXISTS(SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked`;
+          expect(r?.blocked).toBe(true);
+        },
+        { timeout: 4000 },
+      );
+    },
+    { timeout: 7000 },
+  );
+  const result = await response;
+  expect(result.status).toBe(409);
+  expect(await result.text()).toBe("");
+  expect((await download(p.ticket)).status).toBe(409);
+});
+
+it("M3 personal export v2 fails as a whole on file overflow", async () => {
+  const userId = await owner();
+  await inputs(userId, Array(600).fill("calm ".repeat(3000)));
+  f.actor = userId;
+  const r = await personal({ action: "preview" });
+  expect(r.status).toBe(413);
+  expect(await r.text()).toBe("");
+}, 30000);
+
+if (process.env.HEDWIGS_EXPORT_UI === "loopback")
+  it("M3 personal export v2 in Chromium reaches the authenticated POST and PostgreSQL", async () => {
+    f.actor = await owner();
+    await inputs(f.actor, [
+      "Fictional personal message",
+      "password is sentinel",
+    ]);
+    const { runPrivacyBrowser } = await import("./privacy-ui.mjs");
+    await runPrivacyBrowser(POST);
+  }, 60000);
+
+it("M3 personal export v2 serves the exact record limit once each and refuses the next row", async () => {
+  const userId = await owner();
+  const task = await db.assistantTask.create({
+    data: {
+      userId,
+      kind: "reminder",
+      goal: "private goal",
+      expiresAt: new Date(),
+      state: "completed",
+    },
+  });
+  await db.$executeRaw`INSERT INTO assistant_runs(id,"taskId",attempt,state,"startedAt","endedAt")
+ SELECT gen_random_uuid()::text,${task.id},i,'completed',now(),now() FROM generate_series(1,9999)i`;
+  const p = await preview(userId);
+  expect(p.total).toBe(10000);
+  expect(p.pageCount).toBe(101);
+  const response = await download(p.ticket);
+  expect(response.status).toBe(200);
+  const file = (await response.json()) as {
+    pages: { kind: string; records: { attempt: number }[] }[];
+  };
+  const attempts = file.pages
+    .filter((x) => x.kind === "runs")
+    .flatMap((x) => x.records.map((r) => r.attempt));
+  expect(attempts.sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 9999 }, (_, i) => i + 1),
+  );
+  await db.assistantRun.create({
+    data: { taskId: task.id, attempt: 10000, state: "failed" },
+  });
+  const overflow = await personal({ action: "preview" });
+  expect(overflow.status).toBe(413);
+  expect(await overflow.text()).toBe("");
+  console.log(
+    "Personal export limit",
+    JSON.stringify({
+      total: p.total,
+      bytes: p.bytes,
+      pages: p.pageCount,
+      extra: overflow.status,
+    }),
+  );
+}, 60000);

@@ -5,6 +5,7 @@ import { api } from "@/trpc/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/app/_components/toast";
+import { PersonalExport } from "./personal-export";
 
 export function AccountData() {
   const { toast } = useToast(),
@@ -86,9 +87,10 @@ export function AccountData() {
     );
   return (
     <div className="space-y-8">
+      <PersonalExport />
       <section className="text-muted-foreground space-y-2 text-xs">
         <h2 className="text-foreground text-sm font-semibold">
-          Export your data
+          Account inventory
         </h2>
         <p>
           Download a personal JSON inventory of preferences, chat and Bot

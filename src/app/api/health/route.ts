@@ -49,6 +49,9 @@ async function ready() {
           AND to_regclass('public.assistant_intents') IS NOT NULL
           AND to_regclass('public.privacy_erasure') IS NOT NULL
           AND to_regclass('public.privacy_exports') IS NOT NULL
+          AND (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='users'
+            AND column_name IN ('personal_export_proof','personal_export_until')) = 2
           AND to_regclass('public.privacy_webhooks') IS NOT NULL
           AND EXISTS(SELECT FROM pg_trigger WHERE tgname='prevent_recreation' AND tgrelid=to_regclass('public.users') AND tgenabled IN ('O','A'))
           AND EXISTS(SELECT FROM pg_trigger WHERE tgname='retire_authority' AND tgrelid=to_regclass('public.memberships') AND tgenabled IN ('O','A'))
