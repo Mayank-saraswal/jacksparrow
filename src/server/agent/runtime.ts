@@ -110,6 +110,7 @@ import {
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { memoryIntent, rememberFrom } from "@/server/memory/records";
 import { assertEvidence, recall, selectEvidence, type Selection } from "@/server/memory/recall";
+import { askedProperty } from "./decision";
 import { point, cite } from "@/server/memory/time";
 import type { MemoryTurn } from "./context";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
@@ -1479,12 +1480,25 @@ export async function turn(args: {
     const memory: MemoryTurn = {
       incomingId: incoming.id,
       channel,
+      resolveDecision: personal && !attachment && !drafts.length && !redirectPhrase(text) && !requestedSources(text).length,
       root: guard?.id,
       disabled:
         missingPersonal ||
         workspace !== (args.workspace ?? null) ||
         (channel === "web" && conversation.title.startsWith("channel:")),
     };
+    // A qualified Roman-Hindi follow-up may resemble a public definition.
+    // Check locally for an exact replacement first. Never send that lookup,
+    // private context, or an embedding to the public-definition model path.
+    if (memory.resolveDecision && !memory.disabled && contextMode() === "compact" &&
+        /\b(?:ka|ki|ke) [\p{L} -]+ kya hai[?.!]?$/iu.test(text) &&
+        askedProperty(text) &&
+        routeRequest(text, []).intent === "definition") {
+      memory.localOnly = true;
+      await contextFor(identity, text, memory);
+      if (memory.selected?.compiled && memory.corrected)
+        return reply(memory.corrected.answer, "", undefined, false, memory.selected);
+    }
     const config = await options(
       identity,
       text,
@@ -1496,6 +1510,11 @@ export async function turn(args: {
       memory,
       fence,
     );
+    // The compiler found one explicit source or an unresolved conflict.
+    // Use the normal fenced publisher, with no model or tool dispatch.
+    if (memory.resolveDecision && memory.selected?.compiled && memory.corrected) {
+      return reply(memory.corrected.answer, "", undefined, false, memory.selected);
+    }
     if (guard) {
       const reserveCall = toolGuard();
       const scope = currentScope();

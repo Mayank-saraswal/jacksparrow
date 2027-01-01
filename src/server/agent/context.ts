@@ -1,5 +1,12 @@
+import { clarifyDecision } from "./decision";
 import { point } from "@/server/memory/time";
-import { datedQuery, olderMatches, projectTurns, tuple } from "./history-index";
+import {
+  correctedProperty,
+  datedQuery,
+  olderMatches,
+  projectTurns,
+  tuple,
+} from "./history-index";
 import { contextMode, wireBytes } from "./compact";
 import { digest } from "@/server/memory/records";
 import { visibleSince } from "@/server/privacy/access";
@@ -35,6 +42,7 @@ import {
   recall,
   currentChoice,
   selectEvidence,
+  hasSavedTopic,
   assertEvidence,
   type Selection,
 } from "@/server/memory/recall";
@@ -45,6 +53,9 @@ export type MemoryTurn = {
   channel: string;
   disabled: boolean;
   selected?: Selection;
+  corrected?: { answer: string; source?: string };
+  localOnly?: boolean;
+  resolveDecision?: boolean;
 };
 async function transcript<
   T extends { id: string; summaryAfterId?: string | null },
@@ -181,7 +192,10 @@ export async function contextFor(
           include: {
             messages: {
               where: excludeCiDeliveries,
-              orderBy: { createdAt: "desc" },
+              orderBy:
+                mode === "off"
+                  ? { createdAt: "desc" }
+                  : [{ createdAt: "desc" }, { id: "desc" }],
               take: 14,
             },
           },
@@ -189,7 +203,11 @@ export async function contextFor(
       : null,
     skip || (dated && !point(query)?.on)
       ? []
-      : recall({ ...space, incomingId: turn?.incomingId }, query),
+      : recall(
+          { ...space, incomingId: turn?.incomingId },
+          query,
+          turn?.localOnly ? "lexical" : "selective",
+        ),
     !needsTasks
       ? []
       : db.assistantTask.findMany({
@@ -231,6 +249,7 @@ export async function contextFor(
   ]);
   const recalled =
     prefs?.recall &&
+    !turn?.localOnly &&
     !dated &&
     !skip &&
     !workspace &&
@@ -297,7 +316,7 @@ export async function contextFor(
           workspace,
           conversation!.id,
           query,
-          rows.at(-1)!.createdAt,
+          rows.at(-1)!.id,
         ).catch((err: unknown) => {
           if (indexed) throw err;
           return [];
@@ -309,8 +328,12 @@ export async function contextFor(
     ...(indexed ? earlier : []),
   ]);
   const olderIds = new Set(older.map((m) => m.id));
-  const summaryRows = modelHistory(evidence.filter((m) => olderIds.has(m.id)));
-  const recent = modelHistory(evidence.filter((m) => !olderIds.has(m.id)));
+  const summaryRows = indexed
+    ? []
+    : modelHistory(evidence.filter((m) => olderIds.has(m.id)));
+  const recent = indexed
+    ? modelHistory(evidence)
+    : modelHistory(evidence.filter((m) => !olderIds.has(m.id)));
   const last = recent.at(-1);
   if (last?.role === "user" && last.content === query) recent.pop();
   const selectedHistory =
@@ -321,7 +344,7 @@ export async function contextFor(
             query,
             [...rows, ...earlier],
             indexed
-              ? modelHistory(evidence)
+              ? recent
               : modelHistory(
                   await transcript([...rows, ...earlier]).catch(() => []),
                 ),
@@ -334,7 +357,31 @@ export async function contextFor(
     ),
   );
   const active = tasks.filter((t) => safeHistory(t.goal));
-  if (turn)
+  if (turn) {
+    const decision =
+      turn.resolveDecision &&
+      indexed &&
+      !dated &&
+      !workspace &&
+      !facts.length &&
+      !active.length &&
+      !recalled.length
+        ? correctedProperty(
+            query,
+            [...rows, ...earlier],
+            selectedHistory,
+            incoming.id,
+          )
+        : undefined;
+    const topic =
+      decision && "topic" in decision ? digest(decision.topic) : undefined;
+    turn.corrected =
+      topic && (await hasSavedTopic(space, topic))
+        ? { answer: clarifyDecision }
+        : decision && {
+            answer: decision.answer,
+            source: "source" in decision ? decision.source : undefined,
+          };
     turn.selected = await selectEvidence(
       space,
       facts,
@@ -347,11 +394,17 @@ export async function contextFor(
             version: 1 as const,
             incoming: incoming.id,
             digest: digest(incoming.content),
+            source: turn.corrected?.source,
+            topic: turn.corrected?.source ? topic : undefined,
+            answer: turn.corrected?.source
+              ? digest(turn.corrected.answer)
+              : undefined,
           },
         }),
         messages: evidence.filter((m) => projected.has(m.id)),
       },
     );
+  }
   return {
     system: [
       "You are Hedwigs, a general personal assistant. Answer ordinary questions directly. Break complex requests into small steps and resolve gaps with appropriate connected reads before asking one focused question.",
@@ -401,6 +454,8 @@ export async function saveAnswer(
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text || (selected && ifCurrentRequest)) return false;
+  if (selected?.answer && digest(text) !== selected.answer)
+    throw Error("Decision changed. Ask again.");
   const recent =
     contextMode() === "compact"
       ? []

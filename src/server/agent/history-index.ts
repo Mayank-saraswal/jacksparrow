@@ -4,7 +4,9 @@ import { db } from "@/server/db";
 import { usableDay, tentative, subject } from "@/server/memory/time";
 import { wireBytes } from "./compact";
 import { stopWords } from "./recall";
-import { safeHistory } from "@/server/memory/records";
+import { askedProperty, clarifyDecision, scalar } from "./decision";
+import { canonical } from "@/server/memory/time";
+import { safeHistory, safeEvidence } from "@/server/memory/records";
 import { stopPhrase, redirectPhrase } from "@/lib/turn-recovery";
 import { send, cancel } from "./approval-proof";
 import { ciDeliveryMarker } from "./follow-up";
@@ -12,7 +14,7 @@ import { ciDeliveryMarker } from "./follow-up";
 type Row = Pick<
   ChatMessage,
   "id" | "role" | "content" | "createdAt" | "summaryAfterId"
-> & { following?: string | null; newer?: string | null };
+> & { following?: string | null; newer?: string | null; blocked?: boolean };
 type Passage = Pick<Row, "id" | "role" | "content"> & { cue?: string };
 const tokens = (text: string) =>
   text
@@ -53,7 +55,7 @@ export async function olderMatches(
   workspace: string | null,
   conversation: string,
   q: string,
-  before: Date,
+  before: string,
 ) {
   const terms = datedQuery(q)?.terms ?? words(q);
   if (!terms.length) return [];
@@ -61,22 +63,28 @@ export async function olderMatches(
  SELECT m.id,m.role,m.content,m.created_at,m.summary_after_id FROM chat_messages m
  JOIN chat_conversations c ON c.id=m.conversation_id
  WHERE c.id=${conversation} AND c.user_id=${userId} AND c.workspace IS NOT DISTINCT FROM ${workspace}::text
- AND privacy_valid(c.user_id,c.workspace,c.created_at) AND m.created_at<${before}
+ AND privacy_valid(c.user_id,c.workspace,c.created_at) AND (m.created_at,m.id)<(
+ SELECT boundary.created_at,boundary.id FROM chat_messages boundary
+ WHERE boundary.id=${before} AND boundary.conversation_id=c.id)
  AND m.summary_after_id IS DISTINCT FROM ${ciDeliveryMarker}
  ORDER BY m.created_at DESC,m.id DESC LIMIT 2500
- ), scored AS (
+ ), scored AS MATERIALIZED (
  SELECT w.*,lag(id) OVER(ORDER BY created_at DESC,id DESC) AS following,
- CASE WHEN role='user' THEN lag(left(content,160)) OVER(PARTITION BY role ORDER BY created_at DESC,id DESC) END AS newer,
- (SELECT count(*) FROM unnest(${terms}::text[]) AS t(word)
-    WHERE strpos(lower(w.content),word)>0) AS hits FROM windowed w
-
+ CASE WHEN role='user' THEN lag(left(content,160)) OVER(PARTITION BY role ORDER BY created_at DESC,id DESC) END AS newer
+ FROM windowed w
+ ), candidates AS MATERIALIZED (
+ SELECT id,following,created_at,lower(content) AS folded FROM scored
+ WHERE role='user' AND summary_after_id IS NULL AND octet_length(content)<=32768
  ), hits AS (
- SELECT id,following FROM scored
- WHERE octet_length(content)<=32768 AND hits>=${Math.min(terms.length, 2)} AND role='user' AND summary_after_id IS NULL
- ORDER BY hits DESC,created_at DESC,id DESC LIMIT ${datedQuery(q) ? 11 : 10}
+ SELECT id,following FROM candidates
+ CROSS JOIN LATERAL (SELECT count(*) AS hits FROM unnest(${terms}::text[]) AS t(word)
+    WHERE strpos(folded,word)>0) AS rank
+ WHERE hits>=${Math.min(terms.length, 2)}
+ ORDER BY hits DESC,created_at DESC,id DESC LIMIT ${datedQuery(q) || askedProperty(q) ? 11 : 10}
  )
  SELECT id,role,content,created_at AS "createdAt",summary_after_id AS "summaryAfterId"
- ,following,newer FROM scored WHERE octet_length(content)<=32768 AND id IN (SELECT id FROM hits UNION SELECT following FROM hits)
+ ,following,newer, EXISTS (SELECT 1 FROM windowed v WHERE v.role='user' AND
+     (v.summary_after_id IS NOT NULL OR octet_length(v.content)>32768)) AS blocked FROM scored WHERE octet_length(content)<=32768 AND id IN (SELECT id FROM hits UNION SELECT following FROM hits)
  ORDER BY created_at DESC,id DESC`;
 }
 
@@ -322,4 +330,82 @@ export function projectTurns(
     count += group.rows.length;
   }
   return keep.sort((a, b) => b.at - a.at).flatMap((g) => g.rows);
+}
+
+// A later matching observation vetoes an earlier replacement, even if
+// filtered by privacy policy or budget. Do not promote a correction from
+// an adjacent unmatched row. Keep command receipts outside this grammar.
+export function correctedProperty(
+  query: string,
+  raw: Row[],
+  projected: Passage[],
+  incoming: string,
+) {
+  const key = askedProperty(query);
+  if (!key) return;
+  const words = key.split(" ");
+  const candidates = raw.filter((m) => m.role === "user" && m.id !== incoming);
+  const relevant = candidates.filter((m) => {
+    const body =
+      " " + canonical(m.content).replace(/[^\p{L}\p{M}\p{N} -]/gu, " ") + " ";
+    return words.every((w) => body.includes(" " + w + " "));
+  });
+  const first = relevant[0];
+  if (!first) return;
+  const clarify = { answer: clarifyDecision };
+  const marker = /^(?:correction|update|sudhar|सुधार)\s*[:–-]\s*/iu;
+  const revised = (s: string) => marker.test(s) || excerpt(s) !== s;
+  if (!relevant.some((r) => revised(r.content))) return;
+  const adjacent =
+    first.newer ?? candidates[candidates.indexOf(first) - 1]?.content ?? "";
+  if (
+    /^\s*(?:(?:wait|no|actually|nahi|nahin|रुको|नहीं)[ ,!।]+)*(?:scratch that\b|cancel\b|correction\b|update:|sudhar\b|withdraw|retract|(?:woh|wo|use) hatao|सुधार|वापस|रद्द|हटाओ)/iu.test(
+      adjacent,
+    )
+  )
+    return clarify;
+  if (
+    candidates.some((m) => m.blocked) ||
+    !revised(first.content) ||
+    !addressable(first) ||
+    !safeEvidence(first.content) ||
+    tentative(first.content) ||
+    candidates.filter((m) => m.following !== undefined).length > 10 ||
+    relevant.some((m) => m.id !== first.id && m.createdAt >= first.createdAt)
+  )
+    return clarify;
+  const pin = projected.find((m) => m.id === first.id);
+  if (!pin) return clarify;
+  const body = first.content.replace(marker, "");
+  const head = matchingSubject(body, query);
+  if (!head || canonical(head) !== key) return clarify;
+  const remainder = body
+    .slice(head.length)
+    .replace(/^(?: (?:is|are|was|were) |[:=] | )/iu, "");
+  let literal: string | undefined;
+  if (marker.test(first.content) && pin.content === first.content) {
+    literal = scalar(remainder);
+  } else if (
+    pin.content !== first.content &&
+    pin.cue === head &&
+    excerpt(first.content) === pin.content
+  ) {
+    // One simple predicate in the withdrawn part. Multi-attribute or
+    // conditional statements are not a self-contained correction.
+    const prior = remainder
+      .split(
+        /(?:scratch that|withdrawn|retracted|wa?apas liya|(?:woh|wo|use) hatao|वापस लिया|(?:वो|वह|उसे) हटाओ)/iu,
+      )[0]!
+      .replace(/[,.!। –—-]+$/u, "")
+      .replace(/(?:^|[ ,])(?:no|nahi|nahin|नहीं)$/iu, "")
+      .replace(/[,.!। –—-]+$/u, "");
+    if (scalar(prior)) literal = scalar(pin.content);
+  }
+  return literal
+    ? {
+        answer: literal,
+        source: first.id,
+        topic: key.replace(/^(?:my|the) /, ""),
+      }
+    : clarify;
 }

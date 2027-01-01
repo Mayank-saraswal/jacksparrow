@@ -297,6 +297,8 @@ export type Selection = {
   stamp?: string;
   transcriptOnly?: boolean;
   compiled?: boolean;
+  topic?: string;
+  answer?: string;
 };
 export async function selectEvidence(
   space: Space,
@@ -304,7 +306,14 @@ export async function selectEvidence(
   root?: string,
   remote = false,
   pins?: {
-    compiler?: { version: 1; incoming: string; digest: string };
+    compiler?: {
+      version: 1;
+      incoming: string;
+      digest: string;
+      source?: string;
+      topic?: string;
+      answer?: string;
+    };
     messages: {
       id: string;
       content: string;
@@ -378,6 +387,8 @@ export async function selectEvidence(
     match,
     stamp,
     compiled: !!pins?.compiler,
+    topic: pins?.compiler?.topic,
+    answer: pins?.compiler?.answer,
     transcriptOnly: !refs.length && !remote && !tasks.length,
   };
   await db.$transaction(async (tx) => {
@@ -389,11 +400,41 @@ export async function selectEvidence(
   });
   return selected;
 }
+// A conflict is intentionally absent from usable facts. It must still
+// veto a transcript-only answer, both now and under the publication lock.
+export async function hasSavedTopic(space: Space, topic: string) {
+  const rows = await db.$queryRaw<
+    unknown[]
+  >`${eligible(space, "personal", null, topic)} SELECT 1 FROM authorized LIMIT 1`;
+  return rows.length > 0;
+}
 export async function assertEvidence(tx: Tx, selected?: Selection) {
   if (!selected) return;
   const { id, space: s, refs, remote } = selected;
-  const base = await validateSpace(tx, s);
+  // For a personal compiled request the mandatory incoming-message join
+  // below is stricter than the same owner/room lookup in validateSpace.
+  // Re-evaluate it on every check. Other scopes retain full validation.
+  const personal =
+    selected.compiled &&
+    s.workspace === null &&
+    s.channel === "web" &&
+    !s.link &&
+    !s.revision &&
+    s.conversationId &&
+    !/^(bot-|tg-|wa-)/.test(s.conversationId);
+  const base = personal ? "personal" : await validateSpace(tx, s);
   const { membership, linkDigest } = await binding(tx, s);
+  // A transcript-only session has no facts to authorize. Do not plan the
+  // entire memory view on every fence; require both persisted arrays empty.
+  const empty =
+    personal && !refs.length && !remote && !selected.on && !selected.match;
+  const available =
+    empty && !selected.topic
+      ? Prisma.sql`WITH usable AS (
+     SELECT NULL::text id, NULL::text text, NULL::text source,
+       NULL::timestamptz "sourceAt", NULL::text "validFrom",
+       NULL::text "validUntil", NULL::int version WHERE false)`
+      : eligible(s, base, selected.on, selected.topic ?? selected.match);
   // Only the compiled projection may read continuation metadata. Bind
   // the selected mode to the stored manifest so callers cannot downgrade
   // compiled pins into ordinary body-only evidence on retry.
@@ -401,9 +442,7 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
     ? Prisma.sql`r.at=date_trunc('milliseconds',m.created_at) AND
       encode(sha256(convert_to(coalesce(m.summary_after_id,''),'UTF8')),'hex')=r.marker`
     : Prisma.sql`r.marker IS NULL AND r.at IS NULL`;
-  const [valid] = await tx.$queryRaw<
-    unknown[]
-  >`${eligible(s, base, selected.on, selected.match)}
+  const [valid] = await tx.$queryRaw<unknown[]>`${available}
  SELECT 1 FROM memory_sessions j WHERE j.id=${id} AND j.owner_id=${s.userId} AND j.workspace=${s.workspace ?? ""}
  AND j.room IS NOT DISTINCT FROM ${s.conversationId ?? null}::text AND j.revision IS NOT DISTINCT FROM ${s.revision ?? null}::int
  AND j.channel=${s.channel ?? "web"} AND j.link_id IS NOT DISTINCT FROM ${s.link ?? null}::text
@@ -412,6 +451,13 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
  AND j.expires_at>clock_timestamp() AND j.evidence=${JSON.stringify(refs)}::jsonb AND j.remote=${remote}
  AND j.as_of IS NOT DISTINCT FROM ${selected.on ?? null}::date
  AND j.checks->>'match' IS NOT DISTINCT FROM ${selected.match ?? null}::text
+ AND (NOT ${!!empty} OR (j.checks->'facts'='[]'::jsonb AND j.evidence='[]'::jsonb))
+ AND j.checks->'compiler'->>'topic' IS NOT DISTINCT FROM ${selected.topic ?? null}::text
+ AND j.checks->'compiler'->>'answer' IS NOT DISTINCT FROM ${selected.answer ?? null}::text
+ ${selected.topic ? Prisma.sql`AND NOT EXISTS(SELECT FROM authorized)` : Prisma.empty}
+ AND (NOT coalesce(j.checks->'compiler' ? 'source',false) OR EXISTS (
+   SELECT FROM jsonb_array_elements(j.checks->'messages') AS pin
+   WHERE pin->>'id'=j.checks->'compiler'->>'source' AND pin->>'role'='user'))
  AND j.checks->>'stamp'=${selected.stamp ?? null}
  AND (j.checks ? 'compiler')=${!!selected.compiled}
  AND (NOT (j.checks ? 'compiler') OR EXISTS(

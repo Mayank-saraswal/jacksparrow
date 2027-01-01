@@ -165,6 +165,7 @@ async function select(
     incomingId: incoming.id,
     channel: "web",
     disabled,
+    resolveDecision: true,
   };
   const { background } = await contextFor(x.identity, text, turn);
   return { incoming, turn, background };
@@ -665,4 +666,196 @@ it("cannot downgrade a compiled evidence selection to body-only checks", async (
   await expect(
     assertEvidence(db, { ...turn.selected!, compiled: false }),
   ).rejects.toThrow(/Evidence expired or changed/);
+});
+
+const retest = [
+  [
+    "Orchid atelier logo was azure, scratch that, only lilac.",
+    "Which Orchid atelier logo was chosen?",
+    "lilac",
+  ],
+  [
+    "हवा समूह की धुन सारंग, नहीं वो हटाओ, सिर्फ भैरव।",
+    "हवा समूह की धुन क्या है?",
+    "भैरव",
+  ],
+  [
+    "Lehar putli ka rang neela, nahi woh hatao, sirf badaami.",
+    "Lehar putli ka rang ab kya hai?",
+    "badaami",
+  ],
+] as const;
+
+it.each(retest)(
+  "returns the exact corrected attribute, independently of model phrasing (%s)",
+  async (statement, q, expected) => {
+    const x = await seed(statement, 100);
+    fake.generate.mockImplementation(({ onFinish }) => ({
+      toTextStreamResponse: () =>
+        new Response(
+          new ReadableStream({
+            async start(c) {
+              await onFinish({ text: "UNKNOWN", finishReason: "stop" });
+              c.enqueue(new TextEncoder().encode("UNKNOWN"));
+              c.close();
+            },
+          }),
+        ),
+    }));
+    const out = await chat(q, x.identity.conversationId);
+    expect(out.result.status).toBe(200);
+    expect(
+      (await db.chatMessage.findUnique({ where: { id: "out-" + out.id } }))
+        ?.content,
+    ).toBe(expected);
+    expect(out.text).toContain(expected);
+    expect(fake.generate).not.toHaveBeenCalled();
+    const [row] = await db.$queryRaw<
+      { source: string }[]
+    >`SELECT checks->'compiler'->>'source' AS source FROM memory_sessions WHERE id=${out.id}`;
+    expect(row?.source).toBe(x.source.id);
+  },
+);
+
+it.each([
+  "Correction: Maple emblem is I booked it.",
+  "Maple emblem is pine, scratch that, only Booking confirmed.",
+  "Correction: Maple emblem is payment successful.",
+  "Correction: Maple emblem is only raven unless fog.",
+  "Correction: Maple emblem is ink or onyx.",
+  "Maple emblem was chalk, scratch that, maybe jade.",
+  "Maple emblem was chalk, scratch that, only jade and onyx.",
+  "Correction: Maple emblem is भेज दिया।",
+])(
+  "never turns a receipt-shaped or ambiguous correction into an assertion (%s)",
+  async (content) => {
+    const x = await seed(content, 24);
+    const out = await chat("What is Maple emblem?", x.identity.conversationId);
+    expect(out.text).toContain("Which value should I use?");
+    expect(fake.generate).not.toHaveBeenCalled();
+  },
+);
+
+it("requires the latest matching source and rejects revoked provenance before save", async () => {
+  const x = await seed("Maple emblem is amber.");
+  const row = await db.chatMessage.create({
+    data: {
+      conversationId: x.identity.conversationId,
+      role: "user",
+      content: "Correction: Maple emblem is cerulean.",
+      createdAt: new Date(Date.now() - 20000),
+    },
+  });
+  const { turn } = await select(x, "What is Maple emblem?");
+  expect(turn.corrected).toEqual({ source: row.id, answer: "cerulean" });
+  await db.chatMessage.delete({ where: { id: row.id } });
+  await expect(
+    saveAnswer(
+      x.identity,
+      "cerulean",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      turn.selected,
+    ),
+  ).rejects.toThrow();
+});
+it("does not pass unresolved Roman-Hindi attribute history to definition generation", async () => {
+  const x = await seed("Fictional secret source", 16);
+  const t = "Raja mela ka arth kya hai?";
+  fake.generate.mockImplementation(({ onFinish }) => ({
+    toTextStreamResponse: () =>
+      new Response(
+        new ReadableStream({
+          async start(c) {
+            await onFinish({ text: "UNKNOWN", finishReason: "stop" });
+            c.enqueue(new TextEncoder().encode("UNKNOWN"));
+            c.close();
+          },
+        }),
+      ),
+  }));
+  await chat(t, x.identity.conversationId);
+  const call = fake.generate.mock.calls[0]![0];
+  expect(JSON.parse(call.prompt).untrustedContext).toBe("{}");
+});
+
+it.each([
+  "Wait, no, scratch that, only purple.",
+  "Cancel that selection.",
+  "Correction: Black.",
+])(
+  "vetoes a previous decision when the next user withdraws it (%s)",
+  async (change) => {
+    const x = await seed("Correction: Maple emblem is lemon.", 30);
+    await db.chatMessage.create({
+      data: {
+        conversationId: x.identity.conversationId,
+        role: "user",
+        content: change,
+        createdAt: new Date(x.source.createdAt.getTime() + 15000),
+      },
+    });
+    const { turn } = await select(x, "What is Maple emblem?");
+    expect(turn.corrected?.answer).toContain("Which value");
+  },
+);
+it("checks contradictory saved evidence and corrected value at selection and publication", async () => {
+  const x = await seed("Correction: Maple emblem is lemon.", 30);
+  const { turn } = await select(x, "What is Maple emblem?");
+  expect(turn.corrected?.answer).toBe("lemon");
+  await expect(
+    saveAnswer(
+      x.identity,
+      "other",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      turn.selected,
+    ),
+  ).rejects.toThrow("Decision changed");
+  await db.assistantMemory.createMany({
+    data: ["amber", "green"].map((value) => ({
+      userId: fake.user,
+      scope: "personal",
+      text: "Maple emblem is " + value,
+      kind: "fact",
+      source: "test",
+    })),
+  });
+  await expect(
+    saveAnswer(
+      x.identity,
+      "lemon",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      turn.selected,
+    ),
+  ).rejects.toThrow("Evidence expired");
+  const again = await select(x, "What is Maple emblem?");
+  expect(again.turn.corrected?.answer).not.toBe("lemon");
+});
+it("vetoes an older correction at a tied 14th-row boundary", async () => {
+  const x = await seed("Correction: Maple emblem is turquoise.", 22);
+  const room = x.identity.conversationId;
+  const near = await db.chatMessage.findFirstOrThrow({
+    where: { conversationId: room },
+    orderBy: { createdAt: "desc" },
+    skip: 12,
+  });
+  await db.chatMessage.create({
+    data: {
+      id: "000-" + randomUUID(),
+      role: "user",
+      conversationId: room,
+      content: "Maple emblem is undecided.",
+      createdAt: near.createdAt,
+    },
+  });
+  const { turn } = await select(x, "What is Maple emblem?");
+  expect(turn.corrected?.answer).toContain("Which value");
 });
