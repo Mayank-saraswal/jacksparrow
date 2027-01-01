@@ -34,12 +34,12 @@ import { confirmation } from "@/server/agent/time-choice";
 import { prepareReminder } from "@/server/agent/goals";
 import { reserveBotAction } from "@/server/billing/entitlements";
 import { TRPCError } from "@trpc/server";
+import { aiAvailable } from "@/server/models";
 import {
-  aiAvailable,
-  generationOptions,
-  FAST_MODEL,
-  REASONING_MODEL,
-} from "@/server/models";
+  plannedGeneration,
+  plannedTier,
+  roomNeed,
+} from "@/server/agent/model-plan";
 import { category } from "@/server/scale/capacity";
 import { generateMetered } from "@/server/scale/model-attempt";
 import {
@@ -295,13 +295,8 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
     work.depth !== (work.origin === bot.id ? 0 : 1)
   )
     throw new RoomError();
-  const tier =
-    !work.assignment.note &&
-    (work.assignment.request.length > 600 ||
-      /\b(analyze|compare|strategy|tulna)\b/i.test(work.assignment.request))
-      ? "reasoning"
-      : "fast";
-  const model = tier === "fast" ? FAST_MODEL : REASONING_MODEL;
+  const need = roomNeed(work.assignment);
+  const tier = plannedTier(need);
   const selected = await guarded(r, async (tx) => {
     const prior = await verified(tx, r, work, bot);
     if (prior) return { cached: prior };
@@ -322,7 +317,7 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
     ON CONFLICT(id) DO UPDATE SET fence=excluded.fence,attempt=bot_work.attempt+1,state='running',
       started_at=clock_timestamp(),ended_at=NULL
     WHERE bot_work.state='failed' AND bot_work.attempt<3 AND bot_work.profile_revision=excluded.profile_revision
-    AND bot_work.fence<excluded.fence AND bot_work.evidence=excluded.evidence AND bot_work.usage->>'scope'=excluded.usage->>'scope' RETURNING attempt`;
+    AND bot_work.tier=excluded.tier AND bot_work.fence<excluded.fence AND bot_work.evidence=excluded.evidence AND bot_work.usage->>'scope'=excluded.usage->>'scope' RETURNING attempt`;
     if (!started) throw new RoomError();
     return { key, evidence, attempt: started.attempt };
   });
@@ -351,16 +346,18 @@ async function child(r: Root, work: Work, bot: Member): Promise<Result> {
     if (ms < 1) throw new RoomError();
     r.fence.signal.throwIfAborted();
     const signal = AbortSignal.any([r.fence.signal, AbortSignal.timeout(ms)]);
+    const generation = await plannedGeneration(need);
+    const model = generation.model.modelId;
     const response = await generateMetered(
       model,
       signal,
       (meter) => {
         return generateText({
           onStepFinish: meter.step,
-          ...generationOptions(model),
+          ...generation,
           system,
           prompt,
-          maxOutputTokens: work.assignment.note ? 64 : 640,
+          maxOutputTokens: need.output,
           abortSignal: signal,
         }).catch((e: unknown) => {
           generationFailure = e;

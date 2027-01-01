@@ -127,12 +127,8 @@ import {
   type Identity,
 } from "./goals";
 import { buildAgentTools } from "./tools";
-import {
-  aiAvailable,
-  generationOptions,
-  FAST_MODEL,
-  REASONING_MODEL,
-} from "@/server/models";
+import { aiAvailable } from "@/server/models";
+import { plannedGeneration, primaryNeed } from "./model-plan";
 
 export async function options(
   identity: Identity,
@@ -216,6 +212,8 @@ export async function options(
     scheduling: /\b(?:calendly|scheduling|booking)\b/i,
     connections: /\b(?:connections|connectors|providers)\b/i,
   };
+  const names = [];
+  let draft = false;
   for (const name of Object.keys(tools)) {
     const rule = registry[name as keyof typeof registry];
     const source = rule.source === "gmail" ? "mail" : rule.source;
@@ -235,15 +233,22 @@ export async function options(
         (readOnly ||
           readers.has(source) ||
           (limitReads && !optionalReads[source]?.test(text))))
-    )
+    ) {
       delete tools[name];
+      continue;
+    }
+    names.push(name);
+    draft ||= rule.mode === "draft";
   }
+  const need = primaryNeed(
+    policy,
+    readOnly,
+    names,
+    draft,
+    !!fence && !fence.resume && !attachment,
+  );
   return {
-    ...generationOptions(
-      policy.route === "strong" || policy.route === "graph"
-        ? REASONING_MODEL
-        : FAST_MODEL,
-    ),
+    ...(await plannedGeneration(need)),
     system:
       context.system +
       (readOnly
@@ -255,7 +260,7 @@ export async function options(
       currentRequest: modelText(text),
     }),
     tools,
-    maxOutputTokens: readOnly ? 3600 : 1800,
+    maxOutputTokens: need.output,
     stopWhen: stepCountIs(6),
     abortSignal: AbortSignal.timeout(readOnly ? 65000 : 26000),
   };
