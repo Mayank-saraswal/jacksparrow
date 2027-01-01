@@ -26,6 +26,8 @@ function MemoryHarness() {
           id: "example",
           sourceAt: new Date("2026-12-30"),
           source: "settings/fixture",
+          validFrom: "2025-01-01",
+          validUntil: "2025-04-01",
           version: (input.version ?? 0) + 1,
           audience: row?.audience ?? input.audience,
           available: true,

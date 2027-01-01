@@ -6,10 +6,11 @@ import {
   type Assignment,
   type Conclusion,
 } from "./lead";
+import { point, cite } from "@/server/memory/time";
 import { sensitive } from "@/server/privacy/content";
 import "server-only";
 import { omitMemory } from "@/server/agent/recall";
-import { rememberFrom, memoryIntent } from "@/server/memory/records";
+import { rememberFrom, memoryIntent, safeHistory } from "@/server/memory/records";
 import {
   recall,
   selectEvidence,
@@ -104,12 +105,13 @@ type Snapshot = {
   } | null;
 };
 async function history(tx: Tx, r: Root) {
-  return tx.$queryRaw<History[]>`
+  const rows = await tx.$queryRaw<History[]>`
     SELECT t.id,left(q.content,400) AS question,left(a.content,500) AS answer
     FROM bot_turns t JOIN chat_messages q ON q.id='in-'||t.id AND q.conversation_id=t.room AND q.role='user'
     JOIN chat_messages a ON a.id='out-'||t.id AND a.conversation_id=t.room AND a.role='assistant'
     WHERE t.room=${r.room} AND t.audience=(SELECT audience FROM bot_turns WHERE id=${r.task.id}) AND t.seq<${r.task.seq}
     AND t.completed_at IS NOT NULL AND t.receipt->>'kind'='text' ORDER BY t.seq DESC LIMIT 4`;
+  return rows.filter(row => safeHistory(row.question) && safeHistory(row.answer));
 }
 function scope(r: Root, work: Work) {
   return hash(
@@ -525,6 +527,13 @@ export async function runRoom(task: Intent, fence: Fence) {
       );
       kind = "reminder";
       return confirmation(at, input.timeZone) + " Manage it in Automations.";
+    }
+    const at = point(goal);
+    if (at) {
+      kind = "memory";
+      r.facts = await recall(space, goal);
+      r.selected = await selectEvidence(space, r.facts, task.id);
+      return cite(at, r.facts);
     }
     const plan = assign(goal, route.recipients);
     if ("reply" in plan) {

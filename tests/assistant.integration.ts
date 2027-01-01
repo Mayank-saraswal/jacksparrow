@@ -21026,9 +21026,11 @@ it("summary details recheck personal scope and task status, neutralize provider 
 // Fault injection concerns the actual product query. Keyed clients also
 // poll the turn before and after a worker runs. Keep those queries real.
 function observeProductReads(){
-  const original=db.$queryRaw.bind(db);
+  // Keep Prisma's transaction receiver. Binding to the root here moved
+  // checkpoint validation to a different connection before commit.
+  const original=db.$queryRaw;
   const product=vi.fn(original);
-  const spy=vi.spyOn(db,"$queryRaw").mockImplementation((sql,...args)=>{
+  const spy=vi.spyOn(db,"$queryRaw").mockImplementation(function(this: typeof db, sql,...args){
     const query=("strings" in sql?sql.strings:sql).join(" ");
     // The two compact queue operations replace the same ingress and claim
     // statements below. Match only their exact parameterized calls.
@@ -21038,12 +21040,25 @@ function observeProductReads(){
       statement === "SELECT*FROMclaim_direct(,)" ||
       statement === "SELECTadmit_attempt(::jsonb)ASdelay" ||
       /assistant_intents|assistant_replays|pg_advisory_xact_lock/.test(query)
-    ) return original(sql, ...args);
-    return product(sql,...args);
+    ) return original.call(this, sql, ...args);
+    return product.call(this, sql,...args);
   });
   onTestFinished(()=>{spy.mockRestore()});
   return product;
 }
+
+it("M10 query instrumentation reads its transaction and leaves the uncommitted checkpoint private", async () => {
+  const lookup = observeProductReads();
+  const id = randomUUID();
+  await db.$transaction(async tx => {
+    await tx.$executeRaw`INSERT INTO memory_sessions(id,owner_id,workspace,channel,evidence)
+      VALUES (${id},${userId},'','web','[]')`;
+    expect(await tx.$queryRaw`SELECT id FROM memory_sessions WHERE id=${id}`).toEqual([{ id }]);
+    expect(await db.$queryRaw`SELECT id FROM memory_sessions WHERE id=${id}`).toEqual([]);
+    await tx.$executeRaw`DELETE FROM memory_sessions WHERE id=${id}`;
+  });
+  expect(lookup).toHaveBeenCalledTimes(2);
+});
 
 it("summary details limit the result after filtering and report an unavailable read honestly", async () => {
   const { owner, link } = await summaryOwner();

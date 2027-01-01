@@ -38,6 +38,9 @@ async function ready() {
           AND to_regclass('public.memory_authorized') IS NOT NULL
           AND to_regclass('public.memory_index') IS NOT NULL
           AND to_regclass('public.memory_sessions') IS NOT NULL
+          AND to_regclass('public.memory_timeline') IS NOT NULL
+          AND EXISTS(SELECT FROM pg_trigger WHERE tgname='retire_summary' AND tgrelid=to_regclass('public.chat_messages') AND tgenabled IN ('O','A'))
+          AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.memory_sessions') AND attname='checks' AND NOT attisdropped)
           AND to_regclass('public.memory_outputs') IS NOT NULL
           AND to_regclass('public.bot_profiles') IS NOT NULL
           AND to_regclass('public.bot_rooms') IS NOT NULL

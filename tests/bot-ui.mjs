@@ -316,6 +316,7 @@ try {
     await p.getByText("Use semantic search",{exact:true}).click();
     await button("Save memory").click();
     await p.getByText(/All private Bots .*settings .*v1 .*Semantic search/).waitFor();
+    await p.getByText(/Effective 2025-01-01 .*Replaced on 2025-04-01/).waitFor();
     await button("Edit").click();
     await note.fill("Orchid handover is Friday");
     await button("Save memory").click();

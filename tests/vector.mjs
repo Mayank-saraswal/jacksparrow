@@ -99,6 +99,16 @@ for(let i=0;i<2;i++){
  assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname='turn_activity'")).rows[0].n,1);
  await db.exec(undoHints);
 }
+const dated = readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
+const undoDated = readFileSync("prisma/rollback-temporal-memory.sql","utf8");
+for (let i=0;i<2;i++) {
+  await db.exec(dated);
+  await db.exec("INSERT INTO memory_sessions(id,owner_id,workspace,channel,evidence,as_of) VALUES ('past','alice','','web','[]','2025-01-01')");
+  await assert.rejects(db.exec(undoDated), /Drain sessions/);
+  await db.exec("ROLLBACK; DELETE FROM memory_sessions WHERE id='past'");
+  await db.exec(undoDated);
+}
+console.log("Dated recall rollback protects active sessions and reapplies cleanly");
 console.log("Turn hint migration reapplies without rewriting intent history");
 assert.deepEqual((await db.query("SELECT calendar_at FROM assistant_sync_outbox WHERE entity='match'")).rows,[{calendar_at:null}]);
 await db.exec("UPDATE assistant_sync_outbox SET calendar_at=now(),calendar_until=now()+interval '1 minute' WHERE entity='match'");

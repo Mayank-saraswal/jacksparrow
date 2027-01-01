@@ -232,6 +232,13 @@ try {
     await db.exec(readFileSync("prisma/rollback-turn-hints.sql","utf8"));
     await db.exec(hints);
     console.log("Turn hint rollback and reapply passed.");
+    const temporal=readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
+    await db.exec(temporal);
+    await db.exec(readFileSync("prisma/rollback-temporal-memory.sql","utf8"));
+    await delay(5100);
+    assert.equal((await fetch(origin+"/api/health")).status,503);
+    await db.exec(temporal);
+    console.log("Temporal memory rollback, refusal and reapply passed.");
     console.log("Missing effect receipts refused and empty rollback passed.");
     await delay(5100);
     response = await fetch(origin + "/api/health", {

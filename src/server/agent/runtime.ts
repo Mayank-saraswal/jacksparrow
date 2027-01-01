@@ -1,3 +1,4 @@
+import { visibleSince } from "@/server/privacy/access";
 import { modelText } from "@/server/privacy/content";
 import "server-only";
 import {stopPhrase,redirectPhrase} from "@/lib/turn-recovery";
@@ -107,7 +108,8 @@ import {
 } from "./calendar-range";
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { memoryIntent, rememberFrom } from "@/server/memory/records";
-import { assertEvidence } from "@/server/memory/recall";
+import { assertEvidence, recall, selectEvidence, type Selection } from "@/server/memory/recall";
+import { point, cite } from "@/server/memory/time";
 import type { MemoryTurn } from "./context";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
 import { priorityRequest, priorityMail } from "./priority-mail";
@@ -218,7 +220,7 @@ export async function options(
     const named = sources.includes(source);
     const authorizedDraft = name === "proposeGoal" ? wantsWatch : wantsDraft;
     const limitReads =
-      Boolean(memory?.selected) || analyzeOnly || (fileRequest && !wantsDraft);
+      Boolean(memory?.selected && !memory.selected.transcriptOnly) || analyzeOnly || (fileRequest && !wantsDraft);
     if (
       policy.risk === "none" ||
       policy.route === "clarify" ||
@@ -623,6 +625,7 @@ export async function turn(args: {
     prefix = "",
     guard?: { requestId: string; staleReply: string },
     review = false,
+    selection?: Selection,
   ) {
     if (drafts.length && canReview) {
       const lead = (typeof result === "string" ? result : result.text) + "\n\n";
@@ -645,7 +648,7 @@ export async function turn(args: {
       guard?.requestId,
       fence,
       undefined,
-      undefined,
+      selection,
       args.linkedFence && { fence: args.linkedFence, drafts },
       review && directReview,
     );
@@ -654,6 +657,7 @@ export async function turn(args: {
     return {
       conversationId,
       drafts,
+      selection,
       response: new Response(!saved && guard ? guard.staleReply : answer),
     };
   }
@@ -742,7 +746,18 @@ export async function turn(args: {
   // In particular text to translate cannot be interpreted as a command.
   const routing = routeRequest(text, requestedSources(text), attachment);
   if (routing.reply) return reply(routing.reply);
-  if (routing.intent === "translation" || routing.intent === "definition") return generate();
+  const at = point(text);
+  if (routing.intent === "translation" || (routing.intent === "definition" && !at)) return generate();
+  if (
+    at && !missingPersonal && !attachment && !telegram?.receipt &&
+    workspace === (args.workspace ?? null) &&
+    (channel === "web" ? !conversation.title.startsWith("channel:") : args.channelLinkId)
+  ) {
+    const room = { userId, workspace, conversationId, channel, link: args.channelLinkId };
+    const facts = await recall(room, text);
+    const selection = await selectEvidence(room, facts, (fence ?? args.linkedFence)?.id);
+    return reply(cite(at, facts), "", undefined, false, selection);
+  }
   const exactTask =
     /^(?:status of task|task status|task ka status) #?([a-z0-9_-]{6,128})[?]?$/i.exec(
       text,
@@ -751,6 +766,7 @@ export async function turn(args: {
     const task = await db.assistantTask.findFirst({
       where: {
         id: exactTask,
+        ...(await visibleSince(userId, workspace)),
         userId,
         workspace,
         expiresAt: { gt: new Date() },
@@ -1490,6 +1506,7 @@ export async function turn(args: {
       link: args.channelLinkId,
       disabled:
         missingPersonal ||
+        (channel !== "web" && !args.channelLinkId) ||
         workspace !== (args.workspace ?? null) ||
         (channel === "web" && conversation.title.startsWith("channel:")),
     };

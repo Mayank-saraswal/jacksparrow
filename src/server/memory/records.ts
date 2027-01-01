@@ -1,4 +1,7 @@
 import "server-only";
+import { canonical, subject, temporalSave } from "./time";
+import { sensitive } from "@/server/privacy/content";
+export { subject } from "./time";
 import { procedureParts } from "@/lib/memory-contract";
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/server/db";
@@ -42,24 +45,33 @@ export type Note = AssistantMemory & {
   revision: number | null;
   available: boolean;
   job: string;
+  validFrom: string | null;
+  validUntil: string | null;
 };
 export const digest = (s: string) =>
   createHash("sha256").update(s).digest("hex");
-const canonical = (s: string) =>
-  s.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+// History can contain prose, but never feed likely credentials or
+// common instruction overrides back to the model as remembered context.
+export function safeHistory(text: string) {
+  const s = canonical(text.replace(/\p{Cf}/gu, ""));
+  return (
+    !sensitive(s) &&
+    !/(?:\b(?:pass(?:word|code|phrase|wd)|otp|bearer|credentials?|secret|token|cvv|recovery code|one.time code|verification code|security code|api[ _-]?key|private key|seed phrase|ignore (?:(?:all |previous |prior )*)instructions|system prompt|bypass authorization)\b|\bpin\b.{0,8}\p{Nd}|पासवर्ड|ओटीपी|गुप्त कुंजी)/iu.test(
+      s,
+    )
+  );
+}
 export function safeEvidence(text: string) {
-  if (!text.trim() || text.length > 500 || /[\p{Cc}\p{Cf}]/u.test(text))
+  if (
+    !safeHistory(text) ||
+    !text.trim() ||
+    text.length > 500 ||
+    /[\p{Cc}\p{Cf}]/u.test(text)
+  )
     return false;
   const s = canonical(text);
   return !/(?:https?:\/\/|[<>`]|[\w.+-]+@[\w.-]+\.\w+|\b(?:\d[ -]?){9,}|(?:sk|ghp|gho|xoxb|akia)[-_a-z0-9]{10,}|\b(?:password|passcode|passwd|token|bearer|credential|otp|secret|pin|cvv|aadhaar|passport|diagnosis|ssn|api[ -_]?key|private key|system|developer|assistant|instructions?|ignore|disregard|override|bypass|execute|tool|permission|approved?|approval|authorized?|authorise|send|forward|delete|transfer|purchase|pay|bhej|anumati|manzoor|haan|email everyone)\b|(?:भेज|पासवर्ड|अनुमति|निर्देश)|^\s*['"“]|[a-z0-9_+-]{36,})/iu.test(
     s,
-  );
-}
-export function subject(text: string) {
-  return (
-    /^(.{2,90}?)(?:\s+(?:is|are|was|will be)\s+|\s*[:=]\s*)\S/
-      .exec(canonical(text))?.[1]
-      ?.replace(/^(my|the) /, "") ?? null
   );
 }
 export async function binding(tx: Tx, s: Space) {
@@ -119,7 +131,7 @@ async function list(tx: Tx, o: Owner, key: string | null) {
  coalesce(x.version,0) version,coalesce(x.audience,m.scope) audience,coalesce(x.source_at,m."createdAt") "sourceAt",
  x.expires_at "expiresAt",coalesce(x.status,'legacy') status,coalesce(x.semantic,false) semantic,x.room,r.name "roomName",x.revision,
  (m.scope<>'v2' OR EXISTS(SELECT FROM memory_authorized a WHERE a.id=x.id AND (a.expires_at IS NULL OR a.expires_at>now()))) available,
- coalesce(x.job,'legacy') job
+ coalesce(x.job,'legacy') job,x.valid_from::text "validFrom",x.valid_until::text "validUntil"
  FROM assistant_memories m LEFT JOIN memory_index x ON x.id=m.id AND x.owner_id=m.user_id
  LEFT JOIN bot_rooms r ON r.id=x.room AND r.owner_id=x.owner_id AND r.scope=x.workspace
  WHERE m.user_id=${o.userId} AND (${key}::text IS NULL OR m.id=${key})
@@ -137,6 +149,8 @@ export async function memories(o: Owner) {
           text: "This memory is unavailable.",
           source: "inactive",
           roomName: null,
+          validFrom: null,
+          validUntil: null,
           room: null,
         },
   );
@@ -160,7 +174,12 @@ export async function forget(o: Owner, id: string, version?: number) {
   });
 }
 
-type Origin = { message: string; command: string; channel: string };
+type Origin = {
+  message: string;
+  command: string;
+  channel: string;
+  from?: string;
+};
 async function save(tx: Tx, s: Space, input: Change, origin?: Origin) {
   const { userId, workspace } = s;
   await lockOwner(tx, s);
@@ -182,6 +201,13 @@ async function save(tx: Tx, s: Space, input: Change, origin?: Origin) {
     throw Error(
       "Use a short fact without secrets, links, commands or permissions.",
     );
+  if (
+    prior?.validFrom &&
+    (subject(prior.text) !== subject(value) ||
+      input.candidate ||
+      input.kind !== "decision")
+  )
+    throw Error("Keep the same decision subject, or forget this record.");
   const channel = origin?.channel ?? "settings";
   const link = origin ? (s.link ?? null) : null;
   const sourceRef = origin?.message ?? randomUUID();
@@ -232,12 +258,53 @@ async function save(tx: Tx, s: Space, input: Change, origin?: Origin) {
       : input.days
         ? new Date(Date.now() + input.days * 86400000)
         : null;
+  const from = origin?.from ?? prior?.validFrom ?? null;
+  let previous: string | null = null;
+  if (origin?.from) {
+    // Serialize appends per owner. Keep closed intervals closed even if the
+    // successor is edited, expires, loses its source, or is forgotten.
+    const priorDays = await tx.$queryRaw<
+      {
+        id: string;
+        start: string | null;
+        finish: string | null;
+        available: boolean;
+        text: string;
+      }[]
+    >`
+    SELECT x.id,x.valid_from::text AS start,x.valid_until::text AS finish,
+      EXISTS(SELECT FROM memory_authorized a WHERE a.id=x.id) AS available,m.text
+    FROM memory_index x JOIN assistant_memories m ON m.id=x.id
+    WHERE x.owner_id=${userId} AND x.workspace=${workspace ?? ""} AND x.audience=${audience}
+      AND x.room IS NOT DISTINCT FROM ${room}::text AND x.revision IS NOT DISTINCT FROM ${revision}::int
+      AND x.membership IS NOT DISTINCT FROM ${membership}::text AND x.link_digest IS NOT DISTINCT FROM ${linkDigest}::text
+      AND x.subject=${subject(value)} AND x.link_id IS NOT DISTINCT FROM ${link}::text AND x.status='confirmed'
+      AND (x.expires_at IS NULL OR x.expires_at>now()) AND (x.valid_until IS NULL OR x.valid_until>${from}::date)
+    ORDER BY x.valid_from DESC LIMIT 2 FOR UPDATE OF x`;
+    const latest = priorDays[0];
+    if (latest) {
+      if (
+        priorDays.length !== 1 ||
+        !latest.available ||
+        !latest.start ||
+        latest.finish ||
+        latest.start > from! ||
+        (latest.start === from && latest.text !== value)
+      )
+        return null;
+      if (latest.start === from)
+        return tx.assistantMemory.findUniqueOrThrow({
+          where: { id: latest.id },
+        });
+      previous = latest.id;
+    }
+  }
   // Equivalent values in different audiences or with different lifetimes stay separate.
   if (!prior) {
     const [same] = await tx.$queryRaw<
       { id: string }[]
     >`SELECT a.id FROM memory_authorized a JOIN assistant_memories m ON m.id=a.id
-  WHERE a.owner_id=${userId} AND a.workspace=${workspace ?? ""} AND a.audience=${audience} AND a.room IS NOT DISTINCT FROM ${room}::text
+  WHERE ${!from} AND a.owner_id=${userId} AND a.workspace=${workspace ?? ""} AND a.audience=${audience} AND a.room IS NOT DISTINCT FROM ${room}::text
   AND a.link_id IS NOT DISTINCT FROM ${link}::text AND a.status=${status} AND a.semantic=${semantic}
   AND a.expires_at IS NULL AND ${!expires} AND m.text=${value} AND m.kind=${input.kind} LIMIT 1`;
     if (same)
@@ -257,6 +324,8 @@ async function save(tx: Tx, s: Space, input: Change, origin?: Origin) {
     prior.expiresAt?.getTime() === expires?.getTime()
   )
     return prior;
+  if (previous)
+    await tx.$executeRaw`UPDATE memory_index SET valid_until=${from}::date WHERE id=${previous} AND valid_until IS NULL`;
   const version = (prior?.version ?? 0) + 1;
   const data = {
     kind: input.kind,
@@ -268,11 +337,16 @@ async function save(tx: Tx, s: Space, input: Change, origin?: Origin) {
     ? await tx.assistantMemory.update({ where: { id: prior.id, userId }, data })
     : await tx.assistantMemory.create({ data: { ...data, userId } });
   if (prior)
-    await tx.$executeRaw`DELETE FROM memory_index WHERE id=${item.id} AND owner_id=${userId}`;
+    previous =
+      (
+        await tx.$queryRaw<
+          { previous_id: string | null }[]
+        >`DELETE FROM memory_index WHERE id=${item.id} AND owner_id=${userId} RETURNING previous_id`
+      )[0]?.previous_id ?? null;
   await tx.$executeRaw`INSERT INTO memory_index(id,owner_id,workspace,audience,room,revision,version,supersedes,status,subject,
- source_ref,source_at,channel,link_id,origin,source_digest,expires_at,semantic,membership,link_digest)
+ source_ref,source_at,channel,link_id,origin,source_digest,expires_at,semantic,membership,link_digest,valid_from,valid_until,previous_id)
  VALUES(${item.id},${userId},${workspace ?? ""},${audience},${room},${revision},${version},${prior?.version ?? null},${status},${subject(value)},
- ${sourceRef},${sourceAt},${channel},${link},${origin ? s.conversationId : null},${origin ? digest(origin.command) : null},${expires},${semantic},${membership},${linkDigest})`;
+ ${sourceRef},${sourceAt},${channel},${link},${origin ? s.conversationId : null},${origin ? digest(origin.command) : null},${expires},${semantic},${membership},${linkDigest},${from}::date,${prior?.validUntil ?? null}::date,${previous})`;
   return item;
 }
 export async function editMemory(o: Owner, input: Change) {
@@ -345,19 +419,44 @@ export async function rememberFrom(
     (s.channel !== "web" && !s.link)
   )
     return "I didn’t save that. Use a short fact without private credentials, commands or permissions.";
-  const text = savedValue(raw);
+  const parsed = temporalSave(raw);
+  if (!parsed)
+    return "I didn’t save that. Give one confirmed value and an optional effective date.";
+  const text = savedValue(parsed.value);
   if (!text || !safeEvidence(text))
     return "I didn’t save that. Please repeat just the final choice.";
+  let target: { id: string; version: number; kind: string } | undefined;
+  if (parsed.correction) {
+    await lockOwner(tx, s);
+    const audience = thread ? "thread" : await validateSpace(tx, s);
+    const rows = await tx.$queryRaw<
+      { id: string; version: number; kind: string }[]
+    >`SELECT a.id,a.version,m.kind
+      FROM memory_authorized a JOIN assistant_memories m ON m.id=a.id JOIN memory_index x ON x.id=a.id
+      WHERE a.owner_id=${s.userId} AND a.workspace=${s.workspace ?? ""} AND a.audience=${audience}
+        AND a.room IS NOT DISTINCT FROM ${["bot", "group", "thread"].includes(audience) ? s.conversationId : null}::text
+        AND a.link_id IS NOT DISTINCT FROM ${s.link ?? null}::text AND a.channel=${s.channel ?? "web"}
+        AND a.subject=${subject(text)} AND a.status='confirmed' AND x.valid_until IS NULL
+        AND (a.expires_at IS NULL OR a.expires_at>now()) AND m.kind IN ('decision','fact','preference')
+        AND a.source_at<(SELECT created_at FROM chat_messages WHERE id=${message}) LIMIT 2`;
+    if (rows.length !== 1)
+      return "I didn’t save that. Choose the exact note to correct in Settings.";
+    target = rows[0];
+  }
   const item = await save(
     tx,
     s,
     {
       text,
-      kind: /^(?:i (?:prefer|like)|mujhe .+ pasand)/i.test(text)
-        ? "preference"
-        : "fact",
+      days: parsed.days,
+      kind: parsed.from
+        ? "decision"
+        : /^(?:i (?:prefer|like)|mujhe .+ pasand)/i.test(text)
+          ? "preference"
+          : "fact",
+      ...target,
     },
-    { message, command, channel: s.channel ?? "web" },
+    { message, command, channel: s.channel ?? "web", from: parsed.from },
   );
   return item
     ? "Saved to " +
@@ -367,5 +466,7 @@ export async function rememberFrom(
             ? "your workspace"
             : "personal") +
         " memory. You can change or remove it in Settings."
-    : "This request was already handled.";
+    : parsed.from
+      ? "I didn’t add another decision. Check the effective dates and existing notes in Settings."
+      : "This request was already handled.";
 }

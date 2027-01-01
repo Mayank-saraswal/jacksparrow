@@ -610,6 +610,31 @@ export function botScenarios(
       ).toMatchObject({ status: "pending", claimedAt: null });
       expect(fake.send).toHaveBeenCalledTimes(before);
     });
+    it("M10 dated group decisions cannot travel to private chats or a later audience", async () => {
+      const u = fresh(),
+        { group, direct } = await team();
+      const run = async (room: typeof group, text: string) => {
+        const id = randomUUID();
+        expect((await ask(room, text, id)).status).toBe(202);
+        await runIntent(id, u);
+        return (await GET(lookup(id))).text();
+      };
+      const q = "What was Moon phase on 2025-02-02?";
+      expect(
+        await run(group, "Remember that as of 2025-01-01, Moon phase is Jade"),
+      ).toContain("Saved");
+      expect(await run(group, q)).toContain("Jade");
+      expect(await run(direct, q)).not.toContain("Jade");
+      await create({
+        action: "members",
+        id: group.id,
+        revision: group.revision,
+        members: [direct.lead],
+      });
+      expect(await run((await history(group.id)).room, q)).not.toContain(
+        "Jade",
+      );
+    });
     it("memory V2 private and shared facts reach only their intended Bots, group removal invalidates both workers", async () => {
       const u = fresh(),
         { direct, writer, group } = await team();

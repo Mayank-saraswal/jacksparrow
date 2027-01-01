@@ -1,3 +1,4 @@
+import { temporalProfile } from "./temporal-profile";
 import { it, vi, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import { notes, score, kind, fixtureVector } from "./memory-fixtures";
@@ -16,6 +17,7 @@ vi.mock("@/env", () => {
   return { env: { NODE_ENV: "test", OPENAI_API_KEY: "fixture" } };
 });
 vi.mock("@/server/embeddings", () => ({ embedText: vi.fn() }));
+temporalProfile();
 it("memory V2 held-out evidence selection on PostgreSQL and pgvector", async () => {
   const userId = randomUUID(),
     foreign = randomUUID(),
@@ -68,11 +70,15 @@ it("memory V2 held-out evidence selection on PostgreSQL and pgvector", async () 
       await db.$executeRaw`UPDATE memory_index SET expires_at=now() WHERE id=${id}`;
       continue;
     }
-    await db.$executeRaw`UPDATE memory_index SET job='claimed',due=now()+interval '1 minute',attempt=1 WHERE id=${id}`;
-    expect(await enrich({ id, version: 1, attempt: 1 })).toBe(1);
+    const [claim] = await db.$queryRaw<
+      { lease: string }[]
+    >`UPDATE memory_index SET job='claimed',due=now()+interval '1 minute',attempt=1 WHERE id=${id} RETURNING due::text AS lease`;
+    expect(
+      await enrich({ id, version: 1, attempt: 1, lease: claim!.lease }),
+    ).toBe(1);
   }
   const deferred = embedding.mock.calls.length;
-  const run = async (mode: "lexical" | "hybrid") => {
+  const run = async (mode: "lexical" | "hybrid" | "selective") => {
     embedding.mockClear();
     let contextBytes = 0;
     const report = await score(async (q) => {
@@ -84,16 +90,22 @@ it("memory V2 held-out evidence selection on PostgreSQL and pgvector", async () 
   };
   const off = await score(async () => []),
     lexical = await run("lexical"),
-    hybrid = await run("hybrid");
+    hybrid = await run("hybrid"),
+    selective = await run("selective");
   console.log(
     "MEMORY_EVAL",
-    JSON.stringify({ legacy, off, lexical, hybrid, deferred }),
+    JSON.stringify({ legacy, off, lexical, hybrid, selective, deferred }),
   );
   expect(legacy.exact).toBe(20);
   expect(lexical.calls).toBe(0);
   expect(hybrid.calls).toBeGreaterThan(0);
   expect(hybrid.exact).toBeGreaterThanOrEqual(lexical.exact);
-  for (const report of [lexical, hybrid]) {
+  expect(selective.exact).toBe(30);
+  expect(selective.samples.map((r) => r.ids.slice().sort())).toEqual(
+    hybrid.samples.map((r) => r.ids.slice().sort()),
+  );
+  expect(selective.calls).toBeLessThan(hybrid.calls);
+  for (const report of [lexical, hybrid, selective]) {
     expect(report.abstentions).toBe(report.negatives);
     expect(
       report.samples

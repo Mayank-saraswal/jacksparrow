@@ -30,6 +30,7 @@ try {
     "20270101030000_reconcile",
     "20270101040000_calendar_recheck",
     "20270101050000_turn_hints",
+    "20270101060000_temporal_memory",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),

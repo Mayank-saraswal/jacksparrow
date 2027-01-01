@@ -52,10 +52,10 @@ function projections(u: string) {
       ${authored}`,
     memory: Prisma.sql`SELECT n.id AS key,n."createdAt",n."updatedAt",
       CASE WHEN n.kind IN ('fact','preference','project','interest','decision','episode','procedure') THEN n.kind ELSE 'other' END AS kind,
-      x.version,x.status,x.source_at,x.expires_at,x.channel AS source,
+      x.version,x.status,x.source_at,x.observed_at,x.expires_at,ix.valid_from::text,ix.valid_until::text,x.channel AS source,
       CASE WHEN x.channel='web' THEN x.source_ref END AS parent,
       CASE WHEN x.status='confirmed' AND octet_length(n.text)<=16000 THEN n.text END AS body
-      FROM assistant_memories n JOIN memory_authorized x ON x.id=n.id
+      FROM assistant_memories n JOIN memory_authorized x ON x.id=n.id JOIN memory_index ix ON ix.id=x.id
       WHERE n.user_id=${u} AND n.scope='v2' AND x.owner_id=${u} AND x.workspace=''
       AND x.audience='personal' AND x.link_id IS NULL AND x.room IS NULL AND x.membership IS NULL
       AND n.source=x.channel||'/'||x.source_ref

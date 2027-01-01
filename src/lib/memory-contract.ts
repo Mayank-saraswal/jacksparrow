@@ -30,6 +30,8 @@ export type MemoryRow = {
   status: string;
   roomName: string | null;
   expiresAt: Date | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
   job: string;
 };
 export const scopeName = (r: MemoryRow) =>
@@ -50,6 +52,8 @@ export const describeMemory = (r: MemoryRow) =>
     r.kind,
     r.source.split("/")[0],
     r.sourceAt.toLocaleDateString(),
+    r.validFrom ? "Effective " + r.validFrom : "",
+    r.validUntil ? "Replaced on " + r.validUntil : "",
     r.version ? "v" + r.version : "",
     r.status === "candidate" ? "Needs confirmation" : "",
     !r.available
@@ -76,7 +80,7 @@ export const draftMemory = (row?: MemoryRow): MemoryEdit => ({
   candidate: row?.status === "candidate",
 });
 export const memoryHelp =
-  "Say “Remember that…” in a Bot or group to save there. In Hedwigs, “Remember in this chat: …” keeps a note in one thread. Say “skip memory” to ask without recall.";
+  "Say “Remember that…” in a Bot or group to save there. In Hedwigs, “Remember in this chat: …” keeps a note in one thread. For a dated decision, say “Remember that as of 2025-01-01, Project Maple is green”. Ask “What was Project Maple on 2025-02-01?” or say “skip memory” to ask without recall.";
 export const semanticHelp =
   "Semantic search sends this note and future eligible queries to the configured embedding provider. Keyword search works locally.";
 export const forgetHelp =

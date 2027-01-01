@@ -91,6 +91,10 @@ const ready = z
           .object({
             id: z.string(),
             remote: z.boolean(),
+            on: z.iso.date().optional(),
+            match: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+            stamp: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+            transcriptOnly: z.boolean().optional(),
             refs: z
               .array(z.object({ id: z.string(), version: z.number().int() }))
               .max(32),
