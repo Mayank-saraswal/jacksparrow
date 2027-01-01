@@ -39,6 +39,20 @@ tasks.unshift({
   scope: { source: "Choose AM or PM in chat", stop: "reply or 15 minutes" },
 });
 tasks.unshift({
+  id: "reply-retry",
+  kind: "reply",
+  goal: "Watch for Ravi’s reply",
+  version: 2,
+  state: "waiting_for_event",
+  timeZone: "UTC",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(Date.now() + 86400000),
+  scope: { source: "gmail", stop: "first inbound reply" },
+  watchStatus: "Reply checks stopped after repeated failures. No complete check yet.",
+  canRetryWatch: true,
+});
+tasks.unshift({
   id: "late-email",
   kind: "approval",
   goal: "Send launch notes to Maya",

@@ -13,11 +13,19 @@ export async function health({ userId, workspace }: Owner) {
  FROM assistant_intents WHERE owner_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text
  AND privacy_valid(owner_id,workspace,created_at) AND created_at>=now()-interval '24 hours' ORDER BY seq DESC LIMIT 1000),
  owned_tasks AS (
- SELECT id,kind,state,paused,"updatedAt","createdAt","wakeAt","leaseUntil","expiresAt",wake_version,version,wake_count,wake_until,
+ SELECT id,kind,state,paused,scope->>'account' binding,"updatedAt","createdAt","wakeAt","leaseUntil","expiresAt",wake_version,version,wake_count,wake_until,
  CASE kind WHEN 'reminder' THEN 'deadline' WHEN 'approval' THEN 'receipt' ELSE 'background' END lane
  FROM assistant_tasks WHERE user_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text
  AND privacy_valid(user_id,workspace,"createdAt")
  ORDER BY "updatedAt" DESC,id LIMIT 1000),
+ watches AS (
+ SELECT t.id,c.outcome,m.reason,extract(epoch FROM now()-coalesce(m.checked_at,t."createdAt")) age
+ FROM owned_tasks t LEFT JOIN assistant_mail_cursor c ON c.binding=t.binding
+ LEFT JOIN assistant_mail_checks m ON m.id=t.id AND m.account_id=c.account_id AND m.task_version=t.version
+ WHERE t.kind='reply' AND t.state='waiting_for_event' AND NOT t.paused AND t."expiresAt">now()),
+ notices AS (
+ SELECT e.seen FROM owned_tasks t JOIN assistant_events e ON e."taskId"=t.id
+ WHERE t.kind='reply' AND e.key LIKE 'gmail:%' AND e."createdAt">now()-interval '24 hours' LIMIT 1000),
  backlog AS (
  SELECT 'turn' lane,CASE state WHEN 'running' THEN lease_until ELSE available_at END due,
    state IN ('running','queued') active,expires_at deadline, state='expired' missed,
@@ -80,6 +88,10 @@ export async function health({ userId, workspace }: Owner) {
  'estimatedMicrosPerSuccess',CASE WHEN closed AND successes>0 AND (SELECT count(*) FROM slots)<1000 THEN estimated/successes END,
  'reportedTokens',(SELECT total FROM counts WHERE name='total'),
  'counters',(SELECT jsonb_agg(counts) FROM counts),'operations',(SELECT jsonb_agg(groups) FROM groups)) FROM spend),
+ 'mail',(SELECT jsonb_build_object('watchSample',count(*),'oldestCheckSeconds',max(age),
+ 'review',count(*) FILTER(WHERE reason='review' OR outcome='review'),
+ 'retry',count(*) FILTER(WHERE reason IN ('incomplete','provider') OR outcome='retry'),
+ 'notices',(SELECT count(*) FROM notices),'markedSeen',(SELECT count(*) FROM notices WHERE seen)) FROM watches),
  'recovery',(SELECT jsonb_agg(lanes) FROM lanes),
  'reasons',(SELECT jsonb_agg(reasons) FROM reasons)) snapshot
  FROM recent HAVING ${workspace}::text IS NULL OR EXISTS (SELECT 1 FROM memberships WHERE user_id=${userId} AND org_id=${workspace})`;

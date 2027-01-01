@@ -837,6 +837,7 @@ export function Home({
                           .join(" · ")}
                       </Label>
                     )}
+                    {t.watchStatus && <Label muted style={s.small}>{t.watchStatus}</Label>}
                     {t.result && <Content text={t.result} />}
                     {(t.canCheckBooking || t.canCheckSent) && (
                       <Label muted style={s.small}>
@@ -846,6 +847,7 @@ export function Home({
                       </Label>
                     )}
                     <View style={s.wrap}>
+                      {t.canRetryWatch && <Action name="Retry reply check" disabled={pending} onPress={()=>change("recheck")} />}
                       {(t.canCheckBooking || t.canCheckSent) && (
                         <Action
                           name={

@@ -27,12 +27,16 @@ try {
     "20270101000000_personal_export",
     "20270101010000_recovery",
     "20270101020000_capacity",
+    "20270101030000_reconcile",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
     );
   await source.exec(`INSERT INTO users (id,updated_at) SELECT 'test-'||n,'2026-05-04 03:02:01.123456+00' FROM generate_series(1,130) n;
  INSERT INTO corsair_integrations(id,updated_at,name,config,dek) VALUES('provider',now(),'gmail','{"big":9007199254740993,"a":null}','synthetic');
+ INSERT INTO corsair_accounts(id,updated_at,tenant_id,integration_id) VALUES('legacy-account',now(),'test-1','provider');
+ INSERT INTO corsair_entities(id,updated_at,account_id,entity_type,entity_id,version)
+ VALUES('legacy-message',now(),'legacy-account','messages','old','1');
  INSERT INTO user_preferences(id,user_id) VALUES('legacy-prefs','test-1');
  INSERT INTO scheduled_emails(id,user_id,draft_payload,send_at,status)
  VALUES('legacy','test-1','{}',now(),'sending');
@@ -52,7 +56,9 @@ try {
   assert.equal((await dest.query("SELECT * FROM users")).rows.length, 0);
   console.log("Injected field mismatch rolled back all candidate rows");
   await dest.exec("DROP TRIGGER distort ON chat_messages");
-  assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 136 });
+  assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 138 });
+  // Legacy cache imports must not activate any watch or backfill an outbox.
+  assert.deepEqual((await dest.query("SELECT id FROM assistant_sync_outbox")).rows, []);
   assert.deepEqual(
     (
       await dest.query(
@@ -106,7 +112,7 @@ try {
   await assert.rejects(verifiedCopy(source, dest), /Review legacy columns/);
   assert.equal((await source.query("SELECT * FROM users")).rows.length, 130);
   console.log(
-    "39 tables, 136 synthetic rows including legacy preferences and scheduled mail, multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.",
+    "39 tables, 138 synthetic rows including legacy preferences and scheduled mail, multi-page users, pgvector, JSONB, Unicode and microseconds verified. Populated destination and schema drift rejected.",
   );
 } finally {
   await source.close();

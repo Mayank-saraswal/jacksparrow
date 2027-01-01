@@ -70,6 +70,9 @@ async function ready() {
           AND to_regclass('public.assistant_slots') IS NOT NULL
           AND to_regclass('public.assistant_capacity') IS NOT NULL
           AND to_regclass('public.assistant_mail_cursor') IS NOT NULL
+          AND to_regclass('public.assistant_mail_checks') IS NOT NULL
+          AND EXISTS (SELECT FROM pg_trigger WHERE tgname='capture_feed_revision'
+            AND tgrelid=to_regclass('public.corsair_entities') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_sync_outbox') IS NOT NULL
           AND to_regprocedure('public.hedwigs_quiet_at(timestamptz,text,smallint,smallint)') IS NOT NULL
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'

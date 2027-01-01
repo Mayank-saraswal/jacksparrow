@@ -13,6 +13,8 @@ function checkCapacity(response: Response) {
 
 export type Message = { role: string; content: string };
 export type Task = {
+  watchStatus?: string;
+  canRetryWatch?: boolean;
   canCheckBooking?: boolean;
   canCheckSent?: boolean;
   conversationId?: string | null;

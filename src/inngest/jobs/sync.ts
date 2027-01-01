@@ -231,6 +231,151 @@ function deriveMeta(
   };
 }
 
+type FeedSource = { id: string; revision: string };
+async function writeFeed(
+  userId: string,
+  orgId: string | null,
+  source: FeedSource,
+  meta: DerivedMeta,
+  cancelled: boolean,
+  claim?: { id: string; attempt: number },
+) {
+  const corsairEntityId = source.id;
+  return db.$transaction(async (tx) => {
+    const [current] = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM corsair_entities e JOIN corsair_accounts a ON e.account_id=a.id
+ WHERE e.id=${source.id} AND a.tenant_id=${userId} AND privacy_open(a.tenant_id)
+ AND feed_revision(e,a)=${source.revision} FOR SHARE OF e,a`;
+    if (!current) return false;
+    if (claim) {
+      const [valid] = await tx.$queryRaw<
+        unknown[]
+      >`SELECT 1 FROM assistant_sync_outbox
+ WHERE id=${claim.id} AND repairs=${claim.attempt} AND applied_at IS NULL AND repair_at>clock_timestamp() FOR UPDATE`;
+      if (!valid) return false;
+    }
+    if (cancelled) {
+      await tx.syncItem.deleteMany({
+        where: { userId, orgId, corsairEntityId, type: "event" },
+      });
+      return true;
+    }
+    await tx.user.upsert({
+      where: { id: userId },
+      create: { id: userId },
+      update: {},
+    });
+    await tx.syncItem.upsert({
+      where: { userId_corsairEntityId: { userId, corsairEntityId } },
+      create: {
+        userId,
+        orgId,
+        corsairEntityId,
+        type: meta.type,
+        title: meta.title,
+        snippet: meta.snippet,
+        threadId: meta.threadId || null,
+        fromName: meta.fromName || null,
+        fromEmail: meta.fromEmail || null,
+        unread: meta.unread,
+        starred: meta.starred,
+        timestamp: meta.timestamp,
+      },
+      update: {
+        orgId,
+        type: meta.type,
+        title: meta.title,
+        snippet: meta.snippet,
+        threadId: meta.threadId || null,
+        fromName: meta.fromName || null,
+        fromEmail: meta.fromEmail || null,
+        unread: meta.unread,
+        starred: meta.starred,
+        timestamp: meta.timestamp,
+      },
+    });
+
+    return true;
+  });
+}
+
+// A delivery acknowledgment is not a consumer checkpoint. Commit it only
+// after the derived item and applicable watch transaction have succeeded.
+async function ackProjection(
+  source: FeedSource,
+  claim?: { id: string; attempt: number },
+) {
+  const n =
+    await db.$executeRaw`UPDATE assistant_sync_outbox o SET applied_at=clock_timestamp(),repair_reason=NULL
+ FROM corsair_entities e JOIN corsair_accounts a ON e.account_id=a.id
+ WHERE e.id=${source.id} AND o.entity=e.id AND o.account_id=a.id AND o.revision=${source.revision}
+ AND o.revision=feed_revision(e,a) AND privacy_open(a.tenant_id) AND o.applied_at IS NULL
+ AND (${claim?.id ?? null}::text IS NULL OR (o.id=${claim?.id ?? null} AND o.repairs=${claim?.attempt ?? null} AND o.repair_at>clock_timestamp()))`;
+  return n > 0;
+}
+
+// Recovery is deliberately limited to the local projection. It never enters
+// the optional embedding, triage, summary or provider-dispatch stages.
+export async function repairFeed(row: {
+  id: string;
+  entity: string;
+  account_id: string;
+  plugin: string;
+  revision: string;
+  repairs: number;
+}) {
+  const e = await db.corsairEntity.findFirst({
+    where: {
+      id: row.entity,
+      accountId: row.account_id,
+      account: { integration: { name: row.plugin } },
+    },
+    include: { account: { select: { tenantId: true, updatedAt: true } } },
+  });
+  const userId = e?.account.tenantId;
+  if (
+    !e ||
+    !userId ||
+    userId.startsWith("org:") ||
+    syncRevision(e) !== row.revision ||
+    !(await available(userId)) ||
+    !(
+      (row.plugin === "gmail" && e.entityType === "messages") ||
+      (row.plugin === "googlecalendar" && e.entityType === "events")
+    )
+  )
+    return false;
+  const claim = { id: row.id, attempt: row.repairs },
+    source = { id: e.id, revision: row.revision };
+  const data = e.data as Record<string, unknown>;
+  const meta = deriveMeta(row.plugin, e.entityType, e.entityId, data);
+  if (
+    !(await writeFeed(
+      userId,
+      null,
+      source,
+      meta,
+      row.plugin === "googlecalendar" && data.status === "cancelled",
+      claim,
+    ))
+  )
+    return false;
+  if (row.plugin === "gmail" && meta.possibleReply) {
+    await onReply({
+      userId,
+      accountId: e.accountId,
+      source: { ...source, claim },
+      threadId: meta.threadId,
+      messageId: e.entityId,
+      at: meta.timestamp,
+      sender: meta.fromEmail,
+      labels: (data as GmailEntityData).labelIds ?? [],
+    });
+  }
+  return ackProjection(source, claim);
+}
+
 export const corsairWebhookReceived = inngest.createFunction(
   {
     id: "corsair-webhook-received",
@@ -317,60 +462,15 @@ export const corsairWebhookReceived = inngest.createFunction(
       entity.data,
     );
 
-    const current = await step.run("upsert-sync-item", async () =>
-      db.$transaction(async (tx) => {
-        if (revision) {
-          const [row] = await tx.$queryRaw<
-            { updated_at: Date; version: string; account_at: Date }[]
-          >`SELECT e.updated_at,e.version,a.updated_at AS account_at FROM corsair_entities e JOIN corsair_accounts a ON a.id=e.account_id WHERE e.id=${corsairEntityId} AND a.id=${entity.accountId} AND a.tenant_id=${tenantId} FOR SHARE OF e,a`;
-          if (
-            !row ||
-            syncRevision({
-              id: corsairEntityId,
-              accountId: entity.accountId,
-              account: { tenantId, updatedAt: row.account_at },
-              version: row.version,
-              updatedAt: row.updated_at,
-            }) !== revision
-          )
-            return false;
-        }
-        await tx.user.upsert({
-          where: { id: userId },
-          create: { id: userId },
-          update: {},
-        });
-        await tx.syncItem.upsert({
-          where: { userId_corsairEntityId: { userId, corsairEntityId } },
-          create: {
-            userId,
-            orgId,
-            corsairEntityId,
-            type: meta.type,
-            title: meta.title,
-            snippet: meta.snippet,
-            threadId: meta.threadId || null,
-            fromName: meta.fromName || null,
-            fromEmail: meta.fromEmail || null,
-            unread: meta.unread,
-            starred: meta.starred,
-            timestamp: meta.timestamp,
-          },
-          update: {
-            orgId,
-            type: meta.type,
-            title: meta.title,
-            snippet: meta.snippet,
-            threadId: meta.threadId || null,
-            fromName: meta.fromName || null,
-            fromEmail: meta.fromEmail || null,
-            unread: meta.unread,
-            starred: meta.starred,
-            timestamp: meta.timestamp,
-          },
-        });
-        return true;
-      }),
+    const source = { id: corsairEntityId, revision: entity.stamp };
+    const current = await step.run("upsert-sync-item", () =>
+      writeFeed(
+        userId,
+        orgId,
+        source,
+        meta,
+        plugin === "googlecalendar" && entity.data.status === "cancelled",
+      ),
     );
     if (current === false) return { skipped: "stale" };
 
@@ -384,9 +484,12 @@ export const corsairWebhookReceived = inngest.createFunction(
           messageId: entity.entityId,
           at: meta.timestamp,
           labels: (entity.data as GmailEntityData).labelIds ?? [],
+          source,
         }),
       );
     }
+    if (revision)
+      await step.run("acknowledge-projection", () => ackProjection(source));
     if (meta.type === "email") {
       // A late or duplicate callback cannot overwrite a dismissal or a
       // follow-up armed after this message arrived.

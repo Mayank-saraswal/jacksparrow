@@ -224,6 +224,14 @@ try {
     .waitFor();
   await page.getByText(/Tap to refresh/).click();
   await page.getByText(/Tap to refresh/).waitFor({ state: "hidden" });
+  await page.getByText(/Reply checks stopped/).waitFor();
+  const retry = page.getByRole("button", { name: "Retry reply check" });
+  await retry.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture("watch-recovery");
+  await retry.click();
+  await page.getByText(/Preview only. Connect your account to save changes/).waitFor();
+  await page.getByText(/Tap to refresh/).click();
+  await page.getByText(/Tap to refresh/).waitFor({ state: "hidden" });
   const sent = page.getByText("Check Gmail Sent", { exact: true });
   await sent.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await capture("sent-check");

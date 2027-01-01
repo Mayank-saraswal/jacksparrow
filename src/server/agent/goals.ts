@@ -443,15 +443,25 @@ export async function wakeReport(task: Pick<AssistantTask, "id" | "userId">) {
     .catch(() => undefined);
 }
 
-export async function onReply(input: {
-  accountId: string;
-  userId: string;
-  threadId: string;
-  sender: string;
-  messageId: string;
-  at: Date;
-  labels: string[];
-}) {
+type ReplyEvidence = {
+  source?: {
+    id: string;
+    revision: string;
+    claim?: { id: string; attempt: number };
+  };
+  cursor?: { version: number; binding: string };
+};
+export async function onReply(
+  input: ReplyEvidence & {
+    accountId: string;
+    userId: string;
+    threadId: string;
+    sender: string;
+    messageId: string;
+    at: Date;
+    labels: string[];
+  },
+) {
   if (
     !input.accountId ||
     !input.messageId ||
@@ -501,13 +511,9 @@ export async function onReply(input: {
       scope.sender.toLowerCase() !== input.sender.toLowerCase()
     )
       continue;
+    if (input.cursor && key !== input.cursor.binding) continue;
     if (!key || key !== scope.account) {
-      await settle(
-        task,
-        "failed",
-        "Gmail connection changed. Reconnect and start a new watch.",
-        "connection",
-      );
+      await settle(task, "failed", null, "connection");
       continue;
     }
     matched += await settle(
@@ -521,7 +527,12 @@ export async function onReply(input: {
       null,
       undefined,
       undefined,
-      { id: input.accountId, updatedAt: account.updatedAt },
+      {
+        id: input.accountId,
+        updatedAt: account.updatedAt,
+        source: input.source,
+        cursor: input.cursor,
+      },
     );
   }
   return matched;
@@ -535,7 +546,7 @@ export function settle(
   wakeAt: Date | null = null,
   baseline?: string,
   failures?: number,
-  origin?: { id: string; updatedAt: Date },
+  origin?: ReplyEvidence & { id: string; updatedAt: Date },
 ) {
   return db.$transaction(async (tx) => {
     if (origin) {
@@ -543,6 +554,66 @@ export function settle(
         { id: string }[]
       >`SELECT id FROM corsair_accounts WHERE id=${origin.id} AND tenant_id=${task.userId} AND date_trunc('milliseconds',updated_at)=${origin.updatedAt} FOR SHARE`;
       if (!match.length) return 0;
+      if (origin.source) {
+        const source = origin.source;
+        const [current] = await tx.$queryRaw<
+          unknown[]
+        >`SELECT 1 FROM corsair_entities e JOIN corsair_accounts a ON e.account_id=a.id
+        WHERE e.account_id=${origin.id} AND e.id=${source.id} AND feed_revision(e,a)=${source.revision} FOR SHARE OF e`;
+        if (!current) return 0;
+        if (source.claim) {
+          const [live] = await tx.$queryRaw<
+            unknown[]
+          >`SELECT 1 FROM assistant_sync_outbox
+            WHERE id=${source.claim.id} AND repairs=${source.claim.attempt} AND applied_at IS NULL AND repair_at>clock_timestamp() FOR SHARE`;
+          if (!live) return 0;
+        }
+      }
+      if (origin.cursor) {
+        const [held] = await tx.$queryRaw<
+          unknown[]
+        >`SELECT 1 FROM assistant_mail_cursor
+         WHERE account_id=${origin.id} AND version=${origin.cursor.version} AND binding=${origin.cursor.binding}
+         AND outcome='checking' AND ready_at>clock_timestamp() FOR SHARE`;
+        if (!held) return 0;
+      }
+      const [visible] = await tx.$queryRaw<
+        unknown[]
+      >`SELECT 1 WHERE privacy_valid(${task.userId},${task.workspace},${task.createdAt})`;
+      if (!visible) return 0;
+      if (task.conversationId) {
+        const conv = await tx.chatConversation.findFirst({
+          where: {
+            id: task.conversationId,
+            userId: task.userId,
+            workspace: task.workspace,
+          },
+          select: { id: true },
+        });
+        if (!conv || conv.id.startsWith("bot-")) return 0;
+      }
+      // Sender-specific and whole-thread watches may share a destination.
+      // Serialize this one occurrence, never distinct audiences or messages.
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${JSON.stringify([task.userId, task.workspace, task.conversationId, key])},618))`;
+      if (
+        await tx.assistantEvent.findFirst({
+          where: {
+            key,
+            task: {
+              userId: task.userId,
+              workspace: task.workspace,
+              conversationId: task.conversationId,
+              kind: "reply",
+              scope: {
+                path: ["account"],
+                equals: (task.scope as { account: string }).account,
+              },
+            },
+          },
+          select: { id: true },
+        })
+      )
+        message = null;
     }
     const { count } = await tx.assistantTask.updateMany({
       where: {

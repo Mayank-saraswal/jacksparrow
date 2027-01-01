@@ -435,6 +435,13 @@ try {
       id: "late-email",
       version: 6,
     });
+    await page.goto("http://fixture.test/activity?watch");
+    await page.getByRole("status").filter({hasText:"Reply checks stopped"}).waitFor();
+    const retryWatch=page.getByRole("button",{name:"Retry reply check"});
+    await retryWatch.scrollIntoViewIfNeeded();
+    await capture("watch-recovery");
+    if(width>600)await retryWatch.press("Enter");else await retryWatch.click();
+    assert.deepEqual(await page.evaluate(()=>window.lastChange),{action:"recheck",id:"reply-retry",version:2});
     await page.goto("http://fixture.test/integrations");
     const cards = page.locator('[data-slot="card"]');
     await cards.getByText(/Show my OneDrive files/).waitFor();

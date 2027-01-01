@@ -32,6 +32,7 @@ const additions = [
   "assistant_slots",
   "assistant_sync_outbox",
   "assistant_mail_cursor",
+  "assistant_mail_checks",
 ];
 const optional = new Set(["chat_conversations", "chat_messages"]);
 const meta = `SELECT c.relname AS name,

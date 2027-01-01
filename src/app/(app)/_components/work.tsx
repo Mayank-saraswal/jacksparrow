@@ -314,6 +314,10 @@ export function Work({ automations = false }: { automations?: boolean }) {
                   </Markdown>
                 </div>
               )}
+              {t.watchStatus && <p role="status" className="text-muted-foreground text-sm">{t.watchStatus}</p>}
+              {t.canRetryWatch && <Button type="button" variant="outline" size="sm" disabled={change.isPending} onClick={()=>act("recheck")}>
+                {checking ? "Requesting check…" : "Retry reply check"}
+              </Button>}
               {(t.canCheckBooking || t.canCheckSent) && (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button

@@ -48,7 +48,8 @@ export async function enqueueSync(
     for (const row of entities) {
       const revision = syncRevision(row),
         id = hash("sync", revision, plugin);
-      await tx.$executeRaw`INSERT INTO assistant_sync_outbox(id,account_id,entity,revision,plugin) VALUES(${id},${row.accountId},${row.id},${revision},${plugin}) ON CONFLICT DO NOTHING`;
+      await tx.$executeRaw`INSERT INTO assistant_sync_outbox(id,account_id,entity,revision,plugin) VALUES(${id},${row.accountId},${row.id},${revision},${plugin}) ON CONFLICT (id) DO UPDATE SET state='queued',due_at=now()
+       WHERE assistant_sync_outbox.state='cached'`;
       keys.push(id);
     }
     return keys;
@@ -130,12 +131,68 @@ export async function publishSync(
 }
 export async function flushSync() {
   if (draining()) return 0;
+  await repairProjections();
   await db.$executeRaw`UPDATE assistant_sync_outbox SET state='dead' WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state='queued' AND attempts>=6 AND due_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED)`;
-  await db.$executeRaw`DELETE FROM assistant_sync_outbox WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state IN ('delivered','stale') AND created_at<now()-interval '30 days' LIMIT 200)`;
+  await db.$executeRaw`DELETE FROM assistant_sync_outbox WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state IN ('delivered','stale','cached') AND (repair_at IS NULL OR applied_at IS NOT NULL) AND created_at<now()-interval '30 days' LIMIT 200)`;
   const rows = await db.$queryRaw<
     { id: string }[]
   >`SELECT id FROM assistant_sync_outbox WHERE state='queued' AND due_at<=now() ORDER BY row_number() over(partition by account_id order by due_at,id),due_at,id LIMIT 20`;
   for (let i = 0; i < rows.length; i += 4)
     await Promise.all(rows.slice(i, i + 4).map((r) => publishSync(r.id)));
   return rows.length;
+}
+
+type Repair = Pick<
+  Row,
+  "id" | "entity" | "revision" | "account_id" | "plugin"
+> & { repairs: number };
+export async function repairProjections() {
+  if (draining()) return 0;
+  // If the sixth worker died, distinguish a lost lease from a successful ack.
+  await db.$executeRaw`UPDATE assistant_sync_outbox SET repair_reason='review'
+ WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE applied_at IS NULL
+ AND repairs>=6 AND repair_at<=now() AND repair_reason='checking' LIMIT 100 FOR UPDATE SKIP LOCKED)`;
+  const rows = await db.$queryRaw<Repair[]>`WITH candidates AS (
+ SELECT id,repair_at,row_number() OVER(PARTITION BY account_id ORDER BY repair_at,id) rank
+ FROM assistant_sync_outbox WHERE applied_at IS NULL AND repairs<6 AND repair_at<=now()
+ ), picked AS (
+ SELECT o.id FROM assistant_sync_outbox o JOIN candidates c ON c.id=o.id
+ WHERE o.applied_at IS NULL AND o.repairs<6 AND o.repair_at<=now()
+ ORDER BY c.rank,c.repair_at,o.id LIMIT 24 FOR UPDATE OF o SKIP LOCKED)
+ UPDATE assistant_sync_outbox o SET repairs=repairs+1,repair_at=clock_timestamp()+interval '90 seconds',repair_reason='checking'
+ FROM picked WHERE o.id=picked.id RETURNING o.id,entity,revision,account_id,plugin,repairs`;
+  if (!rows.length) return 0;
+  const { repairFeed } = await import("@/inngest/jobs/sync");
+  const apply = async (row: Repair) => {
+    try {
+      if (await repairFeed(row)) return;
+      await db.$executeRaw`UPDATE assistant_sync_outbox SET repair_reason='stale',repair_at=NULL
+ WHERE id=${row.id} AND repairs=${row.repairs} AND applied_at IS NULL AND repair_at>clock_timestamp()`;
+    } catch {
+      await db.$executeRaw`UPDATE assistant_sync_outbox SET repair_reason=CASE WHEN repairs>=6 THEN 'review' ELSE 'retry' END,
+ repair_at=clock_timestamp()+make_interval(secs=>30*power(2,repairs)+random()*10)
+ WHERE id=${row.id} AND repairs=${row.repairs} AND applied_at IS NULL AND repair_at>clock_timestamp()`;
+    }
+  };
+  for (let i = 0; i < rows.length && !draining(); i += 4)
+    await Promise.all(rows.slice(i, i + 4).map(apply));
+  return rows.length;
+}
+
+// Operator-only recovery of an exhausted *projection*. Never reset transport,
+// rebind the owner, follow a newer revision or replay provider operations.
+export async function redriveProjection(
+  owner: string,
+  id: string,
+  revision: string,
+) {
+  return (
+    (await db.$executeRaw`UPDATE assistant_sync_outbox o SET repairs=0,repair_reason='retry',repair_at=now()
+ FROM corsair_entities e JOIN corsair_accounts a ON e.account_id=a.id
+ JOIN corsair_integrations i ON i.id=a.integration_id
+ WHERE o.id=${id} AND o.revision=${revision} AND o.entity=e.id AND o.account_id=a.id AND o.plugin=i.name
+ AND o.plugin IN ('gmail','googlecalendar') AND a.tenant_id=${owner} AND a.tenant_id NOT LIKE 'org:%'
+ AND o.revision=feed_revision(e,a) AND privacy_open(a.tenant_id)
+ AND o.applied_at IS NULL AND o.repairs>=6 AND o.repair_reason='review'`) === 1
+  );
 }

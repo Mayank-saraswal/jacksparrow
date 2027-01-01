@@ -1,3 +1,4 @@
+import { accountKey } from "@/server/agent/binding";
 import { draining } from "@/server/scale/intent";
 import { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
@@ -12,6 +13,9 @@ const source = Prisma.sql`
   LEFT JOIN channel_links l ON l.id = p.delivery_link_id AND l.user_id = t.user_id`;
 const inactive = Prisma.sql`(
   NOT privacy_valid(t.user_id,t.workspace,t."createdAt") OR e.seen OR t.paused OR t.state = 'canceled' OR l.id IS NULL
+  OR (t.kind='reply' AND NOT EXISTS (SELECT FROM corsair_accounts a
+    JOIN corsair_integrations i ON i.id=a.integration_id AND i.name='gmail'
+    WHERE a.tenant_id=t.user_id AND gmail_watch_key(a)=t.scope->>'account'))
   OR l.channel NOT IN ('telegram','whatsapp')
   OR e.delivery_link_id IS DISTINCT FROM l.id
   OR (e.delivery = 'summary_queued' AND p.quiet_summary IS NULL)
@@ -49,13 +53,37 @@ async function stillAuthorized(
   language?: string,
 ) {
   const rows = await db.$queryRaw<
-    { id: string }[]
-  >`SELECT e.id FROM assistant_events e, ${source}
+    { id: string; binding: string | null }[]
+  >`SELECT e.id,CASE WHEN t.kind='reply' THEN t.scope->>'account' END binding FROM assistant_events e, ${source}
  WHERE e.id IN (${Prisma.join(ids)}) AND t.user_id=${userId} AND t.id=e."taskId"
  AND e.delivery='uncertain' AND l.channel=${channel} AND l.external_chat_id=${chat}
  AND (${language ?? null}::text IS NULL OR p.quiet_summary=${language ?? null})
- AND NOT ${inactive}`;
-  if (rows.length === ids.length) return true;
+ AND NOT ${inactive} AND public.hedwigs_quiet_at(${new Date()}::timestamptz,p.quiet_zone,p.quiet_start,p.quiet_end) IS NOT TRUE`;
+  if (rows.length === ids.length) {
+    if (!rows.some((row) => row.binding)) return true;
+    // The linked transport carries only a generic ping. A disconnected
+    // personal account must still suppress it, even before row deletion.
+    const binding = await accountKey(userId, "gmail").catch(() => null);
+    if (
+      binding &&
+      rows.every((row) => !row.binding || row.binding === binding)
+    ) {
+      const [fresh] = await db.$queryRaw<
+        { ok: boolean }[]
+      >`SELECT count(*)=${ids.length} ok FROM assistant_events e, ${source}
+      WHERE e.id IN (${Prisma.join(ids)}) AND t.user_id=${userId} AND t.id=e."taskId"
+      AND e.delivery='uncertain' AND l.channel=${channel} AND l.external_chat_id=${chat}
+      AND (${language ?? null}::text IS NULL OR p.quiet_summary=${language ?? null})
+      AND NOT ${inactive} AND public.hedwigs_quiet_at(${new Date()}::timestamptz,p.quiet_zone,p.quiet_start,p.quiet_end) IS NOT TRUE`;
+      if (fresh?.ok) return true;
+    }
+  }
+  // No provider call has started. A quiet boundary crossed during the
+  // claim returns still-authorized notices to their original queue.
+  await db.$executeRaw`UPDATE assistant_events e SET delivery=${language ? "summary_queued" : "queued"}
+   FROM ${source} WHERE e.id IN (${Prisma.join(ids)}) AND t.user_id=${userId} AND t.id=e."taskId"
+   AND e.delivery='uncertain' AND l.channel=${channel} AND l.external_chat_id=${chat}
+   AND NOT ${inactive} AND public.hedwigs_quiet_at(${new Date()}::timestamptz,p.quiet_zone,p.quiet_start,p.quiet_end) IS TRUE`;
   await db.assistantEvent.updateMany({
     where: { id: { in: ids }, delivery: "uncertain" },
     data: { delivery: "skipped" },

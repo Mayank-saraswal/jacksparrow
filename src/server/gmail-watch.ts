@@ -76,5 +76,18 @@ export async function startGmailWatch(
     historyId?: string;
     expiration?: string;
   };
+  if (!(await current())) return stale;
+  if (!clerkUserId.startsWith("org:")) {
+    const { observeWatch } = await import("@/server/scale/mail-page");
+    if (
+      !(await observeWatch(
+        clerkUserId,
+        expected,
+        data.historyId,
+        data.expiration,
+      ))
+    )
+      return { ok: false, error: "watch_unconfirmed" };
+  }
   return { ok: true, historyId: data.historyId, expiration: data.expiration };
 }

@@ -80,6 +80,21 @@ if (location.pathname === "/activity") {
     canCheckSent: email,
   });
 }
+if (location.pathname === "/activity" && location.search === "?watch") tasks.unshift({
+  id: "reply-retry",
+  updatedAt: new Date(),
+  kind: "reply",
+  goal: "Watch for Ravi’s reply",
+  version: 2,
+  state: "waiting_for_event",
+  timeZone: "UTC",
+  paused: false,
+  wakeAt: null,
+  expiresAt: new Date(Date.now() + 86400000),
+  scope: { source: "gmail", stop: "first inbound reply" },
+  watchStatus: "Reply checks stopped after repeated failures. No complete check yet.",
+  canRetryWatch: true,
+});
 const review =
   location.pathname === "/activity" && location.search === "?mail-review";
 if (review)

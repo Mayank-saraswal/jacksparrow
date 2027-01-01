@@ -1,3 +1,4 @@
+import { mailStatus, retryWatch } from "@/server/scale/mail-status";
 import { liveSession, ownerScope } from "@/server/privacy/access";
 import { editMemory, memories, forget } from "@/server/memory/records";
 import { z } from "zod";
@@ -65,6 +66,16 @@ export const assistantRouter = createTRPCRouter({
         select: { id: true, message: true, taskId: true, delivery: true },
       }),
     ]);
+    const status = await mailStatus(
+      userId,
+      ctx.orgId,
+      tasks
+        .filter(
+          (t) =>
+            t.kind === "reply" && !t.paused && t.state === "waiting_for_event",
+        )
+        .map((t) => t.id),
+    );
     return {
       tasks: tasks.map(({ scope, ...task }) => {
         const safe = { ...(scope as Record<string, string | number>) };
@@ -89,6 +100,8 @@ export const assistantRouter = createTRPCRouter({
         return {
           ...task,
           scope: safe,
+          watchStatus: status.get(task.id)?.note,
+          canRetryWatch: status.get(task.id)?.retry === true,
           canCheckBooking: check?.kind === "create_event",
           canCheckSent: check?.kind === "send_email",
         };
@@ -157,6 +170,11 @@ export const assistantRouter = createTRPCRouter({
       };
       const current = await ctx.db.assistantTask.findFirstOrThrow({ where });
       if (action === "recheck") {
+        if (current.kind === "reply") {
+          if (!(await retryWatch(current)))
+            throw Error("This watch cannot be retried. Refresh Activity.");
+          return { id };
+        }
         if (!(await requestReceiptCheck(current)))
           throw Error("This check is no longer available. Refresh Activity.");
         return { id };
