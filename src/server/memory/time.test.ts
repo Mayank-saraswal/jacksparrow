@@ -50,3 +50,28 @@ it("never routes general definitions, opt-outs or quoted text to saved decisions
     on: "2025-01-02",
   });
 });
+it.each([
+  "2023-12-31 को औज़ार योजना का नाम क्या था?",
+  "२०२३-१२-३१ को औज़ार योजना का निर्णय क्या था?",
+  "औज़ार योजना 2023-12-31 को क्या थी?",
+])("binds Devanagari date questions to an exact effective day (%s)", (q) => {
+  expect(point(q)).toMatchObject({
+    topic: subject("औज़ार योजना is bronze"),
+    on: "2023-12-31",
+    invalid: false,
+  });
+});
+it.each(["01/07/23", "३०/०४/२४", "2023-02-29", "2099-10-20", "2024.01.07"])(
+  "never falls through to a present-day decision for %s",
+  (d) => {
+    expect(point(d + " को आसमान योजना का फैसला क्या था?")?.invalid).toBe(true);
+  },
+);
+it("does not bind a translation, opt-out or general date to private recall", () => {
+  for (const q of [
+    'Translate "2022-10-10 को आसमान योजना का नाम क्या था?"',
+    "Skip memory. 2022-10-10 को आसमान योजना का नाम क्या था?",
+    "2022-10-10 को किससे मिलना है?",
+  ])
+    expect(point(q)).toBeUndefined();
+});

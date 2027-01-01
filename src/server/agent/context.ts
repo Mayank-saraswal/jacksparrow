@@ -1,4 +1,4 @@
-import { olderMatches, projectTurns } from "./history-index";
+import { olderMatches, projectTurns, tuple } from "./history-index";
 import { contextMode, wireBytes } from "./compact";
 import { digest } from "@/server/memory/records";
 import { visibleSince } from "@/server/privacy/access";
@@ -365,7 +365,7 @@ export async function contextFor(
         : undefined,
       ...(indexed && { historyVersion: 1 }),
       recent: indexed
-        ? selectedHistory.map((m) => [m.role, m.content, m.id])
+        ? selectedHistory.map(tuple)
         : recent.map((m, i) => [
             m.role,
             m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),

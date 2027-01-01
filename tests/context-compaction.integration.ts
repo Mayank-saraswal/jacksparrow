@@ -30,6 +30,7 @@ const fake = vi.hoisted(() => {
   vi.stubGlobal("fetch", deny);
   return {
     user: "",
+    org: null as string | null,
     deny,
     generate:
       vi.fn<(config: Stream) => { toTextStreamResponse: () => Response }>(),
@@ -48,7 +49,7 @@ vi.mock("@/env", () => ({
 vi.mock("@clerk/nextjs/server", () => ({
   auth: () => ({
     userId: fake.user,
-    orgId: null,
+    orgId: fake.org,
     sessionId: "fictional-session",
   }),
 }));
@@ -87,6 +88,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.stubEnv("HEDWIGS_CONTEXT_MODE", "compact");
   fake.user = randomUUID();
+  fake.org = null;
   await db.user.create({ data: { id: fake.user } });
 });
 afterEach(async () => {
@@ -449,4 +451,120 @@ it("pins the current intent on a short ordinary exchange with no older lookup", 
     data: { content: "A different question" },
   });
   await expect(assertEvidence(db, turn.selected)).rejects.toThrow();
+});
+it.each([
+  [
+    "Atlas garden emblem was Silver, scratch that, only Jade.",
+    "Which Atlas garden emblem is final?",
+    "Atlas garden emblem",
+    "Silver",
+  ],
+  [
+    "Kite parade ka theme Andhera, nahi woh hatao, sirf Patang.",
+    "Kite parade ka theme kya hai?",
+    "Kite parade ka theme",
+    "Andhera",
+  ],
+  [
+    "मनोरथ योजना का प्रतीक घोड़ा, वापस लिया, केवल सूरज।",
+    "मनोरथ योजना का प्रतीक क्या है?",
+    "मनोरथ योजना का प्रतीक",
+    "घोड़ा",
+  ],
+])(
+  "preserves a matching subject as a distinct retrieval cue without resurrecting the option (%s)",
+  async (content, q, subject, old) => {
+    const x = await seed(content, 75);
+    const { background } = await select(x, q);
+    expect(background).toContain(subject);
+    expect(background).toContain(x.source.id);
+    expect(background).not.toContain(old);
+  },
+);
+it("never restores the withdrawn value as a heading when the question repeats it", async () => {
+  const x = await seed(
+    "Atlas garden emblem was Silver, scratch that, only Jade.",
+    20,
+  );
+  const { background } = await select(
+    x,
+    "Atlas garden emblem was Silver, correct?",
+  );
+  expect(background).not.toContain("Silver");
+  expect(background).toContain("only Jade");
+});
+it("serves the historical decision and declines ambiguous Hindi dates without a model", async () => {
+  const x = await seed("No current answer here.", 1);
+  const room = x.identity.conversationId;
+  for (const [when, choice] of [
+    ["2023-08-03", "कपास"],
+    ["2023-08-19", "रेशम"],
+  ]) {
+    const saved = await chat(
+      "Remember that as of " + when + ", खिड़की परियोजना is " + choice,
+      room,
+    );
+    expect(saved.result.status).toBe(200);
+  }
+  const prior = await chat(
+    "2023-08-11 को खिड़की परियोजना का नाम क्या था?",
+    room,
+  );
+  expect(prior.text).toContain("कपास");
+  expect(prior.text).not.toContain("रेशम");
+  expect(prior.text).toContain("2023-08-11");
+  const vague = await chat("08/09/23 को खिड़की परियोजना का नाम क्या था?", room);
+  expect(vague.text).toContain("YYYY-MM-DD");
+  expect(vague.text).not.toMatch(/कपास|रेशम/);
+  expect(fake.generate).not.toHaveBeenCalled();
+});
+it("admits post-grant history for each of two workspaces without permitting replay across memberships", async () => {
+  const rooms: string[] = [];
+  const organizations = [randomUUID(), randomUUID()];
+  const ask = "What is the current saved lantern surface?";
+  for (const orgId of organizations) {
+    await db.organization.create({
+      data: {
+        id: orgId,
+        name: "Fictional studio",
+        memberships: { create: { userId: fake.user, role: "member" } },
+      },
+    });
+    const { id } = await db.chatConversation.create({
+      data: {
+        userId: fake.user,
+        workspace: orgId,
+        title: "Craft",
+        createdAt: new Date(Date.now() - 3600000),
+      },
+    });
+    fake.org = orgId;
+    const reject = async (room: string) =>
+      POST(
+        new Request("http://localhost/api/chat", {
+          method: "POST",
+          body: JSON.stringify({
+            requestId: randomUUID(),
+            conversationId: room,
+            messages: [{ role: "user", content: ask }],
+          }),
+        }),
+      );
+    expect((await reject(id)).status).toBe(404);
+    const local = await db.chatConversation.create({
+      data: { userId: fake.user, workspace: orgId, title: "Current topic" },
+    });
+    if (rooms[0]) expect((await reject(rooms[0])).status).toBe(404);
+    rooms.push(local.id);
+    if (orgId === organizations[0])
+      await chat("Remember that lantern surface is silk", local.id);
+    const response = await chat(ask, local.id);
+    expect(response.result.status).toBe(200);
+    if (orgId === organizations[0]) expect(response.text).toContain("silk");
+    else {
+      expect(response.text).not.toContain("silk");
+      expect(response.text).toMatch(/couldn.t verify/);
+    }
+  }
+  expect(fake.generate).not.toHaveBeenCalled();
 });

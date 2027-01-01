@@ -63,6 +63,23 @@ export function point(text: string): Point | undefined {
     /^.+ ka (?:pehle ka|purana) (?:faisla|decision) kya tha[?.!]?$/iu.test(text)
   )
     return { topic: "", invalid: true };
+  // Normalize only the date, never numeric subject identifiers. Constrain
+  // this to decision/attribute questions, not calendar or action requests.
+  const hindi = canonical(text);
+  const leadingDate =
+    /^([0-9०-९][0-9०-९./-]{2,15}) को (.{2,90}?) (?:का|की|के) (?:(?:कौन[ -]स[ाीे] )?(?:नाम|फ़?ैसला|निर्णय|विकल्प|स्थिति|पसंद|रंग|मान|चयन|कोड|निशान) (?:क्या |कौन[ -]स[ाीे] )?(?:था|थे|थी|है|हैं))[।!?]?$/u.exec(
+      hindi,
+    );
+  const trailingDate =
+    /^(.{2,90}?) ([0-9०-९][0-9०-९./-]{2,15}) को क्या (?:था|थी|थे|है|हैं)[।!?]?$/u.exec(
+      hindi,
+    );
+  const date = leadingDate?.[1] ?? trailingDate?.[2];
+  const named = leadingDate?.[2] ?? trailingDate?.[1];
+  if (date && named) {
+    const on = date.replace(/[०-९]/gu, (d) => String(d.charCodeAt(0) - 0x966));
+    return { topic: named, on, invalid: !usableDay(on) };
+  }
   const dated =
     /^what (?:was|were|is) (.{2,90}?) (?:as of|on) (\S+?)[?.!]?$/iu.exec(text);
   const hi =

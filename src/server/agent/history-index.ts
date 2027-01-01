@@ -12,7 +12,7 @@ type Row = Pick<
   ChatMessage,
   "id" | "role" | "content" | "createdAt" | "summaryAfterId"
 > & { following?: string | null; newer?: string | null };
-type Passage = Pick<Row, "id" | "role" | "content">;
+type Passage = Pick<Row, "id" | "role" | "content"> & { cue?: string };
 const tokens = (text: string) =>
   text
     .normalize("NFC")
@@ -120,6 +120,28 @@ function excerpt(text: string) {
 const retractsPrior =
   /^\s*(?:(?:no|nope|nahi|nahin|नहीं)[,।! ]+)?(?:scratch that\b|withdrawn\b|retracted\b|wa?apas liya\b|(?:woh|wo|use) hatao\b|वापस लिया|उसे हटाओ)/iu;
 
+// When quoting only the replacement, retain the subject as a separate
+// retrieval cue only if both the question and a bounded, explicit predicate
+// identify it verbatim. Never use the withdrawn object to build the cue.
+function matchingSubject(source: string, query: string) {
+  const head =
+    /^([\p{L}\p{M}\p{N} -]{2,80}?)(?: (?:was|is|were|are) |[:=] )/iu.exec(
+      source,
+    )?.[1] ??
+    /^([\p{L}\p{M}\p{N} -]{2,60}? (?:ka|ki|ke|का|की|के) [\p{L}\p{M}]{2,20}) [\p{L}\p{M}\p{N}]/iu.exec(
+      source,
+    )?.[1];
+  if (!head || words(head).length < 2) return;
+  const phrase = tokens(head).join(" ");
+  return (" " + tokens(query).join(" ") + " ").includes(" " + phrase + " ")
+    ? head
+    : undefined;
+}
+
+export const tuple = (m: Passage) =>
+  m.cue
+    ? [m.role, m.content, m.id, { matchedSubject: m.cue }]
+    : [m.role, m.content, m.id];
 export function projectTurns(
   query: string,
   raw: Row[],
@@ -160,7 +182,9 @@ export function projectTurns(
     if (selected !== m.content && matching.length) withdrawn.push(bag);
     if (!selected) continue;
     const score = terms.reduce((sum, word) => sum + Number(bag.has(word)), 0);
-    const rows = [{ ...m, content: selected }];
+    const cue =
+      selected !== m.content ? matchingSubject(m.content, query) : undefined;
+    const rows: Passage[] = [{ ...m, content: selected, cue }];
     const answer = raw[i - 1];
     if (
       answer?.role === "assistant" &&
@@ -193,7 +217,7 @@ export function projectTurns(
     count = 0;
   const keep: typeof groups = [];
   for (const group of staged) {
-    const bytes = wireBytes(group.rows.map((r) => [r.role, r.content, r.id]));
+    const bytes = wireBytes(group.rows.map(tuple));
     // A single highly relevant, indivisible source may cross the soft
     // watermark. Do not turn an oversized source into a partial assertion.
     const budget = !count && group.score >= 2 ? 32768 : limit;
