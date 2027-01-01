@@ -1,4 +1,4 @@
-import { olderMatches, projectTurns, needsFiltering } from "./history-index";
+import { olderMatches, projectTurns } from "./history-index";
 import { contextMode, wireBytes } from "./compact";
 import { digest } from "@/server/memory/records";
 import { visibleSince } from "@/server/privacy/access";
@@ -261,12 +261,9 @@ export async function contextFor(
     (rows.length === 14 ||
       rows.some((m) => m.content.length > 520) ||
       wireBytes(rows.map((m) => m.content)) > 4096);
-  const indexed =
-    !!incoming &&
-    mode === "compact" &&
-    (long ||
-      latest !== rows[0] ||
-      rows.some((m) => m.id !== incoming.id && needsFiltering(m)));
+  // Even a single eligible turn needs the current-intent fence. Only the
+  // deep window read is conditional on pressure or conversation depth.
+  const indexed = !!incoming && mode === "compact";
   // Free-form historical summaries are never trusted as standalone sources.
   // Rebuild only the preceding window from surviving, authorized messages.
   const older =

@@ -72,6 +72,19 @@ export function compareRecords([a, b]: [Release, Release]) {
 }
 const plain =
   /^(?:what (?:is an? |are )|define |what does .{1,70} mean\b)|^[\p{L}\d -]{1,62} (?:kya hai|ka matlab(?: batao)?)[?.!]?$/iu;
+// Keep an unqualified Hindi definition off the private retrieval path.
+// Never drop an explicit source, personal qualifier or follow-up instruction.
+function definitionInHindi(text: string) {
+  const q = text.normalize("NFC").trim();
+  return (
+    /^[\p{Script=Devanagari}\p{M} -]{1,72} (?:किसे कहते हैं|का (?:मतलब|अर्थ) (?:क्या है|बताओ|बताइए)|की परिभाषा (?:बताओ|बताइए|क्या है))[।?!]?$/u.test(
+      q,
+    ) &&
+    !/(?:^|\s)(?:मेरे|मेरी|मेरा|हमें|हमारा|हमारे|हमारी|अपना|अपनी|अपने|पिछले|अभी|वर्तमान|आज|बाद|फिर|भेजो|भेजना|रोकना)(?:$|\s)/u.test(
+      q,
+    )
+  );
+}
 const translation =
   /^(?:please )?translate\b|^(?:["“‘'][^"”’'\n]{1,500}["”’'] (?:ka |ki )?(?:english |hindi )?(?:translat(?:ion|e)|anuvad))/i;
 const report =
@@ -116,7 +129,7 @@ export function routeRequest(
   if (
     !attachment &&
     !sources.length &&
-    plain.test(text) &&
+    (plain.test(text) || definitionInHindi(text)) &&
     !write.test(text) &&
     !/\b(?:my|our|mera|meri|mere|hamar\w*|current|latest|today|compare|status|from|and then|phir)\b/i.test(
       text,

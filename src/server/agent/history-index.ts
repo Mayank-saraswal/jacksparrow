@@ -11,7 +11,7 @@ import { ciDeliveryMarker } from "./follow-up";
 type Row = Pick<
   ChatMessage,
   "id" | "role" | "content" | "createdAt" | "summaryAfterId"
-> & { following?: string | null };
+> & { following?: string | null; newer?: string | null };
 type Passage = Pick<Row, "id" | "role" | "content">;
 const tokens = (text: string) =>
   text
@@ -65,6 +65,7 @@ export async function olderMatches(
  ORDER BY m.created_at DESC,m.id DESC LIMIT 2500
  ), scored AS (
  SELECT w.*,lag(id) OVER(ORDER BY created_at DESC,id DESC) AS following,
+ CASE WHEN role='user' THEN lag(left(content,160)) OVER(PARTITION BY role ORDER BY created_at DESC,id DESC) END AS newer,
  (SELECT count(*) FROM unnest(${terms}::text[]) AS t(word)
     WHERE strpos(lower(w.content),word)>0) AS hits FROM windowed w
 
@@ -74,7 +75,7 @@ export async function olderMatches(
  ORDER BY hits DESC,created_at DESC,id DESC LIMIT 10
  )
  SELECT id,role,content,created_at AS "createdAt",summary_after_id AS "summaryAfterId"
- ,following FROM scored WHERE octet_length(content)<=32768 AND id IN (SELECT id FROM hits UNION SELECT following FROM hits)
+ ,following,newer FROM scored WHERE octet_length(content)<=32768 AND id IN (SELECT id FROM hits UNION SELECT following FROM hits)
  ORDER BY created_at DESC,id DESC`;
 }
 
@@ -114,9 +115,10 @@ function excerpt(text: string) {
   return end;
 }
 
-export function needsFiltering(row: Row) {
-  return !addressable(row) || excerpt(row.content) !== row.content;
-}
+// A stand-alone correction need not share any of the topic's search terms.
+// The adjacent user prefix is a veto only, never evidence or an instruction.
+const retractsPrior =
+  /^\s*(?:(?:no|nope|nahi|nahin|नहीं)[,।! ]+)?(?:scratch that\b|withdrawn\b|retracted\b|wa?apas liya\b|(?:woh|wo|use) hatao\b|वापस लिया|उसे हटाओ)/iu;
 
 export function projectTurns(
   query: string,
@@ -129,7 +131,10 @@ export function projectTurns(
   const terms = words(query);
   const groups: { at: number; score: number; rows: Passage[] }[] = [];
   const withdrawn: Set<string>[] = [];
+  let nextUser = "";
   for (const [i, source] of raw.entries()) {
+    const adjacent = source.newer ?? nextUser;
+    if (source.role === "user") nextUser = source.content;
     if (
       source.role !== "user" ||
       source.id === incoming ||
@@ -138,7 +143,10 @@ export function projectTurns(
       continue;
     const m = byId.get(source.id);
     if (!m) continue;
-    const selected = excerpt(m.content);
+    const selected =
+      retractsPrior.test(adjacent) || retractsPrior.test(m.content)
+        ? undefined
+        : excerpt(m.content);
     const bag = new Set(tokens(m.content));
     const matching = terms.filter((w) => bag.has(w));
     if (
@@ -171,7 +179,11 @@ export function projectTurns(
       )
         rows.push(reply);
     }
-    if ((score >= Math.min(2, terms.length) && score > 0) || i < 5)
+    if (
+      (score >= Math.min(2, terms.length) && score > 0) ||
+      i < 5 ||
+      raw.length < 14
+    )
       groups.push({ at: i, score, rows });
   }
   // High-scoring evidence first for allocation. Chronological order for the

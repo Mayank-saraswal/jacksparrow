@@ -423,3 +423,30 @@ it.each(["only A and C", "only B or C", "केवल बी या सी"])(
     expect((await select(x)).background).not.toContain(end);
   },
 );
+it.each([0, 24])(
+  "will not project the preceding choice after an adjacent topic-free withdrawal, filler pairs %i",
+  async (pairs) => {
+    const x = await seed("The glider canopy fabric was muslin.", pairs);
+    await db.chatMessage.create({
+      data: {
+        conversationId: x.identity.conversationId,
+        role: "user",
+        content: "Scratch that, only Tencel.",
+        createdAt: new Date(x.source.createdAt.getTime() + 30_000),
+      },
+    });
+    const { background } = await select(x);
+    expect(background).not.toMatch(/muslin|Earlier canopy reply|Tencel/);
+  },
+);
+it("pins the current intent on a short ordinary exchange with no older lookup", async () => {
+  const x = await seed(choice, 0);
+  const { incoming, turn, background } = await select(x);
+  expect(background).toContain("wild silk");
+  expect(turn.selected?.compiled).toBe(true);
+  await db.chatMessage.update({
+    where: { id: incoming.id },
+    data: { content: "A different question" },
+  });
+  await expect(assertEvidence(db, turn.selected)).rejects.toThrow();
+});

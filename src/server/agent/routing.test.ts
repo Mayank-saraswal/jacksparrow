@@ -129,3 +129,12 @@ describe("M8 routing boundaries", () => {
       expect(unverifiedEffect(t)).toBe(false);
   });
 });
+it.each([
+  "विलयन किसे कहते हैं?",
+  "संधि का अर्थ क्या है?",
+  "गुरुत्वाकर्षण की परिभाषा बताओ।",
+])("answers a bare Hindi definition without personal context for %s", (q) => {
+  expect(routeRequest(q, []).intent).toBe("definition");
+  expect(routeRequest(q, ["mail"]).intent).not.toBe("definition");
+  expect(routeRequest("मेरी " + q, []).intent).not.toBe("definition");
+});
