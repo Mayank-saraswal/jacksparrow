@@ -84,4 +84,5 @@ await db.query(readFileSync("prisma/migrations/20270101000000_personal_export/mi
 await db.query(readFileSync("prisma/migrations/20270101010000_recovery/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20270101020000_capacity/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20270101030000_reconcile/migration.sql","utf8"));
+await db.query(readFileSync("prisma/migrations/20270101040000_calendar_recheck/migration.sql","utf8"));
 await db.end();

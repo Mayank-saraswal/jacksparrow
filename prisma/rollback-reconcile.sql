@@ -1,6 +1,8 @@
 BEGIN;
 LOCK TABLE corsair_entities,assistant_mail_cursor,assistant_sync_outbox IN SHARE ROW EXCLUSIVE MODE;
 DO $$ BEGIN
+ IF to_regclass('public.calendar_check_due') IS NOT NULL THEN
+ RAISE EXCEPTION 'Roll back Calendar rechecks first'; END IF;
  IF EXISTS(SELECT FROM assistant_sync_outbox WHERE repair_at IS NOT NULL AND applied_at IS NULL)
  OR EXISTS(SELECT FROM assistant_mail_cursor WHERE outcome='checking' AND ready_at>now())
  THEN RAISE EXCEPTION 'Drain mail checks and unapplied cache revisions first'; END IF;

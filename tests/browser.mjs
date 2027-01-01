@@ -471,6 +471,13 @@ try {
       await page.setViewportSize({ width, height });
     }
     console.log(name, "Microsoft read-only connection states passed");
+    await page.goto("http://fixture.test/integrations?calendar-gap");
+    await page.getByRole("status").filter({hasText:"Some changes couldn’t be verified"}).waitFor();
+    await capture("calendar-gap");
+    await page.getByRole("button",{name:"Resync",exact:true}).click();
+    assert.deepEqual(await page.evaluate(()=>window.resync),{plugin:"googlecalendar"});
+    await page.goto("http://fixture.test/integrations?calendar-pending");
+    await page.getByRole("status").filter({hasText:"Rechecking previously synced events"}).waitFor();
     await page.goto("http://fixture.test/integrations?developers");
     await cards.getByText(/Show my GitHub repositories/).waitFor();
     await cards.getByText("Connect your account to use Vercel.").waitFor();

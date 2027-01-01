@@ -74,6 +74,9 @@ async function ready() {
           AND EXISTS (SELECT FROM pg_trigger WHERE tgname='capture_feed_revision'
             AND tgrelid=to_regclass('public.corsair_entities') AND tgenabled IN ('O','A'))
           AND to_regclass('public.assistant_sync_outbox') IS NOT NULL
+          AND to_regclass('public.calendar_check_due') IS NOT NULL
+          AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.assistant_sync_outbox')
+            AND attname='calendar_until' AND NOT attisdropped)
           AND to_regprocedure('public.hedwigs_quiet_at(timestamptz,text,smallint,smallint)') IS NOT NULL
           AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='task_changed'
             AND tgrelid='public.assistant_tasks'::regclass AND tgenabled IN ('O','A'))

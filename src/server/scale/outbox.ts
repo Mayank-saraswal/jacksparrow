@@ -133,7 +133,7 @@ export async function flushSync() {
   if (draining()) return 0;
   await repairProjections();
   await db.$executeRaw`UPDATE assistant_sync_outbox SET state='dead' WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state='queued' AND attempts>=6 AND due_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED)`;
-  await db.$executeRaw`DELETE FROM assistant_sync_outbox WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state IN ('delivered','stale','cached') AND (repair_at IS NULL OR applied_at IS NOT NULL) AND created_at<now()-interval '30 days' LIMIT 200)`;
+  await db.$executeRaw`DELETE FROM assistant_sync_outbox WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state IN ('delivered','stale','cached') AND (repair_at IS NULL OR applied_at IS NOT NULL) AND (calendar_until IS NULL OR calendar_until<now()) AND created_at<now()-interval '30 days' LIMIT 200)`;
   const rows = await db.$queryRaw<
     { id: string }[]
   >`SELECT id FROM assistant_sync_outbox WHERE state='queued' AND due_at<=now() ORDER BY row_number() over(partition by account_id order by due_at,id),due_at,id LIMIT 20`;

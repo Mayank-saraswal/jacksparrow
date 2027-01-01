@@ -783,6 +783,9 @@ export const syncClock = inngest.createFunction(
   },
   async ({ step }) => {
     if (!draining()) await step.run("sync-outbox", flushSync);
+    if (!draining()) await step.run("calendar-rechecks", async () =>
+      (await import("@/server/scale/calendar-recheck")).runCalendarChecks(),
+    );
   },
 );
 export const maintenanceClock = inngest.createFunction(

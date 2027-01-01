@@ -28,6 +28,7 @@ try {
     "20270101010000_recovery",
     "20270101020000_capacity",
     "20270101030000_reconcile",
+    "20270101040000_calendar_recheck",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),

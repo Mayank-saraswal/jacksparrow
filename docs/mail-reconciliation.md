@@ -2,6 +2,8 @@
 
 The comparison point is M5 at `6e3b0ff374862c0e88d84706601769d88d3d7107`. This record supersedes the Gmail paging section of [Stage 2](scale-reliability.md). The production hold and provider permissions remain unchanged. All tests here use fictional accounts, stubbed transports and loopback databases.
 
+The [Calendar acceptance check](calendar-reconciliation.md) adds targeted recovery for explicit personal Resync. It updates the cache-only Calendar boundary recorded below. Incremental sync stays disabled.
+
 ## Findings before the change
 
 * Running the M5 `reconcilePage` with 500 unrelated IDs, ten IDs per page, a final watched reply and no hint took 51 list calls and one metadata read in each of ten runs. The 50 intermediate ready times were each four minutes away. **200 minutes** is the minimum eligibility delay from those waits alone. At ideal five-minute ticks this is 250 minutes after the first tick, plus initial alignment. The fixture advanced the database ready time between pages and did not sleep for hours.

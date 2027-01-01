@@ -48,7 +48,7 @@ export class Inactive extends Error {}
 export async function readJson(response: Response) {
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    throw Object.assign(Error("Gmail metadata unavailable"), {
+    throw Object.assign(Error("Provider metadata unavailable"), {
       status: response.status,
       headers: { "retry-after": response.headers.get("retry-after") },
     });

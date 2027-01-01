@@ -1,3 +1,4 @@
+import { accountKey } from "@/server/agent/binding";
 import { adapter } from "@/server/scale/scope";
 import {
   embeddingWrite,
@@ -240,6 +241,14 @@ async function writeFeed(
   cancelled: boolean,
   claim?: { id: string; attempt: number },
 ) {
+  // A delayed Calendar projection must not publish after disconnection,
+  // including the gap before the SDK removes the local account row.
+  if (
+    meta.type === "event" &&
+    !orgId &&
+    !(await accountKey(userId, "googlecalendar").catch(() => null))
+  )
+    return false;
   const corsairEntityId = source.id;
   return db.$transaction(async (tx) => {
     const [current] = await tx.$queryRaw<

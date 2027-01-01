@@ -109,7 +109,8 @@ if (review)
     version: 1,
   });
 const data = {
-  "integrations.status": location.search === "?cloud" ? [
+  "integrations.getSyncStatus": { googlecalendar: { backfilledAt:new Date(),recheck:location.search === "?calendar-gap"?"incomplete":"pending" }},
+  "integrations.status": location.search.startsWith("?calendar-") ? [{plugin:"googlecalendar",state:"connected"}] : location.search === "?cloud" ? [
     { plugin: "supabase", state: "key_saved" },
     ...["neon", "cloudflare", "higgsfield", "sentry", "pagerduty", "stripe", "granola"].map(
       (plugin) => ({ plugin, state: "not_connected" }),
@@ -231,6 +232,7 @@ const nested = (path = []) =>
                 }
                 if (path.join(".") === "assistant.preferences")
                   window.lastPreference = input;
+                if (path.join(".") === "integrations.resync") window.resync = input;
                 if (path.join(".") === "assistant.seen")
                   window.lastRead = input;
                 if (path.join(".") === "assistant.change")

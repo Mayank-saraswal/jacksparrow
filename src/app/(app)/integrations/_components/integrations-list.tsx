@@ -172,7 +172,7 @@ export function IntegrationsList() {
         (s) =>
           s.state === "connected" &&
           isBackfillPlugin(s.plugin) &&
-          sync[s.plugin].backfilledAt == null,
+          (sync[s.plugin].backfilledAt == null || (s.plugin === "googlecalendar" && sync.googlecalendar.recheck === "pending")),
       );
       return anySyncing ? 2500 : false;
     },
@@ -312,7 +312,9 @@ export function IntegrationsList() {
                 ) : syncing ? (
                   <p className="text-muted-foreground flex items-center gap-2 text-xs">
                     <CircleNotch className="size-3.5 animate-spin text-[#262626] dark:text-neutral-300" />
-                    Syncing your inbox… this runs in the background.
+                    {plugin === "googlecalendar"
+                      ? "Refreshing your primary calendar…"
+                      : "Syncing your inbox… this runs in the background."}
                   </p>
                 ) : synced && meta.example ? (
                   <p className="text-muted-foreground text-xs">
@@ -325,6 +327,15 @@ export function IntegrationsList() {
                 ) : (
                   <p className="text-muted-foreground text-xs">
                     Connect your account to use {meta.name}.
+                  </p>
+                )}
+                {plugin === "googlecalendar" && connected && (
+                  <p role="status" className="text-muted-foreground text-xs">
+                    {sync?.googlecalendar.recheck === "pending"
+                      ? "Rechecking previously synced events. Missing events stay unconfirmed."
+                      : sync?.googlecalendar.recheck === "incomplete"
+                        ? "Some changes couldn’t be verified. Check Google Calendar before relying on these events."
+                        : "Resync can recheck up to 8 known primary events within 30 days either side of today. No continuous alerts."}
                   </p>
                 )}
               </CardContent>
