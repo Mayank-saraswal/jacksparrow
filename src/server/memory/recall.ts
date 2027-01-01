@@ -311,6 +311,7 @@ export async function selectEvidence(
       incoming: string;
       digest: string;
       source?: string;
+      antecedent?: string;
       topic?: string;
       answer?: string;
     };

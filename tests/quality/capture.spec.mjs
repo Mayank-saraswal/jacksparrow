@@ -445,8 +445,16 @@ async function capture(
       )
       .map((m) => src.indexOf(m.id));
     const selected = session?.checks.compiler?.source;
+    const antecedent = session?.checks.compiler?.antecedent;
+    const linked =
+      antecedent === undefined ||
+      (src.indexOf(selected) > 0 &&
+        src.indexOf(antecedent) === src.indexOf(selected) - 1 &&
+        pins.includes(src.indexOf(antecedent)));
     const proof =
-      selected && session.checks.compiler.answer === digest(result.answer)
+      selected &&
+      linked &&
+      session.checks.compiler.answer === digest(result.answer)
         ? src.indexOf(selected)
         : selected
           ? -1

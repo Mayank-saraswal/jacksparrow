@@ -1103,6 +1103,10 @@ it.each([
   ).toBeUndefined();
 });
 it.each([
+  [
+    "Update: Maple concert chairs are Blue.",
+    "How    many chairs are there for Maple concert?",
+  ],
   ["Correction: York office is Leeds.", "What is New York office?"],
   ["My New York office is Brooklyn.", "What is York office?"],
   ["Maple emblem is red, no yellow.", "What is Maple emblem?"],

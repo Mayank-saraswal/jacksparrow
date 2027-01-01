@@ -368,7 +368,8 @@ export function correctedProperty(
   const first = relevant[0];
   if (!first) return;
   const clarify = { answer: clarifyDecision };
-  const valid = (s: string) => scalar(s) === s && fieldType(key, s, query);
+  const question = canonical(query);
+  const valid = (s: string) => scalar(s) === s && fieldType(key, s, question);
   const marker =
     /^(?:correction|revision|update|sudhar|सुधार|संशोधन|अपडेट)\s*[:–-]\s*/iu;
   const revised = (s: string) =>

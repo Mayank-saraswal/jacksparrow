@@ -54,15 +54,19 @@ export function fieldType(topic: string, value: string, query: string) {
     String(d.charCodeAt(0) - 0x966),
   );
   if (
-    /^(?:how many |what number of )| (?:kitni|kitne|kitna|कितने|कितनी|कितना)[ ?।]/iu.test(
+    /^(?:how many |what number of )| (?:kitni|kitne|kitna|कितने|कितनी|कितना)(?:[ ?।]|$)/iu.test(
       query,
     ) &&
     !/^\d+$/u.test(digits)
   )
     return false;
-  if (/^(?:who )| (?:kaun|कौन)[ ?।]/iu.test(query) && !/^\p{L}/u.test(value))
+  if (
+    /^(?:who )| (?:kaun|कौन)(?:[ ?।]|$)/iu.test(query) &&
+    !/^\p{L}/u.test(value)
+  )
     return false;
-  if (/ (?:kab|कब)[ ?।]/iu.test(query) && !dates.test(topic)) return false;
+  if (/ (?:kab|कब)(?:[ ?।]|$)/iu.test(query) && !dates.test(topic))
+    return false;
   if (/^\d{4}-\d\d-\d\d$/u.test(digits))
     return (
       dates.test(topic) &&

@@ -231,7 +231,7 @@ async function prepareOptions(
     const limitReads =
       Boolean(memory?.selected && (memory.selected.compiled === true || !memory.selected.transcriptOnly)) || analyzeOnly || (fileRequest && !wantsDraft);
     if (
-      (permitted && !permitted(name)) ||
+      (permitted && (!permitted(name) || !tools[name]?.execute)) ||
       policy.risk === "none" ||
       policy.route === "clarify" ||
       policy.route === "local" ||

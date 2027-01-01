@@ -404,6 +404,7 @@ export async function contextFor(
             incoming: incoming.id,
             digest: digest(incoming.content),
             source: turn.corrected?.source,
+            antecedent: turn.corrected?.source ? decision?.antecedent : undefined,
             topic: turn.corrected?.source ? topic : undefined,
             answer: turn.corrected?.source
               ? digest(turn.corrected.answer)
@@ -436,7 +437,7 @@ export async function contextFor(
             ...task,
             goal: indexed ? task.goal : task.goal.slice(0, 300),
           })),
-          summary: compact(summaryRows),
+          summary: summaryRows.length ? compact(summaryRows) : undefined,
           summaryRefs: summaryRows.length
             ? summaryRows.map((m) => m.id)
             : undefined,
