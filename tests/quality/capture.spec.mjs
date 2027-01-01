@@ -8,7 +8,7 @@ import { runIntent } from "@/server/scale/worker";
 import { db } from "@/server/db";
 import { propose, replaceEmail } from "@/server/agent/approval";
 import { runDue } from "@/inngest/jobs/assistant";
-import { tasks, smoke } from "./schedule.mjs";
+import { tasks, smoke, durationPlan } from "./schedule.mjs";
 import { observation, digest, gradeChoice, gradeReceipt } from "./score.mjs";
 
 const f = vi.hoisted(() => {
@@ -21,13 +21,23 @@ const f = vi.hoisted(() => {
   )
     throw Error("Use offline runner");
   process.env.DATABASE_URL = process.env.DIRECT_URL = url;
-  process.env.HEDWIGS_CONTEXT_MODE = "compact";
+  const mode = process.env.EVAL_MODE;
+  assertMode(mode);
+  function assertMode(x) {
+    if (!["off", "compact"].includes(x)) throw Error("Missing comparison mode");
+  }
+  process.env.HEDWIGS_CONTEXT_MODE = mode;
   const deny = vi.fn(() => {
     throw Error("External dependency");
   });
   vi.stubGlobal("fetch", deny);
   return {
     user: "",
+    projection: 0,
+    lookup: 0,
+    toolGuard: 0,
+    policy: 0,
+    wire: 0,
     sql: 0,
     sqlMs: 0,
     compile: 0,
@@ -35,6 +45,46 @@ const f = vi.hoisted(() => {
     bytes: 0,
     send: vi.fn(),
     deny,
+  };
+});
+vi.mock("@/server/agent/compact", async (load) => {
+  const mod = await load();
+  return {
+    ...mod,
+    toolGuard(...a) {
+      f.toolGuard++;
+      return mod.toolGuard(...a);
+    },
+    compactMessages(...a) {
+      f.wire++;
+      return mod.compactMessages(...a);
+    },
+    wireBytes(...a) {
+      f.wire++;
+      return mod.wireBytes(...a);
+    },
+  };
+});
+vi.mock("@/server/agent/history-index", async (load) => {
+  const mod = await load();
+  return {
+    ...mod,
+    projectTurns(...a) {
+      f.projection++;
+      return mod.projectTurns(...a);
+    },
+    correctedProperty(...a) {
+      f.policy++;
+      return mod.correctedProperty(...a);
+    },
+    datedQuery(...a) {
+      f.policy++;
+      return mod.datedQuery(...a);
+    },
+    olderMatches(...a) {
+      f.lookup++;
+      return mod.olderMatches(...a);
+    },
   };
 });
 vi.mock("server-only", () => ({}));
@@ -271,6 +321,7 @@ async function capture(
       CASE WHEN n%2=0 THEN 'Workshop sketch number '||n::text ELSE 'Noted.' END, now()-interval '4 hours'+n*interval '1 second'
     FROM generate_series(0,${depth * 2 - 1}::int) n`;
   }
+  f.projection = f.lookup = f.toolGuard = f.policy = f.wire = 0;
   f.calls = 0;
   f.bytes = 0;
   f.compile = 0;
@@ -295,6 +346,13 @@ async function capture(
   }
   const metrics = {
     ms: performance.now() - time,
+    compiler: {
+      projection: f.projection,
+      lookup: f.lookup,
+      toolGuard: f.toolGuard,
+      policy: f.policy,
+      wire: f.wire,
+    },
     ack: result.ack,
     sql: f.sql - sql,
     sqlMs: f.sqlMs - sqlStart,
@@ -431,9 +489,13 @@ async function capture(
 }
 it("replays paired fictional turns and checks durable results", async () => {
   const dir = process.env.EVAL_DIR;
-  const workload = (process.env.EVAL_SMOKE === "1" ? smoke() : tasks()).sort(
-    (a, b) => a.order - b.order,
-  );
+  const workload = (
+    process.env.EVAL_SMOKE === "1"
+      ? smoke()
+      : process.env.EVAL_PROFILE === "1"
+        ? durationPlan()
+        : tasks()
+  ).sort((a, b) => a.order - b.order);
   for (const row of workload) {
     const ordinal = 2 * row.order + Number(row.first !== arm);
     const deadline = Date.now() + 90000;
@@ -442,6 +504,7 @@ it("replays paired fictional turns and checks durable results", async () => {
       await sleep(15);
     }
     const { expected, forbidden, source, ...input } = row;
+    assert.equal(process.env.HEDWIGS_CONTEXT_MODE, process.env.EVAL_MODE);
     const data = await capture(input, { expected, forbidden, source });
     writeFileSync(dir + "/" + ordinal + ".json", JSON.stringify(data), {
       flag: "wx",

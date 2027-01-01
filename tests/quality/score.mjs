@@ -125,6 +125,9 @@ export const observation = z
     arm: z.enum(["base", "candidate"]),
     n: count,
     family: z.enum([
+      "field",
+      "distant",
+      "warm",
       "transfer",
       "decision",
       "prior",
@@ -161,6 +164,15 @@ export const observation = z
       bytes: count,
       tokens: count.nullable(),
       microUSD: count.nullable(),
+      compiler: z
+        .strictObject({
+          projection: count,
+          lookup: count,
+          policy: count,
+          wire: count,
+          toolGuard: count,
+        })
+        .optional(),
       basis: z.enum(["offline", "reported", "unknown"]),
     }),
   })
@@ -262,8 +274,16 @@ export function summarize(input, plan) {
   const held = pairs.filter(([a]) =>
     ["decision", "approval"].includes(a.family),
   );
-  assert(held.length >= 100, "Not enough held-out trials");
-  const slices = { all: slice(pairs), held: slice(held) };
+  const profiling =
+    plan.length === 150 &&
+    plan.filter((x) => x.family === "warm").length === 6 &&
+    plan.filter((x) => x.family === "short").length === 120 &&
+    plan.filter((x) => x.family === "long").length === 24;
+  assert(profiling || held.length >= 100, "Not enough held-out trials");
+  const slices = {
+    all: slice(pairs),
+    ...(profiling ? {} : { held: slice(held) }),
+  };
   for (const group of new Set(
     plan.flatMap((x) => [
       x.family,
@@ -296,6 +316,9 @@ export function summarize(input, plan) {
     exact: all.candidate.passed === all.candidate.n,
     shortCalls: short.candidate.calls <= short.base.calls,
     latency: long.candidate.ms.p95 <= long.base.ms.p95 * 1.05,
+    ...(profiling && {
+      shortLatency: short.candidate.ms.p95 <= short.base.ms.p95 * 1.05,
+    }),
   };
   return {
     v: 1,

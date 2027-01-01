@@ -10,10 +10,15 @@ import { spawn, execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
 import { digest, summarize } from "./score.mjs";
-import { seed, sources, tasks, smoke } from "./schedule.mjs";
+import { seed, sources, tasks, smoke, durationPlan } from "./schedule.mjs";
 const [baseline, out, option] = process.argv.slice(2);
 const test = option === "--smoke";
-assert(!option || test);
+const profile = option === "--profile-off" || option === "--profile-compact";
+assert(!option || test || profile);
+const modes = {
+  base: profile ? "off" : "compact",
+  candidate: option === "--profile-off" ? "off" : "compact",
+};
 const url = process.env.TEST_DATABASE_URL ?? "";
 assert(
   /^postgresql:\/\/postgres@127\.0\.0\.1:\d{4,5}\/hedwigs_test_eval_[a-z0-9_]+$/.test(
@@ -51,16 +56,17 @@ function provenance() {
       ];
     }),
   );
-  assert.equal(apps.base.sha, "571f78a508e22f38d8e6aea7f6d9d57e86947586");
+  assert.equal(apps.base.sha, "9ecf11636a6cb49285703c725a8b1097a2be5b52");
   return {
-    version: 1,
+    version: 2,
     apps,
     sources,
     seed,
     node: process.version,
     model: "offline-abstain-v1",
     rate: "offline-zero-v1",
-    mode: "compact",
+    modes,
+    profile,
     isCalibration: test,
     control: Object.fromEntries(
       [
@@ -75,7 +81,7 @@ function provenance() {
   };
 }
 const manifest = provenance();
-const workload = test ? smoke() : tasks();
+const workload = test ? smoke() : profile ? durationPlan() : tasks();
 mkdirSync(dir, { mode: 0o700 });
 const record = (name, obj) =>
   writeFileSync(resolve(dir, name), JSON.stringify(obj, null, 2) + "\n", {
@@ -125,7 +131,12 @@ await Promise.all(
         "--config",
         "tests/quality/vitest.config.mjs",
       ],
-      { ARM, EVAL_SOURCE },
+      {
+        ARM,
+        EVAL_SOURCE,
+        EVAL_MODE: modes[ARM],
+        EVAL_PROFILE: profile ? "1" : "0",
+      },
     ),
   ),
 );
@@ -151,6 +162,17 @@ if (test) {
   assert(!failed.length, "Calibration failed");
 } else {
   const report = summarize(observations, workload);
+  if (profile) {
+    const work = observations
+      .filter((x) => x.arm === "candidate")
+      .map((x) => x.metrics.compiler);
+    const noWork = work.every(
+      (x) => x && Object.values(x).every((n) => n === 0),
+    );
+    report.checks.mode =
+      modes.candidate === "off" ? noWork : work.some((x) => x?.projection > 0);
+    report.offlinePass &&= report.checks.mode;
+  }
   record("result.json", {
     ...report,
     inputs: digest(JSON.stringify({ manifest, observations })),
