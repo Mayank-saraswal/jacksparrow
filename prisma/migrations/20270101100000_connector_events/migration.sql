@@ -33,6 +33,9 @@ CREATE TRIGGER connector_revision BEFORE UPDATE ON connector_subscriptions FOR E
 -- This lane never calls publishSync, embedding, model tools or provider APIs.
 -- The event key is independent of the transport delivery ID.
 ALTER TABLE assistant_sync_outbox
+ -- Existing dispatches have no authenticated producer marker. Preserve
+ -- their receipts, but never republish or consume a legacy envelope.
+ ADD COLUMN dispatch_until timestamptz,
  ADD COLUMN subscription_id text,
  ADD COLUMN source_us bigint,
  ADD COLUMN change_kind text,
@@ -40,7 +43,7 @@ ALTER TABLE assistant_sync_outbox
  REFERENCES connector_subscriptions(id,account_id) ON DELETE CASCADE,
  ADD CONSTRAINT connector_shape CHECK (
    (subscription_id IS NULL AND change_kind IS NULL AND source_us IS NULL AND state NOT IN ('signal','applied','obsolete','revoked'))
-   OR (subscription_id IS NOT NULL AND plugin='slack' AND source_us IS NOT NULL AND source_us>0
+   OR (subscription_id IS NOT NULL AND dispatch_until IS NULL AND plugin='slack' AND source_us IS NOT NULL AND source_us>0
        AND change_kind IS NOT NULL AND change_kind IN ('new','edit','remove')
        AND state IN ('signal','applied','obsolete','revoked') AND (state='applied')=(applied_at IS NOT NULL)
        AND repair_at IS NULL AND calendar_at IS NULL));

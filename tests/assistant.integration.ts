@@ -34677,3 +34677,56 @@ it("Grounded chat refuses a mutated source at publication or an interrupted requ
   }
   expect(fake.stream.mock.calls.length).toBe(before);
 });
+
+it("R2 holds a stale no-reply hint after dismissal and allows historical review", async () => {
+  const { followupsRouter } = await import("@/server/api/routers/followups");
+  const { followUpReminders } = await import("@/inngest/jobs/scheduling");
+  const owner = randomUUID(), threadId = randomUUID();
+  await db.user.create({ data: { id: owner } });
+  await db.channelLink.create({
+    data: { userId: owner, channel: "telegram", externalChatId: randomUUID() },
+  });
+  const saved = await db.followUp.create({
+    data: { userId: owner, threadId, lastSentAt: past(), remindAt: past() },
+  });
+  const caller = followupsRouter.createCaller(ctx(owner));
+  await caller.dismiss({ threadId });
+  const replay = followUpReminders as unknown as (args: unknown) => Promise<unknown>;
+  const step = {
+    run: async (id: string, fn: () => unknown) =>
+      id === "find-due" ? [saved] : await fn(),
+  };
+  const result = await replay({ step });
+  expect(fake.notify).not.toHaveBeenCalled();
+  expect((await db.followUp.findUniqueOrThrow({ where: { id: saved.id } })).status).toBe("dismissed");
+  expect(result).toEqual({ skipped: "reply-source-unavailable" });
+  await expect(caller.watch({ threadId })).rejects.toThrow(/reply checks/i);
+  expect(await caller.list()).toEqual([]);
+});
+
+it("R2 refuses to provision or renew a push watch without authenticated ingress", async () => {
+  const { gmailWatchOnConnect, gmailWatchRenew } = await import("@/inngest/jobs/gmail-watch");
+  const step = { run: vi.fn(async () => []) };
+  for (const job of [gmailWatchRenew, gmailWatchOnConnect]) {
+    const invoke = job as unknown as (args: unknown) => Promise<unknown>;
+    const event = { data: { plugin: "gmail", clerkUserId: userId, grant: "untrusted" } };
+    expect(await invoke({event, step})).toEqual({ skipped: "push-unavailable" });
+  }
+  expect(step.run).not.toHaveBeenCalled();
+});
+
+it.each(["before migration","expired"])("R2 quarantines a %s feed dispatch even with exact identity and revision",async (mode)=>{
+  const entity = await db.corsairEntity.create({
+    data:{ id:randomUUID(),accountId,entityId:randomUUID(),entityType:"messages",version:"1",data:{} },
+  });
+  const { enqueueSync, publishSync }=await import("@/server/scale/outbox");
+  const event=await dispatchedGmail(entity.id,userId);
+  const deadline=mode==="expired"?past():null;
+  await db.$executeRaw`UPDATE assistant_sync_outbox SET state='queued',due_at=now(),dispatch_until=${deadline} WHERE id=${event.id}`;
+  await enqueueSync(userId,"gmail",[entity.id]);
+  const send=vi.fn(async()=>true);
+  expect(await publishSync(event.id,send)).toBe("skipped");
+  expect(send).not.toHaveBeenCalled();
+  const invoke = corsairWebhookReceived as unknown as (args: unknown) => Promise<unknown>;
+  expect(await invoke({ event, step:{} })).toEqual({skipped:"unbound"});
+});

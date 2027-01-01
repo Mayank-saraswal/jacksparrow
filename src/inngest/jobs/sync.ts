@@ -446,7 +446,7 @@ export const corsairWebhookReceived = inngest.createFunction(
       JOIN corsair_accounts a ON a.id=o.account_id
       JOIN corsair_integrations i ON i.id=a.integration_id AND i.name=o.plugin
       WHERE o.id=${event.id} AND o.entity=${corsairEntityId} AND o.plugin=${plugin}
-      AND o.subscription_id IS NULL AND o.attempts>0 AND o.state IN ('queued','delivered','dead')
+      AND o.subscription_id IS NULL AND o.dispatch_until>clock_timestamp() AND o.attempts>0 AND o.state IN ('queued','delivered','dead')
       AND o.revision=${revision} AND feed_revision(e,a)=o.revision AND a.tenant_id=${tenantId}
       AND privacy_open(a.tenant_id)`;
     if (!authorized) return { skipped: "unbound" };

@@ -4,15 +4,12 @@ import { inngest } from "../client";
 import { markMailUncertain } from "@/server/agent/mail-review";
 import { mailEvent, mailLeaseMs } from "./scheduled-receipt";
 import { db } from "@/server/db";
-import { env } from "@/env";
 import { wakeSnooze, snoozeHint } from "@/server/agent/snooze";
 import { accountKey } from "@/server/agent/binding";
 import { sendEmail } from "@/server/agent/execute";
-import { sendChannelText } from "@/server/channels/dispatch";
 
 /**
- * Superhuman Core (Phase 1) — snooze wake, scheduled/undo send, follow-up
- * reminders. All retry-safe via status re-checks inside steps.
+ * Superhuman Core (Phase 1) — snooze wake, scheduled/undo send. All retry-safe via status re-checks inside steps.
  */
 
 // The hint carries only the server-issued revision, owner and due time.
@@ -111,42 +108,10 @@ export const scheduledSend = inngest.createFunction(
   },
 );
 
-/**
- * Follow-up reminder cron. Every 15 minutes, flips overdue "watching" rows to
- * "reminded" and pushes a nudge to the user's linked channel (if any).
- */
+// Never infer no reply from silence while authenticated callback intake
+// is unavailable. This also fences stale due lists from resumed cron runs.
+// Existing rows remain dismissible. AssistantTask reply alerts are separate.
 export const followUpReminders = inngest.createFunction(
   { id: "follow-up-reminders", triggers: { cron: "*/15 * * * *" } },
-  async ({ step }) => {
-    const due = await step.run("find-due", async () => {
-      const rows = await db.followUp.findMany({
-        where: { status: "watching", remindAt: { lte: new Date() } },
-        take: 100,
-        select: { id: true, userId: true, threadId: true },
-      });
-      return rows;
-    });
-
-    let reminded = 0;
-    for (const f of due) {
-      await step.run(`remind-${f.id}`, async () => {
-        await db.followUp.update({
-          where: { id: f.id },
-          data: { status: "reminded" },
-        });
-        const link = await db.channelLink.findFirst({
-          where: { userId: f.userId },
-        });
-        if (link) {
-          await sendChannelText(
-            link.channel,
-            link.externalChatId,
-            ` No reply yet on a thread you're watching. Open Hedwigs to follow up: ${env.APP_URL}/inbox`,
-          );
-        }
-      });
-      reminded += 1;
-    }
-    return { due: due.length, reminded };
-  },
+  async () => ({ skipped: "reply-source-unavailable" }),
 );

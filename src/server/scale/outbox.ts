@@ -27,8 +27,8 @@ const fields = {
   account: { select: { tenantId: true, updatedAt: true } },
 } as const;
 
-// The SDK persists an entity in its own transaction. Record immutable
-// references before acknowledging the webhook. Never queue provider bodies.
+// Internal dispatch only. No public caller. Do not promote a legacy queue
+// row or extend its deadline on retry. Never queue provider bodies.
 export async function enqueueSync(
   tenant: string,
   plugin: string,
@@ -48,7 +48,7 @@ export async function enqueueSync(
     for (const row of entities) {
       const revision = syncRevision(row),
         id = hash("sync", revision, plugin);
-      await tx.$executeRaw`INSERT INTO assistant_sync_outbox(id,account_id,entity,revision,plugin) VALUES(${id},${row.accountId},${row.id},${revision},${plugin}) ON CONFLICT (id) DO UPDATE SET state='queued',due_at=now()
+      await tx.$executeRaw`INSERT INTO assistant_sync_outbox(id,account_id,entity,revision,plugin,dispatch_until) VALUES(${id},${row.accountId},${row.id},${revision},${plugin},now()+interval '24 hours') ON CONFLICT (id) DO UPDATE SET state='queued',due_at=now(),dispatch_until=excluded.dispatch_until
        WHERE assistant_sync_outbox.state='cached'`;
       keys.push(id);
     }
@@ -83,7 +83,7 @@ export async function publishSync(
   const [row] = await db.$queryRaw<
     Row[]
   >`UPDATE assistant_sync_outbox SET due_at=clock_timestamp()+interval '90 seconds',attempts=attempts+1
- WHERE id=${id} AND state='queued' AND due_at<=clock_timestamp() AND attempts<6 RETURNING *`;
+ WHERE id=${id} AND state='queued' AND dispatch_until>clock_timestamp() AND due_at<=clock_timestamp() AND attempts<6 RETURNING *`;
   if (!row) return "skipped";
   let state = "stale",
     delay = 0;
@@ -132,11 +132,11 @@ export async function publishSync(
 export async function flushSync() {
   if (draining()) return 0;
   await repairProjections();
-  await db.$executeRaw`UPDATE assistant_sync_outbox SET state='dead' WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state='queued' AND attempts>=6 AND due_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED)`;
+  await db.$executeRaw`UPDATE assistant_sync_outbox SET state='dead' WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state='queued' AND (attempts>=6 OR dispatch_until IS NULL OR dispatch_until<=now()) AND due_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED)`;
   await db.$executeRaw`DELETE FROM assistant_sync_outbox WHERE id IN (SELECT id FROM assistant_sync_outbox WHERE state IN ('delivered','stale','cached') AND (repair_at IS NULL OR applied_at IS NOT NULL) AND (calendar_until IS NULL OR calendar_until<now()) AND created_at<now()-interval '30 days' LIMIT 200)`;
   const rows = await db.$queryRaw<
     { id: string }[]
-  >`SELECT id FROM assistant_sync_outbox WHERE state='queued' AND due_at<=now() ORDER BY row_number() over(partition by account_id order by due_at,id),due_at,id LIMIT 20`;
+  >`SELECT id FROM assistant_sync_outbox WHERE state='queued' AND dispatch_until>now() AND due_at<=now() ORDER BY row_number() over(partition by account_id order by due_at,id),due_at,id LIMIT 20`;
   for (let i = 0; i < rows.length; i += 4)
     await Promise.all(rows.slice(i, i + 4).map((r) => publishSync(r.id)));
   return rows.length;

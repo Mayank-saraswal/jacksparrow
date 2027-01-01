@@ -135,7 +135,7 @@ const PLUGIN_META: Record<
   fireflies: {
     name: "Fireflies",
     description:
-      "Turn meeting transcripts into summaries, tasks, and follow-ups.",
+      "Ask about your meeting transcripts. Automatic summaries are paused.",
     logo: "/logo/fireflies.png",
   },
   todoist: {

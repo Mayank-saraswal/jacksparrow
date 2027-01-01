@@ -6,7 +6,6 @@ import {
   ArrowBendDoubleUpLeft,
   ArrowBendUpRight,
   Clock,
-  BellRinging,
   BellSlash,
 } from "@phosphor-icons/react";
 
@@ -172,17 +171,6 @@ export function ThreadView({
   );
   const watching = !!(threadId && followStatus.data?.[threadId]);
 
-  const watchFollowUp = api.followups.watch.useMutation({
-    onSuccess: (res) => {
-      void followStatus.refetch();
-      toast({
-        title: "I'll remind you",
-        description: `If there's no reply by ${new Date(
-          res.remindAt,
-        ).toLocaleDateString()}`,
-      });
-    },
-  });
   const dismissFollowUp = api.followups.dismiss.useMutation({
     onSuccess: () => void followStatus.refetch(),
   });
@@ -285,21 +273,13 @@ export function ThreadView({
               </Button>
             </SnoozePopover>
           )}
-          {watching ? (
+          {watching && (
             <Button
               size="xs"
               variant="outline"
               onClick={() => dismissFollowUp.mutate({ threadId })}
             >
-              <BellSlash /> Watching
-            </Button>
-          ) : (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => watchFollowUp.mutate({ threadId })}
-            >
-              <BellRinging /> Remind me
+              <BellSlash /> Dismiss paused reminder
             </Button>
           )}
           <Button

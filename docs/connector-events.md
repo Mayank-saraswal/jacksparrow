@@ -15,6 +15,12 @@ The old `src/app/api/webhooks/corsair/route.ts` reflected a challenge without a 
 | GitHub CI | Known PR recheck in `agent/ci-recheck.ts` under existing developer read scope. | Installation/repo-bound HMAC and durable delivery ID, plus missed delivery repair. No CI webhook here. |
 | Fireflies and other plugins | Generic inbound and direct transcript replay quarantined. Connector linking is unchanged. | Require provider-specific authentication, immutable input reference and renewed consent through each child step before restoring these paths. |
 
+## Dependencies held for verified intake
+
+The previous generic handler was the only producer calling `enqueueSync`. Internal dispatch now requires a server-issued deadline up to 24 hours from promotion. Existing dispatches have no deadline and cannot republish or enter the consumer. Re-enqueue never extends a previously queued operation. The internal helper is exercised by tests only. Do not grant direct enqueue access. No hosted producer has been migrated. Existing personal feed repair from the cache remains local. It does not enable fresh webhook-driven embeddings, thread scoring, style jobs, summaries, organization repair or follow-up resolution. On an upgrade, quarantine old external inputs and drain all older workers first. This migration cannot authenticate pre-existing cached content.
+
+Until authenticated Pub/Sub delivery is supported, both Gmail watch handlers return an explicit unavailable result. No watch is created, renewed or stopped by this code. The legacy no-reply cron and watch creation are also held. A replayed due list must never imply absence of a reply or undo a dismissal. Existing reminders can still be dismissed. This is separate from a chat request to alert on a **positive** watched reply, which continues to use targeted reads. Fireflies on-demand transcript requests still use the existing connector. Its older automatic pipeline is unavailable.
+
 ## Transaction and privacy boundaries
 
 1. The route bounds the body to 64 KiB and authenticates Slack v0 over original bytes within five minutes before decoding JSON or looking up an installation. It rejects tenant overrides and mixed envelopes. A signed challenge can only return a bounded plain-text response.
