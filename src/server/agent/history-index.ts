@@ -390,7 +390,7 @@ export function correctedProperty(
     next.createdAt > first.createdAt &&
     !candidates.some(
       (m) =>
-        m.blocked ||
+        m.blocked === true ||
         (m.id !== next.id &&
           m.id !== first.id &&
           m.createdAt >= first.createdAt),
