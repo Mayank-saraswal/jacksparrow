@@ -568,3 +568,43 @@ it("admits post-grant history for each of two workspaces without permitting repl
   }
   expect(fake.generate).not.toHaveBeenCalled();
 });
+it("filters the effective transcript boundary before projecting a claim or its answer", async () => {
+  const x = await seed("As of 2023-01-10, glider canopy material is wool.", 40);
+  const room = x.identity.conversationId;
+  const add = async (content: string) =>
+    db.chatMessage.create({
+      data: { conversationId: room, role: "user", content },
+    });
+  await add("As of 2023-09-20, glider canopy material is leather.");
+  const { background } = await select(
+    x,
+    "Which glider canopy material was used on 2023-02-10?",
+  );
+  expect(background).toContain("wool");
+  expect(background).toContain(x.source.id);
+  expect(background).not.toMatch(/leather|Earlier canopy reply/);
+  for (const date of ["2022-01-01", "2024-02-30", "03/04/2023"]) {
+    expect(
+      (
+        await select(
+          x,
+          "Which glider canopy material was used on " + date + "?",
+        )
+      ).background,
+    ).not.toMatch(/wool|leather/);
+  }
+  await add("As of 2023-01-10, glider canopy material is gauze.");
+  expect(
+    (await select(x, "Which glider canopy material was used on 2023-02-10?"))
+      .background,
+  ).not.toMatch(/wool|gauze|leather/);
+});
+it("excludes a Hindi rejection that has no definite replacement", async () => {
+  const x = await seed(
+    "अनमोल मेले का नक्शा हरा, नहीं उसे हटाओ, शायद नीला।",
+    28,
+  );
+  expect(
+    (await select(x, "अनमोल मेले का नक्शा कौन सा था?")).background,
+  ).not.toMatch(/हरा|नीला/);
+});

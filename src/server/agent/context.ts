@@ -1,4 +1,5 @@
-import { olderMatches, projectTurns, tuple } from "./history-index";
+import { point } from "@/server/memory/time";
+import { datedQuery, olderMatches, projectTurns, tuple } from "./history-index";
 import { contextMode, wireBytes } from "./compact";
 import { digest } from "@/server/memory/records";
 import { visibleSince } from "@/server/privacy/access";
@@ -164,9 +165,12 @@ export async function contextFor(
   };
   const cutoff = await visibleSince(userId, workspace);
   const narrow = currentChoice(query);
+  const mode = contextMode();
+  const dated = mode === "compact" && datedQuery(query);
   const needsTasks =
     !skip &&
     !narrow &&
+    !dated &&
     /\b(?:commitments?|pending|my tasks?|open tasks?|outstanding|promises?|follow[- ]?ups?|baaki|vaade|kaam)\b/i.test(
       query,
     );
@@ -183,7 +187,9 @@ export async function contextFor(
           },
         })
       : null,
-    skip ? [] : recall({ ...space, incomingId: turn?.incomingId }, query),
+    skip || (dated && !point(query)?.on)
+      ? []
+      : recall({ ...space, incomingId: turn?.incomingId }, query),
     !needsTasks
       ? []
       : db.assistantTask.findMany({
@@ -225,6 +231,7 @@ export async function contextFor(
   ]);
   const recalled =
     prefs?.recall &&
+    !dated &&
     !skip &&
     !workspace &&
     !space.link &&
@@ -233,7 +240,6 @@ export async function contextFor(
     safeEvidence(query)
       ? (await searchMemories(userId, query)).filter(safeEvidence).slice(0, 2)
       : [];
-  const mode = contextMode();
   const eligible =
     mode !== "off" &&
     conversation &&
@@ -267,7 +273,10 @@ export async function contextFor(
   // Free-form historical summaries are never trusted as standalone sources.
   // Rebuild only the preceding window from surviving, authorized messages.
   const older =
-    !indexed && conversation?.summary && conversation.messages.length === 14
+    !indexed &&
+    !dated &&
+    conversation?.summary &&
+    conversation.messages.length === 14
       ? await db.chatMessage.findMany({
           where: {
             conversationId,
@@ -305,20 +314,24 @@ export async function contextFor(
   const last = recent.at(-1);
   if (last?.role === "user" && last.content === query) recent.pop();
   const selectedHistory =
-    long || indexed
-      ? projectTurns(
-          query,
-          [...rows, ...earlier],
-          indexed
-            ? modelHistory(evidence)
-            : modelHistory(
-                await transcript([...rows, ...earlier]).catch(() => []),
-              ),
-          incoming.id,
-        )
-      : [];
+    dated && (!indexed || facts.length > 0)
+      ? []
+      : long || indexed
+        ? projectTurns(
+            query,
+            [...rows, ...earlier],
+            indexed
+              ? modelHistory(evidence)
+              : modelHistory(
+                  await transcript([...rows, ...earlier]).catch(() => []),
+                ),
+            incoming.id,
+          )
+        : [];
   const projected = new Set(
-    (indexed ? selectedHistory : [...summaryRows, ...recent]).map((m) => m.id),
+    (indexed || dated ? selectedHistory : [...summaryRows, ...recent]).map(
+      (m) => m.id,
+    ),
   );
   const active = tasks.filter((t) => safeHistory(t.goal));
   if (turn)
@@ -364,12 +377,13 @@ export async function contextFor(
         ? summaryRows.map((m) => m.id)
         : undefined,
       ...(indexed && { historyVersion: 1 }),
-      recent: indexed
-        ? selectedHistory.map(tuple)
-        : recent.map((m, i) => [
-            m.role,
-            m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),
-          ]),
+      recent:
+        indexed || dated
+          ? selectedHistory.map(tuple)
+          : recent.map((m, i) => [
+              m.role,
+              m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),
+            ]),
     }),
     conversation,
   };

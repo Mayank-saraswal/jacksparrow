@@ -1,6 +1,7 @@
 import "server-only";
 import type { ChatMessage } from "../../../generated/prisma";
 import { db } from "@/server/db";
+import { usableDay, tentative } from "@/server/memory/time";
 import { wireBytes } from "./compact";
 import { stopWords } from "./recall";
 import { safeHistory } from "@/server/memory/records";
@@ -54,7 +55,7 @@ export async function olderMatches(
   q: string,
   before: Date,
 ) {
-  const terms = words(q);
+  const terms = datedQuery(q)?.terms ?? words(q);
   if (!terms.length) return [];
   return db.$queryRaw<Row[]>`WITH windowed AS MATERIALIZED (
  SELECT m.id,m.role,m.content,m.created_at,m.summary_after_id FROM chat_messages m
@@ -72,7 +73,7 @@ export async function olderMatches(
  ), hits AS (
  SELECT id,following FROM scored
  WHERE octet_length(content)<=32768 AND hits>=${Math.min(terms.length, 2)} AND role='user' AND summary_after_id IS NULL
- ORDER BY hits DESC,created_at DESC,id DESC LIMIT 10
+ ORDER BY hits DESC,created_at DESC,id DESC LIMIT ${datedQuery(q) ? 11 : 10}
  )
  SELECT id,role,content,created_at AS "createdAt",summary_after_id AS "summaryAfterId"
  ,following,newer FROM scored WHERE octet_length(content)<=32768 AND id IN (SELECT id FROM hits UNION SELECT following FROM hits)
@@ -83,13 +84,13 @@ export async function olderMatches(
 // incomplete or contested, suppress the passage, never send its first clause.
 function excerpt(text: string) {
   const parts = text.split(
-    /\b(?:withdrawn|retracted|scratch that|wapas liya|waapas liya|(?:woh|wo|use) hatao)\b|वापस लिया/iu,
+    /\b(?:withdrawn|retracted|scratch that|wapas liya|waapas liya|(?:woh|wo|use) hatao)\b|वापस लिया|(?:वो|वह|उसे) हटाओ/iu,
   );
   if (parts.length === 1) return text;
   if (parts.length !== 2 || !parts[0]?.trim()) return;
   const end = parts[1]!.replace(/^[\s,.!–—-]+/, "").trim();
   if (
-    !/^(?:(?:now |ab )?(?:only|sirf)|(?:अब )?केवल) [\p{L}\p{M}\p{N} &'’-]{1,160}[.!।]?$/iu.test(
+    !/^(?:(?:now |ab )?(?:only|sirf)|(?:अब )?(?:केवल|सिर्फ़?)) [\p{L}\p{M}\p{N} &'’-]{1,160}[.!।]?$/iu.test(
       end,
     ) ||
     /\b(?:or|if|not|never|nahi|nahin|maybe|perhaps|ya|unless|instead|agar|shayad)\b|नहीं|शायद|(?:^|\s)या(?:\s|$)/iu.test(
@@ -106,9 +107,19 @@ function excerpt(text: string) {
   const prior = new Set(options(parts[0]));
   const replacement = options(end).filter(
     (word) =>
-      !["only", "now", "sirf", "ab", "अब", "केवल", "and", "और", "aur"].includes(
-        word,
-      ),
+      ![
+        "only",
+        "now",
+        "sirf",
+        "ab",
+        "अब",
+        "केवल",
+        "सिर्फ",
+        "सिर्फ़",
+        "and",
+        "और",
+        "aur",
+      ].includes(word),
   );
   if (!replacement.length || replacement.some((word) => prior.has(word)))
     return;
@@ -118,7 +129,7 @@ function excerpt(text: string) {
 // A stand-alone correction need not share any of the topic's search terms.
 // The adjacent user prefix is a veto only, never evidence or an instruction.
 const retractsPrior =
-  /^\s*(?:(?:no|nope|nahi|nahin|नहीं)[,।! ]+)?(?:scratch that\b|withdrawn\b|retracted\b|wa?apas liya\b|(?:woh|wo|use) hatao\b|वापस लिया|उसे हटाओ)/iu;
+  /^\s*(?:(?:no|nope|nahi|nahin|नहीं)[,।! ]+)?(?:scratch that\b|withdrawn\b|retracted\b|wa?apas liya\b|(?:woh|wo|use) hatao\b|वापस लिया|(?:वो|वह|उसे) हटाओ)/iu;
 
 // When quoting only the replacement, retain the subject as a separate
 // retrieval cue only if both the question and a bounded, explicit predicate
@@ -138,6 +149,80 @@ function matchingSubject(source: string, query: string) {
     : undefined;
 }
 
+const dateNoise = new Set(
+  "which who having have had did was were is used decided on ko ka ki ke kya tha thi the kaunsa saved कौन सा को का की के क्या थे".split(
+    " ",
+  ),
+);
+// For temporal questions a date in the source is mandatory. A message's
+// insertion timestamp, rank or linked assistant response is not an effective date.
+export function datedQuery(q: string) {
+  const dates = q.match(/[0-9०-९]{1,4}[-./][0-9०-९]{1,2}[-./][0-9०-९]{1,4}/gu);
+  if (!dates) return;
+  const day = dates[0].replace(/[०-९]/gu, (d) =>
+    String(d.charCodeAt(0) - 0x966),
+  );
+  const terms = words(q.replace(dates[0], " ")).filter(
+    (t) => !dateNoise.has(t),
+  );
+  return {
+    day,
+    terms,
+    valid: dates.length === 1 && usableDay(day) && terms.length >= 2,
+  };
+}
+
+function historical(
+  when: NonNullable<ReturnType<typeof datedQuery>>,
+  raw: Row[],
+  byId: Map<string, Passage>,
+  incoming: string,
+  limit: number,
+) {
+  if (
+    !when.valid ||
+    raw.filter((r) => r.role === "user" && r.following !== undefined).length >
+      10
+  )
+    return [];
+  const eligible: { from: string; source: Passage }[] = [];
+  let next = "";
+  for (const r of raw) {
+    if (r.role !== "user") continue;
+    const adjacent = r.newer ?? next;
+    next = r.content;
+    if (r.id === incoming || !addressable(r)) continue;
+    const m = byId.get(r.id);
+    if (m?.content !== r.content) continue;
+    const dated =
+      /^(?:as of (\d{4}-\d{2}-\d{2})|(\d{4}-\d{2}-\d{2}) (?:se|से))[, :]+(.{2,800})$/iu.exec(
+        m.content,
+      );
+    if (!dated) continue;
+    const from = dated[1] ?? dated[2]!;
+    const bag = new Set(tokens(dated[3]!));
+    if (!when.terms.every((w) => bag.has(w))) continue;
+    if (!usableDay(from)) return [];
+    if (from > when.day) continue;
+    if (
+      retractsPrior.test(adjacent) ||
+      excerpt(m.content) !== m.content ||
+      tentative(m.content)
+    )
+      return [];
+    eligible.push({ from, source: m });
+  }
+  eligible.sort((a, b) => b.from.localeCompare(a.from));
+  const best = eligible[0];
+  if (
+    !best ||
+    best.from === eligible[1]?.from ||
+    wireBytes([tuple(best.source)]) > limit
+  )
+    return [];
+  return [best.source];
+}
+
 export const tuple = (m: Passage) =>
   m.cue
     ? [m.role, m.content, m.id, { matchedSubject: m.cue }]
@@ -150,6 +235,8 @@ export function projectTurns(
   limit = 4096,
 ) {
   const byId = new Map(history.map((m) => [m.id, m]));
+  const when = datedQuery(query);
+  if (when) return historical(when, raw, byId, incoming, limit);
   const terms = words(query);
   const groups: { at: number; score: number; rows: Passage[] }[] = [];
   const withdrawn: Set<string>[] = [];

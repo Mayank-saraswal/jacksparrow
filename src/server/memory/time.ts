@@ -74,8 +74,20 @@ export function point(text: string): Point | undefined {
     /^(.{2,90}?) ([0-9०-९][0-9०-९./-]{2,15}) को क्या (?:था|थी|थे|है|हैं)[।!?]?$/u.exec(
       hindi,
     );
-  const date = leadingDate?.[1] ?? trailingDate?.[2];
-  const named = leadingDate?.[2] ?? trailingDate?.[1];
+  // In an attribute question the last noun belongs to the subject.
+  // Never fuzzy-match a different saved attribute or a sibling project.
+  const property =
+    /^([0-9०-९][0-9०-९./-]{2,15}) को ([\p{L}\p{M}0-9०-९ -]{2,65}?) (?:का|की|के) ([\p{L}\p{M}]{2,22}) (?:क्या|कौन[ -]स[ाीे]) (?:था|थे|थी|है|हैं)[।!?]?$/u.exec(
+      hindi,
+    ) ??
+    /^([0-9०-९][0-9०-९./-]{2,15}) ko ([\p{L}\p{M}0-9०-९ -]{2,65}?) (?:ka|ki|ke) (?:saved )?([\p{L}\p{M}]{2,22}) kya (?:tha|thi|the|hai)[?!.]?$/u.exec(
+      hindi,
+    );
+  const date = leadingDate?.[1] ?? trailingDate?.[2] ?? property?.[1];
+  const named =
+    leadingDate?.[2] ??
+    trailingDate?.[1] ??
+    (property && property[2] + " " + property[3]);
   if (date && named) {
     const on = date.replace(/[०-९]/gu, (d) => String(d.charCodeAt(0) - 0x966));
     return { topic: named, on, invalid: !usableDay(on) };
@@ -94,7 +106,9 @@ export function point(text: string): Point | undefined {
   // Leave ordinary current events and connector queries to the main router.
   if (dated && !/^\d[\d/.-]*$/.test(on!)) return;
   return {
-    topic: canonical(m[1]!).replace(/^(my|the) /, ""),
+    topic: canonical(m[1]!)
+      .replace(/^(my|the) /, "")
+      .replace(/^saved /, ""),
     on,
     invalid: !!on && !usableDay(on),
   };
