@@ -1492,6 +1492,7 @@ export async function turn(args: {
     // private context, or an embedding to the public-definition model path.
     if (memory.resolveDecision && !memory.disabled && contextMode() === "compact" &&
         /\b(?:ka|ki|ke) [\p{L} -]+ kya hai[?.!]?$/iu.test(text) &&
+        !/\b(?:matlab|arth|paribhasha|meaning|definition)\b/iu.test(text) &&
         askedProperty(text) &&
         routeRequest(text, []).intent === "definition") {
       memory.localOnly = true;

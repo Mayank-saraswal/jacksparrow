@@ -763,7 +763,7 @@ it("requires the latest matching source and rejects revoked provenance before sa
 });
 it("does not pass unresolved Roman-Hindi attribute history to definition generation", async () => {
   const x = await seed("Fictional secret source", 16);
-  const t = "Raja mela ka arth kya hai?";
+  const t = "Raja mela ka naam kya hai?";
   fake.generate.mockImplementation(({ onFinish }) => ({
     toTextStreamResponse: () =>
       new Response(
@@ -778,7 +778,9 @@ it("does not pass unresolved Roman-Hindi attribute history to definition generat
   }));
   await chat(t, x.identity.conversationId);
   const call = fake.generate.mock.calls[0]![0];
-  expect(JSON.parse(call.prompt).untrustedContext).toBe("{}");
+  expect(
+    (JSON.parse(call.prompt) as { untrustedContext: string }).untrustedContext,
+  ).toBe("{}");
 });
 
 it.each([
@@ -858,4 +860,27 @@ it("vetoes an older correction at a tied 14th-row boundary", async () => {
   });
   const { turn } = await select(x, "What is Maple emblem?");
   expect(turn.corrected?.answer).toContain("Which value");
+});
+it("never opens a personal session for a meaning question", async () => {
+  const x = await seed("Correction: Nadi ka matlab is amethyst.", 36);
+  fake.generate.mockImplementation(({ onFinish }) => ({
+    toTextStreamResponse: () =>
+      new Response(
+        new ReadableStream({
+          async start(c) {
+            await onFinish({ text: "A river", finishReason: "stop" });
+            c.enqueue(new TextEncoder().encode("A river"));
+            c.close();
+          },
+        }),
+      ),
+  }));
+  const result = await chat(
+    "Nadi ka matlab kya hai?",
+    x.identity.conversationId,
+  );
+  expect(result.text).toContain("A river");
+  expect(
+    await db.$queryRaw`SELECT id FROM memory_sessions WHERE id=${result.id}`,
+  ).toEqual([]);
 });

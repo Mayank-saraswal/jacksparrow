@@ -418,26 +418,28 @@ export async function contextFor(
         timeZone +
         "). Convert relative times to ISO with offset.",
     ].join("\n"),
-    background: JSON.stringify({
-      facts,
-      inferences: recalled.map((text) => text.slice(0, 500)),
-      commitments: active.map((task) => ({
-        ...task,
-        goal: indexed ? task.goal : task.goal.slice(0, 300),
-      })),
-      summary: compact(summaryRows),
-      summaryRefs: summaryRows.length
-        ? summaryRows.map((m) => m.id)
-        : undefined,
-      ...(indexed && { historyVersion: 1 }),
-      recent:
-        indexed || dated
-          ? selectedHistory.map(tuple)
-          : recent.map((m, i) => [
-              m.role,
-              m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),
-            ]),
-    }),
+    background: turn?.localOnly
+      ? "{}"
+      : JSON.stringify({
+          facts,
+          inferences: recalled.map((text) => text.slice(0, 500)),
+          commitments: active.map((task) => ({
+            ...task,
+            goal: indexed ? task.goal : task.goal.slice(0, 300),
+          })),
+          summary: compact(summaryRows),
+          summaryRefs: summaryRows.length
+            ? summaryRows.map((m) => m.id)
+            : undefined,
+          ...(indexed && { historyVersion: 1 }),
+          recent:
+            indexed || dated
+              ? selectedHistory.map(tuple)
+              : recent.map((m, i) => [
+                  m.role,
+                  m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),
+                ]),
+        }),
     conversation,
   };
 }
