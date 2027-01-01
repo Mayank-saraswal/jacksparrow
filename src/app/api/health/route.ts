@@ -42,7 +42,24 @@ async function ready() {
               ('assistant_tasks','wake_until'),
               ('assistant_tasks','wake_count'),
               ('users','personal_export_proof'),
-              ('users','personal_export_until')
+              ('users','personal_export_until'),
+              ('gateway_month','period'),
+              ('gateway_month','contract'),
+              ('gateway_month','ceiling'),
+              ('gateway_month','committed'),
+              ('gateway_month','held'),
+              ('gateway_month','stopped'),
+              ('gateway_month','inflight'),
+              ('gateway_attempt','id'),
+              ('gateway_attempt','period'),
+              ('gateway_attempt','kind'),
+              ('gateway_attempt','reserved'),
+              ('gateway_attempt','opened'),
+              ('gateway_attempt','dispatched'),
+              ('gateway_attempt','settled'),
+              ('gateway_attempt','input_tokens'),
+              ('gateway_attempt','output_tokens'),
+              ('gateway_attempt','charged')
             ) required(rel,col)
             WHERE NOT EXISTS (
               SELECT FROM information_schema.columns c
@@ -132,7 +149,10 @@ async function ready() {
               ('assistant_sync_outbox','sync_repair_source',false),
               ('assistant_sync_outbox','calendar_check_due',false),
               ('assistant_intents','intent_chat_replay',false),
-              ('memory_index','memory_repair',false)
+              ('memory_index','memory_repair',false),
+              ('gateway_attempt','gateway_unsettled',false),
+              ('gateway_month','gateway_month_pkey',true),
+              ('gateway_attempt','gateway_attempt_pkey',true)
             ) keys(relation,idx,unique_key)
             WHERE NOT EXISTS (
               SELECT FROM pg_index i WHERE i.indrelid=to_regclass('public.'||keys.relation)

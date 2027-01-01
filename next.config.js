@@ -5,7 +5,16 @@
 import "./src/env.js";
 
 import { releasePolicy } from "./scripts/release-policy.mjs";
+import { approvedGateway } from "./scripts/approved-gateway.mjs";
 const release = releasePolicy(process.env);
+if (
+  release.stage === "active" &&
+  !approvedGateway(process.env.HEDWIGS_GATEWAY_CONTRACT)
+) {
+  throw new Error(
+    "Hedwigs release hold. Production gateway contract unverified.",
+  );
+}
 
 /** @type {import("next").NextConfig} */
 const config = {

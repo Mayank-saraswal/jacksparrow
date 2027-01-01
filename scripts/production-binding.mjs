@@ -21,6 +21,7 @@ const fields = [
   "HEDWIGS_FAST_MODEL",
   "HEDWIGS_REASONING_MODEL",
   "LITELLM_API_KEY",
+  "HEDWIGS_GATEWAY_CONTRACT",
 ];
 
 /** @param {NodeJS.ProcessEnv} env */

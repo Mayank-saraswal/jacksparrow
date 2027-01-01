@@ -13,6 +13,7 @@ export function releasePolicy(env) {
     ref === "hedwigs-review-9b038ba-c41e" ||
     ref === "hedwigs-review-20270101-core" ||
     ref === "local/hedwigs-combined-review" ||
+    ref === "local/hedwigs-production-budget" ||
     ref === "local/hedwigs-reviewed-fix" ||
     (hosted && !ref)
   )
@@ -24,6 +25,7 @@ export function releasePolicy(env) {
         env.HEDWIGS_CLERK_INSTANCE_ID ||
         env.HEDWIGS_NEON_DIRECT_HOST ||
         env.INNGEST_EVENT_KEY ||
+        env.HEDWIGS_GATEWAY_CONTRACT ||
         env.LITELLM_API_KEY)
     )
       fail();
@@ -159,6 +161,7 @@ export function releasePolicy(env) {
       env.HEDWIGS_PRODUCTION_READY === "1" ||
       env.INNGEST_SIGNING_KEY ||
       env.INNGEST_EVENT_KEY ||
+      env.HEDWIGS_GATEWAY_CONTRACT ||
       env.LITELLM_API_KEY ||
       env.MEM0_API_KEY
     )

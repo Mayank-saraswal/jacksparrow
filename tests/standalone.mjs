@@ -232,6 +232,8 @@ try {
     await db.exec(readFileSync("prisma/rollback-turn-hints.sql","utf8"));
     await db.exec(hints);
     console.log("Turn hint rollback and reapply passed.");
+    const budget=readFileSync("prisma/migrations/20270101080000_gateway_budget/migration.sql","utf8");
+    await db.exec(budget);
     const temporal=readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
     await db.exec(temporal);
     await db.exec(readFileSync("prisma/rollback-temporal-memory.sql","utf8"));
@@ -258,6 +260,15 @@ try {
       assert.equal(res.status,code);
       assert.deepEqual(await res.json(),{ok:code===200});
     };
+    await db.exec(readFileSync("prisma/rollback-gateway-budget.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(budget);
+    await assertStatus(200);
+    await db.exec("ALTER TABLE gateway_month RENAME COLUMN inflight TO hidden_claim");
+    await assertStatus(503);
+    await db.exec("ALTER TABLE gateway_month RENAME COLUMN hidden_claim TO inflight");
+    await assertStatus(200);
+    console.log("Missing budget schema and dispatch claim independently refused.");
     await db.exec("ALTER TABLE assistant_tasks RENAME COLUMN wake_count TO hidden_count");
     await assertStatus(503);
     await db.exec("ALTER TABLE assistant_tasks RENAME COLUMN hidden_count TO wake_count");

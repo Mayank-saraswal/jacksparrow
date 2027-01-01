@@ -1,19 +1,40 @@
 import "server-only";
 import { createOpenAI } from "@ai-sdk/openai";
 import { env } from "@/env";
+import { approvedGateway } from "../../scripts/approved-gateway.mjs";
 
 // Keep the virtual key on the one documented Corsair origin. A failed
 // request cannot fall through to a second provider or a different budget.
 export const usingGateway = Boolean(env.LITELLM_API_KEY);
-export const aiAvailable = usingGateway || Boolean(env.OPENAI_API_KEY);
-export const llm = usingGateway
-  ? createOpenAI({
-      apiKey: env.LITELLM_API_KEY,
-      baseURL: "https://llm.corsair.dev/v1",
-      fetch: (url, init) =>
-        fetch(url, { ...init, redirect: "error", cache: "no-store" }),
-    })
-  : createOpenAI({ apiKey: env.OPENAI_API_KEY });
+const hosted =
+  process.env.NODE_ENV === "production" ||
+  process.env.VERCEL === "1" ||
+  Boolean(process.env.VERCEL_ENV) ||
+  ["active", "verify"].includes(process.env.HEDWIGS_BUILD_STAGE ?? "");
+export const aiAvailable = hosted
+  ? Boolean(
+      usingGateway &&
+      process.env.HEDWIGS_BUILD_STAGE === "active" &&
+      approvedGateway(process.env.HEDWIGS_GATEWAY_CONTRACT),
+    )
+  : usingGateway || Boolean(env.OPENAI_API_KEY);
+const paid: typeof fetch = async (url, init) => {
+  const { guardedFetch } = await import("./scale/monthly");
+  return guardedFetch(url, init);
+};
+export const llm =
+  usingGateway || hosted
+    ? createOpenAI({
+        apiKey: env.LITELLM_API_KEY ?? "disabled",
+        baseURL: "https://llm.corsair.dev/v1",
+        fetch: hosted
+          ? paid
+          : (url, init) =>
+              fetch(url, { ...init, redirect: "error", cache: "no-store" }),
+      })
+    : createOpenAI({
+        apiKey: env.OPENAI_API_KEY,
+      });
 
 function modelOverride(value?: string) {
   const name = value?.trim();
@@ -38,7 +59,7 @@ export const EMBED_DIMENSIONS = 1536;
 export function generationOptions(model: string) {
   return {
     // The default factory uses Responses. Corsair documents Chat Completions.
-    model: usingGateway ? llm.chat(model) : llm(model),
+    model: usingGateway || hosted ? llm.chat(model) : llm(model),
     providerOptions: { openai: { store: false } },
     maxRetries: 0,
   };

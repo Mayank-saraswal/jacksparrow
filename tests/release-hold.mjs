@@ -18,6 +18,7 @@ const reviewBranches = [
   "local/hedwigs-reviewed-fix",
   "hedwigs-review-20270101-core",
   "local/hedwigs-combined-review",
+  "local/hedwigs-production-budget",
 ];
 const reviewRefs = reviewBranches.flatMap((name) => [
   name,
@@ -315,3 +316,19 @@ console.log(
   refused,
   "unsafe release configurations refused.",
 );
+
+// Exercise Next itself with an otherwise valid active binding. Neither a key
+// nor a release binding can approve a provider contract.
+for (const contract of ["", '{"approved":true}']) {
+  const flags = { ...active, HEDWIGS_GATEWAY_CONTRACT: contract };
+  Object.assign(process.env, flags, {
+    HEDWIGS_RELEASE_BINDING: binding(flags),
+  });
+  delete process.env.SKIP_ENV_VALIDATION;
+  delete process.env.HEDWIGS_PUBLIC_ONLY;
+  await assert.rejects(
+    import("../next.config.js?budget=" + ++n),
+    /gateway contract unverified/,
+  );
+}
+console.log("Missing and self-asserted production budgets refused at build");
