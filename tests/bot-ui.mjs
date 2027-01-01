@@ -18,6 +18,7 @@ const output = await build({
         find: /^(expo-crypto|react-native-svg)$/,
         replacement: resolve("tests/bot-native-stubs.js"),
       },
+      { find: "@clerk/nextjs", replacement: resolve("tests/browser-stubs.jsx") },
       { find: "next/link", replacement: resolve("tests/browser-stubs.jsx") },
       {
         find: "react-native",
@@ -149,6 +150,13 @@ try {
           assert.equal(c.audience, 1);
           assert.equal(c.conversationId, current.id);
           assert.equal(c.draftRef, undefined);
+          if(c.redirect){
+             const previous=turns.at(-1);
+             assert.deepEqual(c.redirect,{id:previous.id,version:previous.version});
+             assert.equal(previous.state,"queued");
+             assert.equal(c.messages[0].content,"pehle wali rok do, sirf summary");
+             previous.state="canceled";previous.version++;
+          }
           posts++;
           turns.push({
             id: c.requestId,
@@ -156,7 +164,7 @@ try {
             seq: String(posts),
             actor: current.kind === "group" ? "Hedwigs" : "Mira",
             text: c.messages[0].content,
-            state: "queued",
+            state: "queued", version:1,
             result: null,
           });
           return route.fulfill({ status: 202, headers, body: "Working…" });
@@ -166,6 +174,8 @@ try {
         );
         assert(row);
         if (req.method() === "DELETE") {
+          assert.equal(url.searchParams.get("version"),String(row.version));
+          assert.equal(url.searchParams.get("conversationId"),current.id);
           row.state = "canceled";
           return route.fulfill({
             status: 409,
@@ -178,7 +188,7 @@ try {
         if (row.text === "Wait for me")
           return route.fulfill({ status: 202, headers });
         row.result =
-          current.kind === "group"
+          row.text==="pehle wali rok do, sirf summary"?"Here is the summary": current.kind === "group"
             ? "Mira · Review the deadline.\n\nKavi · Share a short outline."
             : "A scoped reply";
         row.state = "completed";
@@ -284,6 +294,16 @@ try {
     );
     assert.deepEqual(errors, []);
     await capture("group");
+    await group.fill("Wait for me");
+    await button(native ? "Send" : "Send message").click();
+    await button("Stop").waitFor();
+    await group.fill("pehle wali rok do, sirf summary");
+    await button("Stop and send instead").click();
+    await p.getByText("Here is the summary",{exact:true}).waitFor();
+    assert.equal(posts,5);
+    assert.deepEqual(errors,[]);
+    await capture("redirect");
+    console.log(platform,"targeted group redirect passed");
     console.log(
       platform,
       "create, open, send, 304 reconciliation, result link, cancel, create group, two mentions and overflow checks passed",

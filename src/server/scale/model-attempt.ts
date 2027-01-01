@@ -34,6 +34,7 @@ export async function beginModel(
     try {
       signal.throwIfAborted();
       if (index === 0) await before?.();
+      if (s.kind === "turn") await s.check?.();
       signal.throwIfAborted();
     } catch (error) {
       await finish?.(error, undefined, false);

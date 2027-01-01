@@ -119,7 +119,13 @@ export async function connector<T>(
       {
         op: operation,
         account: bucket,
-        before: before ?? scope.check,
+        before:
+          scope.kind === "turn" && before && scope.check
+            ? async () => {
+                await before();
+                await scope.check?.();
+              }
+            : (before ?? scope.check),
         observedError: () => ticket?.failure,
       },
     );
@@ -178,6 +184,8 @@ export async function providerFetch(url: string | URL, init: RequestInit) {
   const request = async (signal: AbortSignal) => {
     const t = tickets.getStore()!;
     t.http = true;
+    if (t.scope.kind === "turn") await t.scope.check?.();
+    signal.throwIfAborted();
     const response = await fetch(url, {
       ...init,
       signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,

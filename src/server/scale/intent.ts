@@ -1,3 +1,4 @@
+import { interrupt, target, Changed } from "./control";
 import { reservePage } from "./recovery";
 import { visibleSince } from "@/server/privacy/access";
 import { sensitive } from "@/server/privacy/content";
@@ -17,6 +18,7 @@ export const content = z
     attachment: z.string().max(24000).optional(),
     timeZone: zone.optional(),
     draftRef: z.string().uuid().optional(),
+    redirect: target.optional(),
   })
   .strict();
 export type Content = z.infer<typeof content>;
@@ -46,6 +48,7 @@ export type Intent = {
   phase: string;
   state: string;
   attempts: number;
+  reason?: string | null;
   input: unknown;
   digest: string;
   seq: bigint;
@@ -56,6 +59,7 @@ export type Fence = {
   id: string;
   version: number;
   resume: boolean;
+  redirected?: boolean;
   reader?: "cloud" | "replacement";
   signal: AbortSignal;
   closeModel?: (error?: unknown) => Promise<void>;
@@ -118,6 +122,7 @@ export async function admit(
     channel: "telegram" | "whatsapp";
     linkId: string;
     envelope: unknown;
+    original?: { id: number; date: number; digest: string; key: string };
   },
   audience?: number,
 ) {
@@ -135,6 +140,18 @@ export async function admit(
     throw new AdmissionError(400);
   if (sensitive(input.text) || sensitive(input.attachment ?? ""))
     throw new AdmissionError(400);
+  if (
+    input.redirect &&
+    (!conversationId ||
+      linked ||
+      input.attachment !== undefined ||
+      input.draftRef ||
+      input.redirect.id === id ||
+      /^(?:yes|haan|approve|send it|bhej do|no,? cancel|review draft)\b/i.test(
+        input.text,
+      ))
+  )
+    throw new AdmissionError(400);
   const stored = linked?.envelope ?? input;
   const digest = hash(
     userId,
@@ -147,6 +164,7 @@ export async function admit(
   );
   if (
     workspace === null &&
+    !input.redirect &&
     !scoped &&
     !linked &&
     (conversationId !== undefined || morningLabel(input))
@@ -190,6 +208,45 @@ export async function admit(
       });
     }
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},513))`;
+    if (input.redirect) {
+      await interrupt(tx, owner, conversationId, input.redirect, true);
+      // Never jump ahead of another live message or guess its intended target.
+      if (
+        (
+          await tx.$queryRaw<
+            unknown[]
+          >`SELECT 1 FROM assistant_intents WHERE conversation=${conversationId} AND state IN ('queued','running') LIMIT 1`
+        ).length
+      )
+        throw new Changed();
+    }
+    let redirected = false;
+    if (
+      linked?.channel === "telegram" &&
+      linked.original &&
+      !workspace &&
+      conversationId
+    ) {
+      const q = linked.original;
+      const [found] = await tx.$queryRaw<
+        { text: string }[]
+      >`SELECT a.input->>'text' AS text FROM assistant_intents a
+        JOIN channel_links l ON l.id=a.link_id AND l.user_id=a.owner_id AND l.channel=a.channel
+        JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.title='channel:telegram' AND c.workspace IS NULL
+        WHERE a.id=${q.key} AND a.owner_id=${userId} AND a.channel='telegram' AND a.link_id=${link} AND a.workspace IS NULL
+        AND a.conversation=${conversationId} AND a.state IN ('queued','running') AND a.expires_at>clock_timestamp()
+        AND a.progress IS NULL AND (a.phase='accepted' OR (a.phase='executing' AND a.reason='composing'))
+        AND privacy_valid(a.owner_id,NULL,a.created_at) AND privacy_valid(c.user_id,NULL,c.created_at)
+        AND a.grants=intent_grant(a.owner_id,NULL,a.capability)
+        AND a.input->'telegram'->'claims' @> ${JSON.stringify({ messageId: q.id, date: q.date, unsafe: false, linkId: link, receipt: null, ref: null })}::jsonb
+        AND NOT EXISTS(SELECT FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq>a.seq)
+        FOR UPDATE OF a`;
+      if (found && hash(found.text) === q.digest) {
+        await tx.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='redirect',version=version+1,
+        input=null,lease_until=null,ended_at=clock_timestamp() WHERE id=${q.key}`;
+        redirected = true;
+      }
+    }
     const [count] = await tx.$queryRaw<
       { mine: number; shared: number; congested: boolean }[]
     >`SELECT
@@ -247,8 +304,8 @@ export async function admit(
           data: { userId, workspace, title: input.text.slice(0, 60) },
         })
       ).id;
-    await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants,capability)
- VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,intent_grant(${userId},${workspace},${capability}),${capability})`;
+    await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants,capability,reason)
+ VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,intent_grant(${userId},${workspace},${capability}),${capability},${redirected ? "redirected" : null})`;
     if (audience !== undefined)
       await appendRoom(tx, owner, conversation, audience, id, input.text);
     return { fresh: true, id, conversation };
@@ -357,6 +414,7 @@ export function currentTurn(f: Fence, increment: number) {
 export async function checkpoint(
   f: Fence,
   phase:
+    | "composing"
     | "executing"
     | "generation"
     | "read"
@@ -375,12 +433,14 @@ export async function checkpoint(
     throw Error("Unregistered operation");
   const changed = await tx.$executeRaw`UPDATE assistant_intents SET
  state=case when ${done} then 'completed' else state end,
- phase=case when ${done || phase === "active" || phase === "read"} then phase else ${phase} end,
+ reason=case when ${phase}='composing' then 'composing' else reason end,
+ phase=case when ${phase}='composing' then phase when ${done || phase === "active" || phase === "read"} then phase else ${phase} end,
  tools=CASE WHEN ${toolName ?? null}::text IS NULL THEN tools ELSE array_append(tools,${toolName ?? null}::text) END,
  calls=calls+${increment}, tokens=COALESCE(${tokens ?? null}::int,tokens),
  ended_at=case when ${done} then clock_timestamp() else ended_at end,
  input=case when ${done} then null else input end,version=version+${done ? 1 : 0}
  WHERE ${currentTurn(f, increment)}
+ AND (${phase} <> 'composing' OR (phase='executing' AND progress IS NULL AND channel='telegram'))
  AND (${phase} <> 'generation' OR phase IN ('accepted','generation','executing'))
  AND (${phase} <> 'executing' OR phase='accepted')
  AND (${phase} NOT IN ('read','tool') OR (phase<>'delivery' AND NOT COALESCE(progress ? 'delivery',false)))
@@ -422,10 +482,12 @@ export async function status(owner: Owner, id: string) {
       state: string;
       version: number;
       content: string | null;
+      canStop: boolean;
       notice: "busy" | "budget" | null;
     }[]
   >`
  SELECT a.conversation,a.state,a.version,
+ coalesce(a.state IN ('queued','running') AND (a.phase IN ('accepted','generation') OR (a.phase='executing' AND a.progress ? 'reader')),false) "canStop",
  CASE WHEN a.state IN ('queued','failed') AND a.reason IN ('busy','budget') THEN a.reason END notice,
  CASE WHEN a.reason='superseded_hi'
     THEN 'Is beech naya message aaya. Latest reply dekho. Kuch book nahi kiya.'
@@ -439,7 +501,7 @@ export async function status(owner: Owner, id: string) {
  WHERE a.id=${id} AND a.owner_id=${owner.userId} AND a.workspace IS NOT DISTINCT FROM ${owner.workspace}::text AND a.channel='web'
  AND privacy_valid(a.owner_id,a.workspace,a.created_at)
  AND privacy_valid(c.user_id,c.workspace,c.created_at)
- AND (a.state<>'completed' OR a.capability='*' OR a.grants=intent_grant(a.owner_id,a.workspace,a.capability))
+ AND (a.state IN ('failed','review','expired','canceled') OR a.grants=intent_grant(a.owner_id,a.workspace,a.capability))
  AND (a.conversation NOT LIKE 'bot-%' OR bot_current(a.id))
  AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships b WHERE b.user_id=a.owner_id AND b.org_id=a.workspace))`;
   if (row) return row;
@@ -454,6 +516,9 @@ export async function cancelIntent({ userId, workspace }: Owner, id: string) {
   return db.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='user',ended_at=now(),version=version+1,input=null
  WHERE id=${id} AND owner_id=${userId} AND workspace IS NOT DISTINCT FROM ${workspace}::text AND channel='web'
  AND privacy_valid(owner_id,workspace,created_at)
- AND (state='queued' OR (state='running' AND (phase IN ('accepted','generation') OR (phase='executing' AND progress ? 'reader'))))
+ AND (conversation NOT LIKE 'bot-%' OR bot_current(assistant_intents.id))
+ AND EXISTS(SELECT FROM chat_conversations c WHERE c.id=assistant_intents.conversation AND c.user_id=assistant_intents.owner_id AND c.workspace IS NOT DISTINCT FROM assistant_intents.workspace AND privacy_valid(c.user_id,c.workspace,c.created_at))
+ AND grants=intent_grant(owner_id,workspace,capability)
+ AND state IN ('queued','running') AND (phase IN ('accepted','generation') OR (phase='executing' AND progress ? 'reader'))
  AND (workspace IS NULL OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))`;
 }

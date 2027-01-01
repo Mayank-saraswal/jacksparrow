@@ -49,16 +49,37 @@ try {
     });
     page.setDefaultTimeout(16000);
     await page.clock.setFixedTime(new Date("2026-12-17T11:30:00Z"));
-    let poll=0, key;
+    let poll=0, key, recovery=false, offline=false;
+    const observed={id:"33333333-3333-4333-8333-333333333333",version:2};
     const failures = [];
     page.on("pageerror", (error) => failures.push(error.message));
     await page.route("**/*", async (route) => {
       const path = new URL(route.request().url()).pathname;
       if(path==="/api/chat"&&route.request().method()==="GET"){
         const q=new URL(route.request().url()).searchParams
+        if(q.has("resume")){
+          if(offline)return route.fulfill({status:503});
+          return route.fulfill({json:{items:recovery?[{...observed,state:"running",conversation:"fixture",canStop:true}]:[],next:null,task:null}});
+        }
         assert.equal(q.get("requestId"),key)
         assert.equal(q.get("after"),"3")
         return poll++===0?route.fulfill({status:304}):route.fulfill({body:"Recovered response",headers:{"x-conversation-id":"fixture"}})
+      }
+      if(path==="/api/chat"&&route.request().method()==="DELETE"){
+        const params=new URL(route.request().url()).searchParams;
+        assert.equal(params.get("requestId"),observed.id);
+        assert.equal(params.get("version"),"2");
+        assert.equal(params.get("conversationId"),"fixture");
+        recovery=false;
+        return route.fulfill({status:409,headers:{"x-turn-state":"canceled"}});
+      }
+      if(path==="/api/chat"&&route.request().postDataJSON().redirect){
+        const next=route.request().postDataJSON();
+        assert.equal(next.conversationId,"fixture");
+        assert.deepEqual(next.redirect,observed);
+        assert.equal(next.draftRef,undefined);
+        recovery=false;
+        return route.fulfill({body:"Shorter summary ready",headers:{"x-conversation-id":"fixture"}});
       }
       if(path==="/api/chat"&&route.request().postDataJSON().messages[0].content==="Fetch result"){
         key=route.request().postDataJSON().requestId
@@ -289,6 +310,23 @@ try {
     await composer.press("Enter")
     await page.getByRole("button",{name:"Stop waiting"}).click()
     await page.getByText(/Couldn’t confirm a result/).waitFor()
+    recovery=true;offline=true;
+    await page.goto("http://fixture.test/dashboard?recover");
+    const retry=page.getByRole("button",{name:"Reconnect"});
+    await retry.waitFor();
+    offline=false;await retry.click();
+    const stop=page.getByRole("button",{name:"Stop request"});
+    await stop.waitFor();
+    await composer.fill("pehle wali rok do, sirf summary");
+    await capture("steer");
+    await composer.press("Enter");
+    await page.getByText("Shorter summary ready").waitFor();
+    assert.equal(recovery,false);
+    recovery=true;await page.reload();
+    await stop.click();
+    await page.getByText("Stopped.",{exact:true}).waitFor();
+    assert.equal(recovery,false);
+    console.log(name,"offline recovery, cold reload, exact stop and Hinglish redirect passed");
     if (width < 600) {
       await page.getByLabel("Menu", { exact: true }).click();
       await page.getByRole("dialog", { name: "Hedwigs" }).waitFor();

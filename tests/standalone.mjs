@@ -227,6 +227,11 @@ try {
     await db.exec(readFileSync("prisma/rollback-calendar-recheck.sql","utf8"));
     await db.exec(calendar);
     console.log("Missing Calendar recheck schema refused. Rollback and reapply passed.");
+    const hints=readFileSync("prisma/migrations/20270101050000_turn_hints/migration.sql","utf8");
+    await db.exec(hints);
+    await db.exec(readFileSync("prisma/rollback-turn-hints.sql","utf8"));
+    await db.exec(hints);
+    console.log("Turn hint rollback and reapply passed.");
     console.log("Missing effect receipts refused and empty rollback passed.");
     await delay(5100);
     response = await fetch(origin + "/api/health", {

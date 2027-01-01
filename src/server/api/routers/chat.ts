@@ -9,7 +9,7 @@ export const chatRouter = createTRPCRouter({
       where: {
         userId: ctx.userId,
         NOT: { id: { startsWith: "bot-" } },
-        ...await ownerScope(ctx.userId,ctx.orgId),
+        ...(await ownerScope(ctx.userId, ctx.orgId)),
       },
       orderBy: { updatedAt: "desc" },
       select: {
@@ -33,12 +33,12 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          ...await ownerScope(ctx.userId,ctx.orgId),
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
         include: {
           messages: {
             omit: { summaryAfterId: true },
-            orderBy: { createdAt: "asc" },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           },
         },
       });
@@ -62,7 +62,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          ...await ownerScope(ctx.userId,ctx.orgId),
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
       });
 
@@ -74,7 +74,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          ...await ownerScope(ctx.userId,ctx.orgId),
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
       });
 
@@ -94,7 +94,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          ...await ownerScope(ctx.userId,ctx.orgId),
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
       });
 
@@ -106,7 +106,7 @@ export const chatRouter = createTRPCRouter({
         where: {
           id: input.conversationId,
           userId: ctx.userId,
-          ...await ownerScope(ctx.userId,ctx.orgId),
+          ...(await ownerScope(ctx.userId, ctx.orgId)),
         },
         data: { title: input.title },
       });

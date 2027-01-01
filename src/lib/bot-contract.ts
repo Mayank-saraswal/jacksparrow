@@ -25,6 +25,7 @@ export type Timeline = {
   turns: {
     id: string;
     seq: string;
+    version?: number | null;
     text: string;
     actor: string;
     result: string | null;

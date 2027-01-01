@@ -1,3 +1,10 @@
+import {
+  onTurn,
+  delayFor,
+  redirectPhrase,
+  stopPhrase,
+  wakeTurns,
+} from "../../src/lib/turn-recovery.ts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, ScrollView, Text, Switch } from "react-native";
 import { randomUUID } from "expo-crypto";
@@ -344,17 +351,27 @@ function Result({
 }) {
   const [page, set] = useState<Timeline | null>();
   useEffect(() => {
-    let active = true;
-    void api.history(room.id, undefined, id).then(
-      (data) => {
-        if (active) set(data.room.revision === room.revision ? data : null);
-      },
-      () => {
-        if (active) set(null);
-      },
-    );
+    let revision = 0;
+    const refresh = () => {
+      const here = ++revision;
+      void api.history(room.id, undefined, id).then(
+        (data) => {
+          if (here === revision)
+            set(data.room.revision === room.revision ? data : null);
+        },
+        () => {
+          if (here === revision) set(null);
+        },
+      );
+    };
+    refresh();
+    const off = onTurn(refresh);
+    const timer = setInterval(refresh, 45000);
+
     return () => {
-      active = false;
+      revision++;
+      off();
+      clearInterval(timer);
     };
   }, [room, api, id]);
   const turn = page?.turns[0];
@@ -396,6 +413,7 @@ function Thread({
     id: string;
     text: string;
     accepted: boolean;
+    key?: string;
   } | null>(null);
   const request = useRef<AbortController | null>(null),
     version = useRef(0),
@@ -430,24 +448,56 @@ function Thread({
   }, [room, api]);
   useEffect(() => {
     void refresh();
+    let timer: ReturnType<typeof setTimeout>;
+    const off = onTurn(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), 170);
+    });
     return () => {
+      off();
+      clearTimeout(timer);
       version.current++;
       request.current?.abort();
+      request.current = null;
     };
   }, [refresh]);
+  const waits = useRef(0);
   useEffect(() => {
-    if (data?.room.busy && !busy) {
-      const timer = setTimeout(() => void refresh(), 2500);
+    if (!busy) {
+      if (!data?.room.busy) waits.current = 0;
+      const timer = setTimeout(
+        () => void refresh(),
+        data?.room.busy ? delayFor(waits.current++) : 45000,
+      );
       return () => clearTimeout(timer);
     }
   }, [data, busy, refresh]);
-  async function send() {
+  const active = data?.turns.filter((t) =>
+    ["running", "queued"].includes(t.state),
+  );
+  const target =
+    active?.length === 1 && active[0]?.version
+      ? { id: active[0].id, version: active[0].version }
+      : undefined;
+  async function send(instead = false) {
     const message = text.trim();
-    if (busy || !message || !data) return;
+    if (!message || !data) return;
+    const steer = instead || redirectPhrase(message);
+    if ((steer || stopPhrase(message)) && !target) {
+      fail("Choose one active request first.");
+      return;
+    }
+    if (!steer && stopPhrase(message) && target) {
+      write("");
+      return stop(target.id, target.version);
+    }
+    if (busy && !steer) return;
+    if (steer && request.current) request.current.abort();
+    const key = JSON.stringify([message, steer ? target : null]);
     const attempt =
-      pending.current?.text === message
+      pending.current?.key === key
         ? pending.current
-        : { id: randomUUID(), text: message, accepted: false };
+        : { id: randomUUID(), key, text: message, accepted: false };
     pending.current = attempt;
     const controller = new AbortController();
     request.current = controller;
@@ -460,31 +510,40 @@ function Thread({
           requestId: attempt.id,
           conversationId: room.id,
           audience: room.revision,
+          redirect: steer ? target : undefined,
           text: message,
           signal: controller.signal,
           reconnect: attempt.accepted,
           onAccepted: () => {
+            if (request.current !== controller) return;
             attempt.accepted = true;
             void refresh();
           },
         },
         () => undefined,
       );
-      pending.current = null;
+      if (request.current === controller) pending.current = null;
     } catch (error) {
       if (!controller.signal.aborted) {
         if (!attempt.accepted) write(message);
-        fail(error instanceof TurnUnavailable ? error.message : "Couldn’t verify the reply. Check this chat before retrying.");
+        fail(
+          error instanceof TurnUnavailable
+            ? error.message
+            : "Couldn’t verify the reply. Check this chat before retrying.",
+        );
       }
     } finally {
-      lock(false);
-      if (!controller.signal.aborted) void refresh();
-      request.current = null;
+      if (request.current === controller) {
+        lock(false);
+        if (!controller.signal.aborted) void refresh();
+        request.current = null;
+      }
     }
   }
-  async function stop(id: string) {
+  async function stop(id: string, v?: number | null) {
     try {
-      await api.stop(id);
+      if (!v) throw Error("Refresh");
+      await api.stop(id, room.id, v);
       if (pending.current?.id === id) {
         request.current?.abort();
         pending.current = null;
@@ -492,15 +551,21 @@ function Thread({
       await refresh();
     } catch {
       fail("Refresh to verify whether work stopped.");
+      wakeTurns();
     }
   }
   async function earlier() {
+    const ticket = version.current;
     const first = older[0] ?? data?.turns[0];
     if (!first) return;
     try {
       const page = await api.history(room.id, first.seq);
       if (page.room.revision !== room.revision) throw Error("Changed");
-      prepend((rows) => [...page.turns, ...rows]);
+      if (ticket !== version.current) return;
+      prepend((rows) => [
+        ...page.turns.filter((t) => !rows.some((old) => old.id === t.id)),
+        ...rows,
+      ]);
       hasMore(page.turns.length === 40);
     } catch {
       fail("Couldn’t load earlier messages.");
@@ -562,7 +627,10 @@ function Thread({
                   >
                     {t.state === "queued" ? "Waiting to start…" : "Working…"}
                   </Text>
-                  <Action name="Stop" onPress={() => void stop(t.id)} />
+                  <Action
+                    name="Stop"
+                    onPress={() => void stop(t.id, t.version)}
+                  />
                 </View>
               ) : (
                 <Label>
@@ -588,19 +656,30 @@ function Thread({
           />
         </>
       )}
+      {target && !!text.trim() && (
+        <Action name="Stop and send instead" onPress={() => void send(true)} />
+      )}
       <View style={s.row}>
         <Field
           style={s.fill}
           placeholder={"Message " + room.name}
-          editable={!busy && !!data}
+          editable={(!busy || !!target) && !!data}
           multiline
           maxLength={2400}
           value={text}
           onChangeText={write}
         />
         <Action
-          name={busy ? "Waiting…" : "Send"}
-          disabled={!data || busy || !text.trim()}
+          name={
+            busy && !redirectPhrase(text) && !stopPhrase(text)
+              ? "Waiting…"
+              : "Send"
+          }
+          disabled={
+            !data ||
+            (busy && !redirectPhrase(text) && !stopPhrase(text)) ||
+            !text.trim()
+          }
           primary
           onPress={() => void send()}
         />

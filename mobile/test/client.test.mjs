@@ -181,3 +181,55 @@ test("capacity notices are fixed text and never replace an uncertain receipt", a
     await assert.rejects(api.chat({ text: "Question" }, () => {}), message);
   }
 });
+
+test("M7 reopened Expo chat uses authenticated discovery and split hints without a second POST", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  let tokenValue = "fresh", lookups = 0, reads = 0, posts = 0;
+  const row={id,conversation:"conv",version:2,canStop:true,state:"running"};
+  const api = service(base, async () => tokenValue, async (url, opts) => {
+    assert.equal(opts.headers.Authorization, "Bearer " + tokenValue);
+    if (opts.method === "POST") posts++;
+    if (url.includes("resume=1")) {
+      lookups++;
+      return Response.json({items:[row],task:null,next:null});
+    }
+    if (url.endsWith("/api/live")) return stream(...["data: tu","rn\n\ndata: turn\n\n"].map(s=>new TextEncoder().encode(s)));
+    if(opts.method==="DELETE"){
+      assert.equal(url, base+"/api/chat?requestId="+id+"&conversationId=conv&version=2");
+      return new Response(null,{status:409,headers:{"x-turn-state":"canceled"}});
+    }
+    if(!reads++)return new Response(null,{status:202,headers:{"x-conversation-id":"conv","x-turn-version":"2"}});
+    assert.equal(url,base+"/api/chat?requestId="+id+"&after=2");
+    return stream(new TextEncoder().encode("Recovered"));
+  });
+  const page = await api.discover();
+  assert.deepEqual(page.items,[row]);
+  tokenValue="rotated";
+  const messages=[];
+  let got;
+  const started = new Promise(r => {got=r;});
+  const running=api.chat({text:"",requestId:id,reconnect:true,conversationId:"conv",observe:got},s=>messages.push(s));
+  await started;
+  await api.live(new AbortController().signal,()=>assert.fail("turn hints only invalidate the cursor"));
+  await running;
+  await api.interrupt("conv",{id,version:2});
+  tokenValue=null;
+  await assert.rejects(api.discover());
+  assert.deepEqual([posts,reads,lookups,messages],[0,2,1,["Recovered"]]);
+});
+test("M7 Expo transmits the exact redirect and never sends a stale approval or blind repeat", async () => {
+  let hits=0;
+  const redirect={id:"11111111-1111-4111-8111-111111111111",version:3};
+  const api=service(base,token,async (_,opts)=>{
+    hits++;
+    if(opts.method==="POST"){
+      const b=JSON.parse(opts.body);
+      assert.equal(b.draftRef,undefined);
+      assert.deepEqual(b.redirect,redirect);
+    }
+    return new Response("private error",{status:412});
+  });
+  await assert.rejects(api.chat({text:"pehle wali rok do, sirf summary",requestId:"22222222-2222-4222-8222-222222222222",redirect,conversationId:"conv"},()=>assert.fail("no result")),/changed/);
+  await assert.rejects(api.interrupt("conv",redirect),/access/);
+  assert.equal(hits,2);
+});

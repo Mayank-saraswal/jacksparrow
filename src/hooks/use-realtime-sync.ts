@@ -1,4 +1,5 @@
 "use client";
+import { wakeTurns } from "@/lib/turn-recovery";
 import { useRef, useEffect } from "react";
 import { useAuth } from "@clerk/nextjs";
 type Topic = "assistant" | "email" | "event" | "slack";
@@ -11,7 +12,7 @@ export function useRealtimeSync(
 ) {
   const latest = useRef(onChange);
   latest.current = onChange;
-  const { orgId } = useAuth();
+  const { orgId, sessionId } = useAuth();
   useEffect(() => {
     if (!userId) return;
     const pending = new Set<Topic>();
@@ -27,7 +28,10 @@ export function useRealtimeSync(
     listeners.add(receive);
     if (!source) {
       source = new EventSource("/api/live");
+      source.onopen = wakeTurns;
       source.onmessage = (event: MessageEvent<string>) => {
+        if (["turn", "refresh", "assistant"].includes(event.data)) wakeTurns();
+        if (event.data === "turn") return;
         for (const notify of listeners) {
           if (event.data === "refresh")
             (["email", "event", "assistant"] as const).forEach(notify);
@@ -43,5 +47,5 @@ export function useRealtimeSync(
         source = undefined;
       }
     };
-  }, [userId, orgId]);
+  }, [userId, orgId, sessionId]);
 }

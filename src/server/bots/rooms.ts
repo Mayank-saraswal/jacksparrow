@@ -136,7 +136,7 @@ export async function history(
     const room = await roomFor(tx, o, key);
     const turns = await tx.$queryRaw<
       Timeline["turns"]
-    >`SELECT t.id,t.seq::text AS seq,i.content AS text,b.name AS actor,
+    >`SELECT t.id,t.seq::text AS seq,i.content AS text,b.name AS actor,a.version,
    CASE WHEN t.completed_at IS NOT NULL THEN m.content END AS result,
    CASE WHEN a.reason='budget' THEN 'limit' ELSE coalesce(a.state,CASE WHEN t.completed_at IS NULL THEN 'failed' ELSE 'completed' END) END AS state
    FROM bot_turns t JOIN bot_rooms r ON t.room=r.id

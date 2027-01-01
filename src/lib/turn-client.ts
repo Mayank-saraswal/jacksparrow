@@ -1,15 +1,31 @@
+import { finalTurn, type TurnRow } from "./turn-recovery";
 // Keep one key until a full answer is consumed. Reconciliation only reads.
 // Only known terminal states become actionable notices. Keep uncertain
 // outcomes on the existing reconciliation path.
 export class TurnUnavailable extends Error {}
 function checkCapacity(response: Response) {
-  if (response.status !== 409 || response.headers.get("x-turn-state") !== "failed") return;
+  if (
+    response.status !== 409 ||
+    response.headers.get("x-turn-state") !== "failed"
+  )
+    return;
   const notice = response.headers.get("x-turn-notice");
-  if (notice === "busy") throw new TurnUnavailable("The service is busy. I couldn’t complete this request.");
-  if (notice === "budget") throw new TurnUnavailable("This request reached its usage limit. Try a narrower request.");
+  if (notice === "busy")
+    throw new TurnUnavailable(
+      "The service is busy. I couldn’t complete this request.",
+    );
+  if (notice === "budget")
+    throw new TurnUnavailable(
+      "This request reached its usage limit. Try a narrower request.",
+    );
 }
 
-export type Attempt = { body: string; id: string; accepted?: string };
+export type Attempt = {
+  body: string;
+  id: string;
+  accepted?: string;
+  cursor?: TurnRow;
+};
 function key() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 15) | 64;
@@ -29,6 +45,7 @@ export async function sendTurn(
     body: string;
     signal: AbortSignal;
     onAccepted?: (id: string) => void;
+    observe?: (row: TurnRow) => void;
   },
 ) {
   const { body, signal } = init;
@@ -69,13 +86,20 @@ export async function sendTurn(
     attempt.accepted = conversation;
     init.onAccepted?.(conversation);
   }
-  let version = "";
-  while (response.status === 202 || response.status === 304) {
-    version = response.headers.get("x-turn-version") ?? version;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    signal.throwIfAborted();
-    response = await read(version);
-  }
+  response = await finalTurn(response, requestId, signal, read, (row) => {
+    if (ref.current !== attempt) return;
+    attempt.cursor = row;
+    init.observe?.(row);
+  });
+  if (response.status === 412)
+    throw new TurnUnavailable(
+      "This changed before I could stop it. Check the latest reply and Activity.",
+    );
+  if (
+    response.status === 409 &&
+    response.headers.get("x-turn-state") === "canceled"
+  )
+    throw new TurnUnavailable("Stopped.");
   checkCapacity(response);
   return response;
 }

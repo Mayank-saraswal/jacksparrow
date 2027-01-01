@@ -92,6 +92,14 @@ await db.exec("ROLLBACK; UPDATE assistant_sync_outbox SET applied_at=now() WHERE
 const calendarCheck=readFileSync("prisma/migrations/20270101040000_calendar_recheck/migration.sql","utf8");
 const undoCheck=readFileSync("prisma/rollback-calendar-recheck.sql","utf8");
 await db.exec(calendarCheck);
+const hints=readFileSync("prisma/migrations/20270101050000_turn_hints/migration.sql","utf8");
+const undoHints=readFileSync("prisma/rollback-turn-hints.sql","utf8");
+for(let i=0;i<2;i++){
+ await db.exec(hints);
+ assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname='turn_activity'")).rows[0].n,1);
+ await db.exec(undoHints);
+}
+console.log("Turn hint migration reapplies without rewriting intent history");
 assert.deepEqual((await db.query("SELECT calendar_at FROM assistant_sync_outbox WHERE entity='match'")).rows,[{calendar_at:null}]);
 await db.exec("UPDATE assistant_sync_outbox SET calendar_at=now(),calendar_until=now()+interval '1 minute' WHERE entity='match'");
 await assert.rejects(db.exec(undoCheck),/Drain Calendar rechecks/);

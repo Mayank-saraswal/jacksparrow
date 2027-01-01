@@ -1,3 +1,16 @@
+import {
+  currentTarget,
+  label,
+  position,
+  working,
+  watchJournal,
+  wakeTurns,
+  redirectPhrase,
+  stopPhrase,
+  type Snapshot,
+  type TurnRow,
+  type Target,
+} from "../../src/lib/turn-recovery.ts";
 import { randomUUID } from "expo-crypto";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -275,10 +288,92 @@ export function Home({
   const attempt = useRef<{ key: string; id: string; accepted?: string } | null>(
     null,
   );
-  async function send() {
+  const [observed, record] = useState<{
+    room?: string;
+    page: Snapshot | null;
+  }>();
+  const [local, track] = useState<TurnRow>();
+  const [stopping, wait] = useState(false);
+  const journal = observed?.room === thread ? observed?.page : undefined;
+  const row = journal?.items.find(working);
+  const current =
+    local && (!row || (row.id === local.id && row.version < local.version))
+      ? local
+      : row;
+  const control =
+    thread &&
+    journal !== null &&
+    (!local || !row || local.id === row.id) &&
+    (journal?.items.filter(working).length ?? 0) < 2
+      ? current
+        ? current.canStop
+          ? position(current)
+          : undefined
+        : currentTarget(journal ?? undefined, thread)
+      : undefined;
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
+  useEffect(() => {
+    const load = api.discover;
+    if (!active || !load || preview || botRoom || tab !== "Chat") return;
+    wakeTurns();
+    return watchJournal(
+      () => load(thread),
+      (page) => {
+        record({ room: thread, page });
+        if (thread && page && !busy.current) void latest.current();
+      },
+    );
+  }, [active, api, preview, thread, tab, botRoom]);
+  async function stop(t: Target) {
+    if (!thread || stopping || !api.interrupt) return;
+    wait(true);
+    try {
+      await api.interrupt(thread, t);
+      if (attempt.current?.id === t.id) {
+        request.current?.abort();
+        request.current = null;
+        attempt.current = null;
+        track(undefined);
+        end();
+      }
+      issue("Stopped.");
+    } catch {
+      issue("Couldn’t confirm a stop. Check the latest reply and Activity.");
+    } finally {
+      wait(false);
+      wakeTurns();
+      void latest.current();
+    }
+  }
+  async function send(replace = false) {
     const content = text.trim();
-    if (!content || !begin()) return;
-    request.current = new AbortController();
+    if (!content || stopping) return;
+    const steer = replace || redirectPhrase(content);
+    if (steer || stopPhrase(content)) {
+      if (!control || !thread || file) {
+        issue("Choose one current request or open Activity.");
+        return;
+      }
+      if (!steer) {
+        write("");
+        return stop(control);
+      }
+    }
+    if (steer && request.current) {
+      request.current.abort();
+      attempt.current = null;
+      track(undefined);
+      end();
+    }
+    if (!begin()) return;
+    const controller = new AbortController();
+    request.current = controller;
     const items = [...messages, { role: "user", content }];
     update(items);
     write("");
@@ -286,8 +381,9 @@ export function Home({
       const turn = {
         conversationId: thread,
         text: content,
+        redirect: steer ? control : undefined,
         draftRef:
-          messages.at(-1)?.role === "assistant"
+          !steer && messages.at(-1)?.role === "assistant"
             ? messages.at(-1)?.content.match(/Draft ref ([a-f0-9-]{36})$/)?.[1]
             : undefined,
         attachment: file?.text,
@@ -307,32 +403,50 @@ export function Home({
           signal: request.current.signal,
           requestId: activeAttempt.id,
           reconnect: Boolean(activeAttempt.accepted),
+          observe(turn) {
+            if (request.current === controller) track(turn);
+          },
           onAccepted(id) {
+            if (request.current !== controller) return;
             activeAttempt.accepted = id;
             setThread(id);
           },
         },
-        (answer) => update([...items, { role: "assistant", content: answer }]),
+        (answer) => {
+          if (request.current === controller)
+            update([...items, { role: "assistant", content: answer }]);
+        },
       );
+      if (request.current !== controller) return;
       attempt.current = null;
       attach(undefined);
       setThread(id);
     } catch (error) {
+      if (request.current !== controller) return;
       issue(
-        error instanceof TurnUnavailable ? error.message : "I couldn’t confirm this request. Check Activity and recent chats before resending.",
+        error instanceof TurnUnavailable
+          ? error.message
+          : "I couldn’t confirm this request. Check Activity and recent chats before resending.",
       );
-      update(messages);
-      write(content);
+      if (!attempt.current?.accepted) {
+        update(messages);
+        write(content);
+      }
+      if (error instanceof TurnUnavailable) attempt.current = null;
     } finally {
-      request.current = null;
-      end();
-      const n = version.current;
-      void api
-        .load()
-        .then((snapshot) => {
-          if (n === version.current) setData(snapshot);
-        })
-        .catch(() => {});
+      if (request.current === controller) {
+        wakeTurns();
+        track(undefined);
+        request.current = null;
+        end();
+        const n = version.current;
+        void api
+          .load()
+          .then((snapshot) => {
+            if (n === version.current) setData(snapshot);
+          })
+          .catch(() => {});
+      }
     }
   }
   async function pick() {
@@ -569,12 +683,67 @@ export function Home({
                 )}
               </View>
             ))}
+            {!thread && !pending && journal?.items[0] && (
+              <Action
+                name={row ? "Open ongoing chat" : "Open recent chat"}
+                onPress={() =>
+                  openConversation((row ?? journal.items[0]!).conversation)
+                }
+              />
+            )}
+            {thread && journal === null && (
+              <Action name="Reconnect to chat" onPress={wakeTurns} />
+            )}
+            {thread &&
+              !pending &&
+              journal?.items[0] &&
+              !row &&
+              ["failed", "expired", "review", "canceled"].includes(
+                journal.items[0].state,
+              ) &&
+              !error && (
+                <Label muted>
+                  {journal.items[0].state === "canceled"
+                    ? "Stopped."
+                    : "Check Activity before retrying."}
+                </Label>
+              )}
+            {thread && (row || control) && (
+              <View style={s.wrap}>
+                {row && !pending && (
+                  <Text
+                    style={{ color: p.sub }}
+                    accessibilityLiveRegion="polite"
+                  >
+                    Working…
+                  </Text>
+                )}
+                {control ? (
+                  <>
+                    <Action
+                      name={label(control)}
+                      disabled={stopping}
+                      onPress={() => void stop(control)}
+                    />
+                    {!!text.trim() && !file && (
+                      <Action
+                        name="Stop and send instead"
+                        disabled={stopping}
+                        onPress={() => void send(true)}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <Label muted>Check Activity before retrying.</Label>
+                )}
+              </View>
+            )}
             {pending && (
               <View style={s.wrap}>
                 <Text style={{ color: p.sub }} accessibilityLiveRegion="polite">
                   Working…
                 </Text>
-                {request.current && (
+                {request.current && !control && (
                   <Action
                     name="Stop waiting"
                     onPress={() => request.current?.abort()}
@@ -837,7 +1006,11 @@ export function Home({
                           .join(" · ")}
                       </Label>
                     )}
-                    {t.watchStatus && <Label muted style={s.small}>{t.watchStatus}</Label>}
+                    {t.watchStatus && (
+                      <Label muted style={s.small}>
+                        {t.watchStatus}
+                      </Label>
+                    )}
                     {t.result && <Content text={t.result} />}
                     {(t.canCheckBooking || t.canCheckSent) && (
                       <Label muted style={s.small}>
@@ -847,7 +1020,13 @@ export function Home({
                       </Label>
                     )}
                     <View style={s.wrap}>
-                      {t.canRetryWatch && <Action name="Retry reply check" disabled={pending} onPress={()=>change("recheck")} />}
+                      {t.canRetryWatch && (
+                        <Action
+                          name="Retry reply check"
+                          disabled={pending}
+                          onPress={() => change("recheck")}
+                        />
+                      )}
                       {(t.canCheckBooking || t.canCheckSent) && (
                         <Action
                           name={
@@ -1064,12 +1243,16 @@ export function Home({
               value={text}
               onChangeText={write}
               maxLength={16000}
-              editable={!pending}
+              editable={!pending || !!control}
             />
             <Action
               name="Send"
               primary
-              disabled={pending || !text.trim()}
+              disabled={
+                stopping ||
+                (pending && !redirectPhrase(text) && !stopPhrase(text)) ||
+                !text.trim()
+              }
               onPress={() => void send()}
             >
               <ArrowUp size={22} color={p.paper} />

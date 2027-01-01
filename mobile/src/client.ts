@@ -1,3 +1,12 @@
+import {
+  finalTurn,
+  wakeTurns,
+  discovery,
+  stopPath,
+  type Target,
+  type Snapshot,
+  type TurnRow,
+} from "../../src/lib/turn-recovery.ts";
 import { createTRPCUntypedClient, httpBatchLink } from "@trpc/client";
 import superjson from "superjson";
 
@@ -5,10 +14,20 @@ import superjson from "superjson";
 // outcomes on the existing reconciliation path.
 export class TurnUnavailable extends Error {}
 function checkCapacity(response: Response) {
-  if (response.status !== 409 || response.headers.get("x-turn-state") !== "failed") return;
+  if (
+    response.status !== 409 ||
+    response.headers.get("x-turn-state") !== "failed"
+  )
+    return;
   const notice = response.headers.get("x-turn-notice");
-  if (notice === "busy") throw new TurnUnavailable("The service is busy. I couldn’t complete this request.");
-  if (notice === "budget") throw new TurnUnavailable("This request reached its usage limit. Try a narrower request.");
+  if (notice === "busy")
+    throw new TurnUnavailable(
+      "The service is busy. I couldn’t complete this request.",
+    );
+  if (notice === "budget")
+    throw new TurnUnavailable(
+      "This request reached its usage limit. Try a narrower request.",
+    );
 }
 
 export type Message = { role: string; content: string };
@@ -81,9 +100,11 @@ export type BotService = {
   list: () => Promise<Roster>;
   history: (id: string, before?: string, result?: string) => Promise<Timeline>;
   change: (body: BotChange) => Promise<{ id: string }>;
-  stop: (id: string) => Promise<void>;
+  stop: (id: string, room?: string, version?: number | null) => Promise<void>;
 };
 export type Turn = {
+  redirect?: Target;
+  observe?: (row: TurnRow) => void;
   audience?: number;
   requestId?: string;
   onAccepted?: (id: string) => void;
@@ -108,6 +129,12 @@ export type MailPage = {
 };
 export type Service = {
   bots?: BotService;
+  discover?: (
+    room?: string,
+    before?: string,
+    active?: boolean,
+  ) => Promise<Snapshot>;
+  interrupt?: (room: string, t: Target) => Promise<void>;
   reviewMail(before?: string, filter?: ReviewFilter): Promise<MailPage>;
   setMailReview(input: {
     id: string;
@@ -190,8 +217,9 @@ export function service(
         signal: controller.signal,
       });
       if (
-        !r.ok &&
-        !(method === "DELETE" && r.headers.get("x-turn-state") === "canceled")
+        method === "DELETE"
+          ? r.headers.get("x-turn-state") !== "canceled"
+          : !r.ok
       )
         throw Error("Check chat access and refresh.");
       return (method === "DELETE" ? undefined : await r.json()) as T;
@@ -200,6 +228,9 @@ export function service(
     }
   }
   return {
+    discover: (room, before, active) =>
+      botRequest<Snapshot>(discovery(room, before, undefined, active)),
+    interrupt: (room, t) => botRequest(stopPath(room, t), "DELETE"),
     bots: {
       list: () => botRequest("/api/bots"),
       change: (body) => botRequest("/api/bots", "POST", body),
@@ -210,8 +241,13 @@ export function service(
             (before ? "&before=" + encodeURIComponent(before) : "") +
             (result ? "&result=" + encodeURIComponent(result) : ""),
         ),
-      stop: (id) =>
-        botRequest("/api/chat?requestId=" + encodeURIComponent(id), "DELETE"),
+      stop: (id, room, version) =>
+        botRequest(
+          room && version
+            ? stopPath(room, { id, version })
+            : "/api/chat?requestId=" + encodeURIComponent(id),
+          "DELETE",
+        ),
     },
     async load() {
       const [feed, drafts, history] = await Promise.all([
@@ -248,6 +284,8 @@ export function service(
     async chat(
       {
         requestId,
+        redirect,
+        observe,
         onAccepted,
         audience,
         reconnect,
@@ -296,6 +334,7 @@ export function service(
                   },
                   body: JSON.stringify({
                     requestId,
+                    redirect,
                     audience,
                     messages: [{ role: "user", content: text }],
                     conversationId,
@@ -311,16 +350,23 @@ export function service(
         const accepted = response.headers.get("x-conversation-id");
         if (requestId && accepted && response.status === 202)
           onAccepted?.(accepted);
-        let version = "";
-        while (
-          requestId &&
-          (response.status === 202 || response.status === 304)
-        ) {
-          version = response.headers.get("x-turn-version") ?? version;
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          if (controller.signal.aborted) throw Error("Stopped");
-          response = await read(version);
-        }
+        if (requestId)
+          response = await finalTurn(
+            response,
+            requestId,
+            controller.signal,
+            read,
+            observe,
+          );
+        if (response.status === 412)
+          throw new TurnUnavailable(
+            "This changed before I could stop it. Check the latest reply and Activity.",
+          );
+        if (
+          response.status === 409 &&
+          response.headers.get("x-turn-state") === "canceled"
+        )
+          throw new TurnUnavailable("Stopped.");
         checkCapacity(response);
         const id = response.headers.get("x-conversation-id");
         if (!response.ok || !id) throw Error("Could not confirm the response");
@@ -332,7 +378,7 @@ export function service(
             const { value, done } = await reader.read();
             if (done) break;
             textSoFar += decoder.decode(value, { stream: true });
-            onText(textSoFar);
+            if (!requestId) onText(textSoFar);
           }
           textSoFar += decoder.decode();
         } else textSoFar = await response.text();
@@ -351,16 +397,21 @@ export function service(
         headers: await headers(),
       });
       if (!res.ok || !res.body) throw Error("Live updates unavailable");
+      if (!signal.aborted) wakeTurns();
       const reader = res.body.getReader(),
         decoder = new TextDecoder();
       let rest = "";
       while (!signal.aborted) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || signal.aborted) break;
         const frames = (rest + decoder.decode(value, { stream: true })).split(
           "\n\n",
         );
         rest = frames.pop()!.slice(-1024);
+        if (
+          frames.some((f) => /^data: (assistant|refresh|turn)$/.test(f.trim()))
+        )
+          wakeTurns();
         if (frames.some((f) => /^data: (assistant|refresh)$/.test(f.trim())))
           refresh();
       }

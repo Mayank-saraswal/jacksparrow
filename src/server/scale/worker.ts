@@ -9,6 +9,7 @@ import { inngest } from "@/inngest/client";
 import {
   checkpoint,
   claimIntent,
+  currentTurn,
   readerOf,
   content,
   dispatchIntent,
@@ -60,6 +61,7 @@ export async function runIntent(
     id,
     version: task.version,
     resume: task.phase === "generation",
+    redirected: task.channel === "telegram" && task.reason === "redirected",
     reader: readerOf(task),
     signal,
   };
@@ -130,6 +132,14 @@ export async function runIntent(
           root: id,
           version: task.version,
           signal,
+          check: async () => {
+            signal.throwIfAborted();
+            const [live] = await db.$queryRaw<
+              unknown[]
+            >`SELECT 1 FROM assistant_intents
+             WHERE ${currentTurn(fence, 0)} AND (conversation NOT LIKE 'bot-%' OR bot_current(id))`;
+            if (!live) throw Error("Turn no longer current");
+          },
         },
         execute,
       ),

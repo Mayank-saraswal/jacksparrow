@@ -5,7 +5,7 @@ import { env } from "@/env";
 
 const hint = z.object({
   owner: z.string(),
-  type: z.enum(["assistant", "email", "event", "slack"]),
+  type: z.enum(["assistant", "email", "event", "slack", "turn"]),
 });
 type Subscriber = (owner: string | null, topic: string) => void;
 const subscribers = new Set<Subscriber>();

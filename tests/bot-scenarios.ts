@@ -83,6 +83,66 @@ export function botScenarios(
       if (saved) fake.answer.mockImplementation(saved);
     });
     const fresh = () => (fake.user = randomUUID());
+    it.each(["direct", "group"])(
+      "M7 %s journal requires current Bot and audience, including a reconnect",
+      async (kind) => {
+        const u = fresh(),
+          { direct, group, writer } = await team();
+        const r = kind === "group" ? group : direct;
+        const id = randomUUID();
+        expect((await ask(r, "Compare these two plans", id)).status).toBe(202);
+        const sync = () =>
+          GET(
+            new Request(
+              "http://localhost/api/chat?resume=1&conversationId=" +
+                r.id +
+                "&audience=" +
+                r.revision,
+            ),
+          );
+        expect(await (await sync()).json()).toMatchObject({
+          items: [{ id, version: 1, canStop: true }],
+        });
+        expect(
+          await (
+            await GET(new Request("http://localhost/api/chat?resume=1"))
+          ).text(),
+        ).not.toContain(id);
+        if (kind === "direct")
+          await create({
+            ...profile("Mira"),
+            action: "edit",
+            id: direct.lead,
+            revision: 1,
+            enabled: false,
+          });
+        else
+          await create({
+            action: "members",
+            id: r.id,
+            members: [writer.lead],
+            revision: r.revision,
+          });
+        expect(await (await sync()).text()).not.toContain(id);
+        expect(
+          (
+            await DELETE(
+              new Request(
+                "http://localhost/api/chat?requestId=" +
+                  id +
+                  "&version=1&conversationId=" +
+                  r.id,
+                { method: "DELETE" },
+              ),
+            )
+          ).status,
+        ).toBe(412);
+        await runIntent(id, u);
+        expect(await db.chatMessage.count({ where: { id: "out-" + id } })).toBe(
+          0,
+        );
+      },
+    );
     it("M3 hides historical group and direct rooms and refuses stale Bot edits after rejoin", async () => {
       const userId = fresh(),
         orgId = randomUUID();
@@ -163,14 +223,20 @@ export function botScenarios(
           kind: "send_email",
           channel: "web",
           status: "pending",
-          draftPayload: { to: ["test@example.test"], subject: "Test", body: "Private" },
+          draftPayload: {
+            to: ["test@example.test"],
+            subject: "Test",
+            body: "Private",
+          },
         },
       });
-      const preview = await POST(post("chat", {
-        requestId: randomUUID(),
-        conversationId: action.conversationId,
-        messages: [{ role: "user", content: "review draft" }],
-      }));
+      const preview = await POST(
+        post("chat", {
+          requestId: randomUUID(),
+          conversationId: action.conversationId,
+          messages: [{ role: "user", content: "review draft" }],
+        }),
+      );
       const draftRef = (await preview.text()).split("Draft ref ")[1];
       expect(draftRef).toBeTruthy();
       const before = fake.send.mock.calls.length;
@@ -182,8 +248,9 @@ export function botScenarios(
         expect(response.status).toBe(400);
         expect((await GET(lookup(requestId))).status).toBe(404);
       }
-      expect(await db.pendingAction.findUnique({ where: { id: action.id } }))
-        .toMatchObject({ status: "pending", claimedAt: null });
+      expect(
+        await db.pendingAction.findUnique({ where: { id: action.id } }),
+      ).toMatchObject({ status: "pending", claimedAt: null });
       expect(fake.send).toHaveBeenCalledTimes(before);
     });
     it("memory V2 private and shared facts reach only their intended Bots, group removal invalidates both workers", async () => {
@@ -764,13 +831,15 @@ export function botScenarios(
       expect(
         await db.$queryRaw`SELECT state FROM assistant_intents WHERE id=${id} AND available_at>clock_timestamp()`,
       ).toEqual([{ state: "queued" }]);
-      const used = await db.usageRecord.findMany({where:{userId:u}});
+      const used = await db.usageRecord.findMany({ where: { userId: u } });
       const attempted = fake.answer.mock.calls.length;
       // A redelivery during the cooldown must not consume another plan action.
       await db.$executeRaw`UPDATE assistant_intents SET available_at=now() WHERE id=${id}`;
       await runIntent(id, u);
       expect(fake.answer.mock.calls.length).toBe(attempted);
-      expect(await db.usageRecord.findMany({where:{userId:u}})).toEqual(used);
+      expect(await db.usageRecord.findMany({ where: { userId: u } })).toEqual(
+        used,
+      );
       const u2 = fresh(),
         second = await team(),
         key = randomUUID();

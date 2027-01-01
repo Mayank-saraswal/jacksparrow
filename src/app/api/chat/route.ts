@@ -1,3 +1,4 @@
+import { Changed, interrupt, resume, target } from "@/server/scale/control";
 import { sensitive } from "@/server/privacy/content";
 import { available, visibleSince } from "@/server/privacy/access";
 import { RoomError } from "@/server/bots/rooms";
@@ -21,6 +22,7 @@ import { zone } from "@/lib/goal";
 
 export const maxDuration = 35;
 const body = z.object({
+  redirect: target.optional(),
   requestId: z.string().uuid().toLowerCase().optional(),
   audience: z.number().int().positive().optional(),
   conversationId: z.string().min(1).max(128).optional(),
@@ -51,6 +53,8 @@ export async function POST(req: Request) {
     return new Response("Enter a message under 16,000 characters.", {
       status: 400,
     });
+  if (parsed.data.redirect && !parsed.data.requestId)
+    return new Response(null, { status: 400 });
   if (sensitive(msg.data.content) || sensitive(parsed.data.attachment ?? ""))
     return new Response(
       "I didn’t save that. Remove credentials and retry. Use Connectors for private keys.",
@@ -90,6 +94,7 @@ export async function POST(req: Request) {
         draftRef,
         attachment,
         timeZone,
+        redirect: parsed.data.redirect,
       });
       const result = await admit(
         owner,
@@ -166,6 +171,7 @@ export async function POST(req: Request) {
     );
   } catch (e) {
     if (e instanceof AdmissionError && e.status === 410) return expiredTurn();
+    if (e instanceof Changed) return changed();
     if (e instanceof RoomError)
       return new Response("Refresh this chat.", { status: e.status });
     if (e instanceof AdmissionError)
@@ -189,6 +195,12 @@ export async function POST(req: Request) {
   }
 }
 
+function changed() {
+  return new Response(
+    "This request changed or may have already started. Check the latest reply and Activity.",
+    { status: 412, headers: { "Cache-Control": "private, no-store" } },
+  );
+}
 function expiredTurn() {
   return new Response(
     "This request expired. Check Activity before starting a new request.",
@@ -214,13 +226,19 @@ async function readTurn(owner: Owner, id: string, after?: string | null) {
     "x-request-id": id,
     "x-turn-version": String(row.version),
     "x-turn-state": row.state,
+    "x-can-stop": row.canStop ? "1" : "0",
     ...(row.notice && { "x-turn-notice": row.notice }),
     "content-type": "text/plain; charset=utf-8",
   };
   if (after === String(row.version))
     return new Response(null, { status: 304, headers });
   if (row.state === "completed" && row.content)
-    return new Response(row.content, { headers });
+    return new Response(row.content, {
+      headers: {
+        ...headers,
+        "x-turn-bytes": String(Buffer.byteLength(row.content)),
+      },
+    });
   if (["queued", "running"].includes(row.state))
     return new Response(row.content ?? "Working…", {
       status: 202,
@@ -246,14 +264,59 @@ async function lookup(req: Request, stop: boolean) {
         })
       : new Response(null, { status: 404 });
   }
+  const owner = { userId, workspace: orgId ?? null };
+  if (!stop && params.has("resume"))
+    return resume(owner, params).catch((e: unknown) =>
+      e instanceof Changed ? changed() : new Response(null, { status: 503 }),
+    );
+  if (stop && params.has("version")) {
+    if (req.headers.get("sec-fetch-site") === "cross-site")
+      return new Response(null, { status: 403 });
+    const kind = params.get("kind");
+    const t = target.safeParse({
+      id: params.get("requestId"),
+      version: /^\d+$/.test(params.get("version")!)
+        ? Number(params.get("version"))
+        : null,
+      ...(kind ? { kind } : {}),
+      ...(params.has("action") ? { action: params.get("action") } : {}),
+    }).data;
+    const room = params.get("conversationId") ?? undefined;
+    if (!t || !room || room.length > 128 || params.has("after"))
+      return new Response(null, { status: 400 });
+    try {
+      await db.$transaction((tx) => interrupt(tx, owner, room, t, false));
+      if ("kind" in t)
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "x-turn-state": "canceled",
+            "Cache-Control": "private, no-store",
+          },
+        });
+      return readTurn(owner, t.id);
+    } catch (e) {
+      return e instanceof Changed
+        ? changed()
+        : new Response(null, { status: 503 });
+    }
+  }
   const id = z
     .string()
     .uuid()
     .toLowerCase()
     .safeParse(params.get("requestId")).data;
   if (!id) return new Response(null, { status: 400 });
-  const owner = { userId, workspace: orgId ?? null };
-  if (stop) await cancelIntent(owner, id);
+  if (stop) {
+    if (
+      Array.from(params.keys()).some(
+        (k) => !["requestId", "after"].includes(k),
+      ) ||
+      req.headers.get("sec-fetch-site") === "cross-site"
+    )
+      return new Response(null, { status: 400 });
+    await cancelIntent(owner, id);
+  }
   return readTurn(owner, id, params.get("after"));
 }
 export const GET = (req: Request) => lookup(req, false);

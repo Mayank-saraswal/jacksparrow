@@ -31638,6 +31638,13 @@ it("M4 isolates five stalled sync waves and a slow background task from a real d
     entities.map((e) => e.id),
   );
   expect(keys).toHaveLength(20);
+  // The mock rejects all 20 publishes, leaving real retries in this test DB.
+  // A later Calendar clock must not inherit this fixture's Gmail dispatches.
+  onTestFinished(async () => {
+    await db.$executeRaw`DELETE FROM assistant_sync_outbox
+      WHERE account_id=${accountId} AND id=ANY(${keys}) AND plugin='gmail'
+      AND entity=ANY(${entities.map((e) => e.id)})`;
+  });
   await db.$executeRaw`UPDATE assistant_sync_outbox SET due_at=to_timestamp(0) WHERE id=ANY(${keys})`;
   const releases: (() => void)[] = [];
   const send = vi.spyOn(inngest, "send").mockImplementation(async (event) => {
@@ -33551,3 +33558,563 @@ it.each(["connection", "link", "account"])(
     );
   },
 );
+
+const discoverM7 = (room?: string, params = "") =>
+  readTurn(
+    new Request(
+      "http://localhost/api/chat?resume=1" +
+        (room ? "&conversationId=" + encodeURIComponent(room) : "") +
+        params,
+    ),
+  );
+const replaceM7 = (
+  room: string,
+  redirect: unknown,
+  requestId = randomUUID(),
+  text = "pehle wali rok do, sirf summary",
+  audience?: number,
+) =>
+  rawPost(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: room,
+        requestId,
+        redirect,
+        audience,
+        messages: [{ role: "user", content: text }],
+      }),
+    }),
+  );
+const stopM7 = (room: string, id: string, version: number) =>
+  stopTurn(
+    new Request(
+      "http://localhost/api/chat?" +
+        new URLSearchParams({
+          requestId: id,
+          version: String(version),
+          conversationId: room,
+        }),
+      { method: "DELETE" },
+    ),
+  );
+it("M7 cold discovery uses owner-only keyset, gaps resnapshot and devices never reopen the turn", async () => {
+  const ids = [randomUUID(), randomUUID(), randomUUID()];
+  const text = "Explain the quiet mountain",
+    a = await keyed(ids[0]!, text),
+    room = a.headers.get("x-conversation-id")!;
+  for (const id of ids.slice(1)) await keyed(id, text, room);
+  const before = await discoverM7(undefined, "&active=1");
+  expect(before.status).toBe(200);
+  expect(await before.text()).toContain(ids[0]);
+  const p = await discoverM7(room, "&limit=2");
+  expect(p.headers.get("cache-control")).toContain("no-store");
+  const json = (await p.json()) as { items: { id: string }[]; next: string };
+  expect(json.items.map((x) => x.id)).toEqual([ids[2], ids[1]]);
+  expect(JSON.stringify(json)).not.toContain(text);
+  const q = await discoverM7(room, "&before=" + json.next);
+  expect(await q.json()).toMatchObject({ items: [{ id: ids[0] }], next: null });
+  expect((await discoverM7(room, "&limit=10000")).status).toBe(400);
+  expect((await discoverM7(room, "&before=" + randomUUID())).status).toBe(412);
+  fake.user = other;
+  try {
+    expect((await discoverM7(room)).status).toBe(404);
+    expect(await (await discoverM7()).text()).not.toContain(ids[0]);
+    expect((await stopM7(room, ids[0]!, 1)).status).toBe(412);
+  } finally {
+    fake.user = userId;
+  }
+  for (const id of ids) {
+    expect((await stopM7(room, id, 1)).headers.get("x-turn-state")).toBe(
+      "canceled",
+    );
+    expect((await stopM7(room, id, 1)).headers.get("x-turn-state")).toBe(
+      "canceled",
+    );
+  }
+});
+it("M7 atomic redirect fences a late worker, stale device and duplicate requests, never replays authority", async () => {
+  const id = randomUUID(),
+    ack = await keyed(id, "Explain mountain formation."),
+    room = ack.headers.get("x-conversation-id")!;
+  const task = (await claimIntent(id, userId))!;
+  const f = {
+    id,
+    version: task.version,
+    resume: false,
+    signal: new AbortController().signal,
+  };
+  await checkpoint(f, "generation");
+  const redirect = { id, version: task.version };
+  expect((await stopM7(room, id, 1)).status).toBe(412);
+  expect((await replaceM7(room, { id, version: 1 })).status).toBe(412);
+  expect(
+    (await replaceM7(room, redirect, randomUUID(), "haan bhej do")).status,
+  ).toBe(400);
+  expect((await readTurn(lookupTurn(id))).status).toBe(202);
+  const next = randomUUID();
+  const calls = await Promise.all([
+    replaceM7(room, redirect, next),
+    replaceM7(room, redirect, next),
+  ]);
+  expect(calls.map((r) => r.status)).toEqual([202, 202]);
+  expect((await replaceM7(room, redirect, next, "other payload")).status).toBe(
+    409,
+  );
+  expect((await replaceM7(room, redirect)).status).toBe(412);
+  expect((await readTurn(lookupTurn(id))).headers.get("x-turn-state")).toBe(
+    "canceled",
+  );
+  await expect(checkpoint(f, "complete")).rejects.toThrow();
+  await expect(checkpoint(f, "tool")).rejects.toThrow();
+  expect(await runIntent(id, userId)).toBe("skipped");
+  expect(await db.chatMessage.count({ where: { id: "out-" + id } })).toBe(0);
+  expect(await claimIntent(next, userId)).toBeTruthy();
+  await stopTurn(lookupTurn(next));
+});
+it("M7 ambiguous follow-up does not stop work and competing replacements roll back", async () => {
+  const id = randomUUID(),
+    ack = await keyed(id, "Prepare a comparison"),
+    room = ack.headers.get("x-conversation-id")!;
+  const follow = randomUUID();
+  await keyed(follow, "Can you also explain stop orders?", room);
+  expect((await replaceM7(room, { id, version: 1 })).status).toBe(412);
+  expect((await readTurn(lookupTurn(id))).status).toBe(202);
+  expect(await claimIntent(follow, userId)).toBeUndefined();
+  await stopTurn(lookupTurn(id));
+  await stopTurn(lookupTurn(follow));
+});
+it.each(["pending", "approved", "dispatched"])(
+  "M7 redirect vs %s draft cannot silently undo or send twice",
+  async (mode) => {
+    const a = await draft(),
+      room = a.conversationId!;
+    const { reply } = await reviewThroughChat(a.id);
+    const before = fake.send.mock.calls.length;
+    if (mode !== "pending")
+      expect(await (await reply()).text()).toContain("Approved.");
+    const t = await get(a.taskId!);
+    const target = {
+      id: t.id,
+      kind: "approval",
+      version: t.version,
+      action: a.id,
+    };
+    const s = await discoverM7(room);
+    expect(await s.json()).toMatchObject({ task: target });
+    if (mode === "dispatched") {
+      await runDue(t.id, userId);
+      expect(fake.send.mock.calls.length - before).toBe(1);
+      expect((await replaceM7(room, target)).status).toBe(412);
+      expect((await get(t.id)).state).toBe("completed");
+    } else {
+      const next = randomUUID();
+      expect(
+        (await replaceM7(room, { ...target, action: randomUUID() })).status,
+      ).toBe(412);
+      expect((await replaceM7(room, target, next)).status).toBe(202);
+      await stopTurn(lookupTurn(next));
+      expect((await get(t.id)).state).toBe("canceled");
+      expect(await (await reply("haan bhej do")).text()).not.toContain(
+        "Approved.",
+      );
+      await runDue(t.id, userId);
+      expect(fake.send.mock.calls.length).toBe(before);
+    }
+  },
+);
+
+it.each(["exact", "forward", "edited", "unbound", "delivery", "summary"])(
+  "M7 signed Telegram %s interruption is isolated, bounded and replay safe",
+  async (mode) => {
+    const id = ++fixtureChatSerial,
+      externalChatId = String(id),
+      channel = "telegram";
+    await db.channelLink.create({
+      data: {
+        channel,
+        externalChatId,
+        userId,
+        linkedAt: new Date(Date.now() - 60000),
+      },
+    });
+    const original = {
+      message_id: 11,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id, type: "private" },
+      from: { id, is_bot: false },
+      text: "Explain the water cycle",
+    };
+    const send = async (raw: typeof original) => {
+      const telegram = await telegramIngress(raw);
+      await queueLinked(
+        { channel, externalChatId, text: raw.text, telegram },
+        String(raw.message_id),
+      );
+      return (
+        fake.telegram.mock.calls.at(-1)![0] as { data: { turnId: string } }
+      ).data.turnId;
+    };
+    const first = await send(original);
+    const claim = (await claimIntent(first, userId))!;
+    const fence = {
+      id: first,
+      version: claim.version,
+      resume: false,
+      signal: new AbortController().signal,
+    };
+    await checkpoint(fence, "executing");
+    await checkpoint(fence, "composing");
+    if (mode === "delivery")
+      await db.$executeRaw`UPDATE assistant_intents SET phase='delivery' WHERE id=${first}`;
+    const msg = {
+      ...original,
+      text:
+        mode === "summary"
+          ? "pehle wali rok do, sirf summary"
+          : "stop current request",
+      message_id: 12,
+      reply_to_message:
+        mode === "unbound"
+          ? undefined
+          : {
+              ...original,
+              ...(mode === "edited"
+                ? { text: "different" }
+                : mode === "forward"
+                  ? { forward_date: original.date }
+                  : {}),
+            },
+    };
+    const sends = fake.notify.mock.calls.length;
+    const second = await send(msg);
+    expect(second).not.toBe(first);
+    expect(await send(msg)).toBe(second);
+    const [old] = await db.$queryRaw<
+      { state: string }[]
+    >`SELECT state FROM assistant_intents WHERE id=${first}`;
+    if (mode === "exact" || mode === "summary") {
+      expect(old?.state).toBe("canceled");
+      await expect(checkpoint(fence, "tool")).rejects.toThrow();
+      await runIntent(second, userId);
+      await runIntent(second, userId);
+      expect(fake.notify.mock.calls.length - sends).toBe(1);
+      if (mode === "exact")
+        expect(fake.notify.mock.calls.at(-1)?.[2]).toBe("Stopped.");
+      else
+        expect(
+          Object.keys(
+            (fake.stream.mock.calls.at(-1)?.[0] as { tools: object }).tools,
+          ),
+        ).toHaveLength(0);
+    } else {
+      expect(old?.state).toBe("running");
+      expect(await runIntent(second, userId)).toBe("skipped");
+      await db.$executeRaw`UPDATE assistant_intents SET state='review',ended_at=now(),input=null WHERE owner_id=${userId} AND id IN (${first},${second})`;
+      expect(fake.notify.mock.calls.length).toBe(sends);
+    }
+  },
+);
+it("M7 ongoing plan stops, late result and stale task target are refused", async () => {
+  const { id, conversationId } = await startGraph();
+  fake.answer.mockResolvedValueOnce(generated(basicGraph));
+  await runDue(id, userId);
+  let release!: (r: unknown) => void, entered!: () => void;
+  const started = new Promise<void>((r) => {
+    entered = r;
+  });
+  const hold = new Promise((r) => {
+    release = r;
+  });
+  fake.answer.mockImplementationOnce(() => {
+    entered();
+    return hold;
+  });
+  const late = runDue(id, userId);
+  await started;
+  const running = await get(id);
+  const t = { id, version: running.version, kind: "work" };
+  try {
+    expect(await (await discoverM7(conversationId!)).json()).toMatchObject({
+      task: t,
+    });
+    const next = randomUUID();
+    expect((await replaceM7(conversationId!, t, next)).status).toBe(202);
+    await stopTurn(lookupTurn(next));
+  } finally {
+    release(observed("zombie"));
+    await late;
+  }
+  expect((await get(id)).state).toBe("canceled");
+  expect(JSON.stringify(await get(id))).not.toContain("zombie");
+  expect((await replaceM7(conversationId!, t)).status).toBe(412);
+});
+it("M7 concurrent approval versus stop linearizes without an unverified claim", async () => {
+  const a = await draft(),
+    room = a.conversationId!,
+    t = await get(a.taskId!);
+  const { reply } = await reviewThroughChat(a.id);
+  const sends = fake.send.mock.calls.length;
+  const stop = new Request(
+    "http://localhost/api/chat?" +
+      new URLSearchParams({
+        requestId: t.id,
+        version: String(t.version),
+        conversationId: room,
+        kind: "approval",
+        action: a.id,
+      }),
+    { method: "DELETE" },
+  );
+  const [interrupted, decision] = await Promise.all([stopTurn(stop), reply()]);
+  const approved = (await decision.text()).includes("Approved.");
+  if (interrupted.status === 204) {
+    expect(approved).toBe(false);
+    expect((await get(t.id)).state).toBe("canceled");
+    await runDue(t.id, userId);
+  } else expect(interrupted.status).toBe(412);
+  expect(fake.send.mock.calls.length).toBe(sends);
+});
+it("M7 Calendar timeout after effect remains uncertain on stop and redirect without resending", async () => {
+  const { id, task } = await uncertainMeeting();
+  const room = task.conversationId!;
+  expect(room).toBeTruthy();
+  const t = {
+    kind: "approval",
+    id: task.id,
+    version: task.version,
+    action: id,
+  };
+  const calls = fake.insertEvent.mock.calls.length;
+  const path = new URLSearchParams({
+    requestId: t.id,
+    version: String(t.version),
+    conversationId: room,
+    kind: t.kind,
+    action: id,
+  });
+  expect(
+    (
+      await stopTurn(
+        new Request("http://localhost/api/chat?" + path, { method: "DELETE" }),
+      )
+    ).status,
+  ).toBe(412);
+  expect((await replaceM7(room, t)).status).toBe(412);
+  expect((await get(task.id)).result).toMatch(/uncertain/);
+  expect(await runDue(task.id, userId)).toBe("skipped");
+  expect(fake.insertEvent.mock.calls).toHaveLength(calls);
+});
+it("M7 offline secondary device rediscovers the complete result by ID after worker restart", async () => {
+  const id = randomUUID(),
+    text = "Explain why the sky is blue.";
+  const count = fake.stream.mock.calls.length;
+  await keyed(id, text);
+  await db.$disconnect();
+  const page = await discoverM7(undefined, "&active=1");
+  const found = (
+    (await page.json()) as { items: { id: string; conversation: string }[] }
+  ).items.find((x) => x.id === id)!;
+  expect(found.conversation).toBeTruthy();
+  await Promise.all([runIntent(id, userId), runIntent(id, userId)]);
+  await db.$disconnect();
+  const [seen, again] = await Promise.all([
+    readTurn(lookupTurn(id)),
+    keyed(id, text),
+  ]);
+  expect(seen.status).toBe(200);
+  const complete = await seen.text();
+  expect(await again.text()).toBe(complete);
+  expect(seen.headers.get("x-turn-bytes")).toBe(
+    String(Buffer.byteLength(complete)),
+  );
+  expect(Number(seen.headers.get("x-turn-version"))).toBeGreaterThan(1);
+  expect(fake.stream.mock.calls.length - count).toBe(1);
+  expect(await db.chatMessage.count({ where: { id: "out-" + id } })).toBe(1);
+});
+if (process.env.M7_BENCH === "1") {
+  it("M7 measured durable admission and recovery", async () => {
+    const { performance } = await import("node:perf_hooks");
+    const ack: number[] = [],
+      read: number[] = [],
+      stops: number[] = [],
+      replay: number[] = [];
+    const start = performance.now();
+    let correct = 0;
+    for (let i = 0; i < 48; i++) {
+      const id = randomUUID(),
+        text = "Explain mountain formation " + i;
+      let t = performance.now();
+      const r = await keyed(id, text);
+      ack.push(performance.now() - t);
+      expect(r.status).toBe(202);
+      t = performance.now();
+      const same = await keyed(id, text);
+      replay.push(performance.now() - t);
+      expect(same.headers.get("x-conversation-id")).toBe(
+        r.headers.get("x-conversation-id"),
+      );
+      t = performance.now();
+      const s = await readTurn(lookupTurn(id));
+      read.push(performance.now() - t);
+      expect(s.status).toBe(202);
+      t = performance.now();
+      const canceled = await stopTurn(lookupTurn(id));
+      stops.push(performance.now() - t);
+      expect(canceled.headers.get("x-turn-state")).toBe("canceled");
+      expect(await runIntent(id, userId)).toBe("skipped");
+      correct++;
+    }
+    console.log(
+      "M7BENCH",
+      JSON.stringify({
+        correct,
+        ms: performance.now() - start,
+        ack,
+        read,
+        stops,
+        replay,
+      }),
+    );
+  }, 90000);
+  it("M7 measured journal recovery and observed stop", async () => {
+    const { performance } = await import("node:perf_hooks");
+    const discovery: number[] = [],
+      stops: number[] = [];
+    for (let i = 0; i < 48; i++) {
+      const id = randomUUID(),
+        r = await keyed(id, "Explain mountain formation " + i);
+      const room = r.headers.get("x-conversation-id")!;
+      let t = performance.now();
+      const page = await discoverM7(room);
+      const data = (await page.json()) as {
+        items: { id: string; version: number }[];
+      };
+      expect(data.items[0]?.id).toBe(id);
+      discovery.push(performance.now() - t);
+      t = performance.now();
+      expect(
+        (await stopM7(room, id, data.items[0]!.version)).headers.get(
+          "x-turn-state",
+        ),
+      ).toBe("canceled");
+      stops.push(performance.now() - t);
+    }
+    console.log("M7EXTRA", JSON.stringify({ discovery, stops }));
+  }, 90000);
+  it("M7 measured committed SQL hints to foreground visible status and final result", async () => {
+    const { performance } = await import("node:perf_hooks");
+    const { wakeTurns, finalTurn } = await import("../src/lib/turn-recovery");
+    const stream = await GET(new Request("http://localhost/api/live"));
+    const reader = stream
+      .body!.pipeThrough(new TextDecoderStream())
+      .getReader();
+    const status: number[] = [],
+      delivery: number[] = [],
+      complete: number[] = [],
+      journal: number[] = [];
+    let accepted = 0,
+      events = 0,
+      reads = 0;
+    const before = fake.stream.mock.calls.length;
+    try {
+      expect((await reader.read()).value).toContain("retry");
+      expect((await reader.read()).value).toContain("refresh");
+      const consume = (async () => {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          if (value === "data: turn\n\n") accepted++;
+          if (value === "data: assistant\n\n") events++;
+          if (value?.startsWith("data: ")) wakeTurns();
+        }
+      })();
+      for (let i = 0; i < 24; i++) {
+        const id = randomUUID();
+        const start = performance.now();
+        const first = await keyed(id, "task status #sample00" + i);
+        expect(first.status).toBe(202);
+        const controller = new AbortController();
+        let observed = 0;
+        const result = finalTurn(
+          first,
+          id,
+          controller.signal,
+          async (cursor) => {
+            reads++;
+            return readTurn(lookupTurn(id, cursor));
+          },
+          () => {
+            if (!observed) observed = performance.now();
+          },
+        ).then(async (r) => ({
+          text: await r.text(),
+          seen: performance.now(),
+        }));
+        expect(observed).toBeGreaterThan(0);
+        status.push(observed - start);
+        await runIntent(id, userId);
+        const receipt = await db.$queryRaw<
+          { ms: number }[]
+        >`SELECT extract(epoch FROM ended_at)::double precision*1000 ms FROM assistant_intents WHERE id=${id} AND state='completed'`;
+        const ended = receipt[0]!.ms - performance.timeOrigin;
+        const r = await result;
+        expect(r.text).toBe("I couldn’t find a current task here.");
+        delivery.push(r.seen - ended);
+        complete.push(r.seen - start);
+        const refresh = performance.now();
+        const head = await discoverM7(first.headers.get("x-conversation-id")!);
+        expect(await head.json()).toMatchObject({
+          items: [{ id, state: "completed" }],
+        });
+        expect(await (await readTurn(lookupTurn(id))).text()).toEqual(r.text);
+        journal.push(performance.now() - refresh);
+      }
+      await reader.cancel();
+      await consume;
+      expect(accepted).toBeGreaterThanOrEqual(24);
+      expect(events).toBeGreaterThanOrEqual(24);
+      expect(fake.stream.mock.calls.length).toBe(before);
+      console.log(
+        "M7LIVE",
+        JSON.stringify({
+          accepted,
+          events,
+          reads,
+          status,
+          delivery,
+          complete,
+          journal,
+        }),
+      );
+    } finally {
+      await reader.cancel();
+    }
+  }, 120000);
+}
+
+it("M7 real SSE keeps lease heartbeats quiet and still signals the final stop", async () => {
+  const live = await GET(new Request("http://localhost/api/live"));
+  const reader = live.body!.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    expect((await reader.read()).value).toContain("retry");
+    expect((await reader.read()).value).toContain("refresh");
+    const id = randomUUID();
+    const ack = await keyed(id, "Explain these mountains");
+    expect((await reader.read()).value).toBe("data: turn\n\n");
+    const turn = (await claimIntent(id, userId))!;
+    expect((await reader.read()).value).toBe("data: turn\n\n");
+    const fence = {
+      id, version: turn.version, resume: false,
+      signal: new AbortController().signal,
+    };
+    await checkpoint(fence, "generation");
+    expect((await reader.read()).value).toBe("data: turn\n\n");
+    for (let i = 0; i < 20; i++) await checkpoint(fence, "active");
+    const stop = await stopM7(ack.headers.get("x-conversation-id")!, id, turn.version);
+    expect(stop.headers.get("x-turn-state")).toBe("canceled");
+    expect((await reader.read()).value).toBe("data: assistant\n\n");
+  } finally {
+    await reader.cancel();
+  }
+});

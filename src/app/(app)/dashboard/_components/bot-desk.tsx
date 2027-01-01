@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useAuth } from "@clerk/nextjs";
 import {
   ArrowLeft,
   ArrowUp,
@@ -16,6 +17,14 @@ import type {
   Roster,
   Timeline,
 } from "@/lib/bot-contract";
+import {
+  onTurn,
+  delayFor,
+  stopPath,
+  redirectPhrase,
+  stopPhrase,
+  wakeTurns,
+} from "@/lib/turn-recovery";
 import { TurnUnavailable, sendTurn, type Attempt } from "@/lib/turn-client";
 
 const button =
@@ -46,13 +55,22 @@ async function resource<T>(path: string, body?: BotChange): Promise<T> {
   return (await r.json()) as T;
 }
 
-export function BotDesk({
-  selected,
-  result,
-}: {
-  selected: string;
-  result?: string;
-}) {
+export function BotDesk(props: { selected: string; result?: string }) {
+  const { userId, orgId, sessionId } = useAuth();
+  return (
+    <Desk
+      key={JSON.stringify([
+        userId,
+        orgId,
+        sessionId,
+        props.selected,
+        props.result,
+      ])}
+      {...props}
+    />
+  );
+}
+function Desk({ selected, result }: { selected: string; result?: string }) {
   const [data, set] = useState<Roster>(),
     [error, fail] = useState(""),
     [search, filter] = useState(""),
@@ -424,19 +442,30 @@ function Editor({
 function Result({ room, id }: { room: Room; id: string }) {
   const [page, set] = useState<Timeline | null>();
   useEffect(() => {
-    let active = true;
-    void resource<Timeline>(
-      "?room=" + room.id + "&result=" + encodeURIComponent(id),
-    ).then(
-      (data) => {
-        if (active) set(data.room.revision === room.revision ? data : null);
-      },
-      () => {
-        if (active) set(null);
-      },
-    );
+    let revision = 0;
+    const refresh = () => {
+      const here = ++revision;
+      void resource<Timeline>(
+        "?room=" + room.id + "&result=" + encodeURIComponent(id),
+      ).then(
+        (data) => {
+          if (here === revision)
+            set(data.room.revision === room.revision ? data : null);
+        },
+        () => {
+          if (here === revision) set(null);
+        },
+      );
+    };
+    refresh();
+    const off = onTurn(refresh);
+    const timer = setInterval(refresh, 45000);
+    window.addEventListener("focus", refresh);
     return () => {
-      active = false;
+      revision++;
+      off();
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
     };
   }, [id, room]);
   const turn = page?.turns[0];
@@ -466,6 +495,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
     [error, fail] = useState("");
   const [older, prepend] = useState<Timeline["turns"]>([]),
     [more, hasMore] = useState(true);
+  const waits = useRef(0);
   const pending = useRef<Attempt | null>(null),
     request = useRef<AbortController | null>(null),
     generation = useRef(0);
@@ -505,16 +535,30 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
     const refresh = () => {
       if (!document.hidden) void load();
     };
+    let timer: ReturnType<typeof setTimeout>;
+    const off = onTurn(() => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 140);
+    });
+    window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
     return () => {
       invalidate();
       request.current?.abort();
+      request.current = null;
+      off();
+      clearTimeout(timer);
+      window.removeEventListener("online", refresh);
       window.removeEventListener("focus", refresh);
     };
   }, [load, invalidate]);
   useEffect(() => {
-    if (!timeline?.room.busy || busy) return;
-    const timer = setTimeout(() => void load(), 2500);
+    if (busy) return;
+    if (!timeline?.room.busy) waits.current = 0;
+    const timer = setTimeout(
+      () => void load(),
+      timeline?.room.busy ? delayFor(waits.current++, document.hidden) : 45000,
+    );
     return () => clearTimeout(timer);
   }, [busy, timeline, load]);
   const last = timeline?.turns.at(-1);
@@ -522,6 +566,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
     tip.current?.scrollIntoView({ block: "nearest" });
   }, [last?.id, last?.state]);
   const readOlder = async () => {
+    const ticket = generation.current;
     const first = older[0] ?? timeline?.turns[0];
     if (!first) return;
     try {
@@ -529,15 +574,40 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
         "?room=" + room.id + "&before=" + first.seq,
       );
       if (page.room.revision !== room.revision) throw Error("Changed");
-      prepend((rows) => [...page.turns, ...rows]);
+      if (ticket !== generation.current) return;
+      prepend((rows) => [
+        ...page.turns.filter((t) => !rows.some((old) => old.id === t.id)),
+        ...rows,
+      ]);
       hasMore(page.turns.length === 40);
     } catch {
       fail("Couldn’t load older messages.");
     }
   };
-  const send = async () => {
+  const active = timeline?.turns.filter((t) =>
+    ["running", "queued"].includes(t.state),
+  );
+  const target =
+    active?.length === 1 && active[0]?.version
+      ? { id: active[0].id, version: active[0].version }
+      : undefined;
+  const send = async (instead = false) => {
     const text = input.trim();
-    if (!text || busy || !timeline) return;
+    if (!text || !timeline) return;
+    const steer = instead || redirectPhrase(text);
+    if ((steer || stopPhrase(text)) && !target) {
+      fail("Choose one active request first.");
+      return;
+    }
+    if (!steer && stopPhrase(text) && target) {
+      write("");
+      return stop(target.id, target.version);
+    }
+    if (busy && !steer) return;
+    if (steer) {
+      request.current?.abort();
+      pending.current = null;
+    }
     const c = new AbortController();
     request.current = c;
     lock(true);
@@ -550,39 +620,50 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
         body: JSON.stringify({
           conversationId: room.id,
           audience: room.revision,
+          redirect: steer ? target : undefined,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           messages: [{ role: "user", content: text }],
         }),
-        onAccepted: () => void load(),
+        onAccepted: () => {
+          if (request.current === c) void load();
+        },
       });
       await response.text();
+      if (request.current !== c) return;
       if (!response.ok) {
         pending.current = null;
         throw Error("Rejected");
       }
       pending.current = null;
     } catch (err) {
-      if (c.signal.aborted && !pending.current) return;
+      if (request.current !== c || (c.signal.aborted && !pending.current))
+        return;
       fail(
-        err instanceof TurnUnavailable ? err.message : c.signal.aborted
-          ? "Check the latest status below."
-          : "Couldn’t verify a reply. Check the chat before retrying.",
+        err instanceof TurnUnavailable
+          ? err.message
+          : c.signal.aborted
+            ? "Check the latest status below."
+            : "Couldn’t verify a reply. Check the chat before retrying.",
       );
       if (!pending.current?.accepted) write(text);
     } finally {
       clearTimeout(timeout);
-      request.current = null;
-      lock(false);
-      await load();
+      if (request.current === c) {
+        request.current = null;
+        lock(false);
+        await load();
+      }
     }
   };
-  const stop = async (id: string) => {
+  const stop = async (id: string, version?: number | null) => {
     try {
-      const res = await fetch("/api/chat?requestId=" + encodeURIComponent(id), {
+      if (!version) throw Error("Refresh");
+      const res = await fetch(stopPath(room.id, { id, version }), {
         method: "DELETE",
+        signal: AbortSignal.timeout(12000),
         redirect: "error",
       });
-      if (!res.ok && res.headers.get("x-turn-state") !== "canceled")
+      if (res.headers.get("x-turn-state") !== "canceled")
         throw Error("Unverified");
       if (pending.current?.id === id) {
         pending.current = null;
@@ -591,6 +672,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
       await load();
     } catch {
       fail("Couldn’t verify the stop. Refresh this chat.");
+      wakeTurns();
     }
   };
   const group = room.kind === "group";
@@ -660,7 +742,10 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
                   <span className="motion-safe:animate-pulse">
                     {t.state === "queued" ? "Waiting to start…" : "Working…"}
                   </span>
-                  <button className={button} onClick={() => void stop(t.id)}>
+                  <button
+                    className={button}
+                    onClick={() => void stop(t.id, t.version)}
+                  >
                     Stop
                   </button>
                 </div>
@@ -704,7 +789,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
           aria-label="Your message"
           rows={2}
           maxLength={2400}
-          disabled={!timeline || busy}
+          disabled={!timeline || (busy && !target)}
           value={input}
           onChange={(e) => write(e.target.value)}
           onKeyDown={(e) => {
@@ -718,9 +803,22 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
             }
           }}
         />
+        {target && input.trim() && (
+          <button
+            type="button"
+            className={button}
+            onClick={() => void send(true)}
+          >
+            Stop and send instead
+          </button>
+        )}
         <button
           className={button}
-          disabled={!timeline || busy || !input.trim()}
+          disabled={
+            !timeline ||
+            (busy && !redirectPhrase(input) && !stopPhrase(input)) ||
+            !input.trim()
+          }
           aria-label="Send message"
         >
           {busy ? "Waiting…" : <ArrowUp />}

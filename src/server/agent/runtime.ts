@@ -1,5 +1,6 @@
 import { modelText } from "@/server/privacy/content";
 import "server-only";
+import {stopPhrase,redirectPhrase} from "@/lib/turn-recovery";
 import { enterReview } from "@/server/scale/review";
 import {
   checkpoint,
@@ -456,6 +457,7 @@ export async function report(
 }
 
 export async function turn(args: {
+  redirect?:unknown;
   draftRef?: string;
   fence?: Fence;
   linkedFence?: Fence;
@@ -703,6 +705,12 @@ export async function turn(args: {
       }
     }
     throw Error("Read no longer available");
+  }
+  if (redirectPhrase(text)||stopPhrase(text)){
+    if(!(fence&&args.redirect) && !(telegram?.target && args.linkedFence?.redirected))
+      return reply("I couldn’t verify which active request to stop. Check the latest reply or Activity.");
+    if(stopPhrase(text))return reply("Stopped.");
+    return generate();
   }
   if (fence?.resume) return generate();
   if (telegram?.unsafe)
@@ -1483,7 +1491,11 @@ export async function turn(args: {
       fence,
     );
     if (guard) {
-      await checkpoint(guard, fence ? "generation" : "active");
+      if(redirectPhrase(text)) {
+        for (const name of Object.keys(config.tools)) delete config.tools[name];
+        config.system+="\nOnly summarize the conversation. No tools or changes are authorized.";
+      }
+      await checkpoint(guard, fence ? "generation" : telegram ? "composing":"active");
       config.abortSignal = AbortSignal.any([config.abortSignal, guard.signal]);
       for (const [name, tool] of Object.entries(config.tools)) {
         const execute = tool.execute;

@@ -50,7 +50,18 @@ export async function queueLinked(
     id,
     { text },
     conv,
-    { channel, linkId: link.id, envelope: data },
+    {
+      channel,
+      linkId: link.id,
+      envelope: data,
+      original:
+        verified?.target && !verified.unsafe
+          ? {
+              ...verified.target,
+              key: "telegram-" + hash(externalChatId, verified.target.id),
+            }
+          : undefined,
+    },
   );
   if (accepted.fresh)
     await inngest

@@ -1,4 +1,5 @@
 import "server-only";
+import { stopPhrase, redirectPhrase } from "@/lib/turn-recovery";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { env } from "@/env";
@@ -79,6 +80,13 @@ const claims = z
     receipt: z.string().nullable(),
     ref: z.string().nullable(),
     unsafe: z.boolean(),
+    target: z
+      .strictObject({
+        id: numeric,
+        date: numeric,
+        digest: z.string().regex(/^[0-9a-f]{64}$/),
+      })
+      .optional(),
   })
   .strict();
 export type TelegramAdmission = z.infer<typeof claims>;
@@ -96,6 +104,7 @@ function signature(external: string, text: string, v: TelegramAdmission) {
         v.receipt,
         v.ref,
         v.unsafe,
+        ...(v.target ? [v.target.id, v.target.date, v.target.digest] : []),
       ]),
     )
     .digest("hex");
@@ -134,6 +143,26 @@ export async function telegramIngress(raw: unknown) {
         v.ref = original.ref;
       }
     } catch {
+      // Only a direct reply to this sender's own recent, unedited message.
+      // Bind a digest, never enqueue quoted text or accept it as a draft.
+      const q = message.safeParse(m.reply_to_message).data;
+      if (
+        q &&
+        (stopPhrase(m.text) || redirectPhrase(m.text)) &&
+        !m.entities?.length &&
+        clean(q) &&
+        !q.from.is_bot &&
+        q.from.id === m.from.id &&
+        q.chat.id === m.chat.id &&
+        !q.entities?.length &&
+        !q.reply_to_message &&
+        q.message_id < m.message_id &&
+        q.date <= m.date &&
+        q.date >= Math.floor(link.linkedAt.getTime() / 1000) &&
+        m.date - q.date <= 300 &&
+        !q.text.includes("Draft ref ")
+      )
+        v.target = { id: q.message_id, date: q.date, digest: hash(q.text) };
       // Ordinary replies may still ask a question. They get no permission reference.
       if (JSON.stringify(m.reply_to_message).includes("Draft ref "))
         v.unsafe = true;
