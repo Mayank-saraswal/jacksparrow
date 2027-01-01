@@ -78,6 +78,9 @@ it("does not bind a translation, opt-out or general date to private recall", () 
 it.each([
   ["What was my saved origami theme on 2023-01-19?", "origami theme"],
   ["2023-01-19 ko peepal album ka saved rang kya tha?", "peepal album rang"],
+  ["2023-01-19 को Orion का रंग क्या था?", "orion रंग"],
+  ["2023-01-19 को Orion का कौन सा रंग था?", "orion रंग"],
+  ["2023-01-19 को Orion की स्थिति क्या थी?", "orion स्थिति"],
   ["2023-01-19 को लोक संग्रह का आकार क्या था?", "लोक संग्रह आकार"],
 ])(
   "isolates grammatical markers from a saved attribute (%s)",

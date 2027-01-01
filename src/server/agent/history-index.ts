@@ -1,7 +1,7 @@
 import "server-only";
 import type { ChatMessage } from "../../../generated/prisma";
 import { db } from "@/server/db";
-import { usableDay, tentative } from "@/server/memory/time";
+import { usableDay, tentative, subject } from "@/server/memory/time";
 import { wireBytes } from "./compact";
 import { stopWords } from "./recall";
 import { safeHistory } from "@/server/memory/records";
@@ -157,7 +157,9 @@ const dateNoise = new Set(
 // For temporal questions a date in the source is mandatory. A message's
 // insertion timestamp, rank or linked assistant response is not an effective date.
 export function datedQuery(q: string) {
-  const dates = q.match(/[0-9०-९]{1,4}[-./][0-9०-९]{1,2}[-./][0-9०-९]{1,4}/gu);
+  const dates = q.match(
+    /(?<![\p{L}\p{M}\p{N}])[0-9०-९]{1,4}[-./][0-9०-९]{1,2}[-./][0-9०-९]{1,4}(?![\p{L}\p{M}\p{N}])/gu,
+  );
   if (!dates) return;
   const day = dates[0].replace(/[०-९]/gu, (d) =>
     String(d.charCodeAt(0) - 0x966),
@@ -186,6 +188,7 @@ function historical(
   )
     return [];
   const eligible: { from: string; source: Passage }[] = [];
+  let topic: string | null = null;
   let next = "";
   for (const r of raw) {
     if (r.role !== "user") continue;
@@ -210,6 +213,11 @@ function historical(
       tentative(m.content)
     )
       return [];
+    // Overlapping tokens are not a stable subject identity. Only rank
+    // multiple eligible dates when they refer to the same explicit topic.
+    const key = subject(dated[3]!);
+    if (eligible.length && (!key || key !== topic)) return [];
+    topic = key;
     eligible.push({ from, source: m });
   }
   eligible.sort((a, b) => b.from.localeCompare(a.from));

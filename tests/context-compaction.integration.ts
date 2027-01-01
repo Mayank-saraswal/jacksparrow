@@ -608,3 +608,45 @@ it("excludes a Hindi rejection that has no definite replacement", async () => {
     (await select(x, "अनमोल मेले का नक्शा कौन सा था?")).background,
   ).not.toMatch(/हरा|नीला/);
 });
+it.each(["off", "compact"])(
+  "keeps a historical colour distinct from general status via chat in %s",
+  async (mode) => {
+    vi.stubEnv("HEDWIGS_CONTEXT_MODE", mode);
+    const room = (await seed("No current answer here.", 1)).identity
+      .conversationId;
+    const question = "2024-01-01 को Orion का रंग क्या था?";
+    await chat("Remember that as of 2023-05-14, Orion is active", room);
+    const unknown = await chat(question, room);
+    expect(unknown.text).not.toContain("active");
+    expect(unknown.text).toMatch(/couldn.t verify/);
+    await chat("Remember that as of 2023-06-24, Orion रंग is purple", room);
+    const known = await chat(question, room);
+    expect(known.text).toContain("purple");
+    expect(known.text).not.toContain("active");
+    expect(fake.generate).not.toHaveBeenCalled();
+  },
+);
+it("does not merge two dated sibling decisions or classify a version as a date", async () => {
+  const x = await seed("As of 2023-01-10, glider canopy north is wool.", 18);
+  const room = x.identity.conversationId;
+  for (const content of [
+    "As of 2023-01-15, glider canopy south is silk.",
+    "Glider version v1.2.3 requires oak.",
+  ])
+    await db.chatMessage.create({
+      data: { conversationId: room, role: "user", content },
+    });
+  const ambiguous = await select(
+    x,
+    "Which glider canopy was used on 2023-02-10?",
+  );
+  expect(ambiguous.background).not.toMatch(/wool|silk/);
+  const specific = await select(
+    x,
+    "Which glider canopy north was used on 2023-02-10?",
+  );
+  expect(specific.background).toContain("wool");
+  expect(specific.background).not.toContain("silk");
+  const version = await select(x, "Glider version v1.2.3 requirements?");
+  expect(version.background).toContain("oak");
+});

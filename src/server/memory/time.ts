@@ -66,8 +66,10 @@ export function point(text: string): Point | undefined {
   // Normalize only the date, never numeric subject identifiers. Constrain
   // this to decision/attribute questions, not calendar or action requests.
   const hindi = canonical(text);
+  // Only a generic label or decision refers to the base subject. An
+  // attribute like colour must never drop out of the exact lookup key.
   const leadingDate =
-    /^([0-9०-९][0-9०-९./-]{2,15}) को (.{2,90}?) (?:का|की|के) (?:(?:कौन[ -]स[ाीे] )?(?:नाम|फ़?ैसला|निर्णय|विकल्प|स्थिति|पसंद|रंग|मान|चयन|कोड|निशान) (?:क्या |कौन[ -]स[ाीे] )?(?:था|थे|थी|है|हैं))[।!?]?$/u.exec(
+    /^([0-9०-९][0-9०-९./-]{2,15}) को (.{2,90}?) (?:का|की|के) (?:(?:कौन[ -]स[ाीे] )?(?:नाम|फ़?ैसला|निर्णय|चयन) (?:क्या |कौन[ -]स[ाीे] )?(?:था|थे|थी|है|हैं))[।!?]?$/u.exec(
       hindi,
     );
   const trailingDate =
@@ -77,7 +79,7 @@ export function point(text: string): Point | undefined {
   // In an attribute question the last noun belongs to the subject.
   // Never fuzzy-match a different saved attribute or a sibling project.
   const property =
-    /^([0-9०-९][0-9०-९./-]{2,15}) को ([\p{L}\p{M}0-9०-९ -]{2,65}?) (?:का|की|के) ([\p{L}\p{M}]{2,22}) (?:क्या|कौन[ -]स[ाीे]) (?:था|थे|थी|है|हैं)[।!?]?$/u.exec(
+    /^([0-9०-९][0-9०-९./-]{2,15}) को ([\p{L}\p{M}0-9०-९ -]{2,65}?) (?:का|की|के) (?:कौन[ -]स[ाीे] )?([\p{L}\p{M}]{2,22}) (?:क्या |कौन[ -]स[ाीे] )?(?:था|थे|थी|है|हैं)[।!?]?$/u.exec(
       hindi,
     ) ??
     /^([0-9०-९][0-9०-९./-]{2,15}) ko ([\p{L}\p{M}0-9०-९ -]{2,65}?) (?:ka|ki|ke) (?:saved )?([\p{L}\p{M}]{2,22}) kya (?:tha|thi|the|hai)[?!.]?$/u.exec(
