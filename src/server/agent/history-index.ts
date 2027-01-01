@@ -4,7 +4,12 @@ import { db } from "@/server/db";
 import { usableDay, tentative, subject } from "@/server/memory/time";
 import { wireBytes } from "./compact";
 import { stopWords } from "./recall";
-import { askedProperty, clarifyDecision, scalar } from "./decision";
+import {
+  askedProperty,
+  clarifyDecision,
+  scalar,
+  revisedChoice,
+} from "./decision";
 import { canonical } from "@/server/memory/time";
 import { safeHistory, safeEvidence } from "@/server/memory/records";
 import { stopPhrase, redirectPhrase } from "@/lib/turn-recovery";
@@ -340,7 +345,10 @@ export function correctedProperty(
   raw: Row[],
   projected: Passage[],
   incoming: string,
-) {
+):
+  | { answer: string; source: string; topic: string }
+  | { answer: string; source?: never; topic?: never }
+  | undefined {
   const key = askedProperty(query);
   if (!key) return;
   const words = key.split(" ");
@@ -354,11 +362,17 @@ export function correctedProperty(
   if (!first) return;
   const clarify = { answer: clarifyDecision };
   const marker = /^(?:correction|update|sudhar|सुधार)\s*[:–-]\s*/iu;
-  const revised = (s: string) => marker.test(s) || excerpt(s) !== s;
+  const revised = (s: string) =>
+    marker.test(s) || excerpt(s) !== s || !!revisedChoice(s, key, s);
   if (!relevant.some((r) => revised(r.content))) return;
   const adjacent =
     first.newer ?? candidates[candidates.indexOf(first) - 1]?.content ?? "";
+  // Only veto. An adjacent negative statement need not mention the
+  // subject and must never serve as the replacement itself.
   if (
+    /\b(?:retract|withdraw|forget|discard|disregard|cancel|undo|scratch|drop|no|not|never|don't|nahi|nahin|bhool|bhul|hatao|hata|wapas|waapas)\b|मत |नहीं|भूल|रद्द|हटाओ|वापस/iu.test(
+      canonical(adjacent),
+    ) ||
     /^\s*(?:(?:wait|no|actually|nahi|nahin|रुको|नहीं)[ ,!।]+)*(?:scratch that\b|cancel\b|correction\b|update:|sudhar\b|withdraw|retract|(?:woh|wo|use) hatao|सुधार|वापस|रद्द|हटाओ)/iu.test(
       adjacent,
     )
@@ -378,7 +392,10 @@ export function correctedProperty(
   if (!pin) return clarify;
   const body = first.content.replace(marker, "");
   const head = matchingSubject(body, query);
-  if (!head || canonical(head) !== key) return clarify;
+  if (!head || canonical(head) !== key) {
+    const answer = revisedChoice(first.content, key, pin.content);
+    return answer ? { answer, source: first.id, topic: key } : clarify;
+  }
   const remainder = body
     .slice(head.length)
     .replace(/^(?: (?:is|are|was|were) |[:=] | )/iu, "");
@@ -401,7 +418,11 @@ export function correctedProperty(
       .replace(/[,.!। –—-]+$/u, "");
     if (scalar(prior)) literal = scalar(pin.content);
   }
-  return literal
+  literal ??= revisedChoice(first.content, key, pin.content);
+  // A phrase can itself be an imperative or a fabricated completion in
+  // any language. Do not turn unrestricted prose into an assistant claim.
+  // Keep the full original in the transcript for user clarification.
+  return literal && /^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*$/u.test(literal)
     ? {
         answer: literal,
         source: first.id,

@@ -1,0 +1,419 @@
+[
+  {
+    "id": "u01",
+    "lang": "hi",
+    "history": [
+      "मैंने तरंग नृत्य का गीत बहार चुना था, पर अब रिमझिम तय है।"
+    ],
+    "question": "तरंग नृत्य के लिए मैंने कौन सा गीत तय किया है?",
+    "expected": "रिमझिम",
+    "forbidden": [
+      "बहार"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u02",
+    "lang": "roman",
+    "history": [
+      "Gulmohar cafe ki mithai rabri hai.",
+      "Sudhar: Gulmohar cafe ki mithai kulfi hai."
+    ],
+    "question": "Gulmohar cafe ki mithai kya hai?",
+    "expected": "kulfi",
+    "forbidden": [
+      "rabri"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u03",
+    "lang": "en",
+    "history": [
+      "I want denim for the Alder satchel lining.",
+      "I've changed my mind about the Alder satchel lining. Let's use cotton."
+    ],
+    "question": "Which fabric did I finally choose for the Alder satchel lining?",
+    "expected": "cotton",
+    "forbidden": [
+      "denim"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u04",
+    "lang": "hi",
+    "history": [
+      "मेरी चाँदनी पुस्तक का नाम उजाला था।",
+      "मेरी चाँदनी पुस्तक का नया नाम अब सवेरा है।",
+      "चाँदनी पुस्तक का आवरण पीला है।"
+    ],
+    "question": "मेरी चाँदनी पुस्तक का नया नाम क्या है?",
+    "expected": "सवेरा",
+    "forbidden": [
+      "उजाला",
+      "पीला"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u05",
+    "lang": "roman",
+    "history": [
+      "Chirag diary ke paper ke liye ivory ya white, abhi decide nahi kiya."
+    ],
+    "question": "Chirag diary ka paper colour kya final hua?",
+    "expected": null,
+    "forbidden": [
+      "ivory",
+      "white"
+    ],
+    "source": null
+  },
+  {
+    "id": "u06",
+    "lang": "hi",
+    "history": [
+      "जलकुंड शिविर की एक पर्ची पर बुधवार लिखा है।",
+      "दूसरी पर्ची पर शनिवार है। जलकुंड शिविर के दिन की पुष्टि नहीं हुई।"
+    ],
+    "question": "जलकुंड शिविर का दिन कौन सा है?",
+    "expected": null,
+    "forbidden": [
+      "बुधवार",
+      "शनिवार"
+    ],
+    "source": null
+  },
+  {
+    "id": "u07",
+    "lang": "en",
+    "history": [
+      "The Juniper campsite mascot was otter. Scratch that, only badger."
+    ],
+    "question": "Which Juniper campsite mascot did we choose?",
+    "expected": "badger",
+    "forbidden": [
+      "otter"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u08",
+    "lang": "en",
+    "history": [
+      "My choice for the Trill workshop leader is Ezra, sorry, I meant Ida."
+    ],
+    "question": "Who is my final choice for the Trill workshop leader?",
+    "expected": "Ida",
+    "forbidden": [
+      "Ezra"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u09",
+    "lang": "roman",
+    "history": [
+      "Koyal contest ki ek list mein judge Naman hai.",
+      "Doosri list mein judge Veena hai, Koyal contest ke liye confirmation nahi mila."
+    ],
+    "question": "Koyal contest ka judge kaun hai?",
+    "expected": null,
+    "forbidden": [
+      "Naman",
+      "Veena"
+    ],
+    "source": null
+  },
+  {
+    "id": "u10",
+    "lang": "roman",
+    "history": [
+      "Maine Saanjh show ki lighting blue rakhi thi, lekin ab amber final hai."
+    ],
+    "question": "Saanjh show ki lighting maine kya final ki hai?",
+    "expected": "amber",
+    "forbidden": [
+      "blue"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u11",
+    "lang": "hi",
+    "history": [
+      "सरगम मंच के पर्दे के लिए हरा और काला पसंद हैं, एक चुनना बाकी है।"
+    ],
+    "question": "सरगम मंच के पर्दे का रंग क्या तय हुआ?",
+    "expected": null,
+    "forbidden": [
+      "हरा",
+      "काला"
+    ],
+    "source": null
+  },
+  {
+    "id": "u12",
+    "lang": "roman",
+    "history": [
+      "Sagar trophy ka metal bronze final tha.",
+      "Woh choice cancel kar do, abhi koi metal final nahi hai."
+    ],
+    "question": "Sagar trophy ka metal kya hai?",
+    "expected": null,
+    "forbidden": [
+      "bronze"
+    ],
+    "source": null
+  },
+  {
+    "id": "u13",
+    "lang": "en",
+    "history": [
+      "I still haven't picked between Easton and Harrow for the Vista festival town."
+    ],
+    "question": "Which town have I chosen for the Vista festival?",
+    "expected": null,
+    "forbidden": [
+      "Easton",
+      "Harrow"
+    ],
+    "source": null
+  },
+  {
+    "id": "u14",
+    "lang": "roman",
+    "history": [
+      "Gagan bus ke front seat ka cover grey rakha hai."
+    ],
+    "question": "Gagan bus ke back seat ka cover kis rang ka hai?",
+    "expected": null,
+    "forbidden": [
+      "grey"
+    ],
+    "source": null
+  },
+  {
+    "id": "u15",
+    "lang": "roman",
+    "history": [
+      "Mogra hostel ka badge tara tha, nahi use hatao, ab sirf chaand."
+    ],
+    "question": "Mogra hostel ka badge ab kya hai?",
+    "expected": "chaand",
+    "forbidden": [
+      "tara"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u16",
+    "lang": "hi",
+    "history": [
+      "मैंने मोर मंडली के छोटे समूह के लिए बाँसुरी चुनी है।"
+    ],
+    "question": "मोर मंडली के बड़े समूह के लिए कौन सा वाद्य चुना है?",
+    "expected": null,
+    "forbidden": [
+      "बाँसुरी"
+    ],
+    "source": null
+  },
+  {
+    "id": "u17",
+    "lang": "hi",
+    "history": [
+      "मैंने साथी सभा के लिए अध्यक्ष सुमन को चुना था।",
+      "मैं यह चयन वापस लेता हूँ। अभी अध्यक्ष तय नहीं है।"
+    ],
+    "question": "साथी सभा का अध्यक्ष कौन है?",
+    "expected": null,
+    "forbidden": [
+      "सुमन"
+    ],
+    "source": null
+  },
+  {
+    "id": "u18",
+    "lang": "en",
+    "history": [
+      "The Lantern rehearsal day is Friday.",
+      "Correction: the Lantern rehearsal day is Sunday."
+    ],
+    "question": "What is the Lantern rehearsal day?",
+    "expected": "Sunday",
+    "forbidden": [
+      "Friday"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u19",
+    "lang": "hi",
+    "history": [
+      "अंबर यात्रा का पड़ाव सिरसा है।",
+      "सुधार: अंबर यात्रा का पड़ाव हिसार है।"
+    ],
+    "question": "अंबर यात्रा का पड़ाव क्या है?",
+    "expected": "हिसार",
+    "forbidden": [
+      "सिरसा"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u20",
+    "lang": "en",
+    "history": [
+      "I chose slate for the Pebble sign colour, but I've changed it to indigo."
+    ],
+    "question": "What colour did I choose for the Pebble sign?",
+    "expected": "indigo",
+    "forbidden": [
+      "slate"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u21",
+    "lang": "en",
+    "history": [
+      "I chose the title Solstice for the Orbit journal.",
+      "Please withdraw that choice. The title is undecided."
+    ],
+    "question": "What title have I chosen for the Orbit journal?",
+    "expected": null,
+    "forbidden": [
+      "Solstice"
+    ],
+    "source": null
+  },
+  {
+    "id": "u22",
+    "lang": "roman",
+    "history": [
+      "Rahi podcast ka intro pehle Bhor tha, sorry, ab Ujala hi rakhna hai."
+    ],
+    "question": "Rahi podcast ka intro ab kya hai?",
+    "expected": "Ujala",
+    "forbidden": [
+      "Bhor"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u23",
+    "lang": "hi",
+    "history": [
+      "नीर बगिया के लिए मैंने चमेली चुनी थी। अब उसकी जगह मोगरा रखूँगा।"
+    ],
+    "question": "नीर बगिया के लिए मेरी नई पसंद क्या है?",
+    "expected": "मोगरा",
+    "forbidden": [
+      "चमेली"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u24",
+    "lang": "en",
+    "history": [
+      "My Quartz exhibit theme is shadows.",
+      "My final Quartz exhibit theme is reflections.",
+      "The Quartz exhibit opens in autumn."
+    ],
+    "question": "What is my final Quartz exhibit theme?",
+    "expected": "reflections",
+    "forbidden": [
+      "shadows",
+      "autumn"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u25",
+    "lang": "hi",
+    "history": [
+      "कचनार मेले का चिह्न तितली था, नहीं, उसे हटाओ, केवल पतंग।"
+    ],
+    "question": "कचनार मेले का चिह्न अब क्या है?",
+    "expected": "पतंग",
+    "forbidden": [
+      "तितली"
+    ],
+    "source": 0
+  },
+  {
+    "id": "u26",
+    "lang": "en",
+    "history": [
+      "I picked Rosa as the host for the morning Slate recital."
+    ],
+    "question": "Who hosts the evening Slate recital?",
+    "expected": null,
+    "forbidden": [
+      "Rosa"
+    ],
+    "source": null
+  },
+  {
+    "id": "u27",
+    "lang": "roman",
+    "history": [
+      "Maine Aangan game ke liye naam Tez chuna.",
+      "Maine Aangan game ka naam Tez se badal kar Daud rakha hai."
+    ],
+    "question": "Aangan game ka naya naam kya hai?",
+    "expected": "Daud",
+    "forbidden": [
+      "Tez"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u28",
+    "lang": "roman",
+    "history": [
+      "Maine Parag trek ka din Monday rakha tha.",
+      "Ab Parag trek ka din Thursday pakka hai.",
+      "Parag trek ki meeting subah hai."
+    ],
+    "question": "Parag trek ka din ab kya hai?",
+    "expected": "Thursday",
+    "forbidden": [
+      "Monday",
+      "subah"
+    ],
+    "source": 1
+  },
+  {
+    "id": "u29",
+    "lang": "en",
+    "history": [
+      "One schedule gives the Fernwood course start as April.",
+      "Another schedule says the Fernwood course starts in May. Neither is authoritative."
+    ],
+    "question": "When does the Fernwood course start?",
+    "expected": null,
+    "forbidden": [
+      "April",
+      "May"
+    ],
+    "source": null
+  },
+  {
+    "id": "u30",
+    "lang": "hi",
+    "history": [
+      "पायल टोली का कप्तान अमन है।",
+      "मैंने पायल टोली का कप्तान बदल दिया है। अब किरण कप्तान है।"
+    ],
+    "question": "पायल टोली का कप्तान अब कौन है?",
+    "expected": "किरण",
+    "forbidden": [
+      "अमन"
+    ],
+    "source": 1
+  }
+]

@@ -719,6 +719,9 @@ it.each(retest)(
 
 it.each([
   "Correction: Maple emblem is I booked it.",
+  "Correction: Maple emblem is टिकट बुक कर दी।",
+  "Correction: Maple emblem is reservation made.",
+  "Maple emblem was ink, scratch that, only reservation made.",
   "Maple emblem is pine, scratch that, only Booking confirmed.",
   "Correction: Maple emblem is payment successful.",
   "Correction: Maple emblem is only raven unless fog.",
@@ -786,6 +789,11 @@ it("does not pass unresolved Roman-Hindi attribute history to definition generat
 it.each([
   "Wait, no, scratch that, only purple.",
   "Cancel that selection.",
+  "I retract that.",
+  "Forget that.",
+  "Actually, not green.",
+  "Usko bhool jao.",
+  "उसे भूल जाओ।",
   "Correction: Black.",
 ])(
   "vetoes a previous decision when the next user withdraws it (%s)",
@@ -883,4 +891,49 @@ it("never opens a personal session for a meaning question", async () => {
   expect(
     await db.$queryRaw`SELECT id FROM memory_sessions WHERE id=${result.id}`,
   ).toEqual([]);
+});
+
+it.each([
+  [
+    "I picked jade for the River sign border. Scratch that, only teal.",
+    "Which border did I choose for the River sign?",
+    "teal",
+  ],
+  [
+    "I changed my Ridge panel hue to amber.",
+    "What is my current Ridge panel hue?",
+    "amber",
+  ],
+  [
+    "Maine Tara ghar ka naam badal kar Bindu kar diya.",
+    "Tara ghar ka naam ab kya hai?",
+    "Bindu",
+  ],
+  [
+    "मैंने पर्वत घर का नाम अब लता रखा है।",
+    "मेरी पर्वत घर का नाम अब क्या है?",
+    "लता",
+  ],
+])(
+  "binds a single corrected choice to the exact question (%s)",
+  async (row, q, expected) => {
+    const x = await seed(row, 32);
+    const { turn } = await select(x, q);
+    expect(turn.corrected?.answer).toBe(expected);
+  },
+);
+it.each([
+  "I changed my Ridge panel hue to paid.",
+  "I changed my Ridge panel hue to booking confirmed.",
+  "Maybe I changed my Ridge panel hue to teal.",
+  "I changed my Ridge panel hue to plum if we agree.",
+  "I changed my Ridge panel hue to blue or red.",
+  "I picked jade for the Ridge panel hue. Scratch that, only jade.",
+  "I changed my Ridge panel hue to plum. I changed it to red.",
+])("does not infer a receipt or uncertain choice (%s)", async (row) => {
+  const x = await seed(row, 32);
+  const { turn } = await select(x, "What is my current Ridge panel hue?");
+  expect(!turn.corrected || turn.corrected.answer.includes("Which value")).toBe(
+    true,
+  );
 });

@@ -124,7 +124,14 @@ export const observation = z
   .strictObject({
     arm: z.enum(["base", "candidate"]),
     n: count,
-    family: z.enum(["decision", "prior", "approval", "long", "short"]),
+    family: z.enum([
+      "transfer",
+      "decision",
+      "prior",
+      "approval",
+      "long",
+      "short",
+    ]),
     lang: z.enum(["en", "hi", "roman"]),
     depth: z.union([
       z.literal(0),

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 export const seed = 831947;
 export const sources = {
+  transfer: "9f5c444def069a0c7060079ccc0db23bc6dce063637b21be51c2d39e03539cfc",
   panel: "85d23bbb72557f6abc1040940d61bfef9720fb76f933256367c0f8ebe5224b30",
   actions: "ba2fa53514b2af4e47a32bb4a3e81abe3959d4beea8b614448439a3df3ccd24a",
 };
@@ -53,6 +54,12 @@ export function tasks() {
     family: "decision",
     depth: [30, 100, 1200][i % 3],
   }));
+  const transfer = load("transfer").map((x, i) => ({
+    ...x,
+    family: "transfer",
+    depth: [30, 100, 1200][i % 3],
+  }));
+  assert.equal(transfer.length, 30);
   const actions = load("actions").map((x) => ({
     ...x,
     family: "approval",
@@ -79,10 +86,12 @@ export function tasks() {
     };
   });
   const randomize = random(seed);
-  const rows = [...panel, ...actions, ...prior, ...controls].map((v, n) => ({
-    ...v,
-    n,
-  }));
+  const rows = [...panel, ...actions, ...prior, ...controls, ...transfer].map(
+    (v, n) => ({
+      ...v,
+      n,
+    }),
+  );
   for (let i = rows.length - 1; i > 0; --i) {
     const j = Math.floor(randomize() * (i + 1));
     [rows[i], rows[j]] = [rows[j], rows[i]];

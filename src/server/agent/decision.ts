@@ -9,13 +9,34 @@ import { canonical, tentative } from "@/server/memory/time";
 export function askedProperty(query: string) {
   if (query.length > 140 || !safeEvidence(query)) return;
   const q = canonical(query).replace(/[?।]$/u, "");
+  const attribute =
+    /^(?:which|what) ([\p{L}\p{M}-]+) did i (?:finally )?(?:pick|choose|select|decide on|settle on) for (?:the |my )?(.+)$/u.exec(
+      q,
+    );
+  const property = attribute
+    ? attribute[2] + " " + attribute[1]
+    : (/^(?:what|which) (?:is )?my (?:current |final )?(?:choice|selection) for (?:the )?(.+)$/u.exec(
+        q,
+      )?.[1] ?? /^what is my (?:current |final )(.+)$/u.exec(q)?.[1]);
+  // Normalize question morphology, never translate or fuzzy-match names.
+  const local = q
+    .replace(/^(?:maine|meri|mera|मैंने|मेरी|मेरा) /u, "")
+    .replace(
+      / (?:maine )?(?:ab )?kya (?:rakha|chuna|chuni|final kiya|final ki)(?: hai| maine)?$/u,
+      " kya hai",
+    )
+    .replace(
+      / (का|की|के) क्या ([\p{L}\p{M}]+) (?:रखा|रखी|चुना|चुनी)(?: है)?$/u,
+      " $1 $2 क्या है",
+    );
   const key =
+    property ??
     /^(?:which|what) (?:is |was )?(?:the )?(.+?) (?:was chosen|is final|did (?:i|we) (?:choose|pick|select)|is confirmed)$/u.exec(
       q,
     )?.[1] ??
     /^what (?:is|was) (?:the )?(?:final |current )?(.+)$/u.exec(q)?.[1] ??
     /^(?:ab |अब )?(.+? (?:ka|ki|ke|का|की|के) .+?) (?:(?:ab |final )?(?:kya|kaunsa|kaun sa|kaunsi)(?: hai| tha| thi| hua| chuna)?|(?:अब |अंतिम )?(?:क्या|कौन[ -]?सा|कौन[ -]?सी)(?: है| था| थी| हुआ| चुना)?)$/u.exec(
-      q,
+      local,
     )?.[1];
   if (
     !key ||
@@ -56,4 +77,65 @@ export function scalar(value: string) {
   )
     return;
   return literal;
+}
+
+// A finite grammar for first-person changes. Bind a single subject and
+// predicate, never combine clauses across speakers or messages. For a
+// withdrawal, the only value that can be returned is the visible suffix.
+export function revisedChoice(source: string, key: string, projected: string) {
+  if (
+    source.length > 320 ||
+    source.normalize("NFC") !== source.normalize("NFKC")
+  )
+    return;
+  const text = source.trim().replace(/[.!।]$/u, "");
+  const one = (value: string) =>
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*$/u.test(value) && scalar(value);
+  function bind(subject: string, value: string, prior?: string) {
+    if (canonical(subject) !== key || !one(value)) return;
+    if (
+      prior !== undefined &&
+      (!one(prior) || canonical(value) === canonical(prior))
+    )
+      return;
+    if (projected !== source && scalar(projected) !== value) return;
+    return value;
+  }
+  // Exclusive replacements with explicit personal ownership.
+  const corrected =
+    /^(?:i (?:changed|switched|updated) (?:my |the )(.+?) to|my (?:current|final) (?:choice|selection) for (?:the )?(.+?) is) (\S+)$/iu.exec(
+      text,
+    );
+  if (corrected) return bind(corrected[1] ?? corrected[2]!, corrected[3]!);
+  const changed =
+    /^(?:(?:ab |अब )?(?:maine|मैंने) )?(.+?) (?:badal kar|badalkar|बदलकर|बदल कर) (\S+) (?:kar diya|kar di|कर दिया|कर दी)(?: hai| है)?$/iu.exec(
+      text,
+    );
+  if (changed) return bind(changed[1]!, changed[2]!);
+  const current =
+    /^(?:(?:maine|मैंने) )?(.+?) (?:maine )?(?:ab|अब) (\S+) (?:final kiya hai|final ki hai|rakha hai|chuna hai|रखा है|रखी है|चुना है|चुनी है|तय किया है)$/iu.exec(
+      text,
+    );
+  if (current) return bind(current[1]!, current[2]!);
+  const pair = text.split(
+    /(?:[,।.] +)(?:no, |nahi,? |nahin,? |नहीं,? )?(?:scratch that|make that|correction|woh hatao|wo hatao|use hatao|उसे हटाओ|वो हटाओ|फिर बदलकर|सुधार)[, ]+/iu,
+  );
+  if (pair.length !== 2) return;
+  const old = pair[0]!;
+  const tail = pair[1]!
+    .replace(/^(?:now |ab |अब )/iu, "")
+    .replace(/^(?:only|sirf|केवल|सिर्फ़?) /iu, "")
+    .replace(/ (?:instead|hai|है|कर दिया|कर दी)$/iu, "");
+  const english =
+    /^i (?:picked|chose|selected|wanted) (\S+) for (?:the |my )?(.+)$/iu.exec(
+      old,
+    );
+  if (english) return bind(english[2]!, tail, english[1]);
+  const predicate = /^(?:my |the )?(.+?) (?:is|was) (\S+)$/iu.exec(old);
+  if (predicate) return bind(predicate[1]!, tail, predicate[2]);
+  const local =
+    /^(?:maine|मैंने) (.+?) (\S+) (?:chuna|socha|rakha|choose kiya|fix kiya|रखा|चुना|चुनी|तय किया)(?: tha| thi| था| थी)?$/iu.exec(
+      old,
+    );
+  if (local) return bind(local[1]!, tail, local[2]);
 }

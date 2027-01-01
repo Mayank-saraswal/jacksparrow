@@ -373,14 +373,13 @@ export async function contextFor(
             incoming.id,
           )
         : undefined;
-    const topic =
-      decision && "topic" in decision ? digest(decision.topic) : undefined;
+    const topic = decision?.topic ? digest(decision.topic) : undefined;
     turn.corrected =
       topic && (await hasSavedTopic(space, topic))
         ? { answer: clarifyDecision }
         : decision && {
             answer: decision.answer,
-            source: "source" in decision ? decision.source : undefined,
+            source: decision.source,
           };
     turn.selected = await selectEvidence(
       space,
