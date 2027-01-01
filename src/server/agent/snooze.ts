@@ -129,7 +129,8 @@ async function authorize(r: Revision, approval?: Approval) {
           paused: false,
         },
       });
-      if (!task || task.conversationId !== a.conversationId) return false;
+      if (!task) return false;
+      if (task.conversationId !== a.conversationId) return false;
       if (r.op === "archive" && !r.archived_at) {
         if (
           task.state !== "verifying" ||
@@ -164,8 +165,8 @@ async function authorize(r: Revision, approval?: Approval) {
 async function active(r: Revision, approval?: Approval) {
   await authorize(r, approval);
   const current = await load(db, r.revision);
+  if (!current) throw stale();
   if (
-    !current ||
     current.fence !== r.fence ||
     current.intent !== r.intent ||
     current.user_id !== r.user_id ||
@@ -406,8 +407,7 @@ export async function scheduleSnooze(
       origin,
     );
     if (
-      old &&
-      old.intent === intent &&
+      old?.intent === intent &&
       old.archived_at &&
       s?.status === "snoozed"
     )
@@ -459,8 +459,8 @@ export async function snoozeHint(data: unknown) {
   const parsed = eventSchema.safeParse(data).data;
   if (!parsed) return;
   const row = await load(db, parsed.revision);
+  if (!row) return;
   if (
-    !row ||
     row.snooze_id !== parsed.snoozeId ||
     row.user_id !== parsed.userId ||
     row.due.toISOString() !== parsed.due ||
@@ -515,8 +515,8 @@ export async function unsnooze(
   workspace: string | null,
 ) {
   const r = await load(db, revision);
+  if (!r) throw stale();
   if (
-    !r ||
     r.thread_id !== thread ||
     r.user_id !== userId ||
     r.workspace !== workspace
