@@ -1,5 +1,7 @@
 # M5 · Provider capacity and usage
 
+> Initial implementation and historical measurements at `acd0783`. The [M5 acceptance follow-up](provider-gateway-acceptance.md) supersedes the adapter inventory, connector bucket selection and write-only performance check below.
+
 Local review based on `cfc3f47628696319bb9797f6c001734af30e643e`. Keep the release hold. No production connection, inference, account, billing or queue change is part of this exercise.
 
 ## Decision and baseline

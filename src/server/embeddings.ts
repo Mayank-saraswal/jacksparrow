@@ -35,7 +35,7 @@ export async function embedText(
       value,
     });
   const scope = currentScope();
-  if (!scope) return (await request(abortSignal)).embedding;
+  if (!scope) return null;
   const { boundedRead } = await import("@/server/scale/capacity");
   const result = await boundedRead(scope, "embedding", scope.root, request, {
     signal: abortSignal,
@@ -70,7 +70,7 @@ export async function embedBatch(texts: string[]): Promise<number[][] | null> {
       values,
     });
   const scope = currentScope();
-  if (!scope) return (await request()).embeddings;
+  if (!scope) return null;
   if (values.length > 100) throw Error("Embedding batch too large");
   const { boundedRead } = await import("@/server/scale/capacity");
   const result = await boundedRead(scope, "embedding", scope.root, request, {

@@ -4,7 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { checkedBusyTimes, eventInstant } from "@/lib/calendar-slot";
 import { createEventSchema } from "@/lib/pending-kinds";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { gateTools } from "./policy";
 
 const unverified =

@@ -1,3 +1,4 @@
+import { pools } from "./pools";
 import { z } from "zod";
 
 // Whitelist individual counters. Never persist SDK raw/providerMetadata.
@@ -53,15 +54,7 @@ const table = z
       .array(
         z
           .object({
-            provider: z.enum([
-              "model",
-              "embedding",
-              "gmail",
-              "github",
-              "calendar",
-              "jobs",
-              "outlook",
-            ]),
+            provider: z.enum(pools),
             route: z.enum(["gateway", "direct", "connector"]),
             model: z.string().min(1).max(128).optional(),
             perAttempt: rate.optional(),

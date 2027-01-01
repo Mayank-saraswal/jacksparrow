@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { embedText, toVectorLiteral } from "@/server/embeddings";
 import { inngest } from "@/inngest/client";
 

@@ -1,3 +1,4 @@
+import { withRequester } from "@/server/scale/scope";
 import { liveSession } from "@/server/privacy/access";
 /**
  * YOU PROBABLY DON'T NEED TO EDIT THIS FILE, UNLESS:
@@ -143,7 +144,10 @@ export const protectedProcedure = accountProcedure.use(
     const current = () => liveSession(ctx.userId, ctx.orgId);
     const epoch = await current();
     if (!epoch) throw new TRPCError({ code: "FORBIDDEN" });
-    const result = await next();
+    const result = await withRequester(
+      { userId: ctx.userId, workspace: ctx.orgId },
+      () => next(),
+    );
     if (epoch !== (await current())) throw new TRPCError({ code: "FORBIDDEN" });
     return result;
   },

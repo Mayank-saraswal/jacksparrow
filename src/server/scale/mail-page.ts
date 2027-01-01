@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/server/db";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "@/server/agent/binding";
 import { onReply } from "@/server/agent/goals";
 import { possibleReplyHeaders } from "@/server/mail/gmail-reply";
@@ -121,7 +121,7 @@ export async function reconcilePage(userId: string, accountId: string) {
         },
         {
           signal,
-          account: binding,
+          account: userId,
           before: async () => {
             await current(thread);
             if (!token || ++calls > 11) throw Error("Unavailable");

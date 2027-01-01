@@ -27,7 +27,7 @@ import {
 } from "@/lib/cloud-request";
 import { zone } from "@/lib/goal";
 import { recapWindow } from "@/lib/reminder-recap";
-import { getCloudTenant } from "@/server/corsair";
+import { getCloudTenant } from "@/server/scale/tenant";
 import { db } from "@/server/db";
 import {
   cloudflareAccountZone,
@@ -63,7 +63,7 @@ import {
 } from "@/server/plugins/cloud-read";
 import { accountKey } from "./binding";
 import { previousReply } from "./follow-up";
-import { gateTools } from "./policy";
+import { gateTools, temporarilyBusy } from "./policy";
 import { label } from "./reader-label";
 
 // A malformed page cannot establish an empty result or a complete list.
@@ -949,6 +949,9 @@ export async function readCloud(chat: Chat, request: CloudTurn) {
     {},
     { toolCallId: plugin, messages: [] },
   );
+  if (temporarilyBusy(result)) return heading + (hi
+    ? " · Abhi busy hai. Thodi der baad phir poochho."
+    : " · The service is busy. Please try again later.");
   function firstPage() {
     if (nextPage) return;
     if (plugin === "sentry")

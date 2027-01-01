@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
   developerPrefix,
   type DeveloperRequest,

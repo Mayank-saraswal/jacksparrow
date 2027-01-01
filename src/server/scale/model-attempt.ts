@@ -13,24 +13,24 @@ export async function beginModel(
   before?: () => Promise<void>,
 ) {
   const s = currentScope();
+  if (!s) throw Error("Missing model admission context");
   let finish: Awaited<ReturnType<typeof reserve>> | undefined;
   let index = 0;
   const start = async () => {
     signal.throwIfAborted();
-    if (s)
-      finish = await reserve(s, "model", s.root, {
-        op: "generate",
-        route: usingGateway ? "gateway" : "direct",
-        model,
-        signal,
-        tier:
-          model === FAST_MODEL
-            ? "fast"
-            : model === REASONING_MODEL
-              ? "reasoning"
-              : "custom",
-        step: child + ":" + index,
-      });
+    finish = await reserve(s, "model", s.root, {
+      op: "generate",
+      route: usingGateway ? "gateway" : "direct",
+      model,
+      signal,
+      tier:
+        model === FAST_MODEL
+          ? "fast"
+          : model === REASONING_MODEL
+            ? "reasoning"
+            : "custom",
+      step: child + ":" + index,
+    });
     try {
       signal.throwIfAborted();
       if (index === 0) await before?.();

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
   maxCloudPage,
   supabaseProjectStates,

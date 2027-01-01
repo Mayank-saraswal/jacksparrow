@@ -1,6 +1,7 @@
 import { createCorsair, runReadonly } from "corsair/core";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { developerSetup } from "../../../scripts/developer-setup";
 import { deploymentStates } from "../../lib/developer-request";
 import { latestDeploymentPage } from "./deployment-summary";

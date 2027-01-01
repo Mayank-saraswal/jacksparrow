@@ -7,7 +7,7 @@ import { streamText } from "ai";
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { threadDetail } from "@/server/gmail";
 import { parseAddress } from "@/lib/email";
 import { extractDomain } from "@/lib/split-rules";

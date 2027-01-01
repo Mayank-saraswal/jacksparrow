@@ -7,11 +7,8 @@ import { withRetry } from "@/server/rate-limit";
 import { threadPreview } from "@/server/gmail";
 import { captureException } from "@/server/observability/sentry";
 import { pageOnCall } from "@/server/observability/pagerduty";
-import {
-  getTenantFor,
-  type SupportedPlugin,
-  type TenantRef,
-} from "@/server/corsair";
+import { getTenantFor } from "@/server/scale/tenant";
+import { type SupportedPlugin, type TenantRef } from "@/server/corsair";
 
 /**
  * Initial data backfill. Triggered by `integration/connected` (emitted from the
@@ -205,7 +202,7 @@ export const backfillIntegration = inngest.createFunction(
       });
     });
 
-    const tenant = getTenantFor(ref);
+    const tenant = getTenantFor(ref, clerkUserId);
 
     if (plugin === "gmail") {
       let pageToken: string | undefined;

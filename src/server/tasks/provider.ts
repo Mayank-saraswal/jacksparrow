@@ -1,6 +1,7 @@
 import "server-only";
 
-import { getTenant, getConnectionStatus } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
+import { getConnectionStatus } from "@/server/corsair";
 import { pickProvider } from "@/lib/pick-provider";
 
 /**

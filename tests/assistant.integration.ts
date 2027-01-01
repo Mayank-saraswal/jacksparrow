@@ -8487,6 +8487,14 @@ it.each([
   },
 );
 
+// The provider cooldown is enforced by Postgres, independently of fake JS
+// time. Exercise refusal first, then release only this fixture's clock.
+async function afterGitHubCooldown(owner: string) {
+  const changed = await db.$executeRaw`UPDATE assistant_capacity SET ready_at=now()
+    WHERE provider='github' AND tenant=${'user:'+owner} AND ready_at>now() AND probe IS NULL`;
+  expect(changed).toBe(1);
+}
+
 it("Developer · GitHub explains repository list rate limits only for the same account on web and Expo", async () => {
   const { owner, provider, headers, noFallback } = await pullFixture();
   const error = { message: "private details for Orbit/Tools" };
@@ -8504,6 +8512,10 @@ it("Developer · GitHub explains repository list rate limits only for the same a
   const web = await response.text();
   expect(web).toMatch(/repositories/i);
   expect(web).toMatch(/later/i);
+  const busy = await (await chat(question,conversationId)).text();
+  expect(busy).toMatch(/busy/i);
+  expect(provider).toHaveBeenCalledTimes(1);
+  await afterGitHubCooldown(owner);
   const phone = await personalClient(owner);
   let mobile = "";
   const text = "Mere GitHub repos dikhao";
@@ -8518,6 +8530,7 @@ it("Developer · GitHub explains repository list rate limits only for the same a
       /Orbit|private|Connectors|\bPR\b|Check again|Dobara check karo/i,
     );
   }
+  await afterGitHubCooldown(owner);
   provider.mockImplementationOnce(async () => {
     await db.corsairAccount.updateMany({
       where: { tenantId: owner, integration: { name: "github" } },
@@ -10294,6 +10307,7 @@ it("Developer · GitHub reports a PR rate limit on web and Expo without retrying
     });
   expect(await cursors()).toBe(0);
 
+  await afterGitHubCooldown(owner);
   queue(Response.json(open, { headers }));
   expect(await (await chat(pullQuestion, conversationId)).text()).toMatch(
     /Open[\s\S]*Check again/,
@@ -19151,6 +19165,10 @@ it("recovers scheduled Gmail after acceptance and restart using one read across 
   expect(fake.send).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledTimes(2);
   expect(await clockMail("email/scheduled.verify")).not.toContainEqual(data);
+  const slots = await db.$queryRaw<{operation:string}[]>`SELECT operation FROM assistant_slots
+    WHERE provider='gmail' AND owner_id=${userId} AND root_key=encode(sha256(convert_to('adapter:scheduled:'||${id},'UTF8')),'hex')
+    AND sent ORDER BY started_at`;
+  expect(slots.map((s) => s.operation)).toEqual(["write", "verify", "verify"]);
 });
 
 it("protects scheduled Gmail against cross-user dispatch, early wakes, cancellation and duplicate sends", async () => {
@@ -30302,6 +30320,7 @@ it("scale cancellation wins over a delayed model answer and blocks later tools",
 it("scale Slack and Notion require structured provider receipts and current authorization", async () => {
   const { executePendingAction } = await import("@/server/agent/pending");
   const { actionBinding } = await import("@/server/agent/binding");
+  const { adapter } = await import("@/server/scale/scope");
   const orgId = randomUUID();
   await db.organization.create({
     data: { id: orgId, name: "Fixture", memberships: { create: { userId } } },
@@ -30338,7 +30357,7 @@ it("scale Slack and Notion require structured provider receipts and current auth
     ],
   ] as const) {
     const binding = await actionBinding(userId, kind, payload);
-    const attempt = () =>
+    const unscoped = () =>
       executePendingAction(
         userId,
         kind,
@@ -30347,6 +30366,15 @@ it("scale Slack and Notion require structured provider receipts and current auth
         binding,
         new Date(future()),
       );
+    const workspace = kind === "slack_reply" ? orgId : null;
+    // The production effect supplies its trusted owner and workspace.
+    // An org ID from a payload alone can no longer select an account.
+    if (workspace) {
+      await expect(unscoped()).rejects.toThrow("Connector scope changed");
+      expect(mock).not.toHaveBeenCalled();
+    }
+    const attempt = () =>
+      adapter({ userId, workspace }, randomUUID(), unscoped);
     mock
       .mockResolvedValueOnce({ ok: true, channel: "other" })
       .mockResolvedValueOnce(receipt);
@@ -30840,6 +30868,10 @@ it.each(["recover", "revoke", "timeout", "edited"] as const)(
       task.conversation!,
       fence,
     );
+    const [usage] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int n FROM assistant_slots
+      WHERE owner_id=${userId} AND provider='model' AND sent AND root_kind='turn'
+        AND root_key=encode(sha256(convert_to('turn:'||${id},'UTF8')),'hex')`;
+    expect(usage?.n).toBe(1);
     const [saved] = await db.$queryRaw<
       { progress: { delivery: { answer: string } } }[]
     >`SELECT progress FROM assistant_intents WHERE id=${id}`;
@@ -32384,5 +32416,229 @@ it("M5 concurrent quota responses keep the longer cooldown, separate accounts ca
     expect((denied as { retryAfterMs: number }).retryAfterMs).toBeGreaterThan(
       135000,
     );
+  });
+});
+
+it("M5 gateway charges a document observation once across duplicate dispatch, hides a denied read and never bypasses saturation", async () => {
+  const documentId = "doc_m5_acceptance";
+  const add = () =>
+    api.add({
+      timeZone,
+      spec: {
+        kind: "document",
+        documentId,
+        goal: "Observe fictional launch",
+        phrase: "signal observed",
+      },
+    });
+  const { id } = await add();
+  fake.doc
+    .mockClear()
+    .mockResolvedValue({ documentId, text: "signal observed" });
+  await Promise.all([runDue(id, userId), runDue(id, userId)]);
+  expect(await runDue(id, userId)).toBe("skipped");
+  expect(fake.doc).toHaveBeenCalledTimes(1);
+  const rows = await db.$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int n FROM assistant_slots
+    WHERE owner_id=${userId} AND provider='googledocs' AND root_key=encode(sha256(convert_to('work:'||${id},'UTF8')),'hex')
+    AND operation='read' AND outcome='ok' AND sent`;
+  expect(rows[0]?.n).toBe(1);
+  const blocked = await add();
+  await db.$executeRaw`UPDATE assistant_capacity SET ready_at=now()+interval '1 minute' WHERE provider='googledocs' AND tenant=${"user:" + userId}`;
+  try {
+    await runDue(blocked.id, userId);
+    expect((await get(blocked.id)).state).not.toBe("completed");
+    expect(fake.doc).toHaveBeenCalledTimes(1);
+  } finally {
+    await db.$executeRaw`UPDATE assistant_capacity SET ready_at=NULL WHERE provider='googledocs' AND tenant=${"user:" + userId}`;
+  }
+});
+
+it("M5 gateway rechecks the actor at the API leaf, meters nested requests and rejects a cross-workspace or revoked handle", async () => {
+  const { getTenant, getOrgTenant } = await import("@/server/scale/tenant");
+  const { adapter, connector, withRequester } =
+    await import("@/server/scale/scope");
+  await isolatedRecovery(async (actor) => {
+    const ref = { userId: actor, workspace: null },
+      orgId = randomUUID();
+    const docs = getTenant(actor).googledocs.api.documents;
+    const request = () =>
+      docs.getDocumentPlaintext({ documentId: "fake_m5_doc" });
+    fake.doc
+      .mockClear()
+      .mockResolvedValue({ documentId: "fake_m5_doc", text: "synthetic" });
+    await expect(
+      adapter({ userId: other, workspace: null }, randomUUID(), request),
+    ).rejects.toThrow();
+    expect(fake.doc).not.toHaveBeenCalled();
+    await adapter(ref, randomUUID(), () =>
+      connector("googledocs", "read", async () => {
+        await Promise.all([request(), request()]);
+      }),
+    );
+    expect(fake.doc).toHaveBeenCalledTimes(2);
+    const slots = await db.$queryRaw<
+      { n: number }[]
+    >`SELECT count(*)::int n FROM assistant_slots WHERE owner_id=${actor} AND provider='googledocs' AND sent AND outcome='ok'`;
+    expect(slots[0]?.n).toBe(2);
+    await db.organization.create({
+      data: {
+        id: orgId,
+        name: "Fictional",
+        memberships: { create: { userId: actor } },
+      },
+    });
+    const slack = getOrgTenant(orgId).slack.api.messages;
+    fake.postSlack.mockClear().mockResolvedValue({ ok: true });
+    const post = () => slack.post({ channel: "mock", text: "synthetic" });
+    await expect(withRequester(ref, post)).rejects.toThrow();
+    const member = { ...ref, workspace: orgId };
+    await withRequester(member, post);
+    await db.membership.deleteMany({ where: { orgId, userId: actor } });
+    await expect(withRequester(member, post)).rejects.toThrow();
+    expect(fake.postSlack).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("M5 gateway counts each local HTTP page, preserves a native quota response and refuses further calls before transport", async () => {
+  const { connector, adapter, providerFetch } =
+    await import("@/server/scale/scope");
+  await isolatedRecovery(async (userId) => {
+    const root = randomUUID(),
+      owner = { userId, workspace: null };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    try {
+      await adapter(owner, root, () =>
+        connector("github", "read", async () => {
+          for (const status of [200, 429])
+            expect(
+              (await providerFetch("https://synthetic.invalid/", {})).status,
+            ).toBe(status);
+        }),
+      );
+      await expect(
+        adapter(owner, root, () =>
+          connector("github", "read", async () =>
+            providerFetch("https://synthetic.invalid/", {}),
+          ),
+        ),
+      ).rejects.toMatchObject({ retryAfterMs: expect.any(Number) });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const outcomes = await db.$queryRaw<
+        { outcome: string }[]
+      >`SELECT outcome FROM assistant_slots WHERE owner_id=${userId} ORDER BY started_at`;
+      expect(outcomes.map((r) => r.outcome)).toEqual(["ok", "quota"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+it("M5 gateway leaves an interrupted composite write unresolved, never as a fresh blocked send", async () => {
+  const { getTenant } = await import("@/server/scale/tenant");
+  const { adapter, DispatchBlocked } = await import("@/server/scale/scope");
+  await isolatedRecovery(async (userId) => {
+    const notion = getTenant(userId).notion.api.blocks;
+    const owner = { userId, workspace: null };
+    fake.append
+      .mockClear()
+      .mockRejectedValueOnce(new DOMException("mock", "TimeoutError"));
+    const invoke = () =>
+      notion.appendBlock({ block_id: "mock", children: [] } as Parameters<
+        typeof notion.appendBlock
+      >[0]);
+    await adapter(owner, randomUUID(), async () => {
+      await expect(invoke()).rejects.toMatchObject({ name: "TimeoutError" });
+      await db.$executeRaw`UPDATE assistant_capacity SET ready_at=now()+interval '1 minute' WHERE provider='notion' AND tenant=${"user:" + userId}`;
+      await expect(invoke()).rejects.not.toBeInstanceOf(DispatchBlocked);
+      expect(fake.append).toHaveBeenCalledTimes(1);
+    });
+    const { health } = await import("@/server/scale/metrics");
+    expect((await health(owner))?.snapshot).toMatchObject({
+      accounting: {
+        attempts: 1,
+        unpriced: 1,
+        estimatedMicros: null,
+        billedMicros: null,
+      },
+    });
+  });
+});
+
+it("M5 gateway meters a keyed cloud read once on duplicate POST and replay without model fallback", async () => {
+  const { owner, list, noFallback } = await readerFixture("higgsfield");
+  list.mockResolvedValueOnce({ items: ["queued"], more: false });
+  const key = randomUUID();
+  const posts = await Promise.all([
+    keyed(key, higgsfieldCheck),
+    keyed(key, higgsfieldCheck),
+  ]);
+  expect(posts.every((res) => res.status === 202)).toBe(true);
+  await Promise.all([runIntent(key, owner), runIntent(key, owner)]);
+  const result = await readTurn(lookupTurn(key));
+  expect(result.status).toBe(200);
+  expect(await result.text()).toContain("queued");
+  expect((await keyed(key, higgsfieldCheck)).status).toBe(200);
+  expect(list).toHaveBeenCalledTimes(1);
+  noFallback();
+  const rows = await db.$queryRaw<
+    { provider: string; operation: string; outcome: string }[]
+  >`SELECT provider,operation,outcome FROM assistant_slots WHERE owner_id=${owner}`;
+  expect(rows).toEqual([
+    { provider: "higgsfield", operation: "read", outcome: "ok" },
+  ]);
+});
+
+it("M5 gateway charges direct Calendar lookup and insert once, handles unknown delivery and blocks re-entry", async () => {
+  const { withRequester } = await import("@/server/scale/scope");
+  const { createGoogleCalendarEvent } =
+    await import("@/server/calendar/google-event");
+  await isolatedRecovery(async (userId) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("private diagnostic", {
+          status: 429,
+          headers: { "retry-after": "120" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    fake.calendar.mockResolvedValueOnce({ items: [] });
+    const submit = () =>
+      withRequester({ userId, workspace: null }, () =>
+        createGoogleCalendarEvent(userId, {
+          calendarId: "primary",
+          summary: "Mock",
+          timeZone: "UTC",
+          attendees: [],
+          startDateTime: "2028-01-02T08:00Z",
+          endDateTime: "2028-01-02T08:05Z",
+        }),
+      );
+    try {
+      await expect(submit()).rejects.toThrow(
+        "Google Calendar insert unconfirmed",
+      );
+      await expect(submit()).rejects.toMatchObject({
+        retryAfterMs: expect.any(Number),
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const slots = await db.$queryRaw<
+        { operation: string; outcome: string }[]
+      >`SELECT operation,outcome FROM assistant_slots WHERE owner_id=${userId} ORDER BY started_at`;
+      expect(slots).toEqual([
+        { operation: "read", outcome: "ok" },
+        { operation: "write", outcome: "quota" },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -30,7 +30,7 @@ import {
 } from "@/server/agent/job-providers";
 import { checkRelease } from "@/server/agent/releases";
 import { readDocument } from "@/server/agent/workspace-readers";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "@/server/agent/binding";
 import { ciRecheckKind } from "@/lib/developer-request";
 import { closeCiRecheck, runCiRecheck } from "@/server/agent/ci-recheck";
@@ -254,7 +254,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
     version: task.version,
     run: String(task.attempts),
   };
-  if (task.kind === ciRecheckKind) return runCiRecheck(task, readScheduledCi);
+  if (task.kind === ciRecheckKind) return inScope(job, () => runCiRecheck(task, readScheduledCi));
   if (task.attempts > task.budget)
     return settle(task, "failed", "Check limit reached.", "budget");
   let result: string | null = task.goal;
@@ -368,7 +368,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
     } else {
       const scope = goalInput.parse(task.scope);
       if (task.kind === "briefing") {
-        const brief = await readBrief(task, now, "scheduled");
+        const brief = await inScope(job, () => readBrief(task, now, "scheduled"));
         if (!brief) return settle(task, "failed", null, "membership");
         baseline = brief.baseline;
         const previous = (task.scope as Record<string, string>).baseline;
@@ -378,7 +378,20 @@ export async function runDue(id: string, userId: string, wake?: string) {
             : null;
         wakeAt = brief.nextMorning;
       } else if (task.kind === "document") {
-        const update = await checkDocument(task);
+        const update = await inScope(
+          {
+            ...job,
+            signal: AbortSignal.timeout(12000),
+            check: async () => {
+              if (
+                (await accountKey(task.userId, "googledocs")) !==
+                (task.scope as Record<string, string>).account
+              )
+                throw Error("Google Docs connection changed");
+            },
+          },
+          () => checkDocument(task),
+        );
         result = update.message;
         baseline = update.baseline;
         if (!update.matched) wakeAt = new Date(Date.now() + day);

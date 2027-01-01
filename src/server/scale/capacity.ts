@@ -11,14 +11,7 @@ import type { Owner } from "./intent";
 import { currentScope } from "./scope";
 import { counters, quote } from "./usage";
 
-type Provider =
-  | "gmail"
-  | "calendar"
-  | "outlook"
-  | "github"
-  | "model"
-  | "jobs"
-  | "embedding";
+import type { Provider } from "./pools";
 type Options = {
   op?: "generate" | "embed" | "read" | "verify" | "write";
   route?: "direct" | "gateway";
@@ -152,8 +145,11 @@ export async function boundedRead<T>(
   owner: Owner,
   provider: Provider,
   trace: string,
-  read: (signal: AbortSignal) => Promise<T>,
-  options: Options & { usage?: (value: T) => unknown } = {},
+  read: (signal: AbortSignal, finishPage: () => Promise<void>) => Promise<T>,
+  options: Options & {
+    usage?: (value: T) => unknown;
+    observedError?: () => unknown;
+  } = {},
 ) {
   const scope = currentScope();
   const signal = AbortSignal.any([
@@ -164,6 +160,9 @@ export async function boundedRead<T>(
   let error: unknown,
     usage: unknown,
     sent = false;
+  let settlement: Promise<void> | undefined;
+  const settle = () =>
+    (settlement ??= finish(options.observedError?.() ?? error, usage, sent));
   let stop: (() => void) | undefined;
   try {
     await options.before?.();
@@ -178,7 +177,7 @@ export async function boundedRead<T>(
       signal.addEventListener("abort", stop, { once: true });
     });
     sent = true;
-    const result = await Promise.race([read(signal), interrupted]);
+    const result = await Promise.race([read(signal, settle), interrupted]);
     signal.throwIfAborted();
     usage = options.usage?.(result);
     return result;
@@ -192,7 +191,7 @@ export async function boundedRead<T>(
     throw error;
   } finally {
     if (stop) signal.removeEventListener("abort", stop);
-    await finish(error, usage, sent);
+    await settle();
   }
 }
 export async function trimSlots() {

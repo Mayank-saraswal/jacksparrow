@@ -1,3 +1,4 @@
+import { providerFetch } from "@/server/scale/scope";
 import { createHash } from "node:crypto";
 import type { KeyBuilderContext } from "corsair/core";
 import { z } from "zod";
@@ -685,7 +686,7 @@ async function readCloud(id: CloudPlugin, key: string, input: CloudInput) {
   const signal = AbortSignal.timeout(6000);
   const get = async (url: string) => {
     signal.throwIfAborted();
-    const response = await fetch(url, {
+    const response = await providerFetch(url, {
       method: "GET",
       headers: {
         Authorization:

@@ -17,7 +17,7 @@ import {
   openingWindows,
 } from "@/lib/calendar-slot";
 import { createEventSchema, OPERATION_PATH } from "@/lib/pending-kinds";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { db } from "@/server/db";
 import { propose } from "./approval";
 import { accountKey } from "./binding";

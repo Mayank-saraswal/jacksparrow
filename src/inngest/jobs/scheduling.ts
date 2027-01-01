@@ -1,10 +1,11 @@
+import { adapter } from "@/server/scale/scope";
 import { available } from "@/server/privacy/access";
 import { inngest } from "../client";
 import { markMailUncertain } from "@/server/agent/mail-review";
 import { mailEvent, mailLeaseMs } from "./scheduled-receipt";
 import { db } from "@/server/db";
 import { env } from "@/env";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "@/server/agent/binding";
 import { sendEmail } from "@/server/agent/execute";
 import { sendChannelText } from "@/server/channels/dispatch";
@@ -120,12 +121,18 @@ export const scheduledSend = inngest.createFunction(
           leaseUntil <= new Date()
         )
           throw Error("Send unavailable");
-        await sendEmail(
-          userId,
-          fresh.draftPayload,
-          id,
-          fresh.binding,
-          leaseUntil,
+        const binding = fresh.binding;
+        const current = async () =>
+          (await available(userId)) &&
+          binding === (await accountKey(userId, "gmail")) &&
+          !!(await db.scheduledEmail.findFirst({
+            where: { ...claim, binding }, select: { id: true },
+          })) && leaseUntil > new Date();
+        await adapter({ userId, workspace: null }, "scheduled:" + id, () =>
+          sendEmail(userId, fresh.draftPayload, id, binding, leaseUntil, undefined,
+            current, async () => {
+              if (!(await current())) throw Error("Send unavailable");
+            }),
         );
       } catch {
         await markMailUncertain(claim);

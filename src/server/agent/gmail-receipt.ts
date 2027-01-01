@@ -2,7 +2,7 @@ import { connector } from "@/server/scale/scope";
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { sendEmailSchema, type SendEmailInput } from "@/lib/pending-kinds";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";

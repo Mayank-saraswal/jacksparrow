@@ -468,6 +468,20 @@ export async function runApproved(
           account: action.binding,
           run: "1",
           step: id,
+          check: async () => {
+            if (
+              deadline <= new Date() ||
+              (await actionBinding(
+                userId,
+                kind,
+                action.draftPayload,
+                task.workspace,
+              )) !== action.binding ||
+              !(await stillAuthorized(action, task.workspace)) ||
+              deadline <= new Date()
+            )
+              throw Error("Authorization changed");
+          },
           signal: AbortSignal.timeout(executionTimeoutMs),
         },
         () =>

@@ -2,7 +2,7 @@ import { connector } from "@/server/scale/scope";
 import "server-only";
 
 import { accountKey } from "@/server/agent/binding";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { meetCreateRequest, extractMeetLink } from "@/lib/meeting-link";
 
 // The typed Corsair 0.1.4 insert input omits the caller's event ID and
@@ -116,15 +116,10 @@ export async function insertGoogleCalendarEvent(
       );
 
       if (!res.ok) {
-        if (approval)
-          throw Object.assign(Error("Google Calendar insert unconfirmed"), {
-            status: res.status,
-            headers: res.headers,
-          });
-        const text = await res.text();
-        throw new Error(
-          `Failed to create Google Calendar event (${res.status}): ${text.slice(0, 200)}`,
-        );
+        throw Object.assign(Error("Google Calendar insert unconfirmed"), {
+          status: res.status,
+          headers: { "retry-after": res.headers.get("retry-after") },
+        });
       }
 
       return (await res.json()) as CalendarEventResponse;

@@ -1,6 +1,7 @@
 import { createCorsair, runReadonly } from "corsair/core";
 import { buildOAuthAuthorizeUrl } from "corsair/oauth";
 import { afterEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { microsoftReaders } from "./microsoft-read";
 
 afterEach(() => {

@@ -2,7 +2,8 @@ import { adapter } from "@/server/scale/scope";
 import { styleGrant, styleWrite } from "@/server/privacy/derived";
 import { inngest } from "../client";
 import { db } from "@/server/db";
-import { getTenant } from "@/server/corsair";
+import { TemporaryReadFailure } from "@/server/rate-limit";
+import { getTenant } from "@/server/scale/tenant";
 import { threadDetail, type GmailThread } from "@/server/gmail";
 import { parseAddress } from "@/lib/email";
 import { cleanEmailBody } from "@/lib/email-clean";
@@ -142,16 +143,27 @@ export const styleBackfill = inngest.createFunction(
     let ingested = 0;
 
     for (let b = 0; b < capped.length; b += 10) {
+      // Stay below the shared 180 starts/minute guard, leaving space for
+      // the list pages and foreground traffic. Sleep outside any DB lease.
+      if (b && b % 150 === 0) await step.sleep(`style-window-${b}`, "61s");
       const batchIds = capped.slice(b, b + 10);
       const r = await step.run(`ingest-batch-${b}`, async () => {
         if (grant !== (await styleGrant(userId))) return { inserted: 0 };
-        const msgs = await Promise.all(
-          batchIds.map((id) =>
-            tenant.gmail.api.messages
-              .get({ id, format: "full" })
-              .catch(() => null),
-          ),
-        );
+        const msgs = [];
+        for (let offset = 0; offset < batchIds.length; offset += 2) {
+          if (grant !== (await styleGrant(userId))) return { inserted: 0 };
+          const pair = await Promise.all(
+            batchIds.slice(offset, offset + 2).map((id) =>
+              tenant.gmail.api.messages.get({ id, format: "full" }).catch((error: unknown) => {
+                // Let the bounded job retry handle contention instead of
+                // silently omitting the rest of the batch.
+                if (error instanceof TemporaryReadFailure) throw error;
+                return null;
+              }),
+            ),
+          );
+          msgs.push(...pair);
+        }
         const cleaned: RawSample[] = [];
         for (const msg of msgs) {
           if (!msg) continue;

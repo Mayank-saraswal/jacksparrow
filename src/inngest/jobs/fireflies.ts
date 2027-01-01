@@ -1,7 +1,8 @@
 import { adapter } from "@/server/scale/scope";
 import { inngest } from "../client";
 import { db } from "@/server/db";
-import { getTenant, parseTenantId } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
+import { parseTenantId } from "@/server/corsair";
 import { summarizeDocument } from "@/server/summary";
 import {
   ownerForContext,

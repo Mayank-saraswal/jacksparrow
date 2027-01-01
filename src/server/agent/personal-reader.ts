@@ -17,7 +17,7 @@ import {
 } from "@/lib/developer-request";
 import { developerDisplay, displayedPullRepository } from "./developer-display";
 import type { MicrosoftRequest } from "@/lib/microsoft-request";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { db } from "@/server/db";
 import { accountKey } from "./binding";
 import { cannotScheduleCi, scheduleCiRecheck } from "./ci-recheck";
@@ -46,7 +46,7 @@ import {
 } from "@/server/plugins/deployment-summary";
 import type { Identity } from "./goals";
 import { microsoftDisplay } from "./microsoft-display";
-import { gateTools } from "./policy";
+import { gateTools, temporarilyBusy } from "./policy";
 
 const readers = {
   github: ["githubRepositories", "GitHub"],
@@ -781,6 +781,12 @@ export async function readPersonalList(
     {},
     { toolCallId: name, messages: [] },
   );
+  if (temporarilyBusy(result)) {
+    const sourceName = "pull" in request ? "GitHub PR" : label;
+    return hinglish
+      ? sourceName + " abhi busy hai. Thodi der baad phir poochho."
+      : sourceName + " is busy. Please try again later.";
+  }
   // Only report stopped reads after the account check. No recheck is issued.
   const bound = issueSchema?.safeParse(result).data;
   if (bound) {

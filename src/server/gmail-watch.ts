@@ -1,7 +1,9 @@
+import { directFetch } from "@/server/scale/http";
 import { providerEpoch } from "@/server/privacy/derived";
 import "server-only";
 
-import { corsair, getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
+import { corsair } from "@/server/corsair";
 
 const GMAIL_WATCH_URL = "https://gmail.googleapis.com/gmail/v1/users/me/watch";
 
@@ -48,14 +50,23 @@ export async function startGmailWatch(
   if (!accessToken) return { ok: false, error: "no_access_token" };
 
   if (!(await current())) return stale;
-  const res = await fetch(GMAIL_WATCH_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json",
+  const res = await directFetch(
+    "gmail",
+    "write",
+    { kind: "user", userId: clerkUserId },
+    GMAIL_WATCH_URL,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ topicName }),
     },
-    body: JSON.stringify({ topicName }),
-  });
+    async () => {
+      if (!(await current())) throw Error("Grant changed");
+    },
+  );
 
   if (!res.ok) {
     return { ok: false, error: `watch_failed_${res.status}` };

@@ -158,7 +158,14 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     expect(after[0]?.revision).not.toBe(before[0]?.revision);
     expect(fetch).not.toHaveBeenCalled();
 
-    const sentry = getCloudTenant(owner, "sentry");
+    // Use the production tenant gateway and the real encrypted Corsair SDK.
+    // Its isolated keys schema is separate from the loopback admission DB.
+    vi.stubEnv("DATABASE_URL", url);
+    vi.stubEnv("DIRECT_URL", url);
+    const { db } = await import("@/server/db");
+    const gateway = await import("@/server/scale/tenant");
+    await db.user.create({ data: { id: owner } });
+    const sentry = gateway.getCloudTenant(owner, "sentry");
     fetch.mockResolvedValueOnce(
       Response.json([
         {
@@ -203,6 +210,22 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
       "https://de.sentry.io/api/0/organizations/?per_page=11",
       { method: "GET", headers: { Authorization: "Bearer " + first.token } },
     ]);
+    fetch.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "Retry-After": "95" } }),
+    );
+    await sentry.api.items.list({ sentryRegion: "EU" }).catch(() => undefined);
+    await expect(
+      sentry.api.items.list({ sentryRegion: "EU" }),
+    ).rejects.toMatchObject({ retryAfterMs: expect.any(Number) });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    const usage = await db.$queryRaw<
+      { outcome: string; n: number }[]
+    >`SELECT outcome,count(*)::int n FROM assistant_slots WHERE provider='sentry' AND owner_id=${owner} GROUP BY outcome ORDER BY outcome`;
+    expect(usage).toEqual([
+      { outcome: "ok", n: 3 },
+      { outcome: "quota", n: 1 },
+    ]);
+    await db.$disconnect();
     fetch.mockClear();
 
     fetch.mockResolvedValueOnce(
@@ -1212,6 +1235,7 @@ it("isolates encrypted cloud keys by Clerk user through save, rotation and disco
     ]);
   } finally {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     vi.doUnmock("@/env");
     await pool
       .query("DROP SCHEMA IF EXISTS " + schema + " CASCADE")

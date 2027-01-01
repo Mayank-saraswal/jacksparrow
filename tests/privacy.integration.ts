@@ -81,7 +81,10 @@ vi.mock("@/server/live", () => ({
 }));
 vi.mock("@/server/observability/sentry", () => ({ captureException: vi.fn() }));
 vi.mock("@/server/observability/pagerduty", () => ({ pageOnCall: vi.fn() }));
-vi.mock("@/server/gmail", () => ({ threadPreview: vi.fn() }));
+vi.mock("@/server/gmail", async (original) => ({
+  ...(await original<typeof import("@/server/gmail")>()),
+  threadPreview: vi.fn(),
+}));
 vi.mock("@/server/storage", () => ({
   storePart: f.upload,
   getPart: f.read,
@@ -1202,3 +1205,40 @@ it("M3 personal export v2 serves the exact record limit once each and refuses th
     }),
   );
 }, 60000);
+
+it("M5 gateway meters a full style batch without silently dropping parallel reads", async () => {
+  const userId = await owner();
+  await db.corsairAccount.create({
+    data: {
+      id: randomUUID(),
+      tenantId: userId,
+      integration: { create: { id: randomUUID(), name: "gmail" } },
+    },
+  });
+  const { styleBackfill } = await import("@/inngest/jobs/style");
+  const { styleGrant } = await import("@/server/privacy/derived");
+  const { getTenant } = await import("@/server/corsair");
+  let active = 0,
+    peak = 0;
+  const get = vi.fn(async ({ id }: { id: string }) => {
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 8));
+    active--;
+    return { id, payload: {} };
+  });
+  const messages = Array.from({ length: 12 }, () => ({ id: randomUUID() }));
+  const list = vi.fn().mockResolvedValue({ messages });
+  vi.mocked(getTenant).mockReturnValueOnce({
+    gmail: { api: { messages: { get, list } } },
+  } as unknown as ReturnType<typeof getTenant>);
+  await run(styleBackfill, { userId, grant: await styleGrant(userId) });
+  expect(peak).toBeLessThanOrEqual(2);
+  expect(get.mock.calls.map(([{ id }]) => id).sort()).toEqual(
+    messages.map((m) => m.id).sort(),
+  );
+  const rows = await db.$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int n FROM assistant_slots WHERE owner_id=${userId}
+    AND provider='gmail' AND outcome='ok' AND operation='read'`;
+  expect(rows[0]?.n).toBe(13);
+});

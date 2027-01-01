@@ -6,7 +6,7 @@ import { z } from "zod";
 import { eventInstant } from "@/lib/calendar-slot";
 import { createEventSchema } from "@/lib/pending-kinds";
 import { insertGoogleCalendarEvent } from "@/server/calendar/google-event";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
 

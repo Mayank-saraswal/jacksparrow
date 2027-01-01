@@ -8,7 +8,8 @@ import {
   hasFeature,
   orgOwner,
 } from "@/server/billing/entitlements";
-import { getOrgTenant, isConnected } from "@/server/corsair";
+import { getOrgTenant } from "@/server/scale/tenant";
+import { isConnected } from "@/server/corsair";
 import { audit } from "@/server/audit";
 import { OPERATION_PATH, summarizePendingAction } from "@/server/agent/pending";
 

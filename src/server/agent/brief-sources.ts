@@ -16,7 +16,7 @@ import {
   formatMeeting,
 } from "@/lib/calendar-brief";
 import { cachedGuestMail, cachedGmailPriorities } from "@/inngest/jobs/insight";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { accountKey } from "./binding";
 import { gateTools } from "./policy";
 import { hoursPrefix, savedAvailability } from "./working-hours";

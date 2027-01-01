@@ -2,7 +2,7 @@ import { connector, DispatchBlocked } from "@/server/scale/scope";
 import "server-only";
 import type { Acknowledgment } from "./effects";
 
-import { getTenant, getOrgTenant } from "@/server/corsair";
+import { getTenant, getOrgTenant } from "@/server/scale/tenant";
 import { z } from "zod";
 import { actionBinding } from "./binding";
 import { sendEmail } from "@/server/agent/execute";

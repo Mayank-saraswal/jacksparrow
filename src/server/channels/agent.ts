@@ -1,3 +1,5 @@
+import { adapter, currentScope, inScope } from "@/server/scale/scope";
+import { randomUUID } from "node:crypto";
 import "server-only";
 import type { Fence } from "@/server/scale/intent";
 import type { TelegramAdmission } from "./telegram-proof";
@@ -58,21 +60,47 @@ export async function runChannelAgent(
   conversationId?: string,
   linkedFence?: Fence,
 ) {
-  const result = await turn({
-    userId,
-    channel,
-    channelLinkId,
-    linkedFence,
-    conversationId,
-    telegram,
-    text: text.slice(0, 16000),
-  });
+  const active = currentScope();
+  const owner = { userId, workspace: null };
+  if (
+    linkedFence &&
+    active &&
+    (active.kind !== "turn" ||
+      active.root !== linkedFence.id ||
+      active.version !== linkedFence.version)
+  )
+    throw Error("Linked turn changed");
+  const invoke = () =>
+    turn({
+      userId,
+      channel,
+      channelLinkId,
+      linkedFence,
+      conversationId,
+      telegram,
+      text: text.slice(0, 16000),
+    });
+  // A detached, already claimed turn must still use its original budget and
+  // lease. Unkeyed compatibility calls have no durable turn to resume.
+  const result =
+    linkedFence && !active
+      ? await inScope(
+          {
+            ...owner,
+            kind: "turn",
+            root: linkedFence.id,
+            version: linkedFence.version,
+            signal: linkedFence.signal,
+          },
+          invoke,
+        )
+      : await adapter(owner, active?.root ?? randomUUID(), invoke);
   const answer = await result.response.text();
   const pending = await db.pendingAction.findMany({
     where: { userId, channel, status: "pending", id: { in: result.drafts } },
   });
   return {
-    selection:"selection" in result?result.selection:undefined,
+    selection: "selection" in result ? result.selection : undefined,
     text:
       answer ||
       (pending.length

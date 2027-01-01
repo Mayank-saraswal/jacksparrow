@@ -1,7 +1,8 @@
+import { TemporaryReadFailure } from "@/server/rate-limit";
 import { inStep } from "@/server/scale/scope";
 import { sensitive } from "@/server/privacy/content";
 import "server-only";
-import { cloudPlugins, isCloudPlugin } from "@/lib/cloud-request";
+import { cloudPlugins } from "@/lib/cloud-request";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -95,6 +96,15 @@ export const registry = {
   supportUpdateTicket: policy("support", true, true),
 };
 
+export function temporarilyBusy(result: unknown) {
+  return (
+    typeof result === "object" &&
+    !!result &&
+    "error" in result &&
+    result.error === "Service temporarily busy. Try again later."
+  );
+}
+
 export function gateTools(
   tools: ToolSet,
   userId: string,
@@ -125,7 +135,9 @@ export function gateTools(
           return { error: "stopped" };
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          let binding: { plugin: string; key: string } | undefined;
+          let binding:
+            | { owner: string; plugin: string; key: string }
+            | undefined;
           if (rule.scope === "organization")
             await db.membership.findFirstOrThrow({
               where: { userId, orgId: orgId! },
@@ -150,23 +162,10 @@ export function gateTools(
                     ? "asana"
                     : "todoist"
                   : rule.source;
-            const current = await accountKey(
-              rule.scope === "organization" ? "org:" + orgId : userId,
-              plugin,
-            );
-            if (
-              plugin === "googlecalendar" ||
-              plugin === "onedrive" ||
-              plugin === "outlookcalendar" ||
-              plugin === "powerbi" ||
-              plugin === "github" ||
-              plugin === "vercel" ||
-              plugin === "railway" ||
-              isCloudPlugin(plugin) ||
-              name === "gmailBrief" ||
-              name === "gmailReceipt"
-            )
-              binding = { plugin, key: current };
+            const owner =
+              rule.scope === "organization" ? "org:" + orgId : userId;
+            const current = await accountKey(owner, plugin);
+            binding = { owner, plugin, key: current };
             if (accounts && current !== accounts[plugin])
               return { error: "Authorization changed" };
           }
@@ -178,7 +177,7 @@ export function gateTools(
           const check = async () => {
             if (
               binding &&
-              binding.key !== (await accountKey(userId, binding.plugin))
+              binding.key !== (await accountKey(binding.owner, binding.plugin))
             )
               throw Error("Authorization changed");
           };
@@ -215,7 +214,7 @@ export function gateTools(
           ]);
           if (
             binding &&
-            binding.key !== (await accountKey(userId, binding.plugin))
+            binding.key !== (await accountKey(binding.owner, binding.plugin))
           )
             return { error: "Authorization changed" };
           if (fence) await checkpoint(fence, "active");
@@ -229,7 +228,9 @@ export function gateTools(
                 "Tool unavailable. Check permissions or refine the request.",
             };
           return parsed;
-        } catch {
+        } catch (error) {
+          if (error instanceof TemporaryReadFailure)
+            return { error: "Service temporarily busy. Try again later." };
           return {
             error: "Could not verify result. Check access and Activity.",
           };

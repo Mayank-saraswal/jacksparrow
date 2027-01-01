@@ -1,3 +1,4 @@
+import { providerFetch } from "@/server/scale/scope";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -598,7 +599,7 @@ export async function readGitHub(key: string, input: unknown) {
   const exact = "pull" in request || "repository" in request;
   const signal = AbortSignal.timeout(6000);
   const get = async (path: string) => {
-    const response = await fetch(api + path, {
+    const response = await providerFetch(api + path, {
       method: "GET",
       cache: "no-store",
       redirect: "error",

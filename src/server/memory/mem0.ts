@@ -1,3 +1,4 @@
+import { directFetch } from "@/server/scale/http";
 import "server-only";
 
 import { env } from "@/env";
@@ -33,16 +34,22 @@ export async function searchMemories(
   if (!key || !query.trim()) return [];
 
   try {
-    const res = await fetch(`https://api.mem0.ai/v3/memories/search/`, {
-      method: "POST",
-      signal: AbortSignal.timeout(1500),
-      headers: authHeaders(key),
-      body: JSON.stringify({
-        query,
-        filters: { user_id: userId },
-        top_k: limit,
-      }),
-    });
+    const res = await directFetch(
+      "mem0",
+      "read",
+      { kind: "user", userId },
+      `https://api.mem0.ai/v3/memories/search/`,
+      {
+        method: "POST",
+        signal: AbortSignal.timeout(1500),
+        headers: authHeaders(key),
+        body: JSON.stringify({
+          query,
+          filters: { user_id: userId },
+          top_k: limit,
+        }),
+      },
+    );
     if (!res.ok) {
       logger.warn("mem0.search failed", { status: res.status });
       return [];
@@ -70,12 +77,18 @@ export async function addMemories(
   if (!key || messages.length === 0) return;
 
   try {
-    const res = await fetch(`${MEM0_BASE}/memories/`, {
-      method: "POST",
-      signal: AbortSignal.timeout(1500),
-      headers: authHeaders(key),
-      body: JSON.stringify({ messages, user_id: userId }),
-    });
+    const res = await directFetch(
+      "mem0",
+      "write",
+      { kind: "user", userId },
+      `${MEM0_BASE}/memories/`,
+      {
+        method: "POST",
+        signal: AbortSignal.timeout(1500),
+        headers: authHeaders(key),
+        body: JSON.stringify({ messages, user_id: userId }),
+      },
+    );
     if (!res.ok) {
       logger.warn("mem0.add failed", { status: res.status });
     }

@@ -1,7 +1,7 @@
 import { connector, DispatchBlocked } from "@/server/scale/scope";
 import "server-only";
 
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { readSent, sentMessageId } from "./gmail-receipt";
 import { buildRawMessage } from "@/server/gmail";
 import { sendEmailSchema, type SendEmailInput } from "@/lib/pending-kinds";

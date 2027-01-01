@@ -1,3 +1,4 @@
+import { providerFetch } from "@/server/scale/scope";
 import {
   getOAuthAccessToken,
   type KeyBuilderContext,
@@ -256,7 +257,7 @@ async function readVercel(key: string, input: unknown) {
     signal: AbortSignal.timeout(6000),
   };
   const get = async (path: string) =>
-    readPage(await fetch("https://api.vercel.com" + path, options));
+    readPage(await providerFetch("https://api.vercel.com" + path, options));
   const getDetail = async (id: string, withGit = false) => {
     const query = new URLSearchParams();
     if (teamId) query.set("teamId", teamId);
@@ -424,7 +425,7 @@ async function readVercel(key: string, input: unknown) {
 }
 
 async function fetchRailwayProjects(key: string) {
-  return fetch("https://backboard.railway.com/graphql/v2", {
+  return providerFetch("https://backboard.railway.com/graphql/v2", {
     ...requestOptions,
     signal: AbortSignal.timeout(6000),
     method: "POST",

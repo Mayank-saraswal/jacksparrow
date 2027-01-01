@@ -15,12 +15,8 @@ import { z } from "zod";
 
 import type { Prisma } from "../../../generated/prisma";
 import { db } from "@/server/db";
-import {
-  getTenant,
-  getOrgTenant,
-  isConnected,
-  type TenantRef,
-} from "@/server/corsair";
+import { getTenant, getOrgTenant } from "@/server/scale/tenant";
+import { isConnected, type TenantRef } from "@/server/corsair";
 import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
 import { resolveTaskProvider } from "@/server/tasks/provider";

@@ -2,7 +2,7 @@ import { propose } from "@/server/agent/approval";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
-import { getTenant } from "@/server/corsair";
+import { getTenant } from "@/server/scale/tenant";
 import { threadDetail } from "@/server/gmail";
 
 /**

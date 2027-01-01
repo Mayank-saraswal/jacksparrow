@@ -2,11 +2,8 @@ import { connector, currentScope } from "@/server/scale/scope";
 import "server-only";
 
 import { db } from "@/server/db";
-import {
-  getTenantFor,
-  tenantId,
-  type TenantRef,
-} from "@/server/corsair";
+import { getTenantFor } from "@/server/scale/tenant";
+import { tenantId, type TenantRef } from "@/server/corsair";
 import {
   buildRawMessage,
   threadDetail,
@@ -91,6 +88,12 @@ function canonicalToMessageDetail(m: CanonicalMessage): MessageDetail {
 }
 
 // ── Gmail ────────────────────────────────────────────────────────────────────
+// Personal and shared inboxes must use the same account bucket as the
+// underlying tenant API, including reads issued in an organization session.
+function mailRead<T>(ref: TenantRef, plugin: "gmail" | "outlook", call: () => Promise<T>) {
+  return connector(plugin, "read", call, undefined, tenantId(ref));
+}
+
 function gmailProvider(ref: TenantRef): MailProvider {
   const tenant = getTenantFor(ref);
   return {
@@ -122,7 +125,7 @@ function gmailProvider(ref: TenantRef): MailProvider {
       }
 
       // 2. Fallback to network-dependent API if DB hasn't backfilled yet
-      const list = await connector("gmail", "read", () =>
+      const list = await mailRead(ref,"gmail", () =>
         tenant.gmail.api.threads.list({
           q: query,
           maxResults: limit,
@@ -134,7 +137,7 @@ function gmailProvider(ref: TenantRef): MailProvider {
       // Hydrate with format=full so message headers (Subject/From) are present;
       // metadata format does not reliably return parseable headers here.
       const hydrate = async (id: string) =>
-        connector("gmail", "read", async () => {
+        mailRead(ref,"gmail", async () => {
           const thread = await tenant.gmail.api.threads.get({
             id,
             format: "full",
@@ -143,7 +146,7 @@ function gmailProvider(ref: TenantRef): MailProvider {
           return thread;
         });
       const threads = [];
-      const width = currentScope() ? 2 : Math.max(ids.length, 1);
+      const width = 2;
       if (ids.length > limit || new Set(ids).size !== ids.length)
         throw Error("Invalid mailbox page");
       for (let i = 0; i < ids.length; i += width)
@@ -165,7 +168,7 @@ function gmailProvider(ref: TenantRef): MailProvider {
       });
     },
     async getThread(threadId) {
-      const raw = await connector("gmail", "read", () =>
+      const raw = await mailRead(ref,"gmail", () =>
         tenant.gmail.api.threads.get({
           id: threadId,
           format: "full",
@@ -175,7 +178,7 @@ function gmailProvider(ref: TenantRef): MailProvider {
       return normalizeGmailThread(raw);
     },
     async getThreadDetail(threadId) {
-      const raw = await connector("gmail", "read", () =>
+      const raw = await mailRead(ref,"gmail", () =>
         tenant.gmail.api.threads.get({
           id: threadId,
           format: "full",
@@ -305,7 +308,7 @@ function outlookProvider(ref: TenantRef): MailProvider {
   const conversationMessages = async (
     conversationId: string,
   ): Promise<OutlookApiMessage[]> => {
-    const out = await connector("outlook", "read", () =>
+    const out = await mailRead(ref,"outlook", () =>
       tenant.outlook.api.messages.list({
         conversationId,
         top: 50,
@@ -375,7 +378,7 @@ function outlookProvider(ref: TenantRef): MailProvider {
       }
 
       // 2. Fallback to network-dependent API
-      const out = await connector("outlook", "read", () =>
+      const out = await mailRead(ref,"outlook", () =>
         tenant.outlook.api.messages.list({
           top: limit,
           orderby: ["receivedDateTime desc"],
