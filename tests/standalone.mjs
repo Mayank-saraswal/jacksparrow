@@ -234,6 +234,10 @@ try {
     console.log("Turn hint rollback and reapply passed.");
     const budget=readFileSync("prisma/migrations/20270101080000_gateway_budget/migration.sql","utf8");
     await db.exec(budget);
+    const events=readFileSync("prisma/migrations/20270101100000_connector_events/migration.sql","utf8");
+    await db.exec(events);
+    await db.exec(readFileSync("prisma/rollback-connector-events.sql","utf8"));
+    await db.exec(events);
     const mailEffects=readFileSync("prisma/migrations/20270101090000_mail_effects/migration.sql","utf8");
     await db.exec(mailEffects);
     await db.exec(readFileSync("prisma/rollback-mail-effects.sql","utf8"));

@@ -470,6 +470,50 @@ it("recovers an interrupted report after lost dispatch with read-only tools", as
   expect(tools.createZoomMeeting).toBeUndefined();
   expect((await get(t.id)).result).toBe("Verified report\n\nChecked mail");
 });
+async function dispatchedGmail(id: string, owner: string) {
+  const { enqueueSync, publishSync } = await import("@/server/scale/outbox");
+  const [key] = await enqueueSync(owner,"gmail",[id]);
+  const send = vi.fn(async (_event: { id:string, data: {tenantId:string; revision:string} })=>true);
+  expect(await publishSync(key!, send)).toBe("delivered");
+  return send.mock.calls[0]![0];
+}
+
+it("resumes post-ACK work only in the admitted run and rejects an unbound transcript child", async () => {
+  const entity = await db.corsairEntity.create({
+    data: {
+      id: randomUUID(), accountId, entityId: randomUUID(),
+      entityType: "messages", version: "1",
+      data: { threadId: "resume", internalDate: String(Date.now()), labelIds: ["INBOX"] },
+    },
+  });
+  const event = await dispatchedGmail(entity.id, userId);
+  const invoke = corsairWebhookReceived as unknown as (args: unknown) => Promise<unknown>;
+  const memo = new Map<string, unknown>();
+  const step = {
+    async run(key: string, execute: () => unknown) {
+      if (memo.has(key)) return memo.get(key);
+      const result = key === "embed-email" ? { skipped: "limit" } : await execute();
+      memo.set(key, result);
+      if (key === "acknowledge-projection") throw Error("interrupted after durable ACK");
+      return result;
+    },
+    sendEvent: vi.fn(),
+  };
+  await expect(invoke({ event, step })).rejects.toThrow("interrupted after durable ACK");
+  expect(memo.get("acknowledge-projection")).toBe(true);
+  expect(await invoke({ event, step })).toEqual({ skipped: "limit" });
+  expect(memo.has("embed-email")).toBe(true);
+  memo.clear();
+  expect(await invoke({ event, step })).toEqual({ skipped: "unbound" });
+  expect([...memo.keys()]).toEqual(["admission-v2"]);
+  const { firefliesTranscriptReady } = await import("@/inngest/jobs/fireflies");
+  const child = firefliesTranscriptReady as unknown as typeof invoke;
+  expect(await child({ event: {data:{tenantId:userId, transcriptId: "fixture"}}, step }))
+    .toEqual({ skipped: "unverified-subscription" });
+  expect([...memo.keys()]).toEqual(["admission-v2"]);
+  expect(step.sendEvent).not.toHaveBeenCalled();
+});
+
 it("filters webhook ownership, irrelevant threads and sent mail, deduplicates concurrent replies and ignores embedded instructions", async () => {
   const watch = await schedule(
     { userId, timeZone },
@@ -500,9 +544,12 @@ it("filters webhook ownership, irrelevant threads and sent mail, deduplicates co
     const invoke = corsairWebhookReceived as unknown as (
       args: unknown,
     ) => Promise<unknown>;
-    const event = {
-      data: { tenantId, plugin: "gmail", corsairEntityId: entity.id },
-    };
+    const delivered = await dispatchedGmail(entity.id,userId);
+    const event = { ...delivered, data: {...delivered.data,tenantId} };
+    expect(await invoke({event:{data:{tenantId,plugin:"gmail",corsairEntityId:entity.id}},step:{}}))
+      .toEqual({skipped:"invalid"});
+    if (tenantId === userId)
+      expect(await invoke({event:{...event,id:randomUUID()},step:{}})).toEqual({skipped:"unbound"});
     const step = {
       run: (_: string, fn: () => unknown) => fn(),
       sendEvent: () => undefined,
@@ -636,13 +683,7 @@ it.each(["webhook", "replay"])(
         },
       });
       if (path === "webhook") {
-        const event = {
-          data: {
-            tenantId: userId,
-            plugin: "gmail",
-            corsairEntityId: entity.id,
-          },
-        };
+        const event = await dispatchedGmail(entity.id,userId);
         await sync({ step, event });
       }
       return entity;
@@ -32642,12 +32683,15 @@ it("M6 cache commit captures the exact revision, survives lost hint or consumer 
       const consume = corsairWebhookReceived as unknown as (
         args: unknown,
       ) => Promise<unknown>;
-      await consume({
+      const [stamp] = await db.$queryRaw<{revision:string}[]>`SELECT revision FROM assistant_sync_outbox WHERE id=${row.id}`;
+      expect(await consume({
         event: {
+          id: row.id,
           data: {
             tenantId: owner,
             plugin: "gmail",
             corsairEntityId: entity.id,
+            revision: stamp!.revision,
           },
         },
         step: {
@@ -32655,7 +32699,7 @@ it("M6 cache commit captures the exact revision, survives lost hint or consumer 
             k === "embed-email" ? { skipped: "limit" } : fn(),
           sendEvent: () => undefined,
         },
-      });
+      })).toEqual({skipped:"unbound"});
       expect(await notices()).toHaveLength(1);
     });
   }

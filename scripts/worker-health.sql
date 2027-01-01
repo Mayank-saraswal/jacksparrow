@@ -11,6 +11,7 @@ due(id,at) AS (
  ('lost-turn',(SELECT min(lease_until) FROM assistant_intents WHERE state='running')),
  ('queued-task',(SELECT min("wakeAt") FROM assistant_tasks WHERE NOT paused AND state IN ('queued','waiting_for_event'))),
  ('lost-task',(SELECT min("leaseUntil") FROM assistant_tasks WHERE NOT paused AND state IN ('running','verifying'))),
+ ('connector-signals',(SELECT min(due_at) FROM assistant_sync_outbox WHERE state='signal')),
  ('sync-delivery',(SELECT min(due_at) FROM assistant_sync_outbox WHERE state='queued'))),
 alerts(id,present) AS (
  VALUES

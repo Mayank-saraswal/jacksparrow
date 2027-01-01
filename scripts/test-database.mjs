@@ -90,4 +90,5 @@ await db.query(readFileSync("prisma/migrations/20270101060000_temporal_memory/mi
 await db.query(readFileSync("prisma/migrations/20270101070000_worker_health/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20270101080000_gateway_budget/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20270101090000_mail_effects/migration.sql","utf8"));
+await db.query(readFileSync("prisma/migrations/20270101100000_connector_events/migration.sql","utf8"));
 await db.end();

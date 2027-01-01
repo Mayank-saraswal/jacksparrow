@@ -31,6 +31,32 @@ const pluginInput = z.object({
 });
 
 export const integrationsRouter = createTRPCRouter({
+  // Only the subscriber can pull the coalesced activity record. No
+  // channel name, message, delivery ID, credentials or account ID leave.
+  connectorActivity: orgAdminProcedure
+    .input(z.strictObject({ after: z.string().uuid().optional() }))
+    .query(async ({ ctx, input }) => {
+      const { signalsEnabled, connectorActivity } =
+        await import("@/server/scale/connector-events");
+      if (!signalsEnabled()) return [];
+      const status = await getConnectionStatus({
+        kind: "org",
+        orgId: ctx.orgId,
+      });
+      if (status.slack !== "connected") return [];
+      return connectorActivity(ctx.userId, ctx.orgId, input.after);
+    }),
+  forgetConnectorActivity: orgAdminProcedure
+    .input(
+      z.strictObject({ id: z.string().uuid(), confirm: z.literal("forget") }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { forgetSignal } = await import("@/server/scale/connector-events");
+      return {
+        removed: (await forgetSignal(ctx.userId, ctx.orgId, input.id)) === 1,
+      };
+    }),
+
   /**
    * Connection status for each personal (user-level) integration, scoped to the
    * signed-in user. Slack is org-level and surfaced on the org settings page.

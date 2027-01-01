@@ -34,6 +34,7 @@ try {
     "20270101070000_worker_health",
     "20270101080000_gateway_budget",
     "20270101090000_mail_effects",
+    "20270101100000_connector_events",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),

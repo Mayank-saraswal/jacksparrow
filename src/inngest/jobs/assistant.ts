@@ -7,6 +7,7 @@ import { available } from "@/server/privacy/access";
 import { drainMemory } from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
+import { retireSignals, signalsEnabled, drainConnectorWave } from "@/server/scale/connector-events";
 import { flushSync } from "@/server/scale/outbox";
 import { inScope, connector } from "@/server/scale/scope";
 import { AdmissionDenied, trimSlots } from "@/server/scale/capacity";
@@ -871,7 +872,14 @@ export const maintenanceClock = inngest.createFunction(
       await observe();
       return;
     }
+    // Independent of the slow provider sync clock. Inngest stores only counts.
     await Promise.all([
+      ...(signalsEnabled()
+        ? [
+            step.run("channel-projection/v1", drainConnectorWave),
+          ]
+        : []),
+      step.run("channel-retention/v1", retireSignals),
       step.run("trim-slots", trimSlots),
       step.run("retire-turns", maintainTurns),
       step.run("retire-tasks", maintainTasks),

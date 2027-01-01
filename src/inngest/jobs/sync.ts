@@ -40,7 +40,7 @@ const SYNCED_PLUGINS = new Set(["gmail", "outlook", "googlecalendar", "slack"]);
  */
 
 interface WebhookReceivedData {
-  revision?: string;
+  revision: string;
   tenantId: string;
   plugin: string;
   action: string | null;
@@ -400,7 +400,12 @@ export const corsairWebhookReceived = inngest.createFunction(
   },
   async ({ event, step }) => {
     const { tenantId, plugin, corsairEntityId, revision } =
-      event.data as WebhookReceivedData;
+      (event.data ?? {}) as WebhookReceivedData;
+    // An SDK callback, guessed entity ID or legacy hint is not a durable
+    // dispatch. Bind the transport key to the same owner, revision and grant.
+    if (!event.id || typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision) ||
+        typeof tenantId !== "string" || typeof plugin !== "string" || typeof corsairEntityId !== "string")
+      return { skipped: "invalid" };
     // The Corsair tenant id is either the Clerk user id or `org:{orgId}`.
     const ref = parseTenantId(tenantId);
     const userId = tenantId;
@@ -422,7 +427,7 @@ export const corsairWebhookReceived = inngest.createFunction(
         },
         include: { account: { select: { updatedAt: true, tenantId: true } } },
       });
-      if (!row || (revision !== undefined && revision !== syncRevision(row)))
+      if (!row || revision !== syncRevision(row))
         return null;
       return {
         stamp: syncRevision(row),
@@ -436,15 +441,20 @@ export const corsairWebhookReceived = inngest.createFunction(
 
     if (!entity) return { skipped: "entity-not-found" };
 
-    // Fireflies: route a completed transcript to its dedicated pipeline
-    // (summary → MeetingSummary → FollowUp → SyncItem). Idempotent downstream.
-    if (plugin === "fireflies") {
-      await step.sendEvent("route-fireflies", {
-        name: "fireflies/transcript.ready",
-        data: { tenantId, transcriptId: entity.entityId, corsairEntityId },
-      });
-      return { routed: "fireflies" };
-    }
+    const [authorized] = await db.$queryRaw<{applied_at: Date | null}[]>`SELECT o.applied_at FROM assistant_sync_outbox o
+      JOIN corsair_entities e ON e.id=o.entity AND e.account_id=o.account_id
+      JOIN corsair_accounts a ON a.id=o.account_id
+      JOIN corsair_integrations i ON i.id=a.integration_id AND i.name=o.plugin
+      WHERE o.id=${event.id} AND o.entity=${corsairEntityId} AND o.plugin=${plugin}
+      AND o.subscription_id IS NULL AND o.attempts>0 AND o.state IN ('queued','delivered','dead')
+      AND o.revision=${revision} AND feed_revision(e,a)=o.revision AND a.tenant_id=${tenantId}
+      AND privacy_open(a.tenant_id)`;
+    if (!authorized) return { skipped: "unbound" };
+    // A fresh run may not consume an acknowledged projection. The SAME
+    // Inngest run can resume after the ACK step. The source/authority test
+    // above runs on every invocation, only this admission bit is memoized.
+    const entered = await step.run("admission-v2", () => authorized.applied_at === null);
+    if (!entered) return { skipped: "unbound" };
 
     // Phase 2: integration webhooks (HubSpot/Notion/Linear/Jira/Zoom/Teams) are
     // not part of the inbox/calendar feed. Don't silently coerce them into the
@@ -456,7 +466,9 @@ export const corsairWebhookReceived = inngest.createFunction(
 
     // Gmail syncs multiple entity types (messages, threads, labels, drafts),
     // but the unified feed only displays individual messages.
-    if (plugin === "gmail" && entity.entityType !== "messages") {
+    if (
+      entity.entityType !== (plugin === "googlecalendar" ? "events" : "messages")
+    ) {
       return { skipped: "not-feed-entity-type", entityType: entity.entityType };
     }
 
@@ -493,8 +505,8 @@ export const corsairWebhookReceived = inngest.createFunction(
         }),
       );
     }
-    if (revision)
-      await step.run("acknowledge-projection", () => ackProjection(source));
+    const applied = await step.run("acknowledge-projection", () => ackProjection(source));
+    if (!applied) return { skipped: "superseded" };
     if (meta.type === "email") {
       // A late or duplicate callback cannot overwrite a dismissal or a
       // follow-up armed after this message arrived.
