@@ -29,7 +29,7 @@ import { ciDeliveryMarker, previousReply, rangeTag } from "./follow-up";
 import type { Identity } from "./goals";
 
 type Thread = Identity & { conversationId: string };
-type Scope = "personal" | { channel: string; linkId: string };
+type Scope = "personal";
 type CalendarLookup = "direct" | "recheck" | "replacement";
 
 // End an unresolved choice without retaining any account or slot details.
@@ -74,14 +74,6 @@ const calendarTurn = z.strictObject({
     .optional(),
 });
 
-async function active(userId: string, scope: Scope) {
-  if (scope === "personal") return true;
-  return !!(await db.channelLink.findFirst({
-    where: { userId, id: scope.linkId, channel: scope.channel },
-    select: { id: true },
-  }));
-}
-
 function prompt(text: string, state: z.infer<typeof calendarTurn>) {
   return { text, cursor: rangeTag + JSON.stringify(state) };
 }
@@ -96,11 +88,12 @@ export function calendarOptions(
   now: Date,
   timeZone: string,
 ) {
+  if (scope !== "personal") throw Error("Open Hedwigs to review calendar options.");
   return prompt(text, {
     ...options,
     requestId,
     timeZone,
-    linkId: scope === "personal" ? null : scope.linkId,
+    linkId: null,
     until: Math.min(+now + 15 * 60_000, +endOfLocalDay(now, timeZone)),
   });
 }
@@ -116,7 +109,7 @@ export async function askCalendarRange(
   text: string,
 ) {
   const account = await accountKey(userId, "googlecalendar").catch(() => null);
-  if (!account || !(await active(userId, scope)))
+  if (!account || scope !== "personal")
     return hinglish
       ? "Google Calendar aur chat connection check karo."
       : "Check your Google Calendar and chat connections first.";
@@ -126,7 +119,7 @@ export async function askCalendarRange(
     timeZone,
     minutes,
     hinglish,
-    linkId: scope === "personal" ? null : scope.linkId,
+    linkId: null,
     date: calendarDate(now, timeZone, 1),
     until: +now + 15 * 60_000,
   });
@@ -168,8 +161,8 @@ async function readCalendarTurn(
     state.until <= Date.now() ||
     last.requestId !== state.requestId ||
     state.timeZone !== timeZone ||
-    state.linkId !== (scope === "personal" ? null : scope.linkId) ||
-    !(await active(userId, scope))
+    state.linkId !== null ||
+    scope !== "personal"
   )
     return;
   return { state, messageId: last.id, cursor: last.cursor };
@@ -204,7 +197,7 @@ export async function answerCalendarRange(
       range: hours,
     });
   if (!state || state.starts) return;
-  const { userId, timeZone } = identity;
+  const { timeZone } = identity;
   const now = new Date();
   if (state.date !== calendarDate(now, timeZone, 1)) return;
   const { minutes, hinglish } = state;
@@ -234,7 +227,7 @@ export async function answerCalendarRange(
     },
     state.account,
   );
-  if (!(await active(userId, scope)) || Date.now() >= state.until) return;
+  if (scope !== "personal" || Date.now() >= state.until) return;
   if (Array.isArray(result)) return result.join("\n\n");
   if ("starts" in result)
     return calendarOptions(result, scope, incomingId, now, timeZone);
@@ -355,7 +348,7 @@ async function checkShownSlot(
   )
     return;
   const result = await checkPrimaryInterval(userId, state.account, start, end);
-  if (!(await active(userId, scope)) || !(await eligible())) return;
+  if (scope !== "personal" || !(await eligible())) return;
   if (result !== "free" && result !== "busy")
     return hinglish
       ? "Google Calendar par slot verify nahi hua. Kuch book nahi kiya."
@@ -627,14 +620,14 @@ async function searchReplacement(
   const title = "Primary Google Calendar · " + date + " · " + timeZone + "\n\n";
   // Splitting at two previously shown slots can create more fragments
   // than a normal two-shift search. Preserve the two-read limit.
-  if (!(await active(userId, scope)) || Date.now() >= state.until) return;
+  if (scope !== "personal" || Date.now() >= state.until) return;
   for (const window of windows.slice(0, 2)) {
     const result = await readReplacement(userId, account, window, minutes);
     if (!result) return;
     const latest = await savedAvailability(userId).catch(() => null);
     if (
       JSON.stringify(latest) !== JSON.stringify(prefs) ||
-      !(await active(userId, scope)) ||
+      scope !== "personal" ||
       Date.now() >= state.until
     )
       return;
@@ -759,7 +752,7 @@ export async function answerCalendarSelection(
   )
     return;
   const checked = await checkPrimaryInterval(userId, account, start, end);
-  if (!(await active(userId, scope)) || !(await eligible())) return;
+  if (scope !== "personal" || !(await eligible())) return;
   if (checked === "busy") {
     const text = hinglish
       ? "Ye slot ab busy hai. Kuch book nahi kiya."
@@ -770,7 +763,7 @@ export async function answerCalendarSelection(
   }
   if (checked !== "free") return;
 
-  const channel = scope === "personal" ? "web" : scope.channel;
+  const channel = "web";
   const draftPayload = createEventSchema.parse({
     summary: "Personal hold",
     start: new Date(start).toISOString(),

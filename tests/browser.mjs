@@ -288,6 +288,8 @@ try {
     await page.waitForURL("**/#features");
     await page.getByText("How does the AI keep me in control?").click();
     assert.equal(await page.locator("details[open]").count(), 1);
+    await page.getByText("Can I use Hedwigs from my phone?").click();
+    await page.getByText(/Telegram and WhatsApp are for optional notifications only/).waitFor();
     await page.goto("http://fixture.test/?planner=1");
     await page.getByText(/No account or app access needed/).waitFor();
     await page.goto("http://fixture.test/?planner");
@@ -563,7 +565,9 @@ try {
     await page.getByRole("button", { name: "Discard draft" }).waitFor();
     if (width > 600) await page.getByLabel("Toggle theme").first().click();
     await page.getByText("Review the launch plan").waitFor();
-    await page.getByText(/original Telegram chat/).waitFor();
+    // A historical Telegram draft is visible for discard, never remote approval.
+    await page.getByText(/request a new one in a private Hedwigs chat/).waitFor();
+    assert.equal(await page.getByText(/original Telegram chat|Use Reply on|review draft\b/i).count(), 0);
     assert.equal(await page.getByRole("button",{name:/^(Approve|Reject)$/}).count(),0);
     await capture("activity");
     const recheck = page.getByRole("button", { name: "Check Calendar again" });

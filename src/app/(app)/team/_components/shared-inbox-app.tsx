@@ -108,7 +108,7 @@ export function SharedInboxApp() {
       void utils.pending.count.invalidate();
       toast({
         title: "Reply drafted",
-        description: "Open Activity and ask “review draft” in the linked chat.",
+        description: "Open the draft in Activity and ask “review draft” in its Hedwigs chat.",
       });
     },
   });

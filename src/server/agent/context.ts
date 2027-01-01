@@ -1,12 +1,9 @@
 import { visibleSince } from "@/server/privacy/access";
 import "server-only";
+import { isFactInput } from "./grounded";
+import { assertReading, type ReadProof } from "./fact-receipt";
 import { finishReview } from "@/server/scale/review";
-import {
-  checkpoint,
-  currentTurn,
-  hash,
-  type Fence,
-} from "@/server/scale/intent";
+import { checkpoint, type Fence } from "@/server/scale/intent";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { retryTimeRequest } from "@/lib/retry-time-request";
@@ -45,12 +42,21 @@ export type MemoryTurn = {
   disabled: boolean;
   selected?: Selection;
 };
-async function transcript<T extends { id: string }>(rows: T[]) {
+async function transcript<
+  T extends { id: string; summaryAfterId?: string | null },
+>(rows: T[]) {
   if (!rows.length) return rows;
   const derived = await db.$queryRaw<
     { id: string }[]
   >`SELECT id FROM memory_outputs WHERE id=ANY(${rows.map((m) => m.id)}::text[])`;
-  return rows.filter((m) => !derived.some((d) => d.id === m.id));
+  const excluded = new Set(derived.map((d) => d.id));
+  for (const m of rows) {
+    if (m.summaryAfterId?.startsWith("facts/v1/") && m.id.startsWith("out-")) {
+      excluded.add(m.id);
+      excluded.add("in-" + m.id.slice(4));
+    }
+  }
+  return rows.filter((m) => !excluded.has(m.id));
 }
 import { ciDeliveryMarker, lockPersonalChat } from "./follow-up";
 import type { Identity } from "./goals";
@@ -86,7 +92,8 @@ function modelHistory(
       const answer = history[index - 1];
       if (
         role === "user" &&
-        (workingHoursRequest(content) ||
+        (isFactInput(content) ||
+          workingHoursRequest(content) ||
           retryTimeRequest(content) ||
           releaseStatusRequest(content) ||
           jobRetryRequest(content) ||
@@ -106,7 +113,10 @@ function modelHistory(
       // Delivery preferences and unread items can change in another session.
       if (
         role === "assistant" &&
-        (content.startsWith("Priority email · ") ||
+        (/^Supplied (?:attachment|message)\n(?:row|corrected entry) /i.test(
+          content,
+        ) ||
+          content.startsWith("Priority email · ") ||
           content.includes("Draft for review ·") ||
           content.startsWith(hoursPrefix) ||
           content.startsWith(cloudPrefix) ||
@@ -297,8 +307,8 @@ export async function saveAnswer(
   fence?: Fence,
   tokens?: number,
   selected?: Selection,
-  delivery?: { fence: Fence; drafts: string[] },
   directReview = false,
+  reading?: ReadProof,
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text || (selected && ifCurrentRequest)) return false;
@@ -313,7 +323,6 @@ export async function saveAnswer(
     directReview &&
     fence &&
     !identity.workspace &&
-    !delivery &&
     !selected &&
     !ifCurrentRequest &&
     tokens === undefined
@@ -326,7 +335,7 @@ export async function saveAnswer(
       summaryAfterId,
       summary,
     );
-  const key = fence ?? delivery?.fence;
+  const key = fence;
   const answerId = key ? "out-" + key.id : randomUUID();
   const update = {
     where: { id: conversationId, userId },
@@ -338,32 +347,23 @@ export async function saveAnswer(
           id: answerId,
           role: "assistant",
           content: text,
-          summaryAfterId,
+          // Server-only message metadata follows transcript retention.
+          // Ended intent.progress is deliberately cleared by Postgres.
+          summaryAfterId: reading
+            ? "facts/v1/" + JSON.stringify(reading.receipt)
+            : summaryAfterId,
         },
       },
     },
   };
-  if ((selected || fence || delivery) && !ifCurrentRequest) {
+  if ((selected || fence) && !ifCurrentRequest) {
     return db.$transaction(async (tx) => {
       if (selected) {
         await lockOwner(tx, selected.space);
         await assertEvidence(tx, selected);
       }
-      if (delivery) {
-        const pointer = {
-          delivery: {
-            answer: answerId,
-            digest: hash(text),
-            pending: delivery.drafts,
-            selection: selected,
-          },
-        };
-        const n =
-          await tx.$executeRaw`UPDATE assistant_intents SET phase='executing',progress=${JSON.stringify(pointer)}::jsonb
-          WHERE ${currentTurn(delivery.fence, 0)} AND phase IN ('executing','tool') AND channel<>'web'
-          AND conversation=${conversationId} AND owner_id=${userId} AND progress IS NULL`;
-        if (!n) throw Error("Stale delivery");
-      }
+      if (reading && fence)
+        await assertReading(tx, fence, identity, reading, text);
       if (fence) await checkpoint(fence, "complete", tx, tokens);
       await tx.chatConversation.update(update);
       if (selected && !selected.transcriptOnly)

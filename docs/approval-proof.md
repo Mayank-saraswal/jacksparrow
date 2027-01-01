@@ -1,5 +1,7 @@
 # Approval safety · local gate 1
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 Base `82b4ab1c5fdb08adb4b73e1c5ac4a941c86c41c8` includes application `9b038ba` and the draft review branch’s deploy exclusion. This change is local. Release stays on hold. No schema change, new service, standing permission or model call is required.
 
 ## User contract

@@ -7,6 +7,7 @@ import type { AssistantTask } from "../../../generated/prisma";
 import { db } from "@/server/db";
 import {
   checkedComparison,
+  groundReport,
   comparisonPlan,
   observe,
   versionPair,
@@ -177,7 +178,7 @@ export async function runWorker(
         failed = true;
         return { error: "Evidence unavailable" };
       }
-      if (comparison) {
+      if (comparison || (Array.isArray(value) && value.length === 1)) {
         const record = observe(name, value);
         if (record) evidence.push(record);
       }
@@ -319,16 +320,29 @@ export async function runWorker(
       await measure({ ...usage, outcome: "complete" });
       return graph.complete(JSON.stringify(evidence[0]), tools);
     }
-    await measure({ ...usage, outcome: "complete" });
     if (child.role === "verification") {
       const synthesis = inputs.at(-1)!;
       if (synthesis.id !== child.dependsOn[0]) throw new InvalidGraph();
+      const checked = groundReport(synthesis.summary, inputs, task.goal);
+      if (!checked) {
+        await measure({ ...usage, outcome: "insufficient_evidence" });
+        throw new InvalidGraph();
+      }
+      await measure({ ...usage, outcome: "complete" });
       return (
-        synthesis.summary +
-        (sources.length ? "\n\nChecked " + sources.join(", ") : "")
+        checked + (sources.length ? "\n\nChecked " + sources.join(", ") : "")
       );
     }
-    return graph.complete(answer.answer, tools);
+    await measure({ ...usage, outcome: "complete" });
+    const row =
+      child.role === "reader" && tools.length === 1 && evidence.length === 1
+        ? evidence[0]
+        : undefined;
+    return graph.complete(
+      answer.answer,
+      tools,
+      row ? JSON.stringify(row) : undefined,
+    );
   } catch (error) {
     // The SDK can reject the structured object before response.output exists.
     // Never persist raw validation errors or the model's untrusted response.

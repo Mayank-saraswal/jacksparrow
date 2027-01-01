@@ -1,5 +1,7 @@
 # Grok Bot task comparison and Hedwigs evaluations
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 Research on 23 December 2026 used Firecrawl to read the public documentation linked below. These sources establish advertised tasks, examples and controls. They provide no common evaluation score or private implementation details. A public example does not establish success in every account or environment.
 
 ## What the product describes

@@ -16,17 +16,13 @@ const periodNames = {
 export async function reminderRecap(
   { userId, timeZone }: Identity,
   { period, hinglish }: RecapRequest,
-  access: { personal: boolean; channel: string; linkId?: string },
+  access: { personal: boolean; channel: string },
 ) {
-  const { personal, channel, linkId } = access;
-  const linked = linkId && (channel === "telegram" || channel === "whatsapp");
-  if (!personal && !linked)
+  if (!access.personal || access.channel !== "web")
     return hinglish
       ? "Reminders dekhne ke liye Hedwigs mein personal chat kholo."
       : "Open a personal chat in Hedwigs to check your reminders.";
 
-  // Delivery is not evidence of reading. On a linked chat, show only
-  // notifications previously sent to this exact, still opted-in link.
   const events = await db.assistantEvent
     .findMany({
       where: {
@@ -34,19 +30,12 @@ export async function reminderRecap(
         createdAt: recapWindow(period, new Date(), timeZone),
         key: { startsWith: "wake:" },
         message: { startsWith: marker },
-        ...(linked && { delivery: "sent", deliveryLinkId: linkId }),
         task: {
           userId,
           workspace: null,
           kind: "reminder",
           paused: false,
           state: { not: "canceled" },
-          ...(linked && {
-            user: {
-              preference: { deliveryLinkId: linkId },
-              channelLinks: { some: { id: linkId, channel } },
-            },
-          }),
         },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -66,20 +55,12 @@ export async function reminderRecap(
       title +
       "\n\n" +
       (hinglish
-        ? linked
-          ? "Is chat mein bheje gaye reminders mein se koi Activity mein unread nahi hai."
-          : "Activity mein koi unread reminder nahi hai."
-        : linked
-          ? "No unread reminders from this chat in Activity."
-          : "No unread reminders in Activity.")
+        ? "Activity mein koi unread reminder nahi hai."
+        : "No unread reminders in Activity.")
     );
   const scope = hinglish
-    ? linked
-      ? "Is chat mein bheje gaye aur Activity mein unread reminders"
-      : "Activity mein unread reminders"
-    : linked
-      ? "Sent to this chat and still unread in Activity"
-      : "Still unread in Activity";
+    ? "Activity mein unread reminders"
+    : "Still unread in Activity";
   const stamp = new Intl.DateTimeFormat("en-US", {
     timeZone,
     month: "short",

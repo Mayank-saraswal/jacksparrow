@@ -15,25 +15,40 @@ async function ready() {
       db.$queryRaw<{ ready: boolean }[]>`
         SELECT
           EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='assistant_events' AND column_name='delivery')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='scheduled_emails' AND column_name='lease_until')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='user_preferences' AND column_name='scheduled_mail_alerts')
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='scheduled_emails'
-            AND column_name IN ('reviewed_at','review_version')) = 2
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='user_preferences'
-            AND column_name IN ('quiet_start','quiet_end','quiet_zone','quiet_summary')) = 4
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='assistant_latest_summaries'
-            AND column_name IN ('id','event_ids','claimed_at')) = 3
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='chat_messages' AND column_name='summary_after_id')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='assistant_runs' AND column_name='session' AND data_type='jsonb')
+          -- One catalog join preserves information_schema privilege and type
+          -- checks without expanding its views separately for each relation.
+          AND NOT EXISTS (
+            SELECT FROM (VALUES
+              ('assistant_events','delivery'),
+              ('scheduled_emails','lease_until'),
+              ('scheduled_emails','reviewed_at'),
+              ('scheduled_emails','review_version'),
+              ('user_preferences','scheduled_mail_alerts'),
+              ('user_preferences','quiet_start'),
+              ('user_preferences','quiet_end'),
+              ('user_preferences','quiet_zone'),
+              ('user_preferences','quiet_summary'),
+              ('assistant_latest_summaries','id'),
+              ('assistant_latest_summaries','event_ids'),
+              ('assistant_latest_summaries','claimed_at'),
+              ('chat_messages','summary_after_id'),
+              ('assistant_runs','session'),
+              ('assistant_intents','wake_token'),
+              ('assistant_intents','wake_version'),
+              ('assistant_intents','wake_until'),
+              ('assistant_intents','wake_count'),
+              ('assistant_tasks','wake_token'),
+              ('assistant_tasks','wake_version'),
+              ('assistant_tasks','wake_until'),
+              ('assistant_tasks','wake_count'),
+              ('users','personal_export_proof'),
+              ('users','personal_export_until')
+            ) required(rel,col)
+            WHERE NOT EXISTS (
+              SELECT FROM information_schema.columns c
+              WHERE c.table_schema='public'
+                AND c.table_name=required.rel::name AND c.column_name=required.col::name
+                AND (required.col <> 'session' OR c.data_type='jsonb')))
           AND to_regclass('public.memory_sources') IS NOT NULL
           AND to_regclass('public.memory_authorized') IS NOT NULL
           AND to_regclass('public.memory_index') IS NOT NULL
@@ -51,13 +66,7 @@ async function ready() {
           AND to_regprocedure('public.admit_attempt(jsonb)') IS NOT NULL
           AND to_regprocedure('public.admit_direct(text,text,text,text,text,text,jsonb)') IS NOT NULL
           AND to_regprocedure('public.claim_direct(text,text)') IS NOT NULL
-          AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
-            AND table_name IN ('assistant_intents','assistant_tasks')
-            AND column_name IN ('wake_token','wake_version','wake_until','wake_count'))=8
           AND to_regclass('public.privacy_exports') IS NOT NULL
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='users'
-            AND column_name IN ('personal_export_proof','personal_export_until')) = 2
           AND to_regclass('public.privacy_webhooks') IS NOT NULL
           AND to_regclass('public.assistant_replays') IS NOT NULL
           AND to_regclass('public.one_effect_dispatch') IS NOT NULL
@@ -153,7 +162,12 @@ export async function GET() {
     { ok },
     {
       status: ok ? 200 : 503,
-      headers: { "Cache-Control": "no-store" },
+      headers: {
+        "Cache-Control": "no-store",
+        ...(process.env.HEDWIGS_BUILD_SHA
+          ? { "X-Hedwigs-Revision": process.env.HEDWIGS_BUILD_SHA }
+          : {}),
+      },
     },
   );
 }

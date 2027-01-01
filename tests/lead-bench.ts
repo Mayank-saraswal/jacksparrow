@@ -187,6 +187,7 @@ async function provider({
     outputTokens = Math.ceil(text.length / 4);
   return {
     text,
+    finishReason: "stop",
     usage: {
       inputTokens,
       outputTokens,

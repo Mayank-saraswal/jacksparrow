@@ -258,6 +258,11 @@ try {
       assert.equal(res.status,code);
       assert.deepEqual(await res.json(),{ok:code===200});
     };
+    await db.exec("ALTER TABLE assistant_tasks RENAME COLUMN wake_count TO hidden_count");
+    await assertStatus(503);
+    await db.exec("ALTER TABLE assistant_tasks RENAME COLUMN hidden_count TO wake_count");
+    await assertStatus(200);
+    console.log("Missing wake counter independently refused.");
     await db.exec("ALTER TABLE assistant_effects DISABLE TRIGGER protect_effect");
     await assertStatus(503);
     await db.exec("ALTER TABLE assistant_effects ENABLE TRIGGER protect_effect");

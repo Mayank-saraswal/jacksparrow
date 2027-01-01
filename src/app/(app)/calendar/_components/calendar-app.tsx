@@ -96,9 +96,9 @@ export function CalendarApp() {
     syncStatus.data && syncStatus.data.googlecalendar.backfilledAt == null;
 
   return (
-    <div className="flex h-[calc(100vh-3rem)] flex-col">
+    <div className="flex min-h-96 flex-1 flex-col md:h-[calc(100vh-3rem)] md:min-h-0 md:flex-none">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11">
         <div className="flex max-w-full items-center gap-2 max-sm:w-full">
           <Button
             size="sm"

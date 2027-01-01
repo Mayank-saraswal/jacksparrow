@@ -100,12 +100,31 @@ describe("M8 routing boundaries", () => {
       "I've booked it.",
       "Reminder set.",
       "Bhej diya.",
+      "I marked this as complete.",
+      "Your payment has been processed.",
+      "Maine kaam poora kar diya.",
+      "I just sent the email.",
+      "Message delivered.",
+      "I already sent it.",
+      "Maine email bhej diya.",
+      "Mail send ho gaya.",
+      "Maine payment kar diya.",
+      "Your meeting has been rescheduled.",
+      "I just s\u200bent the email.",
     ])
       expect(unverifiedEffect(t)).toBe(true);
     for (const t of [
       "Nothing sent.",
+      "I have not completed that task.",
       "I have not booked anything.",
       "The email is pending review.",
+      "I have not sent anything.",
+      "Message not delivered.",
+      "Maine email nahi bheja.",
+      "Mail send nahi hua.",
+      "Payment pending.",
+      "Your meeting has not been rescheduled.",
+      "“Message delivered.” is a translation.",
     ])
       expect(unverifiedEffect(t)).toBe(false);
   });

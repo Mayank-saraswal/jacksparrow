@@ -8,6 +8,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { UserButton, OrganizationSwitcher, useAuth } from "@clerk/nextjs";
 import {
   CalendarBlank,
+  ChatCircleText,
+  NotePencil,
   UsersThree,
   PlugsConnected,
   GearSix,
@@ -38,12 +40,83 @@ const nav = [
   ["/scheduled", "Scheduled", PaperPlaneTilt],
 ] as const;
 
-export function AppSidebar() {
+const mobileNav = [
+  ["/dashboard", "Chat", ChatCircleText],
+  ["/activity", "Activity", ClockCounterClockwise],
+  ["/automations", "Routines", Bell],
+  ["/integrations", "Connectors", PlugsConnected],
+  ["/settings", "Settings", GearSix],
+] as const;
+
+// Browsers can pan the visual viewport while leaving 100dvh unchanged.
+// Apply the same visible bounds to the shell and its portalled dialogs.
+function useKeyboardBounds(
+  ref: React.RefObject<HTMLDivElement | null>,
+  compact: boolean,
+) {
+  React.useEffect(() => {
+    const shell = ref.current;
+    const viewport = window.visualViewport;
+    if (!compact || !shell || !viewport) return;
+    const style = document.documentElement.style;
+    const clear = () => {
+      shell.removeAttribute("data-keyboard");
+      style.removeProperty("--app-height");
+      style.removeProperty("--app-top");
+    };
+    const update = () => {
+      if (
+        viewport.scale !== 1 ||
+        window.innerHeight - viewport.height < 100 ||
+        (!shell.hasAttribute("data-keyboard") &&
+          !document.activeElement?.matches(
+            "input, textarea, [contenteditable=true]",
+          ))
+      ) {
+        clear();
+        return;
+      }
+      // Don't move a tapped button on blur before its click is dispatched.
+      // Wait for the viewport to grow again before restoring navigation.
+      shell.toggleAttribute("data-keyboard", true);
+      style.setProperty("--app-height", `${viewport.height}px`);
+      style.setProperty("--app-top", `${viewport.offsetTop}px`);
+      // The reply sheet scrolls within a fixed viewport. A field focused
+      // before the keyboard opens may otherwise remain below its new edge.
+      const field = document.activeElement;
+      if (field?.closest('[data-slot="sheet-content"][data-side="bottom"]')) {
+        field.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    };
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+    update();
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", schedule);
+      viewport.removeEventListener("scroll", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+      clear();
+    };
+  }, [ref, compact]);
+}
+
+export function AppSidebar({ children }: { children: React.ReactNode }) {
   const path = usePathname(),
     { userId } = useAuth(),
     utils = api.useUtils();
   const [open, setOpen] = React.useState(false);
   const [compact, setCompact] = React.useState(false);
+  const shell = React.useRef<HTMLDivElement>(null);
+  useKeyboardBounds(shell, compact);
   React.useEffect(() => {
     const query = window.matchMedia("(width < 48rem)");
     function sync() {
@@ -101,7 +174,7 @@ export function AppSidebar() {
         <Plus size={17} />
         New chat
       </a>
-      <nav>
+      <nav aria-label="Workspace">
         {nav.map(([href, label, Icon], index) => (
           <React.Fragment key={href}>
             {index === 4 && <div className="my-3 border-t" />}
@@ -128,14 +201,14 @@ export function AppSidebar() {
       <h2 className="text-muted-foreground mt-4 mb-2 px-3 text-[13px] font-medium md:mt-6">
         Recent chats
       </h2>
-      <div className="min-h-12 flex-1 overflow-auto">
+      <div className="min-h-12 md:flex-1 md:overflow-auto">
         {history.isLoading
           ? "Loading…"
           : history.data?.map((conv) => (
               <ChatItem
                 key={conv.id}
                 conv={conv}
-                isActive={path.endsWith(conv.id)}
+                isActive={path === `/dashboard/c/${conv.id}`}
               />
             ))}
         {history.isError && (
@@ -153,7 +226,7 @@ export function AppSidebar() {
           </p>
         )}
       </div>
-      <footer className="mt-2 border-t pt-1 md:mt-4 md:pt-3">
+      <footer className="mt-auto border-t pt-1 md:mt-4 md:pt-3">
         <div className="flex items-center gap-3 px-2">
           <Link
             href="/settings"
@@ -191,7 +264,10 @@ export function AppSidebar() {
     </>
   );
   return (
-    <>
+    <div
+      ref={shell}
+      className="app-shell flex h-dvh flex-col overflow-hidden md:flex-row"
+    >
       {!compact && (
         <aside
           id="tour-sidebar"
@@ -201,16 +277,22 @@ export function AppSidebar() {
         </aside>
       )}
       <Drawer.Root open={open} onOpenChange={setOpen} swipeDirection="left">
-        <div className="flex h-14 shrink-0 items-center justify-between px-3 md:hidden">
-          <Drawer.Trigger
-            aria-label="Menu"
-            className="grid size-11 place-items-center"
-          >
-            <List size={22} />
-          </Drawer.Trigger>
+        <header className="app-mobile-header app-navigation grid shrink-0 grid-cols-[1fr_auto_1fr] items-center md:hidden">
+          <div className="flex items-center">
+            <Drawer.Trigger
+              aria-label="Menu"
+              className="grid size-11 place-items-center rounded-full"
+            >
+              <List size={23} />
+            </Drawer.Trigger>
+            <div className="grid size-11 place-items-center">
+              <UserButton />
+            </div>
+          </div>
           <Link
             href="/dashboard"
-            className="flex items-center gap-1.5 font-bold tracking-tight"
+            aria-label="Hedwigs"
+            className="flex min-h-11 items-center gap-1.5 rounded-lg font-bold tracking-tight"
           >
             <Image
               unoptimized
@@ -219,15 +301,19 @@ export function AppSidebar() {
               height={22}
               alt=""
             />
-            Hedwigs
+            <span className="app-wordmark">Hedwigs</span>
           </Link>
-          <div className="grid size-11 place-items-center">
-            <UserButton />
-          </div>
-        </div>
+          <a
+            href="/dashboard"
+            aria-label="New chat"
+            className="app-mobile-new-chat grid size-11 place-items-center justify-self-end rounded-full"
+          >
+            <NotePencil size={23} />
+          </a>
+        </header>
         <Drawer.Portal>
           <Drawer.Backdrop className="app-nav-shade" />
-          <Drawer.Viewport className="fixed inset-0 z-50 flex">
+          <Drawer.Viewport className="app-nav-viewport fixed inset-0 z-50 flex">
             <Drawer.Popup
               className="app-navigation app-nav-panel bg-sidebar flex flex-col overflow-y-auto p-4 text-sm"
               onClick={(e) => {
@@ -257,7 +343,46 @@ export function AppSidebar() {
           </Drawer.Viewport>
         </Drawer.Portal>
       </Drawer.Root>
-    </>
+      <div
+        className={cn(
+          "app-content flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto",
+          !path.startsWith("/dashboard") && "app-section",
+        )}
+      >
+        {children}
+      </div>
+      <nav
+        aria-label="Primary"
+        className="app-mobile-nav app-navigation grid shrink-0 grid-cols-5 md:hidden"
+      >
+        {mobileNav.map(([href, label, Icon]) => {
+          const current = path === href || path.startsWith(href + "/");
+          return (
+            <Link
+              key={href}
+              href={href}
+              prefetch={false}
+              aria-current={current ? "page" : undefined}
+            >
+              <span className="relative">
+                <Icon
+                  aria-hidden
+                  size={23}
+                  weight={current ? "fill" : "regular"}
+                />
+                {href === "/activity" && !!count && (
+                  <span className="app-unread">
+                    <span aria-hidden>{count > 99 ? "99+" : count}</span>
+                    <span className="sr-only">{count} unread updates</span>
+                  </span>
+                )}
+              </span>
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
 function ChatItem({
@@ -301,6 +426,7 @@ function ChatItem({
     >
       {isRenaming ? (
         <input
+          aria-label="Chat title"
           autoFocus
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -318,20 +444,22 @@ function ChatItem({
         <Link
           href={`/dashboard/c/${conv.id}`}
           prefetch={true}
-          className="block min-w-0 flex-1 truncate py-2 group-focus-within:pr-15 group-hover:pr-15 pointer-coarse:pr-20"
+          aria-current={isActive ? "page" : undefined}
+          className="block min-w-0 flex-1 truncate py-2 group-focus-within:pr-15 group-hover:pr-15 max-md:py-3 max-md:pr-22 pointer-coarse:pr-22"
         >
           {conv.title}
         </Link>
       )}
 
       {!isRenaming && (
-        <div className="pointer-events-none absolute right-1 flex items-center opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+        <div className="pointer-events-none absolute right-1 flex items-center opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 max-md:pointer-events-auto max-md:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
           <button
             onClick={(e) => {
               e.preventDefault();
               setIsRenaming(true);
             }}
-            className="text-muted-foreground hover:text-primary grid size-8 place-items-center pointer-coarse:size-10"
+            aria-label={`Rename ${conv.title}`}
+            className="text-muted-foreground hover:text-primary grid size-8 place-items-center max-md:size-11 pointer-coarse:size-11"
             title="Rename"
           >
             <Pencil className="size-3.5" />
@@ -341,7 +469,8 @@ function ChatItem({
               e.preventDefault();
               deleteMutation.mutate({ conversationId: conv.id });
             }}
-            className="text-muted-foreground hover:text-destructive grid size-8 place-items-center pointer-coarse:size-10"
+            aria-label={`Delete ${conv.title}`}
+            className="text-muted-foreground hover:text-destructive grid size-8 place-items-center max-md:size-11 pointer-coarse:size-11"
             title="Delete"
             disabled={deleteMutation.isPending}
           >

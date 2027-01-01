@@ -127,7 +127,7 @@ function MessageBody({ message }: { message: MessageDetail }) {
         />
         <button
           onClick={() => setIsInverted(!isInverted)}
-          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-neutral-900/80 hover:bg-neutral-800 text-white rounded px-2 py-1 text-[10px] font-medium z-20"
+          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity bg-neutral-900/80 hover:bg-neutral-800 text-white rounded px-2 py-1 text-[10px] font-medium z-20 max-md:static max-md:mt-2 max-md:min-h-11 max-md:text-xs max-md:opacity-100"
         >
           {shouldInvert ? "Show Original" : "Show Dark"}
         </button>
@@ -257,7 +257,7 @@ export function ThreadView({
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col max-md:overflow-y-auto max-md:wrap-anywhere">
       <div className="border-b border-border p-4">
         <h2 className="text-base font-semibold tracking-tight">{subject}</h2>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -312,7 +312,7 @@ export function ThreadView({
           </Button>
         </div>
 
-        <div className="mt-2 flex items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Priority">
           <span className="text-[11px] text-muted-foreground">Priority:</span>
           {(["urgent", "important", "normal", "low"] as const).map((label) => (
             <button
@@ -325,7 +325,7 @@ export function ThreadView({
                 })
               }
               disabled={setPriority.isPending}
-              className="rounded-full border border-border px-2 py-0.5 text-[10px] capitalize text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="rounded-full border border-border px-2 py-0.5 text-[10px] capitalize text-muted-foreground hover:bg-muted hover:text-foreground max-md:min-h-11 max-md:min-w-11 max-md:text-xs"
             >
               {label}
             </button>
@@ -333,7 +333,7 @@ export function ThreadView({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto max-md:flex-none max-md:overflow-visible">
         {insight.data && (
           <div className="p-4 pb-0">
             <InsightCard insight={insight.data} inline />

@@ -1,4 +1,5 @@
 "use client";
+import { composing } from "@/lib/ime";
 import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { useTurnJournal, stopRequest } from "@/hooks/use-turn-journal";
@@ -13,10 +14,12 @@ import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useChatScroll } from "./use-chat-scroll";
 
 interface Msg {
   role: "user" | "assistant";
@@ -55,6 +58,7 @@ function Panel({
     [],
   );
   const [messages, setMessages] = React.useState<Msg[]>([]);
+  const scroll = useChatScroll(messages);
   const [input, setInput] = React.useState("");
   const attempt = React.useRef<Attempt | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -68,6 +72,7 @@ function Panel({
     if (!text || busy || stopping) return;
     report("");
     setInput("");
+    scroll.follow();
     const next: Msg[] = [...messages, { role: "user", content: text }];
     setMessages([...next, { role: "assistant", content: "" }]);
     setBusy(true);
@@ -141,11 +146,20 @@ function Panel({
       <SheetContent side="right" className="gap-0">
         <SheetHeader>
           <SheetTitle>Ask AI</SheetTitle>
+          <SheetDescription className="sr-only">
+            Send a message to Hedwigs and review any proposed changes here.
+          </SheetDescription>
         </SheetHeader>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        <div
+          role="log"
+          aria-label="Conversation"
+          ref={scroll.attach}
+          tabIndex={0}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
+        >
           {messages.length === 0 && (
-            <p className="text-muted-foreground text-xs">
+            <p className="text-muted-foreground text-sm md:text-xs">
               Try: &ldquo;reply to the last email from Sarah saying I&apos;m
               in&rdquo; or &ldquo;schedule a call with bob@x.com Thursday
               9am&rdquo;. I&apos;ll draft it for your approval.
@@ -155,10 +169,10 @@ function Panel({
             <div
               key={i}
               className={cn(
-                "max-w-[85%] rounded-lg px-3 py-2 text-xs whitespace-pre-wrap",
+                "max-w-[85%] rounded-lg px-3 py-2 [overflow-wrap:anywhere] whitespace-pre-wrap md:text-xs",
                 m.role === "user"
                   ? "bg-primary text-primary-foreground ml-auto"
-                  : "bg-muted text-foreground",
+                  : "bg-muted text-foreground max-md:max-w-full",
               )}
             >
               {m.content.replace(/\n\nDraft ref [a-f0-9-]{36}$/, "") ||
@@ -168,7 +182,7 @@ function Panel({
         </div>
 
         <div
-          className="flex flex-wrap items-center gap-3 px-4 text-sm"
+          className="flex flex-wrap items-center gap-3 px-4 text-sm max-md:max-h-24 max-md:gap-y-0 max-md:overflow-y-auto max-md:[&>a]:inline-flex max-md:[&>a]:min-h-11 max-md:[&>a]:items-center max-md:[&>button]:min-h-11"
           role="status"
         >
           {notice || (busy || ongoing ? "Working…" : "")}
@@ -190,16 +204,19 @@ function Panel({
         </div>
         <div className="border-border flex items-center gap-2 border-t p-3">
           <Input
+            className="max-md:h-11 max-md:rounded-full max-md:px-4 max-md:text-base"
+            aria-label="Message Hedwigs"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") void send();
+              if (e.key === "Enter" && !composing(e.nativeEvent)) void send();
             }}
             placeholder="Ask me to draft an email or event…"
             disabled={busy}
           />
           <Button
             aria-label="Send message"
+            className="max-md:size-11 max-md:rounded-full"
             size="icon-sm"
             onClick={() => void send()}
             disabled={busy}

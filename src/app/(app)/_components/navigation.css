@@ -18,6 +18,7 @@
   width: min(320px, calc(100vw - 38px));
   padding-top: max(16px, env(safe-area-inset-top));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
   overscroll-behavior: contain;
   transform: translateX(var(--drawer-swipe-movement-x, 0px));
   transition: transform 215ms cubic-bezier(0.18, 0.85, 0.25, 1);
@@ -28,6 +29,144 @@
 .app-nav-panel[data-swiping] {
   transition: none;
 }
+.app-nav-panel > * {
+  flex-shrink: 0;
+}
+
+@media (width < 48rem) {
+  /* Keep both rails in the flex flow. Long lists and chat scroll inside the
+     remaining space, so no action or part of the composer sits behind a tab. */
+  .app-shell,
+  .app-nav-viewport {
+    position: fixed;
+    inset: var(--app-top, 0px) 0 auto;
+    height: var(--app-height, 100dvh);
+  }
+  .app-shell {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  .app-content {
+    overscroll-behavior-y: contain;
+    scroll-padding-block: 12px;
+  }
+  .app-mobile-header {
+    min-height: calc(48px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-mobile-header :is(a, button):active,
+  .app-mobile-nav a:active {
+    background: var(--muted);
+  }
+  .app-mobile-new-chat {
+    color: var(--primary);
+  }
+  .app-mobile-header .cl-userButtonTrigger {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .app-mobile-nav {
+    min-height: calc(58px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    padding: 2px 3px calc(2px + env(safe-area-inset-bottom));
+  }
+  .app-mobile-nav a {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 52px;
+    padding-block: 6px;
+    color: var(--muted-foreground);
+    border-radius: 12px;
+    line-height: 1.15;
+    font-size: clamp(0.625rem, 3vw, 0.75rem);
+    font-weight: 550;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  .app-mobile-nav a[aria-current] {
+    color: inherit;
+    font-weight: 750;
+  }
+  .app-mobile-nav a[aria-current]::before {
+    content: "";
+    position: absolute;
+    top: -3px;
+    width: 26px;
+    height: 3px;
+    background: var(--primary);
+    border-radius: 0 0 3px 3px;
+  }
+  .app-unread {
+    position: absolute;
+    top: -4px;
+    left: 65%;
+    padding: 2px 4px;
+    min-width: 15px;
+    line-height: 11px;
+    font-size: 10px;
+    font-weight: 750;
+    border-radius: 1rem;
+    color: var(--primary-foreground);
+    background: var(--primary);
+    box-shadow: 0 0 0 2px var(--background);
+  }
+  :root:not(.dark) .app-unread {
+    background: #bf420e;
+  }
+  .app-shell[data-keyboard] .app-mobile-nav {
+    display: none;
+  }
+  .app-mobile-header :focus-visible,
+  .app-mobile-nav :focus-visible,
+  .app-nav-panel :focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The root dock is mounted outside the layout only on secondary pages.
+     Give its two actions the header's trailing slot instead of covering the
+     last controls on calendars, threads, forms or the navigation bar. */
+  body:has(#tour-dock) .app-mobile-new-chat,
+  body:has(.app-shell) #tour-dock .dock-label {
+    display: none;
+  }
+  body:has(.app-shell) #tour-dock {
+    inset: calc(var(--app-top, 0px) + env(safe-area-inset-top) + 2px)
+      calc(8px + env(safe-area-inset-right)) auto auto;
+    gap: 0;
+  }
+  body:has(.app-shell) #tour-dock button {
+    width: 44px;
+    height: 44px;
+    border: none;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--foreground);
+    outline-offset: -2px;
+  }
+  body:has(.app-shell) #tour-dock button:last-child {
+    color: var(--primary);
+  }
+  body:has(.app-shell) #tour-dock svg {
+    width: 22px;
+    height: 22px;
+  }
+  body:has(.app-shell) #tour-dock .dock-count {
+    top: 1px;
+    right: 1px;
+  }
+}
+
+@media (width < 20rem) {
+  .app-mobile-header .app-wordmark {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .app-nav-panel,
   .app-nav-shade {
@@ -35,9 +174,6 @@
   }
 }
 @media (max-height: 710px) {
-  .app-nav-panel nav a {
-    min-height: 40px;
-  }
   .app-nav-panel nav > div {
     margin-block: 6px;
   }

@@ -237,6 +237,27 @@ export async function runDue(id: string, userId: string, wake?: string) {
       },
     });
     if (!row) return null;
+    // Old chat requests may have spawned a separate queued report. Check
+    // those on initial claim and lease recovery, leaving subscribed alerts,
+    // reminders and read-only reconciliation on their own delivery paths.
+    if (row.kind === "work" && row.conversationId) {
+      const room = await tx.chatConversation.findFirst({
+        where: {id: row.conversationId, userId, workspace: row.workspace},
+        select: {title: true},
+      });
+      if (!room || /^(tg-|wa-)/.test(row.conversationId) ||
+          /^channel:(telegram|whatsapp)$/.test(room.title)) {
+        await tx.assistantTask.update({
+          where: {id, userId, version: row.version},
+          data: {state:"failed", wakeAt:null, leaseUntil:null,
+            attempts: {decrement:1}, result:"Open Hedwigs to request a new report."},
+        });
+        await tx.assistantRun.updateMany({
+          where: {taskId:id,endedAt:null}, data:{state:"failed",endedAt:now},
+        });
+        return null;
+      }
+    }
     await tx.assistantRun.updateMany({
       where: { taskId: id, endedAt: null },
       data: { state: "failed", endedAt: now },

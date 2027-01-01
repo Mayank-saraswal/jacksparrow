@@ -54,9 +54,11 @@ export const channelsRouter = createTRPCRouter({
   unlink: protectedProcedure
     .input(z.object({ channel: z.enum(CHANNELS) }))
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.channelLink.deleteMany({
-        where: { userId: ctx.userId, channel: input.channel },
-      });
+      const where = { userId: ctx.userId, channel: input.channel };
+      await ctx.db.$transaction([
+        ctx.db.linkCode.deleteMany({ where }),
+        ctx.db.channelLink.deleteMany({ where }),
+      ]);
       return { ok: true };
     }),
 });

@@ -1,6 +1,8 @@
 # Hedwigs
 
-A personal assistant for the web, Android, iOS and linked Telegram and WhatsApp chats. Start at **Chat**. Ask a question, set a reminder or queue a read-only report. Review the exact proposed changes in **Activity**, manage watches in **Automations**, and track monthly USD renewals in **Subscriptions**. The meeting calendar, inbox, channels, organization tools and scheduled mail remain available.
+A personal assistant for the web, Android and iOS. Start at **Chat**. Ask a question, set a reminder or queue a read-only report. Review the exact proposed changes in **Activity**, manage watches in **Automations**, and track monthly USD renewals in **Subscriptions**. The meeting calendar, inbox, organization tools and scheduled mail remain available.
+
+Use **Hedwigs chat** for requests, draft approvals and changes to ongoing work. [Link Telegram or WhatsApp](CHANNELS.md) for optional notifications only. Replying to an alert cannot start work or approve a draft.
 
 [Architecture and data model](docs/architecture.md) · [Research](docs/assistant-research.md) · [Grok Bot task comparison](docs/grok-bot-capabilities.md) · [Neon transfer status](docs/neon-cutover.md) · [Interaction design](docs/interaction-research.md) · [Vercel, Corsair and production checks](docs/vercel-gateway.md) · [Delivery, tests and limits](docs/assistant-delivery.md) · [Changed files](docs/files-changed.txt)
 

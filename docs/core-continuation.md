@@ -1,5 +1,7 @@
 # Core milestone continuation
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 Starting point `review/chat-permission` at `493b188`, clean. Keep the earlier patch and production hold. No new scheduler, permissions, provider connections or database schema.
 
 ## Implementation checklist

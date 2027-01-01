@@ -32,7 +32,7 @@ function tasks(lane: Exclude<Lane, "turn"> | "all", at: Date) {
 const turns = (at: Date) => Prisma.sql`
  SELECT id,owner_id AS actor,workspace,version,wake_version,wake_until,wake_count,
  CASE WHEN state='running' THEN lease_until ELSE available_at END AS priority,expires_at AS deadline
- FROM assistant_intents a WHERE state IN ('queued','running') AND (state='queued' OR lease_until<=${at})
+ FROM assistant_intents a WHERE a.channel='web' AND a.link_id IS NULL AND state IN ('queued','running') AND (state='queued' OR lease_until<=${at})
  AND conversation IS NOT NULL AND available_at<=${at} AND expires_at>${at} AND NOT EXISTS(
  SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running'))`;
 

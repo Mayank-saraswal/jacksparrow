@@ -26,10 +26,11 @@ export default async function SettingsPage() {
           Settings
         </SectionLabel>
         <h1 className="mt-3 text-2xl font-bold tracking-tight">
-          Command channels
+          Notification channels
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Connect Telegram or WhatsApp to command your inbox from chat.
+          Link Telegram or WhatsApp, then choose a destination under Offline
+          notifications. Use Hedwigs chat for requests and approvals.
         </p>
       </header>
       <ChannelLinks />

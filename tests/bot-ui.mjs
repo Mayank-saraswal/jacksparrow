@@ -311,11 +311,12 @@ try {
     await p.goto("http://localhost/"+(native?"expo":"dashboard")+"?room=memory");
     const note=p.getByLabel("Memory text",{exact:true});
     await note.fill("Orchid handover is Thursday");
-    if(native)await button("Hedwigs & linked chats").click();
+    if(native)await button("Hedwigs only").click();
     else await p.getByLabel(/Visible to/).selectOption("shared");
     await p.getByText("Use semantic search",{exact:true}).click();
     await button("Save memory").click();
     await p.getByText(/All private Bots .*settings .*v1 .*Semantic search/).waitFor();
+    assert.equal(await p.getByText(/linked chats/i).count(), 0);
     await p.getByText(/Effective 2025-01-01 .*Replaced on 2025-04-01/).waitFor();
     await button("Edit").click();
     await note.fill("Orchid handover is Friday");

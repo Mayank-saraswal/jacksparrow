@@ -70,8 +70,9 @@ export function Personal() {
         </select>
       </label>
       <p className="text-muted-foreground text-xs">
-        Link a private chat below to receive reminder text and alerts for new
-        reports or monitor changes. Message charges may apply.
+        After linking a private chat below, refresh this page and select it to
+        receive reminder text and alerts for new reports or monitor changes.
+        Message charges may apply.
       </p>
       <label className="block">
         <input

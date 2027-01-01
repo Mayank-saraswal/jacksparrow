@@ -1,5 +1,7 @@
 # M7 · Resume and steer an accepted chat
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 Local review against `c33c79d5cdc4e229acd4077783382fb87a786b91`. The release hold stays in place. All identities, messages, credentials used in fixtures and provider responses are fictional.
 
 ## What broke

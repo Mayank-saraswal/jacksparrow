@@ -1,22 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { queueLinked } from "@/server/scale/linked";
+import { pairNotifications } from "@/server/channels/pair";
+import { z } from "zod";
 import { env } from "@/env";
-import { inngest } from "@/inngest/client";
 import { verifyWhatsappSignature } from "@/server/channels/whatsapp";
-
-interface WhatsappMessage {
-  id?: string;
-  from?: string;
-  type?: string;
-  text?: { body?: string };
-  interactive?: { button_reply?: { id?: string } };
-}
-interface WhatsappPayload {
-  entry?: {
-    changes?: { value?: { messages?: WhatsappMessage[] } }[];
-  }[];
-}
 
 // Meta webhook verification handshake.
 export async function GET(req: NextRequest) {
@@ -30,50 +17,68 @@ export async function GET(req: NextRequest) {
   return new NextResponse("Forbidden", { status: 403 });
 }
 
+const plain = z.object({
+  id: z.string().min(1).max(512),
+  type: z.literal("text"),
+  from: z.string().regex(/^[1-9]\d{4,19}$/),
+  timestamp: z.string().regex(/^\d{1,12}$/),
+  text: z.object({ body: z.string().length(6) }),
+  context: z.never().optional(),
+  interactive: z.never().optional(),
+  referral: z.never().optional(),
+  button: z.never().optional(),
+  group_id: z.never().optional(),
+});
+const batch = z.object({
+  object: z.literal("whatsapp_business_account"),
+  entry: z.array(
+    z.object({
+      changes: z.array(
+        z.object({
+          field: z.string(),
+          value: z.object({
+            messaging_product: z.string().optional(),
+            metadata: z.object({ phone_number_id: z.string() }).optional(),
+            messages: z.array(z.unknown()).optional(),
+          }),
+        }),
+      ),
+    }),
+  ),
+});
+
 export async function POST(req: NextRequest) {
   const raw = await req.text();
-  if (!verifyWhatsappSignature(raw, req.headers.get("x-hub-signature-256"))) {
+  if (!verifyWhatsappSignature(raw, req.headers.get("x-hub-signature-256")))
     return NextResponse.json({ ok: false }, { status: 401 });
-  }
 
-  let payload: WhatsappPayload;
+  let data: unknown;
   try {
-    payload = JSON.parse(raw) as WhatsappPayload;
+    data = JSON.parse(raw);
   } catch {
     return NextResponse.json({ ok: true });
   }
-
-  const messages =
-    payload.entry?.flatMap(
-      (e) => e.changes?.flatMap((c) => c.value?.messages ?? []) ?? [],
-    ) ?? [];
-
-  for (const m of messages) {
-    const from = m.from;
-    if (!from) continue;
-
-    if (m.type === "interactive" && m.interactive?.button_reply?.id) {
-      const [decision, actionId] = m.interactive.button_reply.id.split(":");
-      if (decision && actionId) {
-        await inngest.send({
-          id: m.id,
-          name: "channel/callback.received",
-          data: {
-            channel: "whatsapp",
-            externalChatId: from,
-            decision,
-            actionId,
-          },
-        });
+  // Status receipts, buttons, replies and arbitrary messages are transport-only.
+  for (const entry of batch.safeParse(data).data?.entry ?? []) {
+    for (const { field, value } of entry.changes) {
+      if (
+        field !== "messages" ||
+        value.messaging_product !== "whatsapp" ||
+        !env.WHATSAPP_PHONE_NUMBER_ID ||
+        value.metadata?.phone_number_id !== env.WHATSAPP_PHONE_NUMBER_ID
+      )
+        continue;
+      for (const message of value.messages ?? []) {
+        const m = plain.safeParse(message).data;
+        if (m)
+          await pairNotifications(
+            "whatsapp",
+            m.from,
+            m.text.body,
+            Number(m.timestamp),
+          );
       }
-    } else if (m.type === "text" && m.text?.body) {
-      if (m.id)
-        await queueLinked(
-          { channel: "whatsapp", externalChatId: from, text: m.text.body },
-          m.id,
-        );
     }
   }
-
   return NextResponse.json({ ok: true });
 }

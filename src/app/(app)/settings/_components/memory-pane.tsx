@@ -132,10 +132,8 @@ export function MemoryPane({
                       })
                     }
                   >
-                    <option value="personal">Hedwigs & linked chats</option>
-                    <option value="shared">
-                      All private Bots & linked chats
-                    </option>
+                    <option value="personal">Hedwigs only</option>
+                    <option value="shared">All private Bots</option>
                   </select>
                 </label>
               ))}

@@ -3,11 +3,15 @@
   "git": {
     "deploymentEnabled": {
       "hedwigs-review-9b038ba-c41e": false,
-      "main": false
+      "hedwigs-review-20270101-core": false,
+      "local/hedwigs-combined-review": false,
+      "main": false,
+      "local/hedwigs-production-candidate": false,
+      "local/hedwigs-reviewed-fix": false
     }
   },
   "regions": [
     "sin1"
   ],
-  "ignoreCommand": "case \"$VERCEL_GIT_COMMIT_REF\" in \"\"|main|refs/heads/main|hedwigs-review-9b038ba-c41e|refs/heads/hedwigs-review-9b038ba-c41e) exit 0;; *) test \"$VERCEL_ENV\" = production;; esac"
+  "ignoreCommand": "case \"${VERCEL_GIT_COMMIT_REF#refs/heads/}\" in \"\"|main|hedwigs-review-9b038ba-c41e|hedwigs-review-20270101-core|local/hedwigs-combined-review|local/hedwigs-reviewed-fix|local/hedwigs-production-candidate) exit 0;; *) test \"$VERCEL_ENV\" = production;; esac"
 }

@@ -37,7 +37,8 @@ export const EMBED_DIMENSIONS = 1536;
 
 export function generationOptions(model: string) {
   return {
-    model: llm(model),
+    // The default factory uses Responses. Corsair documents Chat Completions.
+    model: usingGateway ? llm.chat(model) : llm(model),
     providerOptions: { openai: { store: false } },
     maxRetries: 0,
   };

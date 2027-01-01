@@ -10,7 +10,6 @@ import {
 } from "vitest";
 import { randomUUID } from "node:crypto";
 import { db } from "@/server/db";
-import { runChannelAgent } from "@/server/channels/agent";
 import { claimNotes, enrich, drainMemory } from "@/server/memory/enrich";
 import { recall, selectEvidence, assertEvidence } from "@/server/memory/recall";
 import {
@@ -39,6 +38,13 @@ export function memoryScenarios(
   describe("memory V2", () => {
     let userId: string;
     const space = () => ({ userId, workspace: null });
+    async function historicalMemory(link:string, command:string) {
+      const c = await db.chatConversation.create({data:{userId,title:"channel:whatsapp"}});
+      const m = await db.chatMessage.create({data:{conversationId:c.id,role:"user",content:command}});
+      const scope = {...space(),conversationId:c.id,channel:"whatsapp",link};
+      await db.$transaction(tx=>rememberFrom(tx,scope,m.id,command));
+      return scope;
+    }
     const add = (
       text: string,
       options: Partial<Parameters<typeof editMemory>[1]> = {},
@@ -394,20 +400,17 @@ export function memoryScenarios(
       const link = await db.channelLink.create({
         data: { userId, channel, externalChatId: randomUUID() },
       });
-      const read = (q: string) => runChannelAgent(userId, channel, q, link.id);
-      expect(
-        (await read("Remember that as of 2024-03-01, Glacier ink is Indigo"))
-          .text,
-      ).toContain("Saved");
-      const answer = await read(query);
-      expect(answer.text).toContain("Indigo");
-      expect(answer.selection?.on).toBe("2024-04-01");
+      const s=await historicalMemory(link.id,"Remember that as of 2024-03-01, Glacier ink is Indigo");
+      const facts=await recall(s,query);
+      expect(facts.map(f=>f.text).join(" ")).toContain("Indigo");
+      const selection=await selectEvidence(s,facts);
+      expect(selection?.on).toBe("2024-04-01");
       await db.channelLink.update({
         where: { id: link.id },
         data: { externalChatId: randomUUID() },
       });
-      await expect(assertEvidence(db, answer.selection)).rejects.toThrow();
-      expect((await read(query)).text).toContain("couldn’t verify");
+      await expect(assertEvidence(db,selection)).rejects.toThrow();
+      expect(await recall(s,query)).toEqual([]);
       expect(await recall(space(), query)).toEqual([]);
     });
     it("M10 rejects outdated vectors, repairs once, and rechecks even after a null response", async () => {
@@ -611,12 +614,7 @@ export function memoryScenarios(
       const link = await db.channelLink.create({
         data: { userId, channel: "whatsapp", externalChatId: randomUUID() },
       });
-      await runChannelAgent(
-        userId,
-        "whatsapp",
-        "Yaad rakho ki Meteor is gold",
-        link.id,
-      );
+      await historicalMemory(link.id,"Yaad rakho ki Meteor is gold");
       const facts = await recall(space(), "Meteor");
       expect(facts).toHaveLength(1);
       const selected = await selectEvidence(
@@ -630,9 +628,7 @@ export function memoryScenarios(
       expect(await recall(space(), "Meteor")).toHaveLength(0);
       await expect(assertEvidence(db, selected)).rejects.toThrow();
       await db.channelLink.delete({ where: { id: link.id } });
-      await expect(
-        runChannelAgent(userId, "whatsapp", "Meteor?", link.id),
-      ).rejects.toThrow();
+      await expect(assertEvidence(db, selected)).rejects.toThrow();
     });
     it("one embedding per claim, changed evidence drops late completion and unchanged edit stays cached", async () => {
       const text = "Commute is by train",

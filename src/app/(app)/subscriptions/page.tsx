@@ -86,7 +86,7 @@ function Sheet({
         {[-1, 1].map((delta) => (
           <button
             key={delta}
-            className="text-muted-foreground hover:bg-muted grid size-9 place-items-center rounded-full"
+            className="text-muted-foreground hover:bg-muted grid size-11 place-items-center rounded-full md:size-9"
             aria-label={delta === 1 ? "Next month" : "Previous month"}
             onClick={() => onMove(delta)}
           >
@@ -258,12 +258,17 @@ export default function Subscriptions() {
   return (
     <main className="mx-auto w-full max-w-[430px] px-5 pt-2 pb-12 md:pt-10">
       <header className="flex items-center justify-between">
-        <Link href="/dashboard" aria-label="Back to chat">
+        <Link
+          href="/dashboard"
+          aria-label="Back to chat"
+          className="max-md:grid max-md:size-11 max-md:place-items-center"
+        >
           <CaretLeft size={21} />
         </Link>
         <h1 className="font-semibold tracking-tight">Subscriptions</h1>
         <button
           aria-label="Subscription information"
+          className="max-md:grid max-md:size-11 max-md:place-items-center"
           onClick={() => setInfo(!info)}
         >
           <Info size={19} />

@@ -1,5 +1,7 @@
 # Local review checklist • 0713341
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 See [core continuation](core-continuation.md) for the final verification, dependent worker graphs and private Telegram consent added after 493b188.
 - [x] Chat consent and receipt path
 - [x] Durable bounded planning and verified synthesis for read-only goals

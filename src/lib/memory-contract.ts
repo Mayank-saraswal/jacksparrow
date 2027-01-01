@@ -37,8 +37,8 @@ export type MemoryRow = {
 export const scopeName = (r: MemoryRow) =>
   (
     ({
-      personal: "Hedwigs & linked chats",
-      shared: "All private Bots & linked chats",
+      personal: "Hedwigs only",
+      shared: "All private Bots",
       workspace: "Just you in this workspace",
       thread: "One chat",
       bot: "Private Bot",

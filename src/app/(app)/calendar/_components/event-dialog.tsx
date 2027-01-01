@@ -130,39 +130,43 @@ export function EventDialog({
 
         <div className="flex flex-col gap-3">
           <Input
+            aria-label="Event title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Event title"
           />
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[11px] text-muted-foreground">Start</label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="min-w-0">
+              <span className="text-[11px] text-muted-foreground">Start</span>
               <Input
                 type="datetime-local"
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
               />
-            </div>
-            <div>
-              <label className="text-[11px] text-muted-foreground">End</label>
+            </label>
+            <label className="min-w-0">
+              <span className="text-[11px] text-muted-foreground">End</span>
               <Input
                 type="datetime-local"
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
               />
-            </div>
+            </label>
           </div>
           <Input
+            aria-label="Location"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="Location"
           />
           <Input
+            aria-label="Attendees (comma-separated emails)"
             value={attendees}
             onChange={(e) => setAttendees(e.target.value)}
-            placeholder="Attendees (comma,separated@emails.com)"
+            placeholder="Guest emails, comma-separated"
           />
           <Textarea
+            aria-label="Description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Description"
@@ -182,7 +186,7 @@ export function EventDialog({
           )}
 
           {canRespond && event && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-border p-2">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border p-2">
               <span className="mr-1 text-[11px] text-muted-foreground">
                 RSVP:
               </span>

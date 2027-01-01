@@ -5,6 +5,7 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 import { X } from "@phosphor-icons/react"
 
 import { cn } from "@/lib/utils"
+import { useDialogOpener } from "./use-dialog-opener"
 
 const Sheet = SheetPrimitive.Root
 const SheetTrigger = SheetPrimitive.Trigger
@@ -18,11 +19,14 @@ function SheetContent({
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "right" | "bottom"
 }) {
+  const focus = useDialogOpener()
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+      <SheetPrimitive.Overlay data-slot="sheet-overlay" className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
       <SheetPrimitive.Content
         data-slot="sheet-content"
+        data-side={side}
+        {...focus}
         className={cn(
           "fixed z-50 flex flex-col gap-4 border-border bg-background shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out",
           side === "right" &&
@@ -34,7 +38,7 @@ function SheetContent({
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className="absolute top-3 right-3 rounded-sm opacity-60 transition-opacity hover:opacity-100">
+        <SheetPrimitive.Close data-slot="sheet-close" className="absolute top-3 right-3 rounded-sm opacity-60 transition-opacity hover:opacity-100">
           <X className="size-4" />
           <span className="sr-only">Close</span>
         </SheetPrimitive.Close>

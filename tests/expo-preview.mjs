@@ -92,7 +92,8 @@ try {
   await page.waitForTimeout(810);
   await page.getByText("Activity", { exact: true }).last().click();
   await page.getByText("Discard draft", { exact: true }).waitFor();
-  await page.getByText(/original Telegram chat/).waitFor();
+  await page.getByText(/request a new one in a private Hedwigs chat/).waitFor();
+  assert.equal(await page.getByText(/original Telegram chat|Use Reply on|review draft\b/i).count(), 0);
   assert.equal(await page.getByText(/^(Approve|Reject)$/).count(),0);
   await capture("activity");
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -247,6 +248,8 @@ try {
   await page.getByPlaceholder("Remind me to…").waitFor();
   await page.getByText("Profile", { exact: true }).click();
   await page.getByText("Personalization").waitFor();
+  await page.getByText("Activity only", { exact: true }).waitFor();
+  await page.getByText(/Link Telegram or WhatsApp in web settings for notifications only/).waitFor();
   const warning = page.getByText(/Tap to refresh/);
   if (await warning.isVisible()) await warning.click();
   await warning.waitFor({ state: "hidden" });

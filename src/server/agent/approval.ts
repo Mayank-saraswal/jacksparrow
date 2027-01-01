@@ -61,6 +61,8 @@ export async function propose({
     linkId: string | null;
   };
 }) {
+  if (data.channel !== "web" || calendarOffer?.linkId != null)
+    throw Error("Open Hedwigs to review this action.");
   const { userId, kind, draftPayload } = data;
   const expiresAt = calendarOffer?.expiresAt ?? new Date(Date.now() + 86400000);
   const binding = await actionBinding(
@@ -95,10 +97,6 @@ export async function propose({
         expiresAt <= new Date()
       )
         throw Error("Calendar offer unavailable");
-      if (calendarOffer.linkId !== null)
-        await tx.channelLink.findFirstOrThrow({
-          where: { userId, channel: data.channel, id: calendarOffer.linkId },
-        });
       await tx.chatMessage.update({
         where: {
           id: calendarOffer.messageId,
@@ -178,6 +176,8 @@ export async function decide(
     where: { id, userId, status: "pending" },
   });
   const { kind, taskId } = action;
+  if (proof && (action.channel !== "web" || "telegram" in proof))
+    throw Error("Conversational review required");
   const reject = decision === "reject";
   const current = reject
     ? null
@@ -331,6 +331,33 @@ export async function runApproved(
     claimedAt: null,
     resolvedAt: null,
   } as const;
+  // An old approved but unclaimed channel draft may never start an effect.
+  // Preserve prior receipts and leave uncertain claims to reconciliation.
+  if (action.channel !== "web") {
+    const message =
+      "This channel can only receive notifications. Create a fresh draft in Hedwigs.";
+    await db.$transaction(async (tx) => {
+      if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
+      const held = await tx.assistantTask.updateMany({
+        where: queued,
+        data: {
+          state: "failed",
+          wakeAt: null,
+          version: { increment: 1 },
+          result: message,
+        },
+      });
+      if (!held.count) return;
+      await tx.pendingAction.update({
+        where: approved,
+        data: { status: "expired", resolvedAt: new Date(), outcome: message },
+      });
+      await tx.assistantEvent.create({
+        data: { taskId, key: "notification-only", message },
+      });
+    });
+    return "skipped";
+  }
   if (needsReview(task)) {
     if (
       task.conversationId &&

@@ -1,5 +1,7 @@
 "use client";
+import { composing } from "@/lib/ime";
 import { useAuth } from "@clerk/nextjs";
+import { useChatScroll } from "@/app/_components/use-chat-scroll";
 import { useTurnJournal, stopRequest } from "@/hooks/use-turn-journal";
 import {
   working as isWorking,
@@ -14,7 +16,13 @@ import {
 } from "@/lib/turn-recovery";
 import { TurnUnavailable, sendTurn, type Attempt } from "@/lib/turn-client";
 import { useState, useEffect, useRef } from "react";
-import { ArrowUp, Paperclip, X, ArrowUpRight } from "@phosphor-icons/react";
+import {
+  ArrowUp,
+  Paperclip,
+  X,
+  ArrowUpRight,
+  UsersThree,
+} from "@phosphor-icons/react";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -68,8 +76,8 @@ function Conversation({
   const [reading, setReading] = useState(false);
   const [file, setFile] = useState<{ name: string; text: string }>();
   const [error, setError] = useState("");
-  const end = useRef<HTMLDivElement>(null),
-    ta = useRef<HTMLTextAreaElement>(null);
+  const scroll = useChatScroll(messages);
+  const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (initial) return;
     const draft =
@@ -100,9 +108,6 @@ function Conversation({
     )
       setMessages(history.data.messages as Msg[]);
   }, [history.data, history.error, history.isFetching, busy, thread]);
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
   const empty = !messages.length;
   const foreground =
     local && (!row || (local.id === row.id && local.version > row.version))
@@ -194,6 +199,7 @@ function Conversation({
     setError("");
     setInput("");
     setPicked("");
+    scroll.follow();
     setMessages([...next, { role: "assistant", content: "" }]);
     try {
       const res = await sendTurn(attempt, {
@@ -265,49 +271,74 @@ function Conversation({
     }
   }
   return (
-    <main id="tour-chat" className="flex h-full min-h-0 flex-col">
-      <nav aria-label="Assistant" className="px-5 pt-3 text-sm md:px-8">
-        <Link
-          href="/dashboard?room=roster"
-          className="hover:bg-muted inline-flex min-h-10 items-center gap-2 rounded-full border px-4 font-medium"
-        >
-          <span className="bg-primary size-2 rounded-full" aria-hidden="true" />{" "}
-          Hedwigs · Bots
-        </Link>
-      </nav>
-      {(!empty || !!working || !!waiting.length) && (
-        <header className="text-muted-foreground flex items-center justify-between px-5 py-3 text-xs md:px-8 md:py-5">
-          <span>{empty ? "New chat" : "Conversation"}</span>
-          <Link href="/activity" className="flex items-center gap-2">
-            {!!working && (
-              <span className="bg-primary size-2 rounded-full motion-safe:animate-pulse" />
-            )}
-            {working
-              ? working + " working"
-              : waiting.length
-                ? waiting.length + " to review"
-                : "Activity"}
-            <ArrowUpRight size={14} />
+    <main
+      id="tour-chat"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div className="flex shrink-0 items-center justify-between px-4 md:contents">
+        <nav aria-label="Assistant" className="text-sm md:px-8 md:pt-3">
+          <Link
+            href="/dashboard?room=roster"
+            className="hover:bg-muted inline-flex min-h-11 items-center gap-2 rounded-full font-medium md:min-h-10 md:border md:px-4"
+          >
+            <UsersThree size={20} className="md:hidden" aria-hidden />
+            <span
+              className="bg-primary hidden size-2 rounded-full md:block"
+              aria-hidden
+            />
+            <span>
+              <span className="hidden md:inline">Hedwigs · </span>Bots
+            </span>
           </Link>
-        </header>
-      )}
+        </nav>
+        {(!empty || !!working || !!waiting.length) && (
+          <header className="text-muted-foreground flex items-center justify-between text-sm md:px-8 md:py-5 md:text-xs">
+            <span className="hidden md:block">
+              {empty ? "New chat" : "Conversation"}
+            </span>
+            <Link
+              href="/activity"
+              className="flex items-center gap-2 max-md:min-h-11"
+            >
+              {!!working && (
+                <span className="bg-primary size-2 rounded-full motion-safe:animate-pulse" />
+              )}
+              {working
+                ? working + " working"
+                : waiting.length
+                  ? waiting.length + " to review"
+                  : "Activity"}
+              <ArrowUpRight size={14} />
+            </Link>
+          </header>
+        )}
+      </div>
       {!empty && (
-        <div className="min-h-0 flex-1 overflow-y-auto px-5">
-          <div className="mx-auto max-w-2xl py-4">
+        <div
+          ref={scroll.attach}
+          role="log"
+          aria-label="Conversation"
+          tabIndex={0}
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 md:px-5"
+        >
+          <div className="mx-auto max-w-2xl py-2 md:py-4">
             {messages.map((m, i) =>
               m.role === "user" ? (
                 <div
                   key={i}
-                  className="bg-muted my-6 ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md px-5 py-3 [overflow-wrap:anywhere] whitespace-pre-wrap"
+                  className="bg-muted my-4 ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md px-4 py-2.5 [overflow-wrap:anywhere] whitespace-pre-wrap first:max-md:mt-0 md:my-6 md:px-5 md:py-3"
                 >
                   {m.content}
                 </div>
               ) : (
-                <div key={i} className="prose-answer mb-7 text-[15px]">
+                <div
+                  key={i}
+                  className="prose-answer mb-4 md:mb-7 md:text-[15px]"
+                >
                   {m.content.includes("Draft for review ·") ? (
                     <div
                       role="status"
-                      className="[overflow-wrap:anywhere] whitespace-pre-wrap"
+                      className="letter-draft [overflow-wrap:anywhere] whitespace-pre-wrap"
                     >
                       {m.content.replace(/\n\nDraft ref [a-f0-9-]{36}$/, "")}
                     </div>
@@ -340,11 +371,13 @@ function Conversation({
             {waiting.some(
               (t) => t.kind !== "approval" && t.conversationId === thread,
             ) && (
-              <Link href="/automations" className="text-primary">
+              <Link
+                href="/automations"
+                className="text-primary max-md:inline-flex max-md:min-h-11 max-md:items-center"
+              >
                 Review automation →
               </Link>
             )}
-            <div ref={end} />
           </div>
         </div>
       )}
@@ -362,155 +395,169 @@ function Conversation({
               {row ? "Open ongoing chat" : "Open recent chat"}
             </Link>
           )}
-          {thread && journal === null && (
-            <p role="status">
-              Can’t sync this chat.{" "}
-              <button onClick={wakeTurns} className="underline">
-                Reconnect
-              </button>
-            </p>
-          )}
-          {thread &&
-            journal?.items[0] &&
-            !busy &&
-            !row &&
-            ["review", "failed", "expired", "canceled"].includes(
-              journal.items[0].state,
-            ) &&
-            !error && (
-              <p role="status">
-                {journal.items[0].state === "canceled"
-                  ? "Stopped."
-                  : "Couldn’t verify this request. Check Activity before retrying."}
-              </p>
-            )}
-          {thread && (control ?? row) && (
-            <div
-              className="flex flex-wrap items-center gap-3 py-2 text-sm"
-              role="status"
-            >
-              {row && !busy && (
-                <span>
-                  {row.state === "queued" ? "Waiting to start…" : "Working…"}
-                </span>
-              )}
-              {control ? (
-                <>
-                  <button
-                    className="min-h-10 underline"
-                    disabled={stopping}
-                    onClick={() => void stop(control)}
-                  >
-                    {label(control)}
+          <div className="letter-compose-area">
+            <div className="letter-notices">
+              {thread && journal === null && (
+                <p role="status">
+                  Can’t sync this chat.{" "}
+                  <button onClick={wakeTurns} className="underline">
+                    Reconnect
                   </button>
-                  {input.trim() && !file && (
-                    <button
-                      className="min-h-10 underline"
-                      disabled={stopping}
-                      onClick={() => void send(true)}
-                    >
-                      Stop and send instead
-                    </button>
+                </p>
+              )}
+              {thread &&
+                journal?.items[0] &&
+                !busy &&
+                !row &&
+                ["review", "failed", "expired", "canceled"].includes(
+                  journal.items[0].state,
+                ) &&
+                !error && (
+                  <p role="status">
+                    {journal.items[0].state === "canceled"
+                      ? "Stopped."
+                      : "Couldn’t verify this request. Check Activity before retrying."}
+                  </p>
+                )}
+              {thread && (control ?? row) && (
+                <div
+                  className="flex flex-wrap items-center gap-3 py-2 text-sm"
+                  role="status"
+                >
+                  {row && !busy && (
+                    <span>
+                      {row.state === "queued"
+                        ? "Waiting to start…"
+                        : "Working…"}
+                    </span>
                   )}
-                </>
-              ) : (
-                <span>
-                  Check Activity before retrying. Work may already have started.
-                </span>
+                  {control ? (
+                    <>
+                      <button
+                        className="min-h-10 underline"
+                        disabled={stopping}
+                        onClick={() => void stop(control)}
+                      >
+                        {label(control)}
+                      </button>
+                      {input.trim() && !file && (
+                        <button
+                          className="min-h-10 underline"
+                          disabled={stopping}
+                          onClick={() => void send(true)}
+                        >
+                          Stop and send instead
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span>
+                      Check Activity before retrying. Work may already have
+                      started.
+                    </span>
+                  )}
+                </div>
+              )}
+              {!!error && (
+                <p role="alert" className="text-destructive mb-2 text-sm">
+                  {error}
+                </p>
+              )}
+              {reading && (
+                <p role="status" className="text-sm md:hidden">
+                  Reading file…
+                </p>
               )}
             </div>
-          )}
-          {!!error && (
-            <p role="alert" className="text-destructive mb-2 text-sm">
-              {error}
-            </p>
-          )}
-          <div className="letter-composer">
-            {file && (
-              <button
-                aria-label={"Remove " + file.name}
-                disabled={busy}
-                className="bg-muted flex min-h-10 max-w-full items-center gap-2 rounded-xl px-3 py-2 text-xs"
-                onClick={() => setFile(undefined)}
-              >
-                <span className="truncate">{file.name}</span>
-                <X className="shrink-0" />
-              </button>
-            )}
-            <textarea
-              ref={ta}
-              aria-label="Message Hedwigs"
-              rows={2}
-              maxLength={16000}
-              value={input}
-              placeholder={
-                empty ? "What can I take off your plate?" : "Message Hedwigs…"
-              }
-              className="letter-input"
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <div className="flex items-center justify-between">
-              <label className="letter-attach">
-                <Paperclip size={19} aria-hidden />{" "}
-                {reading ? "Reading…" : "Attach"}
-                <input
-                  disabled={busy || reading}
-                  aria-label="Attach text file"
-                  className="sr-only"
-                  type="file"
-                  accept=".txt,.csv,.md"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!f) return;
-                    if (f.size > 24000 || !/[.](txt|csv|md)$/i.test(f.name)) {
-                      setError("Choose a TXT, Markdown or CSV up to 24 KB.");
-                      return;
-                    }
-                    setError("");
-                    setReading(true);
-                    try {
-                      setFile({ name: f.name, text: await f.text() });
-                    } catch {
-                      setError("Couldn’t read this file. Try another one.");
-                    } finally {
-                      setReading(false);
-                    }
-                  }}
-                />
-              </label>
-              {busy && !control && (
+            <div className="letter-composer">
+              {file && (
                 <button
-                  type="button"
-                  className="text-sm underline"
-                  onClick={() => request.current?.abort()}
+                  aria-label={"Remove " + file.name}
+                  disabled={busy}
+                  className="letter-file bg-muted flex min-h-10 max-w-full items-center gap-2 rounded-xl px-3 py-2 text-xs"
+                  onClick={() => setFile(undefined)}
                 >
-                  Stop waiting
+                  <span className="truncate">{file.name}</span>
+                  <X className="shrink-0" />
                 </button>
               )}
-              <button
-                aria-label="Send"
-                disabled={
-                  stopping ||
-                  (busy && !redirectPhrase(input) && !stopPhrase(input)) ||
-                  reading ||
-                  !input.trim()
+              <textarea
+                ref={ta}
+                aria-label="Message Hedwigs"
+                rows={2}
+                maxLength={16000}
+                value={input}
+                placeholder={
+                  empty ? "What can I take off your plate?" : "Message Hedwigs…"
                 }
-                onClick={() => void send()}
-                className="letter-send"
-              >
-                <ArrowUp weight="bold" size={20} />
-              </button>
+                className="letter-input"
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !composing(e.nativeEvent)
+                  ) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <div className="contents md:flex md:items-center md:justify-between">
+                <label className="letter-attach">
+                  <Paperclip size={19} aria-hidden />{" "}
+                  <span className="hidden md:inline">
+                    {reading ? "Reading…" : "Attach"}
+                  </span>
+                  <input
+                    disabled={busy || reading}
+                    aria-label="Attach text file"
+                    className="sr-only"
+                    type="file"
+                    accept=".txt,.csv,.md"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      if (f.size > 24000 || !/[.](txt|csv|md)$/i.test(f.name)) {
+                        setError("Choose a TXT, Markdown or CSV up to 24 KB.");
+                        return;
+                      }
+                      setError("");
+                      setReading(true);
+                      try {
+                        setFile({ name: f.name, text: await f.text() });
+                      } catch {
+                        setError("Couldn’t read this file. Try another one.");
+                      } finally {
+                        setReading(false);
+                      }
+                    }}
+                  />
+                </label>
+                {busy && !control && (
+                  <button
+                    type="button"
+                    className="letter-stop text-sm underline"
+                    onClick={() => request.current?.abort()}
+                  >
+                    Stop waiting
+                  </button>
+                )}
+                <button
+                  aria-label="Send"
+                  disabled={
+                    stopping ||
+                    (busy && !redirectPhrase(input) && !stopPhrase(input)) ||
+                    reading ||
+                    !input.trim()
+                  }
+                  onClick={() => void send()}
+                  className="letter-send"
+                >
+                  <ArrowUp weight="bold" size={20} />
+                </button>
+              </div>
             </div>
           </div>
           {empty && !!updates.length && (

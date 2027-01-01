@@ -834,10 +834,8 @@ export function Home({
                     />
                   ) : (
                     <Label>
-                      {d.channel === "telegram" &&
-                      d.conversationId?.startsWith("tg-")
-                        ? "If the original Telegram chat is still linked, ask “review draft” there. Use Reply on the new preview."
-                        : "Discard this draft and request a new one in a private Hedwigs chat."}
+                      Discard this draft and request a new one in a private
+                      Hedwigs chat.
                     </Label>
                   )}
                   <Action
@@ -1210,8 +1208,9 @@ export function Home({
                 />
               ))}
               <Label muted style={s.small}>
-                Link Telegram or WhatsApp in web settings. Only reminders
-                include the text. Other notices point to Activity.
+                Link Telegram or WhatsApp in web settings for notifications
+                only. Reminders include their text. Other notices point to
+                Activity. Use Hedwigs chat for requests and approvals.
               </Label>
             </Card>
             <Label style={s.heading}>Connectors</Label>
