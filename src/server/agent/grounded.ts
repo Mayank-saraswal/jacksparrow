@@ -227,11 +227,51 @@ const wanted = (q: string) =>
       date: /\b(?:dates?|tarikh|tareekh)\b/i,
     })[k].test(q),
   );
+// A conversational setup mentioning alternatives is not a table. A
+// singular reference in the next question cannot select between them.
+// Keep explicit extraction instructions, delimited data and attachments
+// on the strict row path, including malformed or conflicting evidence.
+function ambiguousReference(text: string) {
+  if (
+    text.length > 420 ||
+    /\b(?:extract|nikal(?:o|na)|translate)\b/i.test(text)
+  )
+    return;
+  const parts =
+    /^([^.!?।:\n{}[\]]{3,210})[.!?।]\s+([^.!?।:\n{}[\]]{3,200})[?।]?$/u.exec(
+      text,
+    );
+  if (!parts || !/\s(?:and|or|aur|ya|और|या)\s/iu.test(parts[1]!)) return;
+  const query = parts[2]!;
+  if (
+    !/(?:^|\s)(?:it|its|this one|that one|us|uss|uska|uski|uske|उस|उसका|उसकी|उसके)(?:\s|$)/iu.test(
+      query,
+    )
+  )
+    return;
+  const requested = wanted(query);
+  if (
+    !requested.length &&
+    /(?:^|\s)(?:कितने|कितनी|कितना|kitni|kitna)(?:\s|$)/iu.test(query)
+  )
+    requested.push("count");
+  if (
+    !requested.length ||
+    !/(?:^|\s)(?:what|which|how|kitn[aei]|kya|कितने|कितना|कितनी)(?:\s|$)/iu.test(
+      query,
+    )
+  )
+    return;
+  return { query, raw: "", requested, ambiguous: true };
+}
+
 function request(text: string, attachment?: string) {
   if (/^(?:please )?translate\b/i.test(text)) return;
   let query = text.trim(),
     raw = attachment?.trim() ?? "";
   if (attachment === undefined) {
+    const clarification = ambiguousReference(query);
+    if (clarification) return clarification;
     // A separate instruction at either edge. Never search inside a source row for a command.
     const tail = /(?:[.!?]\s+|\n)([^.!?\n:]{1,200}[.!?]?)$/.exec(query);
     if (tail && verbs.test(tail[1]!) && wanted(tail[1]!).length) {
@@ -261,7 +301,7 @@ function request(text: string, attachment?: string) {
     /^(?:remind|translate|stop|remember|forget)\b/i.test(query)
   )
     return;
-  return { query, raw, requested };
+  return { query, raw, requested, ambiguous: false };
 }
 
 const vocabulary = new Set(
@@ -302,6 +342,8 @@ export function grounded(
       corrected: used.some((r) => r.corrected),
     },
   });
+  if (req.ambiguous)
+    return result("unverified", "Which one do you mean? Please name it.");
   const unknown = () =>
     result(
       "unverified",

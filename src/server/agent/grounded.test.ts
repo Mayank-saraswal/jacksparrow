@@ -211,3 +211,39 @@ describe("transfer families, no model outputs as references", () => {
       expect(grounded(q)).toBeUndefined();
   });
 });
+
+describe("ambiguous conversational references", () => {
+  it.each([
+    "I was considering the archive or the studio. What is its status?",
+    "North library and South library. How many shelves does that one have?",
+    "Neem mela aur Aam mela. Us mein kitne log the?",
+    "नीम मेला या आम मेला। उस मेले में कितने लोग थे?",
+  ])("asks for a subject without requesting extraction rows (%s)", (text) => {
+    const r = grounded(text);
+    expect(r?.receipt).toMatchObject({ decision: "unverified", rows: [] });
+    expect(r?.reply).toBe("Which one do you mean? Please name it.");
+  });
+  it("does not intercept scoped or explicit source reads", () => {
+    expect(
+      grounded("Count: 6 orders pending. What is the status?")?.receipt
+        .decision,
+    ).toBe("supported");
+    expect(
+      grounded(
+        "Extract count from this note: North and South. How many are there?",
+      )?.reply,
+    ).toContain("complete rows");
+    expect(
+      grounded(
+        "I was considering North and South. What is its status?",
+        "Desk: pending",
+      )?.reply,
+    ).toContain("complete rows");
+    expect(
+      grounded("Translate Red and Green. What is its status?"),
+    ).toBeUndefined();
+    expect(
+      grounded("North or South. How many branches in North?")?.reply,
+    ).not.toContain("Which one");
+  });
+});

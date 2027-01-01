@@ -1152,3 +1152,127 @@ it.each(["compact", "off"])(
     expect(result.background).not.toContain("783");
   },
 );
+
+it.each(["compact", "off"])(
+  "resolves a multi-subject deictic question with one clarification and no read or action in %s",
+  async (mode) => {
+    vi.stubEnv("HEDWIGS_CONTEXT_MODE", mode);
+    const x = await seed("North depot has 13 tables, South depot has 5.", 0);
+    for (const text of [
+      "We discussed North depot and South depot. How many tables are there in that one?",
+      "North depot aur South depot. Us depot mein kitne table hain?",
+    ]) {
+      const out = await chat(text, x.identity.conversationId);
+      expect(out.result.status).toBe(200);
+      expect(out.text).toBe("Which one do you mean? Please name it.");
+      const saved = await db.chatMessage.findUniqueOrThrow({
+        where: { id: "out-" + out.id },
+      });
+      expect(saved.content).toBe(out.text);
+      expect(saved.summaryAfterId).toContain('"decision":"unverified"');
+      expect(fake.generate).not.toHaveBeenCalled();
+      expect(fake.increment).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it.each([
+  "interleaved user",
+  "interleaved assistant",
+  "tied source",
+  "new context",
+  "lost predecessor",
+  "substitute source",
+  "lost pin",
+  "foreign room",
+  "valid",
+])(
+  "fences the exact adjacent correction again at publication (%s)",
+  async (fault) => {
+    const x = await seed("Lantern poster border is blue.", 0);
+    const room = x.identity.conversationId;
+    const corrected = await db.chatMessage.update({
+      where: { id: x.reply.id },
+      data: { role: "user", content: "Correction: not blue, mint." },
+    });
+    const { turn } = await select(x, "What is the Lantern poster border?");
+    expect(turn.corrected).toEqual({ answer: "mint", source: corrected.id });
+    const selected = turn.selected!;
+    if (
+      [
+        "interleaved user",
+        "interleaved assistant",
+        "tied source",
+        "new context",
+      ].includes(fault)
+    ) {
+      const delay =
+        fault === "tied source" ? 0 : fault === "new context" ? 20000 : 5000;
+      await db.chatMessage.create({
+        data: {
+          role: fault === "interleaved assistant" ? "assistant" : "user",
+          conversationId: room,
+          content: "A different poster border is blue.",
+          createdAt: new Date(x.source.createdAt.getTime() + delay),
+        },
+      });
+    }
+    if (fault === "lost predecessor")
+      await db.$executeRaw`UPDATE memory_sessions SET checks=checks #- '{compiler,antecedent}' WHERE id=${selected.id}`;
+    if (fault === "substitute source")
+      await db.$executeRaw`UPDATE memory_sessions SET checks=jsonb_set(checks,'{compiler,source}',to_jsonb(${x.source.id}::text)) WHERE id=${selected.id}`;
+    if (fault === "lost pin")
+      await db.$executeRaw`UPDATE memory_sessions SET checks=jsonb_set(checks,'{messages}',(SELECT jsonb_agg(p) FROM jsonb_array_elements(checks->'messages') p WHERE p->>'id'<>${x.source.id})) WHERE id=${selected.id}`;
+    if (fault === "foreign room")
+      await db.chatMessage.update({
+        where: { id: x.source.id },
+        data: { conversationId: (await seed()).identity.conversationId },
+      });
+    const publication = saveAnswer(
+      x.identity,
+      "mint",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      selected,
+    );
+    if (fault === "valid") await expect(publication).resolves.toBe(true);
+    else
+      await expect(publication).rejects.toThrow("Evidence expired or changed");
+    expect(
+      await db.chatMessage.count({
+        where: { conversationId: room, role: "assistant", content: "mint" },
+      }),
+    ).toBe(Number(fault === "valid"));
+  },
+);
+
+it("cannot borrow an undeclared predecessor to publish an otherwise correct value", async () => {
+  const x = await seed("Lantern poster border is blue.", 0);
+  await db.chatMessage.update({
+    where: { id: x.reply.id },
+    data: { role: "user", content: "Correction: not blue, mint." },
+  });
+  const index = await import("@/server/agent/history-index");
+  const spy = vi.spyOn(index, "correctedProperty").mockReturnValueOnce({
+    answer: "mint",
+    source: x.reply.id,
+    topic: "lantern poster border",
+  });
+  try {
+    const out = await chat(
+      "What is the Lantern poster border?",
+      x.identity.conversationId,
+    );
+    expect(out.result.status).toBe(200);
+    expect(out.text).toContain("Which value should I use?");
+    expect(out.text).not.toMatch(/blue|mint/);
+    expect(fake.generate).not.toHaveBeenCalled();
+    const rows =
+      await db.$queryRaw`SELECT id FROM memory_sessions WHERE id=${out.id} AND checks->'compiler' ? 'source'`;
+    expect(rows).toEqual([]);
+  } finally {
+    spy.mockRestore();
+  }
+});

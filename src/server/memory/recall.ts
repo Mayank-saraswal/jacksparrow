@@ -287,6 +287,15 @@ function project(s: Space, rows: Fact[]) {
   return chosen;
 }
 
+type CompilerProof = {
+  version: 1;
+  incoming: string;
+  digest: string;
+  source?: string;
+  antecedent?: string;
+  topic?: string;
+  answer?: string;
+};
 export type Selection = {
   id: string;
   space: Space;
@@ -297,6 +306,10 @@ export type Selection = {
   stamp?: string;
   transcriptOnly?: boolean;
   compiled?: boolean;
+  decision?: {
+    compiler: CompilerProof;
+    pins: { id: string; body: string; role: string }[];
+  };
   topic?: string;
   answer?: string;
 };
@@ -306,15 +319,7 @@ export async function selectEvidence(
   root?: string,
   remote = false,
   pins?: {
-    compiler?: {
-      version: 1;
-      incoming: string;
-      digest: string;
-      source?: string;
-      antecedent?: string;
-      topic?: string;
-      answer?: string;
-    };
+    compiler?: CompilerProof;
     messages: {
       id: string;
       content: string;
@@ -379,8 +384,33 @@ export async function selectEvidence(
   const stamp = digest(JSON.stringify(checks));
   const id = root ?? randomUUID(),
     refs = facts.map(({ id, version }) => ({ id, version }));
+  const compiler = pins?.compiler;
+  // Preserve the original IDs and hashes outside the stored JSON. Comparing
+  // its own stamp alone cannot detect replacement/removal of a proof field.
+  let decision: Selection["decision"];
+  if (
+    compiler &&
+    (compiler.answer ||
+      compiler.topic ||
+      compiler.source ||
+      compiler.antecedent)
+  ) {
+    if (!compiler.answer || !compiler.topic || !compiler.source)
+      throw Error("Incomplete decision proof");
+    const ids = [
+      compiler.source,
+      ...(compiler.antecedent ? [compiler.antecedent] : []),
+    ];
+    const proof = checks.messages.filter(
+      (m) => ids.includes(m.id) && m.role === "user",
+    );
+    if (new Set(proof.map((m) => m.id)).size !== ids.length)
+      throw Error("Incomplete decision proof");
+    decision = { compiler: { ...compiler }, pins: proof };
+  }
   const selected = {
     id,
+    decision,
     space,
     refs,
     remote,
@@ -423,6 +453,12 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
     !s.revision &&
     s.conversationId &&
     !/^(bot-|tg-|wa-)/.test(s.conversationId);
+  const { decision } = selected;
+  if (
+    (decision || selected.answer || selected.topic) &&
+    (!personal || !decision)
+  )
+    throw Error("Evidence expired or changed. Ask again.");
   const base = personal ? "personal" : await validateSpace(tx, s);
   const { membership, linkDigest } = await binding(tx, s);
   // A transcript-only session has no facts to authorize. Do not plan the
@@ -443,6 +479,22 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
     ? Prisma.sql`r.at=date_trunc('milliseconds',m.created_at) AND
       encode(sha256(convert_to(coalesce(m.summary_after_id,''),'UTF8')),'hex')=r.marker`
     : Prisma.sql`r.marker IS NULL AND r.at IS NULL`;
+  // Only implicit corrections require a predecessor. Recheck adjacency in
+  // the real room, including hidden rows and tied times, under the same
+  // publication fence. Newer user context invalidates the implicit link.
+  const pair = decision?.compiler.antecedent
+    ? Prisma.sql`AND EXISTS (
+      SELECT FROM chat_messages a, chat_messages b
+      WHERE a.id=${decision.compiler.antecedent} AND b.id=${decision.compiler.source!}
+        AND a.conversation_id=j.room AND b.conversation_id=j.room
+        AND a.role='user' AND b.role='user'
+        AND a.created_at<b.created_at AND b.created_at<q.created_at
+        AND NOT EXISTS (
+          SELECT FROM chat_messages n WHERE n.conversation_id=j.room
+          AND n.created_at>=a.created_at AND n.created_at<q.created_at
+          AND (n.created_at<=b.created_at OR n.role='user')
+          AND n.id NOT IN (a.id,b.id)))`
+    : Prisma.empty;
   const [valid] = await tx.$queryRaw<unknown[]>`${available}
  SELECT 1 FROM memory_sessions j WHERE j.id=${id} AND j.owner_id=${s.userId} AND j.workspace=${s.workspace ?? ""}
  AND j.room IS NOT DISTINCT FROM ${s.conversationId ?? null}::text AND j.revision IS NOT DISTINCT FROM ${s.revision ?? null}::int
@@ -456,9 +508,12 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
  AND j.checks->'compiler'->>'topic' IS NOT DISTINCT FROM ${selected.topic ?? null}::text
  AND j.checks->'compiler'->>'answer' IS NOT DISTINCT FROM ${selected.answer ?? null}::text
  ${selected.topic ? Prisma.sql`AND NOT EXISTS(SELECT FROM authorized)` : Prisma.empty}
- AND (NOT coalesce(j.checks->'compiler' ? 'source',false) OR EXISTS (
-   SELECT FROM jsonb_array_elements(j.checks->'messages') AS pin
-   WHERE pin->>'id'=j.checks->'compiler'->>'source' AND pin->>'role'='user'))
+ ${
+   decision
+     ? Prisma.sql`AND j.checks->'compiler'=${JSON.stringify(decision.compiler)}::jsonb
+                AND j.checks->'messages' @> ${JSON.stringify(decision.pins)}::jsonb`
+     : Prisma.sql`AND NOT coalesce(j.checks->'compiler' ?| ARRAY['source','antecedent'],false)`
+ }
  AND j.checks->>'stamp'=${selected.stamp ?? null}
  AND (j.checks ? 'compiler')=${!!selected.compiled}
  AND (NOT (j.checks ? 'compiler') OR EXISTS(
@@ -467,6 +522,7 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
    AND privacy_valid(c.user_id,c.workspace,c.created_at) AND c.title NOT LIKE 'channel:%'
    AND q.id=j.checks->'compiler'->>'incoming'
    AND q.conversation_id=j.room AND q.role='user'
+   ${pair}
    AND encode(sha256(convert_to(q.content,'UTF8')),'hex')=j.checks->'compiler'->>'digest'
    AND NOT EXISTS (SELECT FROM chat_messages n WHERE n.conversation_id=j.room AND n.role='user'
      AND n.created_at>=q.created_at AND n.id<>q.id)))

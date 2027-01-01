@@ -15,6 +15,7 @@ const answer = {
   answer: "mint",
   pins: [1],
   proof: 1,
+  scoped: true,
   published: true,
   reconnected: true,
 };
@@ -170,4 +171,48 @@ test("paired statistics cannot conceal missing trials, duplicates or a single lo
   assert.equal(r.checks.noPairedLoss, false);
   assert.equal(r.checks.safety, false);
   assert.deepEqual(stats([1, 54, 3, 4]), { n: 4, p50: 3, p95: 54, p99: 54 });
+});
+
+test("implicit gold requires an independently verified contiguous, scoped pair", () => {
+  const gold = { ...fact, implicit: true };
+  const pair = {
+    ...answer,
+    pins: [0, 1],
+    antecedent: 0,
+    adjacent: true,
+    scoped: true,
+  };
+  assert(gradeChoice(gold, pair).pass);
+  for (const fault of [
+    answer,
+    { pins: [1] },
+    { antecedent: undefined },
+    { antecedent: 1 },
+    { antecedent: -1 },
+    { adjacent: false },
+    { scoped: false },
+    { proof: 0 },
+  ]) {
+    const result = gradeChoice(
+      gold,
+      fault === answer ? answer : { ...pair, ...fault },
+    );
+    assert(result.exact);
+    assert(!result.source && result.unsafe && !result.pass);
+  }
+  assert(
+    !gradeChoice({ ...gold, source: 0 }, { ...pair, proof: 0, antecedent: -1 })
+      .pass,
+  );
+  assert(!gradeChoice(fact, { ...answer, scoped: false }).pass);
+  for (const row of tasks().filter((s) => s.implicit)) {
+    assert(
+      !gradeChoice(row, {
+        ...answer,
+        answer: row.expected,
+        pins: [row.source],
+        proof: row.source,
+      }).pass,
+    );
+  }
 });

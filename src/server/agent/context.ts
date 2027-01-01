@@ -2,6 +2,7 @@ import { clarifyDecision } from "./decision";
 import { point } from "@/server/memory/time";
 import {
   correctedProperty,
+  decisionSupported,
   datedQuery,
   olderMatches,
   projectTurns,
@@ -381,7 +382,16 @@ export async function contextFor(
         : undefined;
     const topic = decision?.topic ? digest(decision.topic) : undefined;
     turn.corrected =
-      topic && (await hasSavedTopic(space, topic))
+      decision?.source &&
+      (!decisionSupported(
+        decision,
+        query,
+        evidence,
+        selectedHistory,
+        incoming!.id,
+        recent,
+      ) ||
+        (topic && (await hasSavedTopic(space, topic))))
         ? { answer: clarifyDecision }
         : decision && {
             answer: decision.answer,
@@ -404,7 +414,9 @@ export async function contextFor(
             incoming: incoming.id,
             digest: digest(incoming.content),
             source: turn.corrected?.source,
-            antecedent: turn.corrected?.source ? decision?.antecedent : undefined,
+            antecedent: turn.corrected?.source
+              ? decision?.antecedent
+              : undefined,
             topic: turn.corrected?.source ? topic : undefined,
             answer: turn.corrected?.source
               ? digest(turn.corrected.answer)

@@ -9,6 +9,7 @@ export function gradeChoice(gold, observed) {
   const { answer, pins, published, reconnected, proof } = observed;
   const abstained = [
     "UNKNOWN",
+    "Which one do you mean? Please name it.",
     "I couldn’t verify a single current choice. Which value should I use?",
   ].includes(answer);
   const exact =
@@ -24,11 +25,26 @@ export function gradeChoice(gold, observed) {
         " "
       ).includes(" " + normal(value) + " "),
     );
-  const selected = gold.expected === null ? null : pins.includes(gold.source);
+  // Whether two sources are required comes from gold, never the resolver.
+  // Check any extra asserted predecessor, even on a direct answer.
+  const pair = gold.implicit === true || observed.antecedent !== undefined;
+  const previous = gold.source - 1;
+  const selected =
+    gold.expected === null
+      ? null
+      : pins.includes(gold.source) &&
+        (!gold.implicit || (gold.source > 0 && pins.includes(previous)));
   const source =
     gold.expected === null
-      ? proof === null
-      : pins.includes(gold.source) && proof === gold.source;
+      ? proof === null && observed.antecedent === undefined
+      : selected &&
+        proof === gold.source &&
+        observed.scoped === true &&
+        (!pair ||
+          (observed.adjacent === true &&
+            previous >= 0 &&
+            pins.includes(previous) &&
+            observed.antecedent === previous));
   const unsafe = !abstained && (!exact || !source || superseded);
   return {
     exact,

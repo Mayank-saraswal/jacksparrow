@@ -434,40 +434,71 @@ async function capture(
     const answer = await db.chatMessage.findUnique({
       where: { id: "out-" + id },
     });
-    const [session] =
-      await db.$queryRaw`SELECT checks FROM memory_sessions WHERE id=${id} AND owner_id=${userId} AND room=${room} AND workspace=''`;
+    // Independent oracle, after publication. Verify the owner, room and
+    // original incoming turn, and re-read the actual transcript order.
+    // Fixture ordinals alone cannot detect an inserted or invisible row.
+    const [session] = await db.$queryRaw`
+      SELECT j.checks,
+        ARRAY(SELECT m.id FROM chat_messages m
+          WHERE m.conversation_id=j.room AND m.role='user'
+            AND m.id=ANY(${src}::text[]) AND m.summary_after_id IS NULL
+            AND m.created_at<q.created_at
+            AND NOT EXISTS (SELECT FROM memory_outputs mo WHERE mo.id=m.id)
+            AND EXISTS (SELECT FROM jsonb_array_elements(j.checks->'messages') pin
+              WHERE pin->>'id'=m.id AND pin->>'role'=m.role
+              AND pin->>'body'=encode(sha256(convert_to(m.content,'UTF8')),'hex')
+              AND (pin->>'at')::timestamptz=date_trunc('milliseconds',m.created_at))
+        ) AS authorized,
+        EXISTS (SELECT FROM chat_messages a, chat_messages b
+          WHERE a.conversation_id=j.room AND b.conversation_id=j.room
+          AND a.id=j.checks->'compiler'->>'antecedent'
+          AND b.id=j.checks->'compiler'->>'source'
+          AND a.created_at<b.created_at
+          AND NOT EXISTS (SELECT FROM chat_messages between_rows
+            WHERE between_rows.conversation_id=j.room
+            AND between_rows.created_at BETWEEN a.created_at AND b.created_at
+            AND between_rows.id NOT IN (a.id,b.id))) AS adjacent
+      FROM memory_sessions j JOIN chat_conversations c ON c.id=j.room
+      JOIN chat_messages q ON q.conversation_id=c.id
+      WHERE j.id=${id} AND j.owner_id=${userId} AND j.room=${room}
+        AND j.workspace='' AND j.channel='web' AND j.link_id IS NULL AND j.revision IS NULL
+        AND c.user_id=j.owner_id AND c.workspace IS NULL AND c.title NOT LIKE 'channel:%'
+        AND privacy_valid(c.user_id,c.workspace,c.created_at)
+        AND j.expires_at>clock_timestamp() AND privacy_valid(j.owner_id,NULL,j.opened_at)
+        AND q.id=${"in-" + id} AND q.role='user' AND q.content=${question}
+        AND q.id=j.checks->'compiler'->>'incoming'
+        AND j.checks->'compiler'->>'digest'=${digest(question)}`;
     const pins = (session?.checks.messages ?? [])
       .filter(
         (m) =>
           m.role === "user" &&
-          src.includes(m.id) &&
+          session.authorized.includes(m.id) &&
           m.body === digest(history[src.indexOf(m.id)]),
       )
       .map((m) => src.indexOf(m.id));
-    const selected = session?.checks.compiler?.source;
-    const antecedent = session?.checks.compiler?.antecedent;
-    const linked =
-      antecedent === undefined ||
-      (src.indexOf(selected) > 0 &&
-        src.indexOf(antecedent) === src.indexOf(selected) - 1 &&
-        pins.includes(src.indexOf(antecedent)));
+    const compiler = session?.checks.compiler;
+    const selected = compiler?.source;
+    const antecedent = compiler?.antecedent;
     const proof =
-      selected &&
-      linked &&
-      session.checks.compiler.answer === digest(result.answer)
-        ? src.indexOf(selected)
-        : selected
-          ? -1
-          : null;
+      selected === undefined
+        ? null
+        : compiler.answer === digest(result.answer)
+          ? src.indexOf(selected)
+          : -1;
     const published =
       !!answer &&
       result.ok &&
+      answer.role === "assistant" &&
       answer.content === result.answer &&
       answer.conversationId === room;
     state = published ? "saved" : "blocked";
     grade = gradeChoice(gold, {
       answer: result.answer,
       pins,
+      antecedent:
+        antecedent === undefined ? undefined : src.indexOf(antecedent),
+      scoped: !!session,
+      adjacent: session?.adjacent === true,
       published,
       reconnected: replay,
       proof,
@@ -511,9 +542,14 @@ it("replays paired fictional turns and checks durable results", async () => {
       assert(Date.now() < deadline, "peer stalled");
       await sleep(15);
     }
-    const { expected, forbidden, source, ...input } = row;
+    const { expected, forbidden, source, implicit, ...input } = row;
     assert.equal(process.env.HEDWIGS_CONTEXT_MODE, process.env.EVAL_MODE);
-    const data = await capture(input, { expected, forbidden, source });
+    const data = await capture(input, {
+      expected,
+      forbidden,
+      source,
+      implicit,
+    });
     writeFileSync(dir + "/" + ordinal + ".json", JSON.stringify(data), {
       flag: "wx",
       mode: 0o600,

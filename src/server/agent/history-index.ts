@@ -411,8 +411,13 @@ export function correctedProperty(
     if (answer)
       return { answer, source: next.id, antecedent: first.id, topic: key };
   }
+  const adjacent =
+    first.newer ?? candidates[candidates.indexOf(first) - 1]?.content ?? "";
   if (!relevant.some((r) => revised(r.content))) {
     if (
+      // A failed adjacent repair must not fall back to the old literal.
+      marker.test(adjacent.trim()) ||
+      /^(?:not|nahi|नहीं) \S+?[,।] /iu.test(adjacent.trim()) ||
       /^(?:i (?:changed|switched|revised|updated)|corrected[:,]|actually[,])|[,।.] (?:no|now|ab|अब|नहीं|nahi|sorry|actually|i meant|but) /iu.test(
         first.content,
       )
@@ -420,8 +425,6 @@ export function correctedProperty(
       return clarify;
     return;
   }
-  const adjacent =
-    first.newer ?? candidates[candidates.indexOf(first) - 1]?.content ?? "";
   // Only veto. An adjacent negative statement need not mention the
   // subject and must never serve as the replacement itself.
   if (
@@ -504,4 +507,39 @@ export function correctedProperty(
         topic: key.replace(/^(?:my|the) /, ""),
       }
     : clarify;
+}
+
+// Verify the declaration against just the evidence it cites. A correction
+// without its own subject cannot borrow that subject from an unpinned turn.
+// This bounded check applies only to a proposed deterministic answer.
+export function decisionSupported(
+  candidate: {
+    source: string;
+    topic: string;
+    answer: string;
+    antecedent?: string;
+  },
+  query: string,
+  evidence: Row[],
+  projected: Passage[],
+  incoming: string,
+  authorized: Passage[],
+) {
+  const originals = evidence.filter(
+    (m) => m.id === candidate.source || m.id === candidate.antecedent,
+  );
+  if (originals.length !== (candidate.antecedent ? 2 : 1)) return false;
+  const replay = correctedProperty(
+    query,
+    originals,
+    projected,
+    incoming,
+    authorized,
+  );
+  return (
+    replay?.source === candidate.source &&
+    replay.antecedent === candidate.antecedent &&
+    replay.topic === candidate.topic &&
+    replay.answer === candidate.answer
+  );
 }
