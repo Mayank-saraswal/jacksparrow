@@ -952,3 +952,122 @@ it.each(["wrong-path", "tombstone", "conflict", "reconnect"])(
     expect(await a.push(a.member("late"))).toBe(403);
   },
 );
+
+// The larger run is opt-in on its own *_load database only.
+it("Calendar wave load verifies one authorized read per owner after a lost wake and delivery replay", async () => {
+  const size = f.load ? 100 : 3;
+  const per = f.load ? 100 : 2;
+  const count = size * per;
+  const cohort: Awaited<ReturnType<typeof calendar>>[] = [];
+  for (let n = 0; n < size; n++) {
+    const a = await calendar();
+    a.read.mockImplementation(async (input) => {
+      if (
+        input.accountId !== a.account ||
+        input.path !== "calendars/primary/events" ||
+        input.params.get("timeMin") !== a.trust.since
+      )
+        return f.external();
+      return end("scan-" + n);
+    });
+    cohort.push(a);
+  }
+  function metrics(ms: number[]) {
+    ms.sort((x, y) => x - y);
+    const p = (f: number) =>
+      Number(ms[Math.ceil(ms.length * f) - 1]!.toFixed(2));
+    return { n: ms.length, p50: p(0.5), p95: p(0.95), p99: p(0.99) };
+  }
+  async function deliver(total: number) {
+    const ack: number[] = [];
+    const started = performance.now();
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        while (next < total) {
+          const i = next++;
+          const began = performance.now();
+          const code = await cohort[i % size]!.post(String(1000 + i));
+          ack.push(performance.now() - began);
+          if (code !== 204) throw Error("Unexpected ack " + code);
+        }
+      }),
+    );
+    return {
+      ms: metrics(ack),
+      perSecond: Math.round((total * 1000) / (performance.now() - started)),
+    };
+  }
+  const cpu = process.cpuUsage();
+  const intake = await deliver(count);
+  for (const a of cohort) a.close();
+  for (const a of cohort) expect(await register(a.install())).toBe(a.id);
+  const drain = performance.now();
+  const wave: number[] = [];
+  for (let i = 0; i < size; i += 4) {
+    const tick = performance.now();
+    expect(await sweepNotices()).toBe(Math.min(4, size - i));
+    wave.push(performance.now() - tick);
+  }
+  const drainMs = Math.round(performance.now() - drain);
+  const elapsed = process.cpuUsage(cpu);
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.now() + 26 * 3600000);
+  let replay;
+  try {
+    replay = await deliver(size * 2);
+  } finally {
+    clock.mockRestore();
+  }
+  expect(await sweepNotices()).toBe(0);
+  const ids = cohort.map((a) => a.id);
+  const rows = await db.$queryRaw<
+    {
+      account_id: string;
+      position: string;
+      age: number;
+      state: string;
+      feed_proof: string | null;
+    }[]
+  >`SELECT o.account_id,r.position,
+ (extract(epoch FROM o.applied_at-o.created_at)*1000)::float8 AS age,o.state,o.feed_proof
+ FROM assistant_sync_outbox o JOIN connector_reads r ON o.feed_id=r.id JOIN connector_deliveries d ON d.operation=o.id
+ WHERE r.id=ANY(${ids}::text[])`;
+  expect(rows).toHaveLength(count);
+  const expected = new Map<string, string>(
+    cohort.map((a, i) => [a.account, "scan-" + i]),
+  );
+  const wrong = rows.filter(
+    (r) =>
+      expected.get(r.account_id) !== r.position ||
+      r.state !== "feed_checked" ||
+      !r.feed_proof ||
+      !(r.age >= 0),
+  );
+  expect(wrong.length).toBe(0);
+  for (const a of cohort) expect(a.read).toHaveBeenCalledOnce();
+  const notifications = await db.assistantEvent.count({
+    where: { task: { userId: { in: cohort.map((a) => a.owner) } } },
+  });
+  expect(notifications).toBe(0);
+  if (f.load)
+    console.info(
+      "CALENDAR_LOAD",
+      JSON.stringify({
+        count,
+        accounts: size,
+        intake,
+        concurrency: 6,
+        queueMs: metrics(rows.map((r) => r.age)),
+        sweepMs: metrics(wave),
+        drainMs,
+        replay,
+        reads: size,
+        wrong: wrong.length,
+        notifications,
+        external: f.external.mock.calls.length,
+        nodeCpuMs: Math.round((elapsed.user + elapsed.system) / 1000),
+      }),
+    );
+});
