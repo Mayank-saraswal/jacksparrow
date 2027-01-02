@@ -432,10 +432,10 @@ it.each([true, false])(
         maxRetries: 0,
       }),
     ).rejects.toThrow();
-    expect(admission.mock.calls.map(([url]) => String(url))).toEqual([
-      endpoint,
-      "https://llm.corsair.dev/v1/embeddings",
-    ]);
+    const destinations = admission.mock.calls.map(([url]) =>
+      typeof url === "string" ? url : url instanceof Request ? url.url : url.href,
+    );
+    expect(destinations).toEqual([endpoint, "https://llm.corsair.dev/v1/embeddings"]);
     for (const attempt of admission.mock.results)
       await expect(attempt.value).rejects.toMatchObject({ reason: "budget" });
     admission.mockRestore();
