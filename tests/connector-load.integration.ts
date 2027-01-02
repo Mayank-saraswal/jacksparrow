@@ -8,6 +8,7 @@ import { POST } from "@/app/api/webhooks/corsair/route";
 import { db } from "@/server/db";
 import {
   signalPressure,
+  signalTiming,
   drainConnectorWave,
   sweepConnectorEvents,
 } from "@/server/scale/connector-events";
@@ -244,6 +245,7 @@ async function ingest(size: number, body: (index: number) => string) {
       JSON.stringify({
         http: !!http,
         pressure,
+        cumulativeTiming: signalTiming(),
         maxLoopMs: delay?.count ? Math.round(delay.max / 1e6) : null,
         maxObservedGcMs: Math.round(maxGcMs),
         n: next,

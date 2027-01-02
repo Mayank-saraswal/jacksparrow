@@ -14,6 +14,7 @@ export const signalHash = (...fields: string[]) =>
   createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 
 export type Signal = Readonly<{
+  tenant: string;
   route: string;
   delivery: string;
   resource: string;
@@ -25,6 +26,7 @@ export type Signal = Readonly<{
 // account, payload or exception text. These are not proof of acceptance.
 const pressure = {
   processLimit: 0,
+  tenantLimit: 0,
   routeLimit: 0,
   grantLimit: 0,
   invalidated: 0,
@@ -52,7 +54,47 @@ type Ticket = {
   ready: (state: string) => void;
   valid: () => boolean;
 };
-type Lane = { pending: Ticket[]; active: number };
+type Lane = { pending: Ticket[]; active: number; inFlight: number };
+// Backpressure is scoped to a signed Slack installation, independent of
+// how many channels it addresses. It cannot grant access or acknowledge.
+const byTeam = new Map<string, number>();
+const timing = () => ({ n: 0, totalMs: 0, maxMs: 0, over25: 0, over150: 0 });
+const submitted = {
+  ordinary: timing(),
+  removal: timing(),
+  sqlRoundTrip: timing(),
+};
+export function signalTiming() {
+  return {
+    ordinary: { ...submitted.ordinary },
+    removal: { ...submitted.removal },
+    sqlRoundTrip: { ...submitted.sqlRoundTrip },
+  };
+}
+function sample(bucket: ReturnType<typeof timing>, ms: number) {
+  bucket.n++;
+  bucket.totalMs += ms;
+  bucket.maxMs = Math.max(bucket.maxMs, ms);
+  if (ms >= 25) bucket.over25++;
+  if (ms >= 150) bucket.over150++;
+}
+const admissionMs = 300;
+const outcomes = new Set([
+  "accepted",
+  "duplicate",
+  "busy",
+  "full",
+  "conflict",
+  "invalid",
+  "unbound",
+]);
+function validTicket(t: Ticket) {
+  try {
+    return signalsEnabled() && t.valid();
+  } catch {
+    return false;
+  }
+}
 const waiting = new Map<string, Lane>();
 let admitted = 0;
 async function submit(batch: Ticket[]) {
@@ -70,31 +112,44 @@ async function pump(route: string, lane: Lane) {
   await Promise.resolve();
   while (lane.pending.length) {
     const next = lane.pending.splice(0, 6);
-    let batch = next;
-    try {
-      batch = next.filter((ticket) => {
-        if (!signalsEnabled() || !ticket.valid())
-          ticket.ready(decline("invalidated"));
-        else if (performance.now() >= ticket.until)
-          ticket.ready(decline(ticket.queued ? "waitingForLane" : "eventLoop"));
-        else return true;
-        return false;
-      });
-      if (batch.length) {
-        const results = await submit(batch);
-        if (results.length !== batch.length)
-          throw Error("Incomplete admission");
-        // busy is returned only by the SQL lock_not_available handler.
-        batch.forEach((t, i) => {
-          const state = results[i]!.state;
-          if (state === "full") pressure.grantLimit++;
-          t.ready(state === "busy" ? decline("lockTimeout") : state);
-        });
+    const batch: Ticket[] = [];
+    for (const t of next) {
+      if (!validTicket(t)) {
+        t.ready(decline("invalidated"));
+        continue;
       }
+      const left = t.until - performance.now();
+      if (left <= 0) {
+        t.ready(decline(t.queued ? "waitingForLane" : "eventLoop"));
+        continue;
+      }
+      sample(
+        t.hint.kind === "remove" ? submitted.removal : submitted.ordinary,
+        admissionMs - left,
+      );
+      batch.push(t);
+    }
+    if (!batch.length) continue;
+    lane.inFlight++;
+    const start = performance.now();
+    try {
+      const results = await submit(batch);
+      // Never partially acknowledge a malformed driver response.
+      if (
+        results.length !== batch.length ||
+        batch.some((_, i) => !outcomes.has(results[i]?.state ?? ""))
+      )
+        throw Error("Incomplete admission");
+      batch.forEach((t, i) => {
+        const state = results[i]!.state;
+        if (state === "full") pressure.grantLimit++;
+        t.ready(state === "busy" ? decline("lockTimeout") : state);
+      });
     } catch {
       for (const t of batch) t.ready(decline("unknownCommit"));
     } finally {
-      admitted -= next.length;
+      sample(submitted.sqlRoundTrip, performance.now() - start);
+      lane.inFlight--;
     }
   }
   if (--lane.active === 0) waiting.delete(route);
@@ -105,48 +160,66 @@ export async function acceptSignal(
 ) {
   if (!signalsEnabled()) return "disabled";
   const lane = waiting.get(hint.route);
-  if (admitted >= 128) return decline("processLimit");
-  if (lane && lane.pending.length >= 12) return decline("routeLimit");
+  const urgent = hint.kind === "remove";
+  const occupied = byTeam.get(hint.tenant) ?? 0;
+  // Reserve room at each boundary for authenticated removals. FIFO
+  // within the route preserves progress for already admitted edits.
+  if (admitted >= (urgent ? 128 : 112)) return decline("processLimit");
+  if (occupied >= (urgent ? 24 : 20)) return decline("tenantLimit");
+  if (lane && lane.pending.length >= (urgent ? 12 : 10))
+    return decline("routeLimit");
   admitted++;
+  byTeam.set(hint.tenant, occupied + 1);
   return new Promise<string>((resolve) => {
-    const current = lane ?? { pending: [], active: 0 };
+    const current = lane ?? { pending: [], active: 0, inFlight: 0 };
     const queue = current.pending;
+    let backup: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
     const ticket: Ticket = {
       hint,
       valid,
       queued: current.active > 0,
-      until: performance.now() + 300,
-      ready: resolve,
-    };
-    if (current.active >= 1) {
-      // A slow reply from the first statement must not monopolize the
-      // channel. Submit a distinct waiting group at most once, only if
-      // it is still queued halfway through its existing deadline. The
-      // subscription lock and receipt claims serialize both statements.
-      const backup =
-        current.active === 1
-          ? setTimeout(() => {
-              if (current.active === 1 && queue[0] === ticket)
-                void pump(hint.route, current);
-            }, 150)
-          : undefined;
-      const timer = setTimeout(() => {
-        const i = queue.indexOf(ticket);
-        if (i >= 0) {
-          queue.splice(i, 1);
-          admitted--;
-          ticket.ready(decline("waitingForLane"));
-        }
-      }, 300);
-      ticket.ready = (state) => {
-        clearTimeout(timer);
+      until: performance.now() + admissionMs,
+      ready(state) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
         if (backup) clearTimeout(backup);
+        admitted--;
+        const count = byTeam.get(hint.tenant)! - 1;
+        if (count) byTeam.set(hint.tenant, count);
+        else byTeam.delete(hint.tenant);
         resolve(state);
-      };
-    }
+      },
+    };
     queue.push(ticket);
     if (!lane) waiting.set(hint.route, current);
-    if (current.active < 1) void pump(hint.route, current);
+    const timer = current.active
+      ? setTimeout(() => {
+          const i = queue.indexOf(ticket);
+          if (i !== -1) {
+            queue.splice(i, 1);
+            ticket.ready(decline("waitingForLane"));
+          }
+        }, admissionMs)
+      : undefined;
+    if (!current.active) {
+      void pump(hint.route, current);
+      return;
+    }
+    if (current.active === 1) {
+      // A second group takes only distinct, still queued tickets. Do
+      // not depend on a late timer for a burst behind an in-flight SQL
+      // request. Keep microtask coalescing and the two-group ceiling.
+      if (current.inFlight && (urgent || queue.length >= 4)) {
+        void pump(hint.route, current);
+      } else {
+        backup = setTimeout(() => {
+          if (current.active === 1 && queue[0] === ticket)
+            void pump(hint.route, current);
+        }, 25);
+      }
+    }
   });
 }
 

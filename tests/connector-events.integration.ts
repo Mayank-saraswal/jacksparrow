@@ -829,6 +829,7 @@ it("accounts for missing replies without exposing the error or refunding a possi
     "lockTimeout",
     "processLimit",
     "routeLimit",
+    "tenantLimit",
     "unknownCommit",
     "waitingForLane",
   ]);
@@ -837,6 +838,7 @@ it("accounts for missing replies without exposing the error or refunding a possi
 it("drains an idle verified lane before the next poll while retaining the original absolute deadline", async () => {
   const q = await setup();
   const makeHint = (i: number) => ({
+    tenant: signalHash("tenant", q.account),
     route: q.route,
     delivery: signalHash("transport", String(i)),
     resource: signalHash("resource", String(i)),
@@ -884,4 +886,217 @@ it("retires at most two expired subscriptions with stale queue statistics", asyn
   await db.$executeRaw`DELETE FROM connector_subscriptions WHERE owner_id=${q.user} AND expires<now()`;
   expect((await post(q.payload())).status).toBe(200);
   await sweepConnectorEvents();
+});
+
+it("reserves global and tenant capacity for removals without a SQL claim for invalid tickets", async () => {
+  const before = signalPressure();
+  const sent = vi.spyOn(db, "$queryRaw");
+  const reached: number[] = [];
+  const enqueue = (i: number, urgent = false, team = Math.floor(i / 20)) =>
+    acceptSignal(
+      {
+        tenant: signalHash("tenant", String(team)),
+        route: signalHash("route", String(i)),
+        delivery: signalHash("delivery", String(i)),
+        resource: signalHash("resource", String(i)),
+        version: 1n,
+        kind: urgent ? "remove" : "new",
+      },
+      () => {
+        reached.push(i);
+        return false;
+      },
+    );
+  try {
+    const requests = Array.from({ length: 112 }, (_, i) => enqueue(i));
+    requests.push(enqueue(200));
+    for (let i = 0; i < 16; i++) requests.push(enqueue(300 + i, true, i % 4));
+    requests.push(enqueue(400, true));
+    expect((await Promise.all(requests)).every((s) => s === "busy")).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
+    expect(reached).not.toContain(200);
+    expect(reached).toContain(315);
+    expect(signalPressure()).toEqual({
+      ...before,
+      invalidated: before.invalidated + 128,
+      processLimit: before.processLimit + 2,
+    });
+  } finally {
+    sent.mockRestore();
+  }
+});
+it("keeps a throwing freshness guard out of the uncertain-commit counter and settles its siblings once", async () => {
+  const q = await setup();
+  const before = signalPressure();
+  const request = (i: number, valid: () => boolean) =>
+    acceptSignal(
+      {
+        tenant: signalHash("tenant", q.account),
+        route: q.route,
+        delivery: signalHash("transport", q.route, String(i)),
+        resource: signalHash("resource", q.route, String(i)),
+        version: BigInt(q.ts(i).replace(".", "")),
+        kind: "new",
+      },
+      valid,
+    );
+  expect(
+    await Promise.all([
+      request(1, () => false),
+      request(2, () => {
+        throw Error("CANARY_LOCAL_ONLY");
+      }),
+      request(3, () => true),
+    ]),
+  ).toEqual(["busy", "busy", "accepted"]);
+  expect(signalPressure()).toEqual({
+    ...before,
+    invalidated: before.invalidated + 2,
+  });
+  expect(await q.ledger()).toHaveLength(1);
+  await sweepConnectorEvents();
+});
+it("bounds one signed workspace across channels while preserving a peer and same-workspace removal slots", async () => {
+  const q = await setup(),
+    peer = await setup();
+  const routes = Array.from({ length: 4 }, () => "C" + external());
+  const payload = (i: number, remove = false) => {
+    const e = q.payload(i);
+    const channel = routes[i % routes.length]!;
+    return {
+      ...e,
+      event: remove
+        ? {
+            type: "message",
+            channel,
+            subtype: "message_deleted",
+            event_ts: q.ts(60 + i),
+            deleted_ts: q.ts(i),
+          }
+        : { ...e.event, channel },
+    };
+  };
+  for (const channel of routes) {
+    const route = signalHash(
+      "slack.channel.activity/v1",
+      app,
+      q.payload().team_id,
+      bot,
+      channel,
+    );
+    await db.$executeRaw`INSERT INTO connector_subscriptions(id,route,member_id,account_id,owner_id,audience,owner_epoch,grant_hash,profile,starts,expires)
+   SELECT ${randomUUID()},${route},member_id,account_id,owner_id,audience,owner_epoch,grant_hash,profile,starts,expires
+   FROM connector_subscriptions WHERE id=${q.sub}`;
+  }
+  const before = signalPressure();
+  // A single synchronous burst reaches the same admission turn before any SQL reply.
+  const ordinary = Array.from({ length: 24 }, (_, i) => post(payload(i)));
+  const urgent = Array.from({ length: 5 }, (_, i) =>
+    post(payload(30 + i, true)),
+  );
+  const replies = await Promise.all([
+    ...ordinary,
+    ...urgent,
+    post(peer.payload()),
+  ]);
+  expect(replies.at(-1)!.status).toBe(200);
+  expect(replies.slice(0, 24).filter((r) => r.status === 200)).toHaveLength(20);
+  expect(replies.slice(24, 29).filter((r) => r.status === 200)).toHaveLength(4);
+  expect(
+    replies.filter(
+      (r) => r.status === 503 && r.headers.get("retry-after") === "60",
+    ),
+  ).toHaveLength(5);
+  expect(signalPressure()).toEqual({
+    ...before,
+    tenantLimit: before.tenantLimit + 5,
+  });
+  expect((await post(q.payload(110))).status).toBe(200);
+  for (let i = 0; i < 6; i++) await sweepConnectorEvents();
+  const [stats] = await db.$queryRaw<
+    { applied: number; removed: number }[]
+  >`SELECT count(*)::int AS applied,count(*) FILTER(WHERE change_kind='remove')::int AS removed FROM assistant_sync_outbox WHERE account_id=${q.account} AND state='applied'`;
+  expect(stats).toEqual({ applied: 25, removed: 4 });
+  expect(await peer.ledger()).toMatchObject([{ state: "applied" }]);
+});
+
+it.each(["burst", "removal"])(
+  "dispatches a distinct %s group before a stalled reply or timer and never starts a third",
+  async (mode) => {
+    const q = await setup();
+    const original = db.$queryRaw.bind(db);
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const sent = vi.spyOn(db, "$queryRaw").mockImplementation(function (
+      statement,
+      ...args: unknown[]
+    ) {
+      return original(statement, ...args).then(async (value) => {
+        await held;
+        return value;
+      }) as ReturnType<typeof original>;
+    });
+    const width = mode === "burst" ? 4 : 1;
+    const ticket = (i: number, urgent = false) =>
+      acceptSignal({
+        tenant: signalHash("tenant", q.account),
+        route: q.route,
+        delivery: signalHash("hold", q.route, String(i)),
+        resource: signalHash("target", q.route, String(i)),
+        version: BigInt(q.ts(i).replace(".", "")),
+        kind: urgent ? "remove" : "new",
+      });
+    const all = [ticket(0)];
+    try {
+      await Promise.resolve();
+      expect(sent.mock.calls).toHaveLength(1);
+      for (let i = 1; i <= width; i++) all.push(ticket(i, mode === "removal"));
+      await Promise.resolve();
+      expect(sent.mock.calls).toHaveLength(2);
+      all.push(ticket(width + 1, true));
+      await Promise.resolve();
+      expect(sent.mock.calls).toHaveLength(2);
+    } finally {
+      release();
+      try {
+        expect(await Promise.all(all)).toEqual(
+          Array(all.length).fill("accepted"),
+        );
+      } finally {
+        sent.mockRestore();
+      }
+    }
+    await sweepConnectorEvents();
+    expect(await q.ledger()).toHaveLength(width + 2);
+  },
+);
+
+it("rejects the whole malformed reply before settlement and refills exactly once", async () => {
+  const q = await setup(),
+    before = signalPressure();
+  const items = [q.payload(1), q.payload(2)];
+  const original = db.$queryRaw.bind(db);
+  const sent = vi.spyOn(db, "$queryRaw").mockImplementationOnce(function (
+    query,
+    ...args: unknown[]
+  ) {
+    const result = original(query, ...args);
+    return result.then(() => [{ state: "accepted" }, null]) as typeof result;
+  });
+  try {
+    expect(
+      (await Promise.all(items.map((item) => post(item)))).map((r) => r.status),
+    ).toEqual([503, 503]);
+    expect(signalPressure()).toEqual({
+      ...before,
+      unknownCommit: before.unknownCommit + 2,
+    });
+  } finally {
+    sent.mockRestore();
+  }
+  for (const item of items) expect((await post(item)).status).toBe(200);
+  expect(await sweepConnectorEvents()).toBe(2);
+  expect(await q.ledger()).toHaveLength(2);
 });

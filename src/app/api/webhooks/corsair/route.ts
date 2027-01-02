@@ -86,6 +86,8 @@ function normalize(body: unknown, issued: number): Signal | undefined {
   )
     return;
   return {
+    // Signed scheduling scope only. SQL still authorizes the exact route.
+    tenant: signalHash("slack/team/v1", item.api_app_id, item.team_id),
     route: signalHash(
       "slack.channel.activity/v1",
       item.api_app_id,
