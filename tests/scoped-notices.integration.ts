@@ -1329,3 +1329,36 @@ it("Graph conflicting ETags on separate pages hold the cursor even with identica
     position: null,
   });
 });
+
+it("serializes concurrent conflicting Calendar delivery content and rolls back a receipt failure with its ordinal", async () => {
+  const a = await calendar();
+  const send = (changed: boolean) =>
+    a.post("75", changed ? { "x-goog-resource-state": "not_exists" } : {});
+  const result = await Promise.all([
+    send(false),
+    send(true),
+    send(true),
+    send(false),
+  ]);
+  expect(result.sort()).toEqual([204, 204, 409, 409]);
+  expect(await receipts(a.id)).toHaveLength(1);
+  await db.$executeRawUnsafe(
+    `CREATE FUNCTION synthetic_fail_delivery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic'; END $$`,
+  );
+  try {
+    await db.$executeRawUnsafe(
+      "CREATE TRIGGER synthetic_failure BEFORE INSERT ON connector_deliveries FOR EACH ROW EXECUTE FUNCTION synthetic_fail_delivery()",
+    );
+    expect(await a.post("76")).toBe(503);
+    expect(await receipts(a.id)).toHaveLength(1);
+    expect(await status(a.id)).toMatchObject({ received: 1, applied: 0 });
+  } finally {
+    await db.$executeRawUnsafe(
+      "DROP FUNCTION synthetic_fail_delivery() CASCADE",
+    );
+  }
+  expect(await a.post("76")).toBe(204);
+  expect(await a.post("76")).toBe(204);
+  expect(await receipts(a.id)).toHaveLength(2);
+  expect(await status(a.id)).toMatchObject({ received: 2, applied: 0 });
+});

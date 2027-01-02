@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/server/db";
+import { Prisma } from "../../../generated/prisma";
 import type { Tx } from "@/server/bots/rooms";
 import { accountKey } from "@/server/agent/binding";
 import { responseStatus, TemporaryReadFailure } from "@/server/rate-limit";
@@ -52,14 +53,17 @@ async function lock(tx: Tx, f: Pick<Reader, "owner" | "account" | "plugin">) {
  WHERE a.id=${f.account} AND u.id=${f.owner} AND i.name=${f.plugin}
  FOR SHARE OF a,u,i`;
 }
-async function access(tx: Tx, f: Reader, c?: Claim) {
-  const [r] = await tx.$queryRaw<
-    { received: number; deliveries: number }[]
-  >`SELECT received,deliveries
+function grantQuery(f: Reader, c?: Claim) {
+  return Prisma.sql`SELECT received,deliveries
  FROM connector_read_access WHERE id=${f.id} AND owner_id=${f.owner} AND account_id=${f.account}
  AND plugin=${f.plugin} AND encode(grant_hash,'hex')=${f.grant} AND phase='active' AND step='connector.read/v1'
  AND expires=${new Date(f.expires)} AND allow_reset=${f.allowReset}
- AND (${!c} OR (version=${c?.version ?? -1} AND lease_until>clock_timestamp()))`;
+ ${c ? Prisma.sql`AND version=${c.version} AND lease_until>clock_timestamp()` : Prisma.empty}`;
+}
+async function access(tx: Tx, f: Reader, c?: Claim) {
+  const [r] = await tx.$queryRaw<{ received: number; deliveries: number }[]>(
+    grantQuery(f, c),
+  );
   return current(f) && r;
 }
 async function fence(tx: Tx, f: Reader, c: Claim, commit = false) {
@@ -156,34 +160,50 @@ export async function accept(f: Reader, h: Notice) {
     await tx.$executeRaw`SET LOCAL lock_timeout='500ms'`;
     await tx.$queryRaw`SELECT 1 FROM connector_reads WHERE id=${f.id} FOR UPDATE`;
     await lock(tx, f);
-    const grant = await access(tx, f);
-    if (!grant) return 403;
-    const delivered = await tx.$queryRaw<
-      { id: string; operation: string }[]
-    >`SELECT id,operation FROM connector_deliveries WHERE id=ANY(${batch.map((e) => e.delivery)}::text[])`;
-    const seen = new Map(delivered.map((row) => [row.id, row.operation]));
-    if (
-      batch.some((e) => seen.has(e.delivery) && seen.get(e.delivery) !== e.op)
-    )
-      return 409;
-    const fresh = batch.filter((e) => !seen.has(e.delivery));
-    if (!fresh.length) return 204;
-    if (grant.deliveries + fresh.length > 8192) return 503;
-    const unique = new Map(fresh.map((e) => [e.op, e.semantic]));
-    const existing = await tx.$queryRaw<
-      { id: string }[]
-    >`SELECT id FROM assistant_sync_outbox WHERE feed_id=${f.id} AND id=ANY(${[...unique.keys()]}::text[])`;
-    for (const row of existing) unique.delete(row.id);
+    // The reader lock serializes admissions. Use one fresh post-lock
+    // snapshot for the grant and both bounded receipt sets. Delivery keys
+    // are grant-bound digests, not provider-controlled object properties.
+    const [grant] = await tx.$queryRaw<
+      {
+        received: number;
+        deliveries: number;
+        seen: Record<string, string>;
+        known: string[];
+      }[]
+    >`SELECT g.*,
+        coalesce((SELECT jsonb_object_agg(id,operation) FROM connector_deliveries
+          WHERE id=ANY(${batch.map((e) => e.delivery)}::text[])),'{}'::jsonb) AS seen,
+        ARRAY(SELECT id FROM assistant_sync_outbox WHERE feed_id=${f.id}
+          AND id=ANY(${batch.map((e) => e.op)}::text[])) AS known
+      FROM (${grantQuery(f)}) g`;
+    if (!grant || !current(f)) return 403;
+    const fresh = new Map<string, string>();
+    const unique = new Map<string, string>();
+    for (const e of batch) {
+      const previous = grant.seen[e.delivery] ?? fresh.get(e.delivery);
+      if (previous !== undefined) {
+        if (previous !== e.op) return 409;
+        continue;
+      }
+      fresh.set(e.delivery, e.op);
+      unique.set(e.op, e.semantic);
+    }
+    if (!fresh.size) return 204;
+    if (grant.deliveries + fresh.size > 8192) return 503;
+    for (const id of grant.known) unique.delete(id);
     if (grant.received + unique.size > 4096) return 503;
     if (unique.size)
       await tx.$executeRaw`INSERT INTO assistant_sync_outbox(id,account_id,entity,revision,plugin,state,feed_id,feed_ordinal)
  SELECT op,${f.account},${f.id},revision,${f.plugin},'feed_waiting',${f.id},${grant.received}::int+n::int
  FROM unnest(${[...unique.keys()]}::text[],${[...unique.values()]}::text[]) WITH ORDINALITY v(op,revision,n)`;
-    await tx.$executeRaw`INSERT INTO connector_deliveries(id,operation)
- SELECT * FROM unnest(${fresh.map((e) => e.delivery)}::text[],${fresh.map((e) => e.op)}::text[])`;
-    await tx.$executeRaw`UPDATE connector_reads SET deliveries=deliveries+${fresh.length}::int,received=received+${unique.size}::int,
+    const advanced = await tx.$executeRaw`WITH stored AS (
+      INSERT INTO connector_deliveries(id,operation)
+      SELECT * FROM unnest(${[...fresh.keys()]}::text[],${[...fresh.values()]}::text[]) RETURNING 1
+    ) UPDATE connector_reads SET deliveries=deliveries+${fresh.size}::int,received=received+${unique.size}::int,
  ready_at=CASE WHEN ${unique.size > 0} AND attempts=0 AND boundary IS NULL THEN clock_timestamp() ELSE ready_at END
- WHERE id=${f.id}`;
+ WHERE id=${f.id} AND (SELECT count(*) FROM stored)=${fresh.size}::int`;
+    ensure(advanced === 1);
+    // A separate statement must observe authority and expiry after writes.
     ensure(await access(tx, f));
     return 204;
   });
