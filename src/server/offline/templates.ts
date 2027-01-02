@@ -25,6 +25,24 @@ const ref = z.strictObject({ id: uuid, version: z.int().min(1).max(32) });
 type Ref = z.infer<typeof ref>;
 const style = z.enum(["brief", "steps"]);
 const role = z.enum(["analyst", "writer", "planner"]);
+// Closed, inert projection. Never ingest connection exports, credentials,
+// free-form expressions, targets, executable steps or existing receipts.
+const recipe = z.strictObject({
+  kind: z.literal("merchant-review-notify/v1"),
+  read: z.strictObject({
+    connector: z.literal("merchant-reviews"),
+    operation: z.literal("review.read"),
+    connection: z.null(),
+  }),
+  notify: z.strictObject({
+    connector: z.literal("team-notice"),
+    operation: z.literal("notice.preview"),
+    connection: z.null(),
+    destination: z.null(),
+  }),
+  enabled: z.literal(false),
+  trigger: z.null(),
+});
 const proposal = z.strictObject({
   request: uuid,
   source: uuid,
@@ -32,6 +50,7 @@ const proposal = z.strictObject({
   publisher: identity,
   recipient: identity,
   style,
+  recipe: recipe.optional(),
   previous: ref.optional(),
   confirm: z.literal(true),
 });
@@ -43,6 +62,7 @@ const preview = z.strictObject({
   name: z.string().regex(/^[a-zA-Z]{1,13}_[a-f0-9]{8}$/),
   role,
   style,
+  recipe: recipe.optional(),
   access: z.literal("none"),
   history: z.literal("empty"),
   challenge: uuid,
@@ -59,6 +79,7 @@ type Template = Parties &
     audience: number;
     role: View["role"];
     style: View["style"];
+    recipe: View["recipe"] | null;
     authority: string;
     published: Date | null;
   };
@@ -147,7 +168,7 @@ async function load(tx: Tx, o: Actor, r: Ref, requireSource = true) {
   const [t] = await tx.$queryRaw<
     Template[]
   >`SELECT id,version,author,publisher,recipient,workspace,source,
- source_revision,room,audience,role,style,authority,published FROM lab_bot_templates
+ source_revision,room,audience,role,style,recipe,authority,published FROM lab_bot_templates
  WHERE id=${r.id}::uuid AND version=${r.version} AND workspace=${o.workspace}
  AND retired IS NULL AND authority=${stamp}
  AND (NOT ${requireSource} OR published IS NULL OR EXISTS (
@@ -215,9 +236,9 @@ export async function proposeTemplate(
     }
     const saved =
       await tx.$executeRaw`INSERT INTO lab_bot_templates(id,version,workspace,author,publisher,
-     recipient,source,source_revision,room,audience,role,style,authority,request,definition)
+     recipient,source,source_revision,room,audience,role,style,recipe,authority,request,definition)
      VALUES(${id}::uuid,${version},${o.workspace},${o.userId},${p.publisher},${p.recipient},
-     ${p.source},${p.sourceRevision},${src.room},${src.audience},${src.role},${p.style},
+     ${p.source},${p.sourceRevision},${src.room},${src.audience},${src.role},${p.style},${p.recipe ? JSON.stringify(p.recipe) : null}::jsonb,
      ${stamp},${p.request}::uuid,${definition}) ON CONFLICT DO NOTHING`;
     if (saved !== 1) return deny();
     return { id, version };
@@ -238,6 +259,7 @@ function view(
     name: t.style + t.role + "_" + digest(t.id, t.version).slice(0, 8),
     role: t.role,
     style: t.style,
+    ...(t.recipe === null ? {} : { recipe: t.recipe }),
     access: "none",
     history: "empty",
     challenge,
@@ -268,10 +290,10 @@ async function create(tx: Tx, o: Actor, v: View) {
   const bot = randomUUID(),
     direct = "bot-" + randomUUID();
   const ok =
-    await tx.$executeRaw`INSERT INTO bot_profiles(id,owner_id,scope,name,role,gmail_key,reminders)
- VALUES(${bot},${o.userId},${o.workspace},${v.name},${v.role},NULL,false) ON CONFLICT DO NOTHING`;
+    await tx.$executeRaw`INSERT INTO bot_profiles(id,owner_id,scope,name,role,gmail_key,reminders,enabled)
+ VALUES(${bot},${o.userId},${o.workspace},${v.name},${v.role},NULL,false,${!v.recipe}) ON CONFLICT DO NOTHING`;
   if (ok !== 1) return deny();
-  await tx.$executeRaw`INSERT INTO lab_bot_styles(bot,style) VALUES(${bot},${v.style})`;
+  await tx.$executeRaw`INSERT INTO lab_bot_styles(bot,style,recipe) VALUES(${bot},${v.style},${v.recipe ? JSON.stringify(v.recipe) : null}::jsonb)`;
   await tx.chatConversation.create({
     data: {
       id: direct,
@@ -333,13 +355,22 @@ export async function confirmTemplate(actor: Actor, value: unknown) {
       >`SELECT b.id FROM bot_profiles b
       JOIN lab_bot_styles s ON s.bot=b.id AND s.style=${v.style}
       JOIN bot_rooms r ON r.lead=b.id AND r.id=${direct}
+       AND r.owner_id=b.owner_id AND r.scope=b.scope AND r.revision=1 AND r.kind='direct'
+       AND r.members=ARRAY[b.id]::text[]
+      JOIN chat_conversations c ON c.id=r.id AND c.user_id=b.owner_id AND c.workspace=b.scope
       WHERE b.id=${bot} AND b.owner_id=${o.userId} AND b.scope=${o.workspace}
-       AND b.enabled AND b.role=${v.role} AND b.name=${v.name} AND b.revision=1
-       AND b.gmail_key IS NULL AND NOT b.reminders FOR SHARE OF b,s,r NOWAIT`;
+       AND s.recipe IS NOT DISTINCT FROM ${v.recipe ? JSON.stringify(v.recipe) : null}::jsonb
+       AND b.enabled=${!v.recipe} AND bot_room_open(r)=b.enabled
+       AND privacy_valid(b.owner_id,b.scope,b.created_at)
+       AND b.role=${v.role} AND b.name=${v.name} AND b.revision=1
+       AND b.gmail_key IS NULL AND NOT b.reminders FOR SHARE OF b,s,r,c NOWAIT`;
       if (!copy) return deny();
-      const room = await roomFor(tx, o, direct);
-      if (room.kind !== "direct" || room.lead !== bot || room.revision !== 1)
-        return deny();
+      // A disabled placeholder cannot enter the open-room API.
+      if (!v.recipe) {
+        const room = await roomFor(tx, o, direct);
+        if (room.kind !== "direct" || room.lead !== bot || room.revision !== 1)
+          return deny();
+      }
     }
     // Claim after all work, so expiry during a wait rolls back every insert.
     if (

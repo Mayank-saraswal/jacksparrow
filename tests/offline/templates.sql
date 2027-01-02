@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS lab_bot_styles (
  style text NOT NULL CHECK(style IN ('brief','steps'))
 );
 
+-- Disposable fixture upgrade. The review pins the entire definition.
+ALTER TABLE lab_bot_templates ADD COLUMN IF NOT EXISTS recipe jsonb;
+ALTER TABLE lab_bot_styles ADD COLUMN IF NOT EXISTS recipe jsonb;
+
 CREATE OR REPLACE FUNCTION lab_template_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF (to_jsonb(OLD)-'published'-'retired') IS DISTINCT FROM (to_jsonb(NEW)-'published'-'retired')

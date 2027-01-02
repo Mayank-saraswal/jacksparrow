@@ -653,3 +653,116 @@ it("an installed copy survives source deletion and removing the recipient clears
     await db.$queryRaw`SELECT style FROM lab_bot_styles WHERE bot=${copy.bot}`,
   ).toEqual([]);
 });
+
+it("reviews only inert merchant placeholders and keeps a disabled copy independent across versions", async () => {
+  const x = await setup();
+  const recipe = {
+    kind: "merchant-review-notify/v1",
+    read: {
+      connector: "merchant-reviews",
+      operation: "review.read",
+      connection: null,
+    },
+    notify: {
+      connector: "team-notice",
+      operation: "notice.preview",
+      connection: null,
+      destination: null,
+    },
+    enabled: false,
+    trigger: null,
+  };
+  const privateExport = {
+    ...recipe,
+    read: {
+      ...recipe.read,
+      connection: "private-merchant-account",
+      label: "private-profile",
+      headers: { Authorization: "fictional-header" },
+    },
+    notify: { ...recipe.notify, destination: "recipient@example.invalid" },
+    enabled: true,
+    trigger: "review.created",
+    schedule: "daily",
+    approval: "previous-ok",
+    receipt: "previous-delivery",
+    output: "private-result",
+  };
+  await db.chatConversation.update({
+    where: { id: x.room },
+    data: { summary: JSON.stringify(privateExport) },
+  });
+  for (const bad of [
+    privateExport,
+    {
+      ...recipe,
+      read: { ...recipe.read, headers: privateExport.read.headers },
+    },
+    { ...recipe, notify: privateExport.notify },
+    { ...recipe, enabled: true },
+    { ...recipe, trigger: "review.created" },
+    { ...recipe, approval: "previous-ok" },
+  ])
+    await denied(proposeTemplate(x.author, { ...x.input, recipe: bad }));
+  const ref = await proposeTemplate(x.author, { ...x.input, recipe });
+  await denied(x.proposal());
+  const publish = await previewTemplate(x.publisher, ref);
+  expect(publish.recipe).toEqual(recipe);
+  await confirmTemplate(x.publisher, accepted(publish));
+  const review = await previewTemplate(x.recipient, ref);
+  expect(review.recipe).toEqual(recipe);
+  const { recipe: omitted, ...incomplete } = review;
+  expect(omitted).toBeDefined();
+  await denied(confirmTemplate(x.recipient, accepted(incomplete)));
+  await denied(
+    confirmTemplate(
+      x.recipient,
+      accepted({ ...review, recipe: privateExport }),
+    ),
+  );
+  const copy = await confirmTemplate(x.recipient, accepted(review));
+  expect(copy.bot).not.toBe(x.source);
+  const inspect = async () => {
+    expect(
+      (await roster(x.recipient)).bots.find((b) => b.id === copy.bot),
+    ).toEqual({
+      id: copy.bot,
+      name: review.name,
+      revision: 1,
+      role: "analyst",
+      enabled: false,
+      gmail: false,
+      reminders: false,
+    });
+    expect((await handle(x.recipient, copy.direct!)).status).toBe(404);
+    expect(
+      await db.$queryRaw`SELECT * FROM lab_bot_styles WHERE bot=${copy.bot}`,
+    ).toEqual([{ bot: copy.bot, style: "brief", recipe }]);
+    expect(
+      await db.chatConversation.findUnique({
+        where: { id: copy.direct! },
+        select: { messages: true, summary: true },
+      }),
+    ).toEqual({ messages: [], summary: null });
+    expect(
+      await db.pendingAction.count({ where: { userId: x.recipient.userId } }),
+    ).toBe(0);
+    expect(
+      await db.$queryRaw`SELECT 1 FROM bot_turns WHERE room=${copy.direct}`,
+    ).toEqual([]);
+  };
+  await inspect();
+  const next = await proposeTemplate(x.author, {
+    ...x.input,
+    previous: ref,
+    request: randomUUID(),
+    style: "steps",
+  });
+  await confirmTemplate(
+    x.publisher,
+    accepted(await previewTemplate(x.publisher, next)),
+  );
+  expect((await previewTemplate(x.recipient, next)).recipe).toBeUndefined();
+  await revokeTemplate(x.author, { ...next, confirm: true });
+  await inspect();
+});
