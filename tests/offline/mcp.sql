@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS offline_mcp_reads (
  CHECK ((phase IN ('done','failed','stopped'))=(finished IS NOT NULL)),
  CHECK ((started IS NULL)=(deadline IS NULL))
 );
+ALTER TABLE offline_mcp_reads ADD COLUMN IF NOT EXISTS abandoned boolean NOT NULL DEFAULT false
+ CHECK (NOT abandoned OR (phase='failed' AND receipt IS NULL AND finished >= COALESCE(deadline,expires)));
+CREATE INDEX IF NOT EXISTS offline_mcp_due ON offline_mcp_reads(COALESCE(deadline,expires),id) WHERE finished IS NULL;
 CREATE INDEX IF NOT EXISTS offline_mcp_window ON offline_mcp_reads(grant_id,created);
 CREATE OR REPLACE FUNCTION offline_mcp_seal() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

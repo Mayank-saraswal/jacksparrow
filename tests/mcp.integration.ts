@@ -7,6 +7,8 @@ import { change, history, roster } from "@/server/bots/rooms";
 import { offlineOnly } from "@/server/offline/guard";
 import {
   approveRead,
+  reconcileAbandonedReads,
+  readStatus,
   executeRead,
   previewRead,
   revokeRead,
@@ -826,3 +828,81 @@ it.each(["revocation", "membership"])(
     expect(f.seen.map((r) => r.headers["Mcp-Method"])).toEqual(["tools/list"]);
   },
 );
+
+it.each([0, 1, 2])(
+  "closes lost claims after %i RPC boundaries without replay or publication",
+  async (calls) => {
+    const { a, q, approve, state } = await fixture();
+    await approve();
+    await db.$executeRaw`UPDATE offline_mcp_reads SET phase=${calls === 2 ? "calling" : "listing"},calls=${calls},
+ started=clock_timestamp()-interval '5 seconds',deadline=clock_timestamp()-interval '3 seconds'
+ WHERE id=${q.request}::uuid`;
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT id FROM offline_mcp_reads WHERE id=$1 FOR UPDATE", [
+        q.request,
+      ]);
+      await reconcileAbandonedReads();
+      expect((await state())[0]?.phase).toBe(
+        calls === 2 ? "calling" : "listing",
+      );
+    } finally {
+      await c.query("ROLLBACK");
+      await c.end();
+    }
+    await Promise.all([reconcileAbandonedReads(), reconcileAbandonedReads()]);
+    expect(await state()).toEqual([{ calls, phase: "failed", receipt: null }]);
+    expect(await readStatus(a, q)).toBe(
+      calls === 2 ? "result unknown" : "expired before tool",
+    );
+    await expect(
+      readStatus(a, { ...q, arguments: { sku: "P-0000" } }),
+    ).rejects.toThrow(denied);
+    await expect(readStatus((await fixture()).a, q)).rejects.toThrow(denied);
+    const f = fake();
+    await expect(executeRead(a, q, f)).rejects.toThrow(denied);
+    expect(f.seen).toEqual([]);
+    await expect(
+      db.$executeRaw`UPDATE offline_mcp_reads SET phase='approved',finished=NULL WHERE id=${q.request}::uuid`,
+    ).rejects.toThrow();
+    await revokeRead(a, q.grant);
+    await expect(readStatus(a, q)).rejects.toThrow(denied);
+  },
+);
+it("keeps active claims and terminal receipts untouched by recovery and withholds status after an audience change", async () => {
+  const { a, q, approve, state, o } = await fixture();
+  await approve();
+  const f = fake(),
+    send = f.respond.getMockImplementation()!;
+  f.respond.mockImplementation(async (r, s) => {
+    if (r.headers["Mcp-Method"] === "tools/call") {
+      await reconcileAbandonedReads();
+      expect(await readStatus(a, q)).toBe("pending");
+    }
+    return send(r, s);
+  });
+  const receipt = await executeRead(a, q, f);
+  await reconcileAbandonedReads();
+  expect(await readStatus(a, q)).toBe("response verified");
+  expect((await state())[0]?.receipt).toEqual(receipt.receipt);
+  await db.$executeRaw`UPDATE bot_rooms SET revision=revision+1 WHERE id=${a.room} AND owner_id=${o.userId}`;
+  await expect(readStatus(a, q)).rejects.toThrow(denied);
+  expect((await state())[0]?.receipt).toEqual(receipt.receipt);
+});
+it("sweeps a bounded oldest batch even with a revoked grant and leaves no claim executable", async () => {
+  const { a, q, approve } = await fixture();
+  await approve();
+  await db.$executeRaw`INSERT INTO offline_mcp_reads(id,grant_id,digest,expires,phase,calls,started,deadline)
+ SELECT gen_random_uuid(),${q.grant}::uuid,repeat('a',64),timestamp '2002-01-01','calling',2,timestamp '2001-01-01',timestamp '2001-01-02'
+ FROM generate_series(1,35)`;
+  await db.membership.deleteMany({ where: { userId: a.owner } });
+  const outstanding = async () =>
+    db.$queryRaw`SELECT count(*)::int n FROM offline_mcp_reads WHERE grant_id=${q.grant}::uuid AND phase='calling'`;
+  expect(await reconcileAbandonedReads()).toBe(32);
+  expect(await outstanding()).toEqual([{ n: 3 }]);
+  await reconcileAbandonedReads();
+  expect(await outstanding()).toEqual([{ n: 0 }]);
+  await expect(readStatus(a, q)).rejects.toThrow(denied);
+});

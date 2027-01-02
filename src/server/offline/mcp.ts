@@ -244,6 +244,52 @@ export function revokeRead(who: unknown, key: unknown) {
     for (const r of retired) running.get(r.digest)?.abort();
   });
 }
+// Trusted maintenance only. A missing receipt has no safely recoverable
+// observation. Close the claim, never resend an RPC or invent a result.
+// Expiry, not process liveness, fences admission and the final advance.
+export function reconcileAbandonedReads() {
+  return guarded(
+    async () => db.$executeRaw`
+    WITH expired AS (
+      SELECT id FROM offline_mcp_reads
+      WHERE finished IS NULL AND COALESCE(deadline,expires)<=statement_timestamp()
+      ORDER BY COALESCE(deadline,expires),id LIMIT 32 FOR UPDATE SKIP LOCKED
+    )
+    UPDATE offline_mcp_reads r SET phase='failed',abandoned=true,finished=clock_timestamp()
+    FROM expired e WHERE r.id=e.id AND r.finished IS NULL
+      AND COALESCE(r.deadline,r.expires)<=statement_timestamp()`,
+  );
+}
+
+// No stored data replay. Even a disposition requires the current principal,
+// exact request and an unchanged, unexpired binding and room.
+export function readStatus(who: unknown, raw: unknown) {
+  return guarded(async () => {
+    const { q, authorize, checkMember } = intent(who, raw);
+    await checkMember();
+    return db.$transaction(async (tx) => {
+      const digest = await authorize(tx);
+      const [row] = await tx.$queryRaw<
+        { phase: string; expired: boolean; calls: number; abandoned: boolean }[]
+      >`
+      SELECT phase,abandoned,calls,COALESCE(deadline,expires)<=clock_timestamp() AS expired
+      FROM offline_mcp_reads WHERE id=${q.request}::uuid AND grant_id=${q.grant}::uuid AND digest=${digest}
+      FOR SHARE NOWAIT`;
+      if (!row) return deny();
+      if (row.phase === "done") return "response verified";
+      if (row.phase === "stopped")
+        return row.calls === 2 ? "result withheld" : "stopped";
+      if (row.phase === "failed" || row.expired) {
+        if (row.calls === 2) return "result unknown";
+        return row.abandoned || row.phase !== "failed"
+          ? "expired before tool"
+          : "failed before tool";
+      }
+      return "pending";
+    });
+  });
+}
+
 const budgetMs = 2000;
 
 // One admitted operation can spend one list and one read. A lost claim
