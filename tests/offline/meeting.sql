@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS lab_meetings (
  issued timestamptz NOT NULL DEFAULT clock_timestamp(),
  expires timestamptz NOT NULL DEFAULT clock_timestamp()+interval '24 hours',
  CHECK(expires<=issued+interval '24 hours 1 second'),
+ selected_source text NOT NULL CHECK(selected_source IN ('meet_api','docs')),
+ retired boolean NOT NULL DEFAULT false,
  transcript uuid UNIQUE, request uuid UNIQUE, started timestamptz, stopped timestamptz,
  CHECK((transcript IS NULL)=(started IS NULL) AND (request IS NULL)=(started IS NULL)),
  CHECK(stopped IS NULL OR (started IS NOT NULL AND stopped>=started))
@@ -18,6 +20,25 @@ CREATE TABLE IF NOT EXISTS lab_meetings (
 CREATE INDEX IF NOT EXISTS lab_meet_expiry ON lab_meetings(expires,id);
 CREATE INDEX IF NOT EXISTS lab_meet_account ON lab_meetings(account);
 CREATE INDEX IF NOT EXISTS lab_meet_people ON lab_meetings USING gin(roster);
+-- Independent synthetic provider observations, never supplied by the
+-- participant. Both representations can exist for the same meeting.
+CREATE TABLE IF NOT EXISTS lab_meet_artifacts (
+ meeting uuid NOT NULL REFERENCES lab_meetings(id) ON DELETE CASCADE,
+ kind text NOT NULL CHECK(kind IN ('meet_api','docs')),
+ artifact uuid UNIQUE NOT NULL, revision uuid NOT NULL, access_epoch uuid NOT NULL,
+ state text NOT NULL CHECK(state IN ('readable','inaccessible','revoked')),
+ PRIMARY KEY(meeting,kind)
+);
+CREATE TABLE IF NOT EXISTS lab_meet_previews (
+ meeting uuid PRIMARY KEY REFERENCES lab_meetings(id) ON DELETE CASCADE,
+ proof text NOT NULL CHECK(proof ~ '^[a-f0-9]{64}$'),
+ challenge uuid NOT NULL UNIQUE DEFAULT gen_random_uuid()
+);
+CREATE TABLE IF NOT EXISTS lab_meet_reviews (
+ meeting uuid PRIMARY KEY REFERENCES lab_meetings(id) ON DELETE CASCADE,
+ proof text NOT NULL CHECK(proof ~ '^[a-f0-9]{64}$'),
+ reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE IF NOT EXISTS lab_meet_choices (
  meeting uuid NOT NULL REFERENCES lab_meetings(id) ON DELETE CASCADE,
  participant text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -28,6 +49,7 @@ CREATE TABLE IF NOT EXISTS lab_meet_choices (
 CREATE TABLE IF NOT EXISTS lab_meet_entries (
  meeting uuid NOT NULL REFERENCES lab_meetings(id) ON DELETE CASCADE,
  participant text NOT NULL, entry uuid UNIQUE NOT NULL,
+ artifact uuid NOT NULL, source_revision uuid NOT NULL, access_epoch uuid NOT NULL,
  ordinal smallint NOT NULL CHECK(ordinal BETWEEN 1 AND 16),
  phrase text NOT NULL CHECK(phrase IN ('outline_accepted','outline_deferred','review_requested','no_decision')),
  observed timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(meeting,ordinal),
@@ -118,10 +140,37 @@ CREATE OR REPLACE TRIGGER lab_meet_binding BEFORE UPDATE ON lab_meetings
  FOR EACH ROW WHEN (
   (NEW.id,NEW.record,NEW.owner_id,NEW.workspace,NEW.account,NEW.entity,NEW.revision,NEW.issued)
      IS DISTINCT FROM (OLD.id,OLD.record,OLD.owner_id,OLD.workspace,OLD.account,OLD.entity,OLD.revision,OLD.issued)
+  OR NEW.selected_source<>OLD.selected_source OR (OLD.retired AND NOT NEW.retired)
   OR NEW.expires>OLD.expires
   OR (OLD.started IS NOT NULL AND (NEW.started,NEW.transcript,NEW.request) IS DISTINCT FROM (OLD.started,OLD.transcript,OLD.request))
   OR (OLD.stopped IS NOT NULL AND NEW.stopped IS DISTINCT FROM OLD.stopped))
  EXECUTE FUNCTION lab_meet_immutable();
+
+CREATE OR REPLACE TRIGGER lab_meet_artifact_identity BEFORE UPDATE ON lab_meet_artifacts
+ FOR EACH ROW WHEN ((OLD.meeting,OLD.kind,OLD.artifact) IS DISTINCT FROM (NEW.meeting,NEW.kind,NEW.artifact))
+ EXECUTE FUNCTION lab_meet_immutable();
+CREATE OR REPLACE TRIGGER lab_meet_preview_immutable BEFORE UPDATE OR DELETE ON lab_meet_previews
+ FOR EACH ROW WHEN (pg_trigger_depth()=0) EXECUTE FUNCTION lab_meet_immutable();
+CREATE OR REPLACE TRIGGER lab_meet_review_immutable BEFORE UPDATE OR DELETE ON lab_meet_reviews
+ FOR EACH ROW WHEN (pg_trigger_depth()=0) EXECUTE FUNCTION lab_meet_immutable();
+
+-- A lost or edited representation burns the enrollment. Restoring even
+-- the identical metadata cannot revive it. A different representation
+-- never becomes the new source. Leave minimal scope for explicit erasure.
+CREATE OR REPLACE FUNCTION lab_meet_retire_source() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='UPDATE' AND OLD IS NOT DISTINCT FROM NEW THEN RETURN NULL; END IF;
+ UPDATE lab_meetings SET retired=true WHERE id=OLD.meeting AND selected_source=OLD.kind AND NOT retired;
+ IF FOUND THEN
+   DELETE FROM lab_meet_reviews WHERE meeting=OLD.meeting;
+   DELETE FROM lab_meet_previews WHERE meeting=OLD.meeting;
+   DELETE FROM lab_meet_choices WHERE meeting=OLD.meeting; -- cascades entries
+ END IF;
+ RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER lab_meet_artifact_loss AFTER UPDATE OR DELETE ON lab_meet_artifacts
+ FOR EACH ROW EXECUTE FUNCTION lab_meet_retire_source();
 
 -- A change in the live roster ends the session, even if it is later
 -- reversed. No consent or excerpt can transfer to a changed audience.
@@ -164,14 +213,17 @@ CREATE OR REPLACE FUNCTION lab_meet_window() RETURNS trigger LANGUAGE plpgsql AS
 BEGIN
  PERFORM g.id FROM lab_meetings g
  JOIN corsair_entities e ON g.entity=e.id
- WHERE g.id=NEW.meeting AND NEW.participant=ANY(g.roster)
+ JOIN lab_meet_artifacts a ON a.meeting=g.id AND a.kind=g.selected_source
+ WHERE g.id=NEW.meeting AND NEW.participant=ANY(g.roster) AND NOT g.retired
+   AND a.state='readable' AND a.artifact=NEW.artifact AND a.revision=NEW.source_revision
+   AND a.access_epoch=NEW.access_epoch
    AND g.stopped IS NULL AND g.started<=NEW.observed
    AND NEW.observed BETWEEN clock_timestamp()-interval '30 seconds' AND clock_timestamp()
    AND clock_timestamp()<least(g.expires,(e.data#>>'{end,dateTime}')::timestamptz)
    AND NOT EXISTS(SELECT FROM unnest(g.roster) p WHERE NOT EXISTS(
      SELECT FROM lab_meet_choices c WHERE c.meeting=g.id AND c.participant=p
       AND c.accepted<=g.started AND c.valid_until>clock_timestamp()))
- FOR UPDATE OF g;
+ FOR UPDATE OF g FOR SHARE OF a NOWAIT;
  IF NOT FOUND THEN RAISE EXCEPTION 'Meeting unavailable'; END IF;
  RETURN NEW;
 END;

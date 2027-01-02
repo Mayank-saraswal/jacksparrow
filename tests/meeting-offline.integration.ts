@@ -25,6 +25,7 @@ import {
   meetingEntry,
   endMeeting,
   meetingNotes,
+  meetingReview,
   expireMeetings,
 } from "@/server/offline/meeting";
 
@@ -125,7 +126,11 @@ async function principal(userId: string, workspace: string): Promise<Actor> {
   if (!epoch) throw Error("Fixture membership missing");
   return { userId, workspace, epoch };
 }
-async function setup(extra: Record<string, unknown> = {}) {
+type SourceKind = "meet_api" | "docs";
+async function setup(
+  extra: Record<string, unknown> = {},
+  kind: SourceKind = "meet_api",
+) {
   const workspace = randomUUID(),
     ids = Array.from({ length: 4 }, () => randomUUID());
   users.push(...ids);
@@ -200,18 +205,30 @@ async function setup(extra: Record<string, unknown> = {}) {
     e = entity,
     attended = roster,
   ) => {
-    const count =
-      await db.$executeRaw`INSERT INTO lab_meetings(id,record,owner_id,workspace,roster,account,entity,revision)
-    SELECT ${m}::uuid,${r}::uuid,${owner.userId},${workspace},${attended}::text[],a.id,c.id,feed_revision(c,a)
+    const sources = await db.$queryRaw<
+      { kind: SourceKind; id: string; revision: string; accessEpoch: string }[]
+    >`
+      WITH issued AS (
+      INSERT INTO lab_meetings(id,record,owner_id,workspace,roster,account,entity,revision,selected_source)
+    SELECT ${m}::uuid,${r}::uuid,${owner.userId},${workspace},${attended}::text[],a.id,c.id,feed_revision(c,a),${kind}
     FROM corsair_entities c JOIN corsair_accounts a ON a.id=c.account_id
-    WHERE c.id=${e} AND a.id=${account}`;
-    expect(count).toBe(1);
+    WHERE c.id=${e} AND a.id=${account} RETURNING id)
+    INSERT INTO lab_meet_artifacts(meeting,kind,artifact,revision,access_epoch,state)
+    SELECT id,k,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'readable' FROM issued
+    CROSS JOIN unnest(ARRAY['meet_api','docs']) k
+    RETURNING kind,artifact AS id,revision,access_epoch AS "accessEpoch"`;
+    expect(sources).toHaveLength(2);
+    return {
+      selected: sources.find((s) => s.kind === kind)!,
+      alternate: sources.find((s) => s.kind !== kind)!,
+    };
   };
-  await issue();
+  const artifacts = await issue();
   const ref = { meeting };
   return {
     ref,
     record,
+    ...artifacts,
     base,
     entity,
     account,
@@ -235,8 +252,8 @@ function vote(who: Actor, n: Notice) {
     confirm: true,
   });
 }
-async function ready() {
-  const x = await setup();
+async function ready(kind?: SourceKind) {
+  const x = await setup({}, kind);
   const notices = await Promise.all(
     x.people.map((p) => meetingNotice(p, x.ref)),
   );
@@ -249,8 +266,8 @@ async function ready() {
   };
   return { ...x, notices, start };
 }
-async function active() {
-  const x = await ready();
+async function active(kind?: SourceKind) {
+  const x = await ready(kind);
   const record = await startMeeting(x.owner, x.start);
   const entry = (
     participant = x.first,
@@ -266,6 +283,20 @@ async function active() {
   });
   return { ...x, binding: record, entry };
 }
+type Subject = { owner: Actor; ref: { meeting: string } };
+async function review(x: Subject) {
+  const view = await meetingReview(x.owner, x.ref);
+  return {
+    ...x.ref,
+    confirm: true,
+    artifact: view.source.artifact,
+    digest: view.digest,
+    challenge: view.challenge,
+  };
+}
+async function notes(x: Subject) {
+  return meetingNotes(x.owner, await review(x));
+}
 const end = (ref: { meeting: string }, reason = "stop") => ({
   ...ref,
   reason,
@@ -275,7 +306,10 @@ async function erased(ref: { meeting: string }) {
   const [result] = await db.$queryRaw<{ gone: boolean }[]>`SELECT
  NOT EXISTS(SELECT FROM lab_meetings WHERE id=${ref.meeting}::uuid)
  AND NOT EXISTS(SELECT FROM lab_meet_choices WHERE meeting=${ref.meeting}::uuid)
- AND NOT EXISTS(SELECT FROM lab_meet_entries WHERE meeting=${ref.meeting}::uuid) AS gone`;
+ AND NOT EXISTS(SELECT FROM lab_meet_entries WHERE meeting=${ref.meeting}::uuid)
+ AND NOT EXISTS(SELECT FROM lab_meet_reviews WHERE meeting=${ref.meeting}::uuid)
+ AND NOT EXISTS(SELECT FROM lab_meet_previews WHERE meeting=${ref.meeting}::uuid)
+ AND NOT EXISTS(SELECT FROM lab_meet_artifacts WHERE meeting=${ref.meeting}::uuid) AS gone`;
   expect(result?.gone).toBe(true);
 }
 
@@ -336,7 +370,7 @@ it("deduplicates entries, stops from a participant and links draft-only evidence
   const x = await active();
   const first = x.entry(),
     second = x.entry(x.admin, 2, "review_requested");
-  await denied(meetingNotes(x.owner, x.ref));
+  await denied(meetingReview(x.owner, x.ref));
   await denied(meetingEntry(x.admin, second));
   await Promise.all([
     meetingEntry(x.first, first),
@@ -349,8 +383,10 @@ it("deduplicates entries, stops from a participant and links draft-only evidence
   await denied(meetingEntry(x.owner, late));
   await denied(meetingEntry(x.first, first));
   await denied(startMeeting(x.owner, x.start));
-  await denied(meetingNotes(x.admin, x.ref));
-  const result = await meetingNotes(x.owner, x.ref);
+  const request = await review(x);
+  await denied(meetingReview(x.admin, x.ref));
+  await denied(meetingNotes(x.admin, request));
+  const result = await meetingNotes(x.owner, request);
   expect(result).toMatchObject({
     source: {
       event: x.base.id,
@@ -369,25 +405,28 @@ it("deduplicates entries, stops from a participant and links draft-only evidence
       state: "draft",
       text: "Could we review the outline?",
       entries: [second.entry],
+      source: result.source,
+      digest: request.digest,
     },
   ]);
   await denied(endMeeting(x.first, end(x.ref, "delete")));
   await endMeeting(x.first, end(x.ref, "withdraw"));
   await erased(x.ref);
-  await denied(meetingNotes(x.owner, x.ref));
+  await denied(meetingReview(x.owner, x.ref));
+  await denied(meetingNotes(x.owner, request));
 });
 it("conflicting observations and an empty session do not claim an agreed outcome", async () => {
   const x = await active();
   await meetingEntry(x.first, x.entry());
   await meetingEntry(x.owner, x.entry(x.owner, 2, "outline_deferred"));
   await endMeeting(x.owner, end(x.ref));
-  expect(await meetingNotes(x.owner, x.ref)).toMatchObject({
+  expect(await notes(x)).toMatchObject({
     outcome: "conflicting",
     drafts: [],
   });
   const empty = await active();
   await endMeeting(empty.owner, end(empty.ref));
-  expect(await meetingNotes(empty.owner, empty.ref)).toMatchObject({
+  expect(await notes(empty)).toMatchObject({
     outcome: "unspecified",
     drafts: [],
     evidence: [],
@@ -427,7 +466,7 @@ it("refuses wrong actor, workspace, account evidence, transcript, speaker, ordin
     await denied(meetingEntry(x.first, { ...v, ...change }));
   await denied(endMeeting(x.other, end(x.ref, "withdraw")));
   await endMeeting(x.owner, end(x.ref));
-  expect((await meetingNotes(x.owner, x.ref)).evidence).toHaveLength(0);
+  expect((await notes(x)).evidence).toHaveLength(0);
 });
 it("caps each session at sixteen one-use entries", async () => {
   const x = await active();
@@ -436,7 +475,7 @@ it("caps each session at sixteen one-use entries", async () => {
   await denied(meetingEntry(x.first, x.entry(x.first, 16)));
   await denied(meetingEntry(x.first, x.entry(x.first, 17)));
   await endMeeting(x.owner, end(x.ref));
-  expect((await meetingNotes(x.owner, x.ref)).evidence).toHaveLength(16);
+  expect((await notes(x)).evidence).toHaveLength(16);
 });
 it.each([
   "membership",
@@ -511,7 +550,7 @@ it.each([
     await erased(x.ref);
     await denied(meetingEntry(x.first, q));
     await denied(startMeeting(x.owner, x.start));
-    await denied(meetingNotes(x.owner, x.ref));
+    await denied(meetingReview(x.owner, x.ref));
   },
 );
 it.each([
@@ -573,9 +612,11 @@ it("expiry denies retention immediately and the bounded local sweep removes choi
   const x = await active();
   await meetingEntry(x.first, x.entry());
   await endMeeting(x.owner, end(x.ref));
-  await meetingNotes(x.owner, x.ref);
+  const request = await review(x);
+  await meetingNotes(x.owner, request);
   await db.$executeRaw`UPDATE lab_meetings SET expires=clock_timestamp() WHERE id=${x.ref.meeting}::uuid`;
-  await denied(meetingNotes(x.owner, x.ref));
+  await denied(meetingReview(x.owner, x.ref));
+  await denied(meetingNotes(x.owner, request));
   expect(await expireMeetings()).toBe(1);
   expect(await expireMeetings()).toBe(0);
   await erased(x.ref);
@@ -590,6 +631,7 @@ it("all entrypoints refuse a hosted environment before accepting commands", asyn
     meetingEntry,
     endMeeting,
     meetingNotes,
+    meetingReview,
   ]) {
     await expect(fn(x.owner, {})).rejects.toThrow(
       "Offline fixture unavailable",
@@ -609,7 +651,12 @@ it.each(["duplicate", "alias", "update", "offset"] as const)(
       id: mode === "duplicate" ? x.base.id : hex(),
       originalStartTime:
         mode === "offset"
-          ? { dateTime: x.base.originalStartTime.dateTime.replace("Z", "+00:00") }
+          ? {
+              dateTime: x.base.originalStartTime.dateTime.replace(
+                "Z",
+                "+00:00",
+              ),
+            }
           : x.base.originalStartTime,
       status: "cancelled",
     };
@@ -732,8 +779,7 @@ it.each(["stop", "withdraw", "cancel"])(
       await waitForBlocked(pg, reason === "cancel" ? 1 : 2);
       await pg.query("COMMIT");
       expect(await Promise.all([result, callback])).toEqual([true, false]);
-      if (reason === "stop")
-        expect((await meetingNotes(x.owner, x.ref)).evidence).toEqual([]);
+      if (reason === "stop") expect((await notes(x)).evidence).toEqual([]);
       else await erased(x.ref);
     } finally {
       await pg.end();
@@ -745,9 +791,185 @@ it("rejects a late entry at the SQL sink even when a worker has retained a previ
   const x = await active();
   const v = x.entry();
   await endMeeting(x.admin, end(x.ref));
-  await expect(db.$executeRaw`INSERT INTO lab_meet_entries(meeting,participant,entry,ordinal,phrase,observed)
- VALUES(${v.meeting}::uuid,${v.participant},${v.entry}::uuid,1,'review_requested',${new Date(v.at)})`).rejects.toThrow(
+  await expect(db.$executeRaw`INSERT INTO lab_meet_entries(meeting,participant,entry,ordinal,phrase,observed,artifact,source_revision,access_epoch)
+ VALUES(${v.meeting}::uuid,${v.participant},${v.entry}::uuid,1,'review_requested',${new Date(v.at)},${v.artifact.id}::uuid,${v.artifact.revision}::uuid,${v.artifact.accessEpoch}::uuid)`).rejects.toThrow(
     /Meeting unavailable/,
   );
-  expect((await meetingNotes(x.owner, x.ref)).evidence).toEqual([]);
+  expect((await notes(x)).evidence).toEqual([]);
 });
+
+type Live = Awaited<ReturnType<typeof active>>;
+async function retired(x: Live) {
+  const rows = await db.$queryRaw`SELECT g.retired,
+    EXISTS(SELECT FROM lab_meet_artifacts a WHERE a.meeting=g.id AND a.kind<>g.selected_source AND a.state='readable') AS alternate,
+    EXISTS(SELECT FROM lab_meet_entries WHERE meeting=g.id) AS entries,
+    EXISTS(SELECT FROM lab_meet_choices WHERE meeting=g.id) AS choices,
+    EXISTS(SELECT FROM lab_meet_previews WHERE meeting=g.id) AS previews,
+    EXISTS(SELECT FROM lab_meet_reviews WHERE meeting=g.id) AS reviews
+    FROM lab_meetings g WHERE g.id=${x.ref.meeting}::uuid`;
+  expect(rows).toEqual([
+    {
+      retired: true,
+      alternate: true,
+      entries: false,
+      choices: false,
+      previews: false,
+      reviews: false,
+    },
+  ]);
+  await denied(meetingReview(x.owner, x.ref));
+  await denied(startMeeting(x.owner, x.start));
+  await denied(meetingNotice(x.first, x.ref));
+  await denied(meetingEntry(x.first, x.entry()));
+  await endMeeting(x.first, end(x.ref, "withdraw"));
+  await erased(x.ref);
+}
+
+it.each(["meet_api", "docs"] as const)(
+  "requires the exact reviewed %s artifact and grant for notes and draft",
+  async (kind) => {
+    const x = await active(kind);
+    expect(x.notices.every((n) => n.artifact.id === x.selected.id)).toBe(true);
+    expect(x.binding.artifact).toEqual(x.selected);
+    const v = x.entry(x.first, 1, "review_requested");
+    for (const artifact of [
+      x.alternate,
+      { ...x.selected, kind: x.alternate.kind },
+      { ...x.selected, revision: x.alternate.revision },
+      { ...x.selected, accessEpoch: x.alternate.accessEpoch },
+      undefined,
+    ]) {
+      await denied(meetingEntry(x.first, { ...v, artifact }));
+    }
+    // A valid alternative for this same meeting has no authority at the sink.
+    await expect(db.$executeRaw`INSERT INTO lab_meet_entries(meeting,participant,entry,ordinal,phrase,observed,artifact,source_revision,access_epoch)
+    VALUES(${v.meeting}::uuid,${v.participant},${v.entry}::uuid,1,'review_requested',${new Date(v.at)},${x.alternate.id}::uuid,${x.alternate.revision}::uuid,${x.alternate.accessEpoch}::uuid)`).rejects.toThrow(
+      /Meeting unavailable/,
+    );
+    await meetingEntry(x.first, v);
+    await endMeeting(x.owner, end(x.ref));
+    const request = await review(x);
+    await denied(meetingNotes(x.owner, x.ref));
+    for (const override of [
+      { artifact: x.alternate },
+      { confirm: false },
+      { digest: x.start.digest },
+      { challenge: randomUUID() },
+      { artifact: { ...x.selected, revision: randomUUID() } },
+      { artifact: { ...x.selected, accessEpoch: randomUUID() } },
+    ]) {
+      await denied(meetingNotes(x.owner, { ...request, ...override }));
+    }
+    expect(
+      await db.$queryRaw`SELECT proof FROM lab_meet_reviews WHERE meeting=${v.meeting}::uuid`,
+    ).toEqual([]);
+    // An edit to the unselected sibling never supplies or changes evidence.
+    await db.$executeRaw`UPDATE lab_meet_artifacts SET revision=gen_random_uuid() WHERE artifact=${x.alternate.id}::uuid`;
+    const [first, replay] = await Promise.all([
+      meetingNotes(x.owner, request),
+      meetingNotes(x.owner, request),
+    ]);
+    expect(replay).toEqual(first);
+    expect(first.source.artifact).toEqual(x.selected);
+    expect(first.digest).toBe(request.digest);
+    expect(first.drafts).toMatchObject([
+      { source: first.source, digest: request.digest, entries: [v.entry] },
+    ]);
+    expect(
+      await db.$queryRaw`SELECT proof FROM lab_meet_reviews WHERE meeting=${v.meeting}::uuid`,
+    ).toEqual([{ proof: request.digest }]);
+  },
+);
+
+it.each(["revision", "inaccessible", "revoked", "epoch", "missing"] as const)(
+  "a selected source that becomes %s cannot reauthorize earlier evidence on restoration",
+  async (change) => {
+    const x = await active(
+      change === "epoch" || change === "inaccessible" ? "meet_api" : "docs",
+    );
+    await meetingEntry(x.first, x.entry(x.first, 1, "review_requested"));
+    await endMeeting(x.owner, end(x.ref));
+    const request = await review(x);
+    expect((await meetingNotes(x.owner, request)).drafts).toHaveLength(1);
+    const s = x.selected;
+    if (change === "missing")
+      await db.$executeRaw`DELETE FROM lab_meet_artifacts WHERE artifact=${s.id}::uuid`;
+    else if (change === "revision")
+      await db.$executeRaw`UPDATE lab_meet_artifacts SET revision=gen_random_uuid() WHERE artifact=${s.id}::uuid`;
+    else if (change === "epoch")
+      await db.$executeRaw`UPDATE lab_meet_artifacts SET access_epoch=gen_random_uuid() WHERE artifact=${s.id}::uuid`;
+    else
+      await db.$executeRaw`UPDATE lab_meet_artifacts SET state=${change} WHERE artifact=${s.id}::uuid`;
+    await denied(meetingNotes(x.owner, request));
+    await denied(meetingReview(x.owner, x.ref));
+    await denied(meetingNotes(x.owner, { ...request, artifact: x.alternate }));
+    expect(
+      await db.$executeRaw`INSERT INTO lab_meet_artifacts(meeting,kind,artifact,revision,access_epoch,state)
+    VALUES(${x.ref.meeting}::uuid,${s.kind},${s.id}::uuid,${s.revision}::uuid,${s.accessEpoch}::uuid,'readable')
+    ON CONFLICT(meeting,kind) DO UPDATE SET state='readable',revision=excluded.revision,access_epoch=excluded.access_epoch`,
+    ).toBe(1);
+    await denied(meetingNotes(x.owner, request));
+    await expect(
+      db.$executeRaw`UPDATE lab_meetings SET retired=false WHERE id=${x.ref.meeting}::uuid`,
+    ).rejects.toThrow(/Meeting unavailable/);
+    await retired(x);
+  },
+);
+
+it("prevents a restored Docs revision from redeeming pre-start consent", async () => {
+  const x = await ready("docs");
+  await db.$executeRaw`UPDATE lab_meet_artifacts SET revision=gen_random_uuid() WHERE artifact=${x.selected.id}::uuid`;
+  await db.$executeRaw`UPDATE lab_meet_artifacts SET revision=${x.selected.revision}::uuid WHERE artifact=${x.selected.id}::uuid`;
+  await denied(startMeeting(x.owner, x.start));
+  await denied(vote(x.first, x.notices[1]!));
+  await endMeeting(x.owner, end(x.ref, "delete"));
+  await erased(x.ref);
+});
+
+it.each(["entry", "review", "draft"] as const)(
+  "rejects a queued %s after a source outage and exact restoration inside the competing transaction",
+  async (stage) => {
+    const x = await active(stage === "entry" ? "meet_api" : "docs");
+    const entry = x.entry(x.first, 1, "review_requested");
+    if (stage !== "entry") {
+      await meetingEntry(x.first, entry);
+      await endMeeting(x.owner, end(x.ref));
+    }
+    const prior = stage === "draft" ? await review(x) : null;
+    const u = new URL(mock.url);
+    const pg = new Client({
+      host: "127.0.0.1",
+      user: "postgres",
+      port: Number(u.port),
+      database: u.pathname.slice(1),
+    });
+    await pg.connect();
+    try {
+      await pg.query("BEGIN");
+      await pg.query(
+        "UPDATE lab_meet_artifacts SET state='revoked' WHERE artifact=$1",
+        [x.selected.id],
+      );
+      const queued =
+        stage === "entry"
+          ? meetingEntry(x.first, entry)
+          : prior
+            ? meetingNotes(x.owner, prior)
+            : meetingReview(x.owner, x.ref);
+      const result = queued.then(
+        () => true,
+        () => false,
+      );
+      await waitForBlocked(pg, 1);
+      await pg.query(
+        "UPDATE lab_meet_artifacts SET state='readable' WHERE artifact=$1",
+        [x.selected.id],
+      );
+      await pg.query("COMMIT");
+      expect(await result).toBe(false);
+    } finally {
+      await pg.end();
+    }
+    await retired(x);
+  },
+);

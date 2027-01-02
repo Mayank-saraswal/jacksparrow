@@ -46,7 +46,16 @@ const phrase = z.enum([
   "review_requested",
   "no_decision",
 ]);
+// These identifiers describe one synthetic representation. A Calendar
+// revision, a conference transcript and a Docs revision are distinct.
+const artifact = z.strictObject({
+  kind: z.enum(["meet_api", "docs"]),
+  id,
+  revision: id,
+  accessEpoch: id,
+});
 const snippet = z.strictObject({
+  artifact,
   ...session.shape,
   record: id,
   transcript: id,
@@ -71,6 +80,7 @@ type RecordRow = {
 };
 type Bound = {
   row: RecordRow;
+  artifact: z.infer<typeof artifact>;
   actor: Actor;
   event: z.infer<typeof calendar>;
   digest: string;
@@ -92,7 +102,7 @@ const policy = {
   notice:
     "Offline menu phrases only. Everyone must agree before the owner starts. Anyone can stop or withdraw. Withdrawal deletes all notes.",
   access:
-    "Only the organizer can read notes and unsent draft suggestions after stop.",
+    "Only the organizer can read notes and unsent draft suggestions after stop and explicit source review.",
   limit: 16,
 };
 async function bound(tx: Tx, a: Actor, meeting: string): Promise<Bound> {
@@ -107,7 +117,7 @@ async function bound(tx: Tx, a: Actor, meeting: string): Promise<Bound> {
   const [row] = await tx.$queryRaw<RecordRow[]>`
  SELECT id,record,owner_id,roster,revision,expires,started,stopped,transcript,request
  FROM lab_meetings WHERE id=${meeting}::uuid AND workspace=${a.workspace}
- AND roster=${stub.roster}::text[] AND expires>clock_timestamp() FOR UPDATE`;
+ AND roster=${stub.roster}::text[] AND NOT retired AND expires>clock_timestamp() FOR UPDATE`;
   if (!row) return deny();
   const people = await tx.$queryRaw<
     { user_id: string; epoch: string; role: string; deletion: string }[]
@@ -137,6 +147,12 @@ async function bound(tx: Tx, a: Actor, meeting: string): Promise<Bound> {
    AND other.data->>'calendarId'='primary')
  FOR SHARE OF a,i,e NOWAIT`;
   if (!source) return deny();
+  const [verified] = await tx.$queryRaw<unknown[]>`
+  SELECT s.kind,s.artifact AS id,s.revision,s.access_epoch AS "accessEpoch"
+  FROM lab_meet_artifacts s JOIN lab_meetings g ON g.id=s.meeting AND g.selected_source=s.kind
+  WHERE g.id=${row.id}::uuid AND NOT g.retired AND s.state='readable'
+  FOR SHARE OF s NOWAIT`;
+  const selected = parse(artifact, verified);
   const event = parse(calendar, source.data);
   const start = new Date(event.start.dateTime),
     end = new Date(event.end.dateTime);
@@ -154,7 +170,8 @@ async function bound(tx: Tx, a: Actor, meeting: string): Promise<Bound> {
   const digest = createHash("sha256")
     .update(
       JSON.stringify([
-        "meet/consent/v1",
+        "meet/consent/v2",
+        selected,
         policy,
         a.workspace,
         row.id,
@@ -171,6 +188,7 @@ async function bound(tx: Tx, a: Actor, meeting: string): Promise<Bound> {
     .digest("hex");
   return {
     row,
+    artifact: selected,
     actor: a,
     event,
     start,
@@ -206,7 +224,7 @@ export async function meetingNotice(who: Actor, input: unknown) {
   return run(
     who,
     v.meeting,
-    async (tx, { row, actor: a, digest, start, end, event }) => {
+    async (tx, { row, actor: a, digest, start, end, event, artifact }) => {
       const [notice] = await tx.$queryRaw<{ challenge: string }[]>`
    INSERT INTO lab_meet_choices(meeting,participant,challenge,proof,valid_until)
    SELECT id,${a.userId},gen_random_uuid(),${digest},least(${end},expires)
@@ -218,6 +236,7 @@ export async function meetingNotice(who: Actor, input: unknown) {
       if (!notice) return deny();
       return {
         ...policy,
+        artifact,
         meeting: row.id,
         organizer: row.owner_id,
         participants: row.roster.length,
@@ -256,9 +275,12 @@ export async function startMeeting(who: Actor, input: unknown) {
     z.strictObject({ ...confirm.shape, request: id, digest: proof }),
     input,
   );
-  return run(who, v.meeting, async (tx, { row, digest, owner, start, end }) => {
-    if (!owner || v.digest !== digest || row.stopped) return deny();
-    const [current] = await tx.$queryRaw<{ transcript: string }[]>`
+  return run(
+    who,
+    v.meeting,
+    async (tx, { row, digest, owner, start, end, artifact }) => {
+      if (!owner || v.digest !== digest || row.stopped) return deny();
+      const [current] = await tx.$queryRaw<{ transcript: string }[]>`
    UPDATE lab_meetings g SET started=coalesce(started,clock_timestamp()),
      transcript=coalesce(transcript,gen_random_uuid()),request=${v.request}::uuid
    WHERE id=${row.id}::uuid AND (started IS NULL OR request=${v.request}::uuid)
@@ -267,13 +289,15 @@ export async function startMeeting(who: Actor, input: unknown) {
      SELECT FROM lab_meet_choices c WHERE c.meeting=g.id AND c.participant=p
       AND c.accepted IS NOT NULL AND c.proof=${digest} AND c.valid_until>clock_timestamp()))
    RETURNING transcript`;
-    if (!current) return deny();
-    return {
-      meeting: row.id,
-      record: row.record,
-      transcript: current.transcript,
-    };
-  });
+      if (!current) return deny();
+      return {
+        meeting: row.id,
+        record: row.record,
+        transcript: current.transcript,
+        artifact,
+      };
+    },
+  );
 }
 async function completeConsent(tx: Tx, g: Bound) {
   const [valid] = await tx.$queryRaw<{ id: string }[]>`
@@ -294,6 +318,7 @@ export async function meetingEntry(who: Actor, input: unknown) {
       g.actor.userId !== v.participant ||
       g.row.record !== v.record ||
       g.row.transcript !== v.transcript ||
+      !sameArtifact(g.artifact, v.artifact) ||
       g.row.stopped
     )
       return deny();
@@ -305,14 +330,16 @@ export async function meetingEntry(who: Actor, input: unknown) {
      AND started<=${at} AND ${at}<=clock_timestamp() AND ${at}>=clock_timestamp()-interval '30 seconds'
      AND clock_timestamp()<least(${g.end},expires)
     ), saved AS (
-     INSERT INTO lab_meet_entries(meeting,participant,entry,ordinal,phrase,observed)
-     SELECT id,${v.participant},${v.entry}::uuid,${v.ordinal},${v.phrase},${at} FROM current
+     INSERT INTO lab_meet_entries(meeting,participant,entry,ordinal,phrase,observed,artifact,source_revision,access_epoch)
+     SELECT id,${v.participant},${v.entry}::uuid,${v.ordinal},${v.phrase},${at},
+       ${v.artifact.id}::uuid,${v.artifact.revision}::uuid,${v.artifact.accessEpoch}::uuid FROM current
      WHERE ${v.ordinal}=1+(SELECT count(*) FROM lab_meet_entries WHERE meeting=current.id)
      AND NOT EXISTS(SELECT FROM lab_meet_entries WHERE meeting=current.id AND observed>${at})
      ON CONFLICT DO NOTHING RETURNING entry
     ) SELECT EXISTS(SELECT FROM saved) OR EXISTS(
       SELECT FROM lab_meet_entries e JOIN current ON current.id=e.meeting
       WHERE e.entry=${v.entry}::uuid AND e.participant=${v.participant}
+       AND e.artifact=${v.artifact.id}::uuid AND e.source_revision=${v.artifact.revision}::uuid AND e.access_epoch=${v.artifact.accessEpoch}::uuid
        AND e.ordinal=${v.ordinal} AND e.phrase=${v.phrase} AND e.observed=${at}) AS ok`;
     if (!ok?.ok) return deny();
     return { accepted: true };
@@ -336,9 +363,14 @@ export async function endMeeting(who: Actor, input: unknown) {
     return await db.$transaction(async (tx) => {
       offlineOnly();
       const [row] = await tx.$queryRaw<
-        { owner_id: string; started: Date | null; stopped: Date | null }[]
+        {
+          owner_id: string;
+          started: Date | null;
+          stopped: Date | null;
+          retired: boolean;
+        }[]
       >`
-     SELECT g.owner_id,g.started,g.stopped FROM lab_meetings g
+     SELECT g.owner_id,g.started,g.stopped,g.retired FROM lab_meetings g
      JOIN memberships m ON m.org_id=g.workspace AND m.user_id=${a.userId}
      JOIN users u ON u.id=m.user_id
      WHERE g.id=${v.meeting}::uuid AND g.workspace=${a.workspace}
@@ -347,7 +379,7 @@ export async function endMeeting(who: Actor, input: unknown) {
      FOR UPDATE OF g FOR SHARE OF m,u NOWAIT`;
       if (!row) return deny();
       if (v.reason === "stop") {
-        if (!row.started || row.stopped) return deny();
+        if (row.retired || !row.started || row.stopped) return deny();
         await tx.$executeRaw`UPDATE lab_meetings SET stopped=clock_timestamp() WHERE id=${v.meeting}::uuid`;
         return { state: "stopped" };
       }
@@ -359,29 +391,120 @@ export async function endMeeting(who: Actor, input: unknown) {
     return deny();
   }
 }
-export async function meetingNotes(who: Actor, input: unknown) {
+function sameArtifact(a: Bound["artifact"], b: Bound["artifact"]) {
+  return (
+    a.kind === b.kind &&
+    a.id === b.id &&
+    a.revision === b.revision &&
+    a.accessEpoch === b.accessEpoch
+  );
+}
+
+// Rebuild from one locked, complete representation on every access. Never
+// filter out mismatched entries and then summarize the remaining subset.
+async function reviewedSource(tx: Tx, g: Bound) {
+  const { row, event } = g;
+  if (!g.owner || !row.stopped || !row.transcript) return deny();
+  const entries = await tx.$queryRaw<
+    {
+      entry: string;
+      participant: string;
+      ordinal: number;
+      phrase: z.infer<typeof phrase>;
+      observed: Date;
+      artifact: string;
+      revision: string;
+      accessEpoch: string;
+    }[]
+  >`
+    SELECT entry,participant,ordinal,phrase,observed,artifact,source_revision AS revision,access_epoch AS "accessEpoch" FROM lab_meet_entries
+    WHERE meeting=${row.id}::uuid ORDER BY ordinal LIMIT 16`;
+  await completeConsent(tx, g);
+  const evidence = entries.map((e, index) => {
+    if (
+      e.ordinal !== index + 1 ||
+      e.artifact !== g.artifact.id ||
+      e.revision !== g.artifact.revision ||
+      e.accessEpoch !== g.artifact.accessEpoch
+    )
+      return deny();
+    return {
+      entry: e.entry,
+      participant: e.participant,
+      ordinal: e.ordinal,
+      phrase: parse(phrase, e.phrase),
+      observed: e.observed.toISOString(),
+    };
+  });
+  const source = {
+    event: event.id,
+    occurrence: event.originalStartTime?.dateTime ?? event.start.dateTime,
+    revision: row.revision,
+    record: row.record,
+    transcript: row.transcript,
+    artifact: g.artifact,
+  };
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "meet/review/v1",
+        g.digest,
+        g.actor.userId,
+        row.stopped,
+        source,
+        evidence,
+      ]),
+    )
+    .digest("hex");
+  return { source, evidence, digest };
+}
+
+export async function meetingReview(who: Actor, input: unknown) {
   offlineOnly();
   const v = parse(session, input);
   return run(who, v.meeting, async (tx, g) => {
-    const { row, event } = g;
-    if (!g.owner || !row.stopped || !row.transcript) return deny();
-    const entries = await tx.$queryRaw<
-      {
-        entry: string;
-        participant: string;
-        ordinal: number;
-        phrase: z.infer<typeof phrase>;
-        observed: Date;
-      }[]
-    >`
-    SELECT entry,participant,ordinal,phrase,observed FROM lab_meet_entries
-    WHERE meeting=${row.id}::uuid ORDER BY ordinal LIMIT 16`;
-    await completeConsent(tx, g);
-    const evidence = entries.map((e) => ({
-      ...e,
-      phrase: parse(phrase, e.phrase),
-      observed: e.observed.toISOString(),
-    }));
+    const view = await reviewedSource(tx, g);
+    const [receipt] = await tx.$queryRaw<{ challenge: string }[]>`
+    WITH eligible AS (
+      SELECT id FROM lab_meetings WHERE id=${v.meeting}::uuid AND NOT retired AND stopped IS NOT NULL AND expires>clock_timestamp()
+    ), saved AS (
+      INSERT INTO lab_meet_previews(meeting,proof) SELECT id,${view.digest} FROM eligible
+      ON CONFLICT DO NOTHING RETURNING challenge
+    ) SELECT challenge FROM saved UNION ALL
+      SELECT p.challenge FROM lab_meet_previews p JOIN eligible e ON p.meeting=e.id WHERE p.proof=${view.digest}`;
+    if (!receipt) return deny();
+    return { ...view, challenge: receipt.challenge };
+  });
+}
+
+export async function meetingNotes(who: Actor, input: unknown) {
+  offlineOnly();
+  const v = parse(
+    z.strictObject({
+      ...confirm.shape,
+      artifact,
+      digest: proof,
+      challenge: id,
+    }),
+    input,
+  );
+  return run(who, v.meeting, async (tx, g) => {
+    if (!sameArtifact(g.artifact, v.artifact)) return deny();
+    const { source, evidence, digest } = await reviewedSource(tx, g);
+    if (v.digest !== digest) return deny();
+    const [confirmed] = await tx.$queryRaw<{ ok: boolean }[]>`
+     WITH eligible AS (
+       SELECT g.id FROM lab_meetings g JOIN lab_meet_previews p ON g.id=p.meeting
+       WHERE g.id=${v.meeting}::uuid AND NOT g.retired AND g.stopped IS NOT NULL AND g.expires>clock_timestamp()
+       AND p.proof=${digest} AND p.challenge=${v.challenge}::uuid
+     ), saved AS (
+       INSERT INTO lab_meet_reviews(meeting,proof) SELECT id,${digest} FROM eligible
+       ON CONFLICT DO NOTHING RETURNING meeting
+     )
+     SELECT EXISTS(SELECT FROM saved) OR EXISTS(
+       SELECT FROM lab_meet_reviews r JOIN eligible e ON r.meeting=e.id WHERE r.proof=${digest}
+     ) AS ok`;
+    if (!confirmed?.ok) return deny();
     const decisions = new Set(
       evidence
         .filter((e) => e.phrase !== "review_requested")
@@ -391,13 +514,8 @@ export async function meetingNotes(who: Actor, input: unknown) {
       .filter((e) => e.phrase === "review_requested")
       .map((e) => e.entry);
     return {
-      source: {
-        event: event.id,
-        occurrence: event.originalStartTime?.dateTime ?? event.start.dateTime,
-        revision: row.revision,
-        record: row.record,
-        transcript: row.transcript,
-      },
+      source,
+      digest,
       evidence,
       outcome:
         decisions.size > 1
@@ -409,6 +527,8 @@ export async function meetingNotes(who: Actor, input: unknown) {
               state: "draft",
               text: "Could we review the outline?",
               entries: review,
+              source,
+              digest,
             },
           ]
         : [],
