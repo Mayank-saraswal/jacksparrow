@@ -14,7 +14,7 @@ python3 -c 'import hashlib,getpass,re; u=getpass.getpass("Owner Clerk subject ")
 node scripts/owner-source.mjs
 ```
 
-Use both outputs only for this operator-controlled environment. The second digest covers the executable sources, public assets, schema, migration manifest, scripts, build settings and lockfile. Compare against a clean merge candidate on Linux. Recalculate and explicitly approve a new digest for a changed build input. An unrelated documentation-only merge may build without changing the digest. The actual main Git SHA is baked into the artifact, checked at request time and displayed in chat. An optional exact HEDWIGS_RELEASE_SHA pin overrides rolling main eligibility and must equal the actual Git merge SHA if set.
+Use both outputs only for this operator-controlled environment. The second digest covers the project workflows, dependency patches, executable sources, public assets, schema, migration manifest, scripts, build settings and lockfile. Compare against a clean merge candidate on Linux. Recalculate and explicitly approve a new digest for a changed build input. An unrelated documentation-only merge may build without changing the digest. The actual main Git SHA is baked into the artifact, checked at request time and displayed in chat. Use an additional exact HEDWIGS_RELEASE_SHA pin for the first authorized deployment. It overrides rolling main eligibility and must equal the actual Git merge SHA if set.
 
 ## One-time database procedure
 
@@ -44,6 +44,10 @@ Keep existing credentials where they are. Set the following non-provider control
 | HEDWIGS_RELEASE_STAGE      | owner-test                                                         |
 
 The Git trigger allows main via vercel.json. The ignored build step skips an unapproved target, missing tools or changed digest. Next rechecks the policy and compiles only JSX Pages Router entries. The ordinary TS App Router and middleware remain in the regular build only. The postbuild guard checks the manifest and forbidden surfaces. An existing deployment does not pick up changes to environment variables. If the merge occurred before the controls were set, request a source deployment from that exact reviewed main commit under the same gates. Never use a deployment bypass or a force flag to defeat the check.
+
+## Offline rehearsal
+
+From a clean Linux checkout with the locked dependencies, Node 24, PostgreSQL 17 and pgvector, Chromium and OpenSSL, provide OFFLINE_PROJECT_ID, OFFLINE_DIRECT_HOST and OFFLINE_INSTANCE using the three non-secret control-plane identifiers for Vercel, Neon and Clerk. Do not supply any real URLs or keys. Run `bash tests/owner-local.sh "$(git rev-parse HEAD)"`. It builds the exact checkout with canaries, starts a disposable database, simulates the stock ACL pair and negative cases, and uses loopback TLS for the browser and database. The Clerk script, token signing keys and status responses are synthetic. Only the non-secret logs and fictional screenshots may leave the isolated output directory.
 
 ## Hosted test and stop
 

@@ -21,8 +21,11 @@ export function ownerSource() {
       );
     } else throw Error("Unexpected source entry");
   }
-  for (const entry of [
+  const inputs = [
     "src",
+    "patches",
+    ".gitignore",
+    ".github/workflows",
     "scripts",
     "prisma",
     "public",
@@ -34,24 +37,53 @@ export function ownerSource() {
     "postcss.config.js",
     "eslint.config.js",
     "vercel.json",
-  ])
-    add(entry);
-  for (const path of [
-    "app",
-    "pages",
-    "middleware.js",
-    "middleware.ts",
-    ".npmrc",
-    ".vercelignore",
-    ".env",
-    ".env.local",
-    ".env.production",
-    ".env.production.local",
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-  ])
-    if (existsSync(path)) throw Error("Unexpected build input");
+  ];
+  for (const entry of inputs) add(entry);
+
+  // These paths do not supply executable inputs to the test build. In
+  // particular api/, root middleware, alternate lockfiles and bunfig are
+  // not allowed. Vercel may discover functions outside Next's manifest.
+  const allowed = new Set([
+    ...inputs,
+    ".agents",
+    ".dockerignore",
+    ".env.example",
+    ".firecrawl",
+    ".git",
+    ".github",
+    ".kiro",
+    ".next",
+    ".vercel",
+    ".vscode",
+    "Dockerfile",
+    "components.json",
+    "docker-compose.yml",
+    "docs",
+    "entrypoint.sh",
+    "generated",
+    "hedwigs-integration",
+    "hubspot-project",
+    "mobile",
+    "next-env.d.ts",
+    "node_modules",
+    "prettier.config.js",
+    "railway.json",
+    "scratch.ts",
+    "skills-lock.json",
+    "start-database.sh",
+    "tests",
+    "tsconfig.tsbuildinfo",
+    "vitest.config.ts",
+    "vitest.integration.ts",
+  ]);
+  if (
+    readdirSync(".").some(
+      (name) => !allowed.has(name) && !name.endsWith(".md"),
+    ) ||
+    existsSync(".vercel/output/functions") ||
+    existsSync("public/_functions")
+  )
+    throw Error("Unexpected build input");
   return digest.digest("hex");
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

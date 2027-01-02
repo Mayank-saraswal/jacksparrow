@@ -4,7 +4,14 @@ import { ownerSource } from "../scripts/owner-source.mjs";
 import { hash, issuer, settings } from "../src/owner/policy.mjs";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  cpSync,
+  appendFileSync,
+  rmSync,
+} from "node:fs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 const [dir, revision] = process.argv.slice(2);
@@ -81,6 +88,57 @@ for (const bad of [
   assert.throws(() => productionPair({ ...operator, ...bad }));
 console.log(
   "Pinned operator pair accepted and seven unsafe operator settings refused.",
+);
+// A disposable clean copy exercises ignored-build logic before installation.
+const copy = join(dir, "inputs");
+mkdirSync(copy);
+for (const path of [
+  "src",
+  "scripts",
+  "prisma",
+  "public",
+  "docs/fresh-neon.sha256",
+  "package.json",
+  "bun.lock",
+  "tsconfig.json",
+  "next.config.js",
+  "postcss.config.js",
+  "eslint.config.js",
+  "vercel.json",
+  "patches",
+  ".gitignore",
+  ".github/workflows",
+])
+  cpSync(path, join(copy, path), { recursive: true });
+function admission() {
+  return execFileSync(process.execPath, ["scripts/owner-ignore.mjs"], {
+    env,
+    cwd: copy,
+    encoding: "utf8",
+  });
+}
+assert.equal(admission(), "owner-test");
+for (const path of [
+  "api/function.js",
+  "bunfig.toml",
+  "middleware.ts",
+  "app/route.ts",
+  "next.config.mjs",
+  ".npmrc",
+  "vercel.ts",
+]) {
+  if (path.includes("/")) mkdirSync(join(copy, path.split("/")[0]));
+  writeFileSync(join(copy, path), "synthetic");
+  assert.equal(admission(), "");
+  rmSync(join(copy, path.split("/")[0]), { recursive: true });
+}
+appendFileSync(
+  join(copy, "patches/@corsair-dev+zoom@0.1.3.patch"),
+  "synthetic",
+);
+assert.equal(admission(), "");
+console.log(
+  "Reviewed copy accepted. Dependency patch and seven alternate entrypoints refused.",
 );
 const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
 assert.equal(cfg.git.deploymentEnabled.main, true);
