@@ -37,6 +37,7 @@ export type Reader = Readonly<
     expires: number;
     channel: string;
     credential: string;
+    pending?: string;
     verify: (r: Request) => Promise<Notice | null>;
     plan: (p: Progress) => ReadPlan;
     project: (p: Progress, data: unknown) => FeedPage;
@@ -66,6 +67,7 @@ function install<T extends { endpoint: string; expires: number }>(
   adapter: Adapter<T>,
   fixture: Fixture<T>,
   credential: string,
+  pending?: string,
 ) {
   const { trust, ...source } = fixture;
   const t = Object.freeze({ ...trust });
@@ -109,6 +111,7 @@ function install<T extends { endpoint: string; expires: number }>(
     plugin,
     channel,
     credential,
+    ...(pending ? { pending } : {}),
     expires: t.expires,
     verify: (r: Request) => adapter.verify(r, t),
     plan: (p: Progress) => adapter.plan(t, p),
@@ -122,8 +125,42 @@ function install<T extends { endpoint: string; expires: number }>(
     },
   };
 }
+// The resource ID is only learned from the trusted watch response. Pin
+// everything else before registration and consume this intent exactly once.
+export type CalendarIntent = Fixture<Omit<calendar.Trust, "resource">>;
+export function registration(f: CalendarIntent) {
+  const t = { ...f.trust, resource: "pending" };
+  if (
+    !readsEnabled() ||
+    !/^https:\/\/[a-z0-9-]+\.invalid\/api\/webhooks\/calendar$/.test(
+      t.endpoint,
+    ) ||
+    t.expires <= Date.now() ||
+    t.expires > Date.now() + 7 * 86400000 ||
+    typeof f.allowReset !== "boolean"
+  )
+    throw Error("Unavailable intent");
+  const pending = noticeHash(
+    "calendar.pending/v1",
+    f.owner,
+    f.account,
+    f.grant,
+    f.binding,
+    f.revision,
+    String(f.allowReset),
+    calendar.policy(t),
+  );
+  return { pending, channel: calendar.identity(t), credential: t.tokenHash };
+}
 export const installCalendar = (f: Fixture<calendar.Trust>) =>
-  install("googlecalendar", "calendar", calendar, f, f.trust.tokenHash);
+  install(
+    "googlecalendar",
+    "calendar",
+    calendar,
+    f,
+    f.trust.tokenHash,
+    registration(f).pending,
+  );
 
 export const installGitHub = (f: Fixture<github.Trust>) => {
   if (f.allowReset) throw Error("No reset for pull reads");

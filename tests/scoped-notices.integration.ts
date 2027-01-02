@@ -67,6 +67,8 @@ import { maintenanceClock } from "@/inngest/jobs/assistant";
 import { accountKey } from "@/server/agent/binding";
 import {
   bindRead,
+  prepareCalendar,
+  abandonCalendar,
   sweepNotices,
   revokeRead,
 } from "@/server/scale/notice-engine";
@@ -170,6 +172,7 @@ async function calendar(allowReset = false, ttl = 3 * 86400000) {
     tokenHash: noticeHash("calendar.secret/v1", secret),
     expires: Date.now() + ttl,
   };
+  await prepareCalendar({ ...a, trust });
   const install = () => installCalendar({ ...a, trust });
   const h = install();
   const id = await register(h);
@@ -1070,4 +1073,233 @@ it("Calendar wave load verifies one authorized read per owner after a lost wake 
         nodeCpuMs: Math.round((elapsed.user + elapsed.system) / 1000),
       }),
     );
+});
+
+it("Calendar pending channel survives early sync and binds only a verified response with original consent", async () => {
+  const a = await source("googlecalendar");
+  const token = randomBytes(32).toString("base64url");
+  const trust = {
+    endpoint: "https://early.invalid/api/webhooks/calendar",
+    expires: Date.now() + 3600000,
+    channel: randomUUID(),
+    tokenHash: noticeHash("calendar.secret/v1", token),
+    target: "abc123",
+    calendar: "primary" as const,
+    metadataDeltas: true as const,
+    since: "2027-01-03T00:00:00Z",
+    until: "2027-01-04T00:00:00Z",
+  };
+  const pending = { ...a, trust };
+  await prepareCalendar(pending);
+  await prepareCalendar(pending);
+  const response = { ...trust, resource: randomUUID() };
+  const headers = {
+    "x-goog-channel-id": trust.channel,
+    "x-goog-channel-token": token,
+    "x-goog-resource-id": response.resource,
+    "x-goog-resource-uri":
+      "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+    "x-goog-resource-state": "sync",
+    "x-goog-message-number": "1",
+  };
+  const push = async (resource = response.resource) =>
+    (
+      await POST(
+        new NextRequest(trust.endpoint, {
+          method: "POST",
+          headers: { ...headers, "x-goog-resource-id": resource },
+        }),
+      )
+    ).status;
+  f.connected.mockClear();
+  expect(await push()).toBe(503);
+  expect(f.connected).not.toHaveBeenCalled();
+  expect(await sweepNotices()).toBe(0);
+  const wrong = installCalendar({
+    ...a,
+    trust: { ...response, target: "abc666" },
+  });
+  close.push(() => wrong.close());
+  await expect(bindRead(wrong.reader)).rejects.toThrow();
+  wrong.close();
+  const h = installCalendar({ ...a, trust: response });
+  close.push(() => h.close());
+  expect(await push()).toBe(403);
+  expect(await sweepNotices()).toBe(0);
+  expect(a.read).not.toHaveBeenCalled();
+  await bindRead(h.reader);
+  expect(await push(randomUUID())).toBe(401);
+  expect(await push()).toBe(204);
+  a.read.mockResolvedValueOnce(end());
+  expect(await sweepNotices()).toBe(1);
+  expect(await push()).toBe(204);
+  expect(await sweepNotices()).toBe(0);
+  expect(a.read).toHaveBeenCalledOnce();
+  expect(await abandonCalendar(pending)).toBe(0);
+});
+it("Renewal overlap cannot start two readers or replay the retired channel", async () => {
+  const a = await calendar();
+  const next = {
+    ...a.trust,
+    channel: randomUUID(),
+    endpoint: "https://new.invalid/api/webhooks/calendar",
+    tokenHash: noticeHash(randomUUID()),
+  };
+  await prepareCalendar({ ...a, trust: next });
+  const h = installCalendar({ ...a, trust: next });
+  close.push(() => h.close());
+  await expect(bindRead(h.reader)).rejects.toThrow();
+  expect(await a.post("1147")).toBe(204);
+  a.read.mockResolvedValueOnce(end("old"));
+  expect(await sweepNotices()).toBe(1);
+  expect(await revokeRead(a.owner, a.id)).toBe(1);
+  await bindRead(h.reader);
+  expect(await a.post("1148")).toBe(403);
+  a.read.mockResolvedValueOnce(end("new"));
+  expect(await sweepNotices()).toBe(1);
+  expect(await status(h.reader.id)).toMatchObject({
+    position: "new",
+    applied: 0,
+    received: 0,
+  });
+  expect(await receipts(h.reader.id)).toHaveLength(0);
+  expect(a.read.mock.calls[1]![0].params.has("syncToken")).toBe(false);
+});
+it("An abandoned Calendar registration can never bind a late response", async () => {
+  const a = await calendar();
+  const trust = {
+    ...a.trust,
+    endpoint: "https://abandoned.invalid/api/webhooks/calendar",
+    channel: randomUUID(),
+    tokenHash: noticeHash(randomUUID()),
+  };
+  await prepareCalendar({ ...a, trust });
+  expect(await abandonCalendar({ ...a, trust })).toBe(1);
+  await revokeRead(a.owner, a.id);
+  await expect(prepareCalendar({ ...a, trust })).rejects.toThrow();
+  await expect(register(installCalendar({ ...a, trust }))).rejects.toThrow();
+});
+it("Calendar 410 with revoked ACL before the rebaseline cannot run a second scan", async () => {
+  const a = await calendar(true);
+  a.read
+    .mockResolvedValueOnce(end())
+    .mockResolvedValueOnce(new Response(null, { status: 410 }));
+  expect(await sweepNotices()).toBe(1);
+  expect(await a.post()).toBe(204);
+  expect(await sweepNotices()).toBe(0);
+  expect((await status(a.id)).reason).toBe("rebaseline");
+  await db.$executeRaw`UPDATE corsair_accounts SET updated_at=updated_at WHERE id=${a.account}`;
+  expect(await sweepNotices()).toBe(0);
+  expect(await status(a.id)).toMatchObject({
+    phase: "revoked",
+    position: null,
+    applied: 0,
+  });
+  expect(a.read).toHaveBeenCalledTimes(2);
+});
+it("GitHub outage before receipt recovers only current PR state; explicit same-ID delivery after lost ACK is idempotent", async () => {
+  const a = await pullSource(),
+    guid = randomUUID();
+  a.read.mockResolvedValueOnce(Response.json(a.row));
+  expect(await sweepNotices()).toBe(1);
+  const prior = (await status(a.id)).checkpoint;
+  const row = {
+    ...a.row,
+    updated_at: new Date().toISOString(),
+    head: { sha: "d".repeat(40) },
+  };
+  const event = { pull_request: row };
+  vi.stubEnv("HEDWIGS_SIGNED_EVENTS", "0");
+  try {
+    expect(await a.push(event, guid)).toBe(503);
+  } finally {
+    vi.stubEnv("HEDWIGS_SIGNED_EVENTS", "1");
+  }
+  expect(await receipts(a.id)).toHaveLength(0);
+  a.read.mockResolvedValueOnce(Response.json(row));
+  await due(a.id);
+  expect(await sweepNotices()).toBe(1);
+  expect((await status(a.id)).checkpoint).not.toBe(prior);
+  expect(await receipts(a.id)).toHaveLength(0);
+  expect(await a.push(event, guid)).toBe(204);
+  expect(await a.push(event, guid)).toBe(204);
+  a.read.mockResolvedValueOnce(Response.json(row));
+  expect(await sweepNotices()).toBe(1);
+  expect(await a.push(event, guid)).toBe(204);
+  expect(await sweepNotices()).toBe(0);
+  expect(await receipts(a.id)).toHaveLength(1);
+  expect(a.read).toHaveBeenCalledTimes(3);
+});
+it("Graph missed lifecycle batches coalesce a quiet folder delta, never accept the validation challenge as authority", async () => {
+  const a = await outlook();
+  const {
+    subscriptionId,
+    subscriptionExpirationDateTime,
+    tenantId,
+    clientState,
+  } = a.member("example");
+  const gap = {
+    subscriptionId,
+    subscriptionExpirationDateTime,
+    tenantId,
+    clientState,
+    lifecycleEvent: "missed",
+  };
+  a.read.mockResolvedValueOnce(a.final());
+  expect(await sweepNotices()).toBe(1);
+  f.connected.mockClear();
+  const challenge = await graphPost(
+    new NextRequest(a.trust.endpoint + "?validationToken=fixture", {
+      method: "POST",
+    }),
+  );
+  expect(challenge.status).toBe(401);
+  expect(await challenge.text()).toBe("");
+  expect(await a.push(gap, { ...gap, tenantId: randomUUID() })).toBe(401);
+  expect(await a.push(gap, a.member("n"))).toBe(401);
+  expect(
+    await a.push({
+      ...gap,
+      clientState: randomBytes(32).toString("base64url"),
+    }),
+  ).toBe(401);
+  expect(
+    await a.push({ ...gap, lifecycleEvent: "reauthorizationRequired" }),
+  ).toBe(401);
+  expect(f.connected).not.toHaveBeenCalled();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    expect(await a.push(gap, gap)).toBe(204);
+    expect(await a.push(gap)).toBe(204);
+    a.read.mockResolvedValueOnce(a.final([a.row]));
+    expect(await sweepNotices()).toBe(1);
+    expect(await a.push(gap)).toBe(204);
+    expect(await sweepNotices()).toBe(0);
+  } finally {
+    clock.mockRestore();
+  }
+  expect(await status(a.id)).toMatchObject({ received: 1, applied: 1 });
+  expect(a.read.mock.calls[1]![0].path).toBe(a.delta);
+  expect(
+    await db.assistantEvent.count({ where: { task: { userId: a.owner } } }),
+  ).toBe(0);
+});
+it("Graph conflicting ETags on separate pages hold the cursor even with identical changeKey", async () => {
+  const a = await outlook();
+  await a.push(a.member("n"));
+  a.read
+    .mockResolvedValueOnce(
+      Response.json({
+        value: [{ ...a.row, "@odata.etag": 'W/"v1"' }],
+        "@odata.nextLink": a.next,
+      }),
+    )
+    .mockResolvedValueOnce(a.final([{ ...a.row, "@odata.etag": 'W/"v2"' }]));
+  expect(await sweepNotices()).toBe(1);
+  expect(await sweepNotices()).toBe(0);
+  expect(await status(a.id)).toMatchObject({
+    phase: "held",
+    applied: 0,
+    position: null,
+  });
 });

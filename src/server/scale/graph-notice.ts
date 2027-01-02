@@ -82,18 +82,29 @@ function bounded(input: unknown, max: number) {
     input.value.length <= max
   );
 }
+const authority = {
+  subscriptionId: guid,
+  tenantId: guid,
+  subscriptionExpirationDateTime: z.iso
+    .datetime()
+    .max(28)
+    .regex(/T\d\d:\d\d:\d\d(?:\.\d{1,3}0{0,4})?Z$/),
+  clientState: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
+};
+const gap = z.strictObject({
+  value: z
+    .array(
+      z.strictObject({ ...authority, lifecycleEvent: z.literal("missed") }),
+    )
+    .min(1)
+    .max(16),
+});
 const batch = z.strictObject({
   value: z
     .array(
       z.strictObject({
         id: identifier,
-        subscriptionId: guid,
-        tenantId: guid,
-        subscriptionExpirationDateTime: z.iso
-          .datetime()
-          .max(28)
-          .regex(/T\d\d:\d\d:\d\d(?:\.\d{1,3}0{0,4})?Z$/),
-        clientState: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/),
+        ...authority,
         changeType: z.enum(["created", "updated", "deleted"]),
         resource: z.string().max(1024),
         resourceData: z.strictObject({
@@ -121,7 +132,7 @@ function target(resource: string, t: Trust) {
 }
 
 // A clientState match is a shared-secret check, not a signature over the
-// body. Only admit a hint for an authorized read. Lifecycle and challenge
+// body. Only admit a hint for an authorized read. Registration and challenge
 // requests never count as data, a renewal or permission to rebaseline.
 export async function verify(
   request: Request,
@@ -143,24 +154,45 @@ export async function verify(
       return null;
     const input = noticeJSON(await rawNotice(request));
     if (!bounded(input, 16)) return null;
+    const pin = Buffer.from(t.clientStateHash, "hex");
+    const trusted = (
+      n:
+        | z.infer<typeof gap>["value"][number]
+        | z.infer<typeof batch>["value"][number],
+    ) =>
+      timingSafeEqual(
+        pin,
+        Buffer.from(noticeHash("graph.client-state/v1", n.clientState), "hex"),
+      ) &&
+      n.subscriptionId === t.subscriptionId &&
+      n.tenantId === t.tenantId &&
+      Date.parse(n.subscriptionExpirationDateTime) === t.expires;
+    const missed = gap.safeParse(input);
+    if (missed.success) {
+      if (
+        !missed.data.value.every(trusted) ||
+        request.signal.aborted ||
+        policy(t) !== scope
+      )
+        return null;
+      // Graph supplies neither a resource version nor an ID for "missed".
+      // Coalesce into one silent repair slot per subscription per 15 minutes.
+      // Later replays may cause another bounded delta read, never an event.
+      const key = noticeHash(
+        "graph.missed/v1",
+        scope,
+        String(Math.floor(Date.now() / 900000)),
+      );
+      return { delivery: key, semantic: key };
+    }
     const payload = batch.safeParse(input);
     if (!payload.success || request.signal.aborted || policy(t) !== scope)
       return null;
-    const pin = Buffer.from(t.clientStateHash, "hex");
     const events = new Map<string, string>();
     for (const n of payload.data.value) {
       const data = n.resourceData;
       if (
-        !timingSafeEqual(
-          pin,
-          Buffer.from(
-            noticeHash("graph.client-state/v1", n.clientState),
-            "hex",
-          ),
-        ) ||
-        n.subscriptionId !== t.subscriptionId ||
-        n.tenantId !== t.tenantId ||
-        Date.parse(n.subscriptionExpirationDateTime) !== t.expires ||
+        !trusted(n) ||
         !target(n.resource, t) ||
         data.id !== t.messageId ||
         (data["@odata.id"] !== undefined && !target(data["@odata.id"], t))
@@ -283,6 +315,7 @@ export function project(t: Trust, p: Progress, input: unknown): FeedPage {
       t.folderId,
       item.id,
       item.changeKey,
+      item["@odata.etag"] ?? "",
     );
     if (evidence !== null && evidence !== current) invalid();
     if (item["@odata.etag"] !== undefined) {

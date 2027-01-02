@@ -11,7 +11,14 @@ import {
   type Notice,
   type FeedPage,
 } from "./notice-contract";
-import { current, readers, readsEnabled, type Reader } from "./notice-registry";
+import {
+  current,
+  readers,
+  readsEnabled,
+  registration,
+  type CalendarIntent,
+  type Reader,
+} from "./notice-registry";
 
 type Claim = {
   id: string;
@@ -39,7 +46,7 @@ async function linked(f: Reader) {
   );
 }
 
-async function lock(tx: Tx, f: Reader) {
+async function lock(tx: Tx, f: Pick<Reader, "owner" | "account" | "plugin">) {
   await tx.$queryRaw`SELECT 1 FROM corsair_accounts a JOIN users u ON a.tenant_id=u.id
  JOIN corsair_integrations i ON a.integration_id=i.id
  WHERE a.id=${f.account} AND u.id=${f.owner} AND i.name=${f.plugin}
@@ -63,6 +70,40 @@ async function fence(tx: Tx, f: Reader, c: Claim, commit = false) {
   ensure((await access(tx, f, c)) && !draining());
 }
 
+// Reserve independent channel, token and intent hashes atomically. Early
+// callbacks have no enrolled route and never create reads. An abandoned
+// registration cannot recycle channel IDs or secrets on another grant.
+export async function prepareCalendar(input: CalendarIntent) {
+  const f = Object.freeze({
+    ...input,
+    trust: Object.freeze({ ...input.trust }),
+    plugin: "googlecalendar" as const,
+  });
+  const { pending, channel, credential } = registration(f);
+  ensure((await accountKey(f.owner, f.plugin)) === f.binding);
+  await db.$transaction(async (tx) => {
+    await lock(tx, f);
+    const [p] = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM connector_permissions
+   WHERE owner_id=${f.owner} AND account_id=${f.account} AND plugin=${f.plugin} AND encode(grant_hash,'hex')=${f.grant}`;
+    ensure(p && registration(f).pending === pending);
+    const n =
+      await tx.$executeRaw`INSERT INTO connector_nonces(id) VALUES (${channel}),(${credential}),(${pending}) ON CONFLICT DO NOTHING`;
+    if (n !== 3) {
+      const [open] = await tx.$queryRaw<
+        unknown[]
+      >`SELECT 1 FROM connector_nonces WHERE id=${pending}`;
+      ensure(n === 0 && open);
+    }
+  });
+}
+
+export async function abandonCalendar(input: CalendarIntent) {
+  const { pending } = registration(input);
+  return db.$executeRaw`DELETE FROM connector_nonces WHERE id=${pending}`;
+}
+
 // Internal fixture entrypoint only. Reinstallation after process loss may
 // resume the same receipt. A replacement must have fresh channel/secret,
 // owner consent and a new baseline. Never inherit a prior account's cursor.
@@ -72,14 +113,21 @@ export async function bindRead(f: Reader) {
     await lock(tx, f);
     if (await access(tx, f)) return;
     await retire(tx, f.account);
-    ensure(
-      (await tx.$executeRaw`INSERT INTO connector_nonces(id) VALUES (${f.channel}),(${f.credential}) ON CONFLICT DO NOTHING`) ===
-        2,
-    );
+    if (f.plugin === "googlecalendar") {
+      ensure(
+        f.pending &&
+          (await tx.$executeRaw`DELETE FROM connector_nonces WHERE id=${f.pending}`) ===
+            1,
+      );
+    } else
+      ensure(
+        (await tx.$executeRaw`INSERT INTO connector_nonces(id) VALUES (${f.channel}),(${f.credential}) ON CONFLICT DO NOTHING`) ===
+          2,
+      );
     const n = await tx.$executeRaw`INSERT INTO connector_reads
  (id,owner_id,account_id,plugin,grant_hash,allow_reset,expires)
  SELECT ${f.id},owner_id,account_id,plugin,grant_hash,${f.allowReset},${new Date(f.expires)}
- FROM connector_permissions WHERE account_id=${f.account} AND owner_id=${f.owner} AND plugin=${f.plugin} AND encode(grant_hash,'hex')=${f.grant}`;
+ FROM connector_permissions WHERE account_id=${f.account} AND owner_id=${f.owner} AND plugin=${f.plugin} AND encode(grant_hash,'hex')=${f.grant} ON CONFLICT DO NOTHING`;
     ensure(n === 1 && (await access(tx, f)));
   });
 }
