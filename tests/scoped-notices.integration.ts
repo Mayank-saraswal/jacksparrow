@@ -1,3 +1,5 @@
+import { POST as graphPost } from "@/app/api/webhooks/outlook/route";
+import { installGraph } from "@/server/scale/notice-registry";
 import { POST as githubPost } from "@/app/api/webhooks/github/route";
 import { installGitHub } from "@/server/scale/notice-registry";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -761,5 +763,192 @@ it.each(["stale", "conflict", "repository", "gone"])(
     });
     expect(await a.push()).toBe(403);
     expect(await receipts(a.id)).toEqual([]);
+  },
+);
+
+async function outlook(allowReset = false) {
+  const a = await source("outlook", allowReset);
+  const clientState = randomBytes(32).toString("base64url");
+  const trust = {
+    endpoint: "https://outlook.invalid/api/webhooks/outlook",
+    expires: Date.now() + 48 * 3600000,
+    tenantId: randomUUID(),
+    subscriptionId: randomUUID(),
+    userId: randomUUID(),
+    folderId: "folder_a",
+    messageId: "target_a",
+    clientStateHash: noticeHash("graph.client-state/v1", clientState),
+    folderDelta: true as const,
+  };
+  const install = () => installGraph({ ...a, trust });
+  const h = install();
+  const id = await register(h);
+  const member = (n: string, rev = n) => ({
+    id: n,
+    subscriptionId: trust.subscriptionId,
+    tenantId: trust.tenantId,
+    clientState,
+    subscriptionExpirationDateTime: new Date(trust.expires).toISOString(),
+    changeType: "updated",
+    resource: "users/" + trust.userId + "/messages/" + trust.messageId,
+    resourceData: {
+      id: trust.messageId,
+      "@odata.type": "#Microsoft.Graph.Message",
+      "@odata.etag": 'W/"' + rev + '"',
+    },
+  });
+  const push = async (...value: unknown[]) =>
+    (
+      await graphPost(
+        new NextRequest(trust.endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ value }),
+        }),
+      )
+    ).status;
+  const path =
+    "users/" +
+    trust.userId +
+    "/mailFolders/" +
+    trust.folderId +
+    "/messages/delta";
+  const base = "https://graph.microsoft.com/v1.0/" + path;
+  const next = base + "?$skiptoken=opaque%2B2";
+  const delta = base + "?$deltatoken=cursor%2Fnew";
+  const row = { id: trust.messageId, changeKey: "limited_rev_1" };
+  const final = (value: unknown[] = []) =>
+    Response.json({ value, "@odata.deltaLink": delta });
+  return {
+    ...a,
+    trust,
+    member,
+    id,
+    push,
+    path,
+    next,
+    delta,
+    row,
+    final,
+    install,
+    close: () => h.close(),
+  };
+}
+it("Graph verifies each clientState, tenant and subscription before account lookup and deduplicates split/combined batches atomically", async () => {
+  const a = await outlook();
+  const first = a.member("one"),
+    second = a.member("two");
+  f.connected.mockClear();
+  for (const patch of [
+    { tenantId: randomUUID() },
+    { subscriptionId: randomUUID() },
+    { clientState: randomBytes(32).toString("base64url") },
+    { lifecycleEvent: "missed" },
+    { resource: "users/unrelated/messages/target_a" },
+  ]) {
+    expect(await a.push(first, { ...second, ...patch })).toBe(401);
+  }
+  expect(f.connected).not.toHaveBeenCalled();
+  expect(await receipts(a.id)).toEqual([]);
+  expect(await a.push(first, second)).toBe(204);
+  expect(await a.push(first)).toBe(204);
+  expect(await a.push(a.member("other", "one"), second)).toBe(204);
+  expect(await a.push(a.member("new"), a.member("one", "different"))).toBe(409);
+  expect(await status(a.id)).toMatchObject({ received: 2, applied: 0 });
+  expect(await receipts(a.id)).toHaveLength(2);
+  a.read
+    .mockResolvedValueOnce(
+      Response.json({ value: [a.row], "@odata.nextLink": a.next }),
+    )
+    .mockResolvedValueOnce(a.final());
+  expect(await sweepNotices()).toBe(1);
+  expect(await status(a.id)).toMatchObject({
+    page: a.next,
+    position: null,
+    checkpoint: null,
+    applied: 0,
+  });
+  a.close();
+  expect(await register(a.install())).toBe(a.id);
+  expect(await sweepNotices()).toBe(1);
+  expect(a.read.mock.calls.map(([q]) => q.path)).toEqual([a.path, a.next]);
+  expect(Object.fromEntries(a.read.mock.calls[0]![0].params)).toEqual({
+    $select: "id,changeKey",
+  });
+  expect(a.read.mock.calls[1]![0].params.size).toBe(0);
+  expect(await status(a.id)).toMatchObject({
+    page: null,
+    position: a.delta,
+    applied: 2,
+  });
+  const records = await receipts(a.id);
+  expect(records[0]?.feed_proof).toMatch(/^[0-9a-f]{64}$/);
+  expect(records[0]).toEqual(records[1]);
+  expect(JSON.stringify(records)).not.toContain(first.clientState);
+});
+it.each([true, false])(
+  "Graph 410 ignores reset links and enforces original folder scope, rebaseline %s",
+  async (allow) => {
+    const a = await outlook(allow);
+    a.read
+      .mockResolvedValueOnce(a.final([a.row]))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 410,
+          headers: { location: "https://untrusted.invalid" },
+        }),
+      )
+      .mockResolvedValueOnce(a.final());
+    expect(await sweepNotices()).toBe(1);
+    expect(await a.push(a.member("notice"))).toBe(204);
+    expect(await sweepNotices()).toBe(0);
+    expect(await status(a.id)).toMatchObject({
+      position: null,
+      page: null,
+      checkpoint: null,
+      applied: 0,
+    });
+    expect(await sweepNotices()).toBe(allow ? 1 : 0);
+    expect(a.read.mock.calls.map(([q]) => q.path)).toEqual(
+      allow ? [a.path, a.delta, a.path] : [a.path, a.delta],
+    );
+    expect((await status(a.id)).applied).toBe(allow ? 1 : 0);
+  },
+);
+it.each(["wrong-path", "tombstone", "conflict", "reconnect"])(
+  "Graph %s between pages yields no new cursor or receipt",
+  async (fault) => {
+    const a = await outlook(true);
+    expect(await a.push(a.member("event"))).toBe(204);
+    a.read
+      .mockResolvedValueOnce(
+        Response.json({ value: [a.row], "@odata.nextLink": a.next }),
+      )
+      .mockImplementationOnce(async () => {
+        if (fault === "wrong-path")
+          return Response.json({
+            value: [],
+            "@odata.deltaLink": a.delta.replace("folder_a", "another"),
+          });
+        if (fault === "conflict")
+          return a.final([{ ...a.row, changeKey: "conflict" }]);
+        if (fault === "tombstone")
+          return a.final([
+            { id: a.trust.messageId, "@removed": { reason: "deleted" } },
+          ]);
+        await db.$executeRaw`UPDATE corsair_accounts SET updated_at=updated_at WHERE id=${a.account}`;
+        return a.final();
+      });
+    expect(await sweepNotices()).toBe(1);
+    expect(await sweepNotices()).toBe(0);
+    expect(await sweepNotices()).toBe(0);
+    expect(await status(a.id)).toMatchObject({
+      position: null,
+      applied: 0,
+      checkpoint: null,
+      phase: fault === "reconnect" ? "revoked" : "held",
+    });
+    expect((await receipts(a.id))[0]?.feed_proof).toBeNull();
+    expect(await a.push(a.member("late"))).toBe(403);
   },
 );

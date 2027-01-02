@@ -1,5 +1,6 @@
 import "server-only";
 import * as github from "./github-notice";
+import * as graph from "./graph-notice";
 import * as calendar from "./calendar-notice";
 import {
   noticeHash,
@@ -134,6 +135,9 @@ export const installGitHub = (f: Fixture<github.Trust>) => {
     noticeHash("github.credential/v1", f.trust.secret),
   );
 };
+
+export const installGraph = (f: Fixture<graph.Trust>) =>
+  install("outlook", "outlook", graph, f, f.trust.clientStateHash);
 
 function result(status: number) {
   return new Response(null, {

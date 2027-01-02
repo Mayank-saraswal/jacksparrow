@@ -99,30 +99,42 @@ export async function revokeRead(owner: string, id: string) {
 // and semantic identity are independent; only new operations wake a scan.
 export async function accept(f: Reader, h: Notice) {
   if (!(await linked(f))) return 403;
-  const delivery = noticeHash("read.delivery/v1", f.id, h.delivery);
-  const op = noticeHash("read.operation/v1", f.id, h.semantic);
+  const batch = (h.members ?? [h]).map(({ delivery, semantic }) => ({
+    delivery: noticeHash("read.delivery/v1", f.id, delivery),
+    op: noticeHash("read.operation/v1", f.id, semantic),
+    semantic,
+  }));
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SET LOCAL lock_timeout='500ms'`;
     await tx.$queryRaw`SELECT 1 FROM connector_reads WHERE id=${f.id} FOR UPDATE`;
     await lock(tx, f);
     const grant = await access(tx, f);
     if (!grant) return 403;
-    const [known] = await tx.$queryRaw<
-      { operation: string }[]
-    >`SELECT operation FROM connector_deliveries WHERE id=${delivery}`;
-    if (known) return known.operation === op ? 204 : 409;
-    if (grant.deliveries >= 8192) return 503;
-    const [existing] = await tx.$queryRaw<
-      unknown[]
-    >`SELECT 1 FROM assistant_sync_outbox WHERE id=${op} AND feed_id=${f.id}`;
-    if (!existing) {
-      if (grant.received >= 4096) return 503;
+    const delivered = await tx.$queryRaw<
+      { id: string; operation: string }[]
+    >`SELECT id,operation FROM connector_deliveries WHERE id=ANY(${batch.map((e) => e.delivery)}::text[])`;
+    const seen = new Map(delivered.map((row) => [row.id, row.operation]));
+    if (
+      batch.some((e) => seen.has(e.delivery) && seen.get(e.delivery) !== e.op)
+    )
+      return 409;
+    const fresh = batch.filter((e) => !seen.has(e.delivery));
+    if (!fresh.length) return 204;
+    if (grant.deliveries + fresh.length > 8192) return 503;
+    const unique = new Map(fresh.map((e) => [e.op, e.semantic]));
+    const existing = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM assistant_sync_outbox WHERE feed_id=${f.id} AND id=ANY(${[...unique.keys()]}::text[])`;
+    for (const row of existing) unique.delete(row.id);
+    if (grant.received + unique.size > 4096) return 503;
+    if (unique.size)
       await tx.$executeRaw`INSERT INTO assistant_sync_outbox(id,account_id,entity,revision,plugin,state,feed_id,feed_ordinal)
- VALUES(${op},${f.account},${f.id},${h.semantic},${f.plugin},'feed_waiting',${f.id},${grant.received + 1})`;
-    }
-    await tx.$executeRaw`INSERT INTO connector_deliveries(id,operation) VALUES(${delivery},${op})`;
-    await tx.$executeRaw`UPDATE connector_reads SET deliveries=deliveries+1,received=received+${existing ? 0 : 1}::int,
- ready_at=CASE WHEN ${!existing} AND attempts=0 AND boundary IS NULL THEN clock_timestamp() ELSE ready_at END
+ SELECT op,${f.account},${f.id},revision,${f.plugin},'feed_waiting',${f.id},${grant.received}::int+n::int
+ FROM unnest(${[...unique.keys()]}::text[],${[...unique.values()]}::text[]) WITH ORDINALITY v(op,revision,n)`;
+    await tx.$executeRaw`INSERT INTO connector_deliveries(id,operation)
+ SELECT * FROM unnest(${fresh.map((e) => e.delivery)}::text[],${fresh.map((e) => e.op)}::text[])`;
+    await tx.$executeRaw`UPDATE connector_reads SET deliveries=deliveries+${fresh.length}::int,received=received+${unique.size}::int,
+ ready_at=CASE WHEN ${unique.size > 0} AND attempts=0 AND boundary IS NULL THEN clock_timestamp() ELSE ready_at END
  WHERE id=${f.id}`;
     ensure(await access(tx, f));
     return 204;

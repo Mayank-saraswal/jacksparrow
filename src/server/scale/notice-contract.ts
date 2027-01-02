@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-export type Notice = { delivery: string; semantic: string };
+type Hint = { delivery: string; semantic: string };
+export type Notice = Hint & { members?: readonly Hint[] };
 export type Progress = {
   cursor: string | null;
   page: string | null;
