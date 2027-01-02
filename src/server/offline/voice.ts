@@ -79,24 +79,45 @@ function tone(hz: number, level = 1024) {
   return chunk;
 }
 const samples = {
-  en: { hz: 300, draft: "How does a rainbow form?" },
-  "hi-Latn": { hz: 400, draft: "Rainbow kaise banta hai?" },
-  hi: { hz: 500, draft: "इंद्रधनुष कैसे बनता है?" },
+  en: { hz: 300, locale: "en", draft: "How does a rainbow form?" },
+  "hi-Latn": { hz: 400, locale: "hi-Latn", draft: "Rainbow kaise banta hai?" },
+  hi: { hz: 500, locale: "hi", draft: "इंद्रधनुष कैसे बनता है?" },
+  monday: { hz: 350, locale: "en", draft: "I prefer Monday." },
+  tuesday: {
+    hz: 450,
+    locale: "hi-Latn",
+    draft: "Correction, Tuesday better hai.",
+  },
 } as const;
-type Locale = keyof typeof samples;
-export function syntheticUtterance(locale: Locale, weak = false) {
+type Sample = keyof typeof samples;
+type Locale = (typeof samples)[Sample]["locale"];
+export function syntheticUtterance(sample: Sample, weak = false) {
   offlineOnly();
-  if (typeof locale !== "string" || !Object.hasOwn(samples, locale)) deny();
-  return [tone(samples[locale].hz), tone(600), tone(700, weak ? 64 : 1024)];
+  if (typeof sample !== "string" || !Object.hasOwn(samples, sample)) deny();
+  return [tone(samples[sample].hz), tone(600), tone(700, weak ? 64 : 1024)];
 }
+// Output is synthetic too. Only the trusted test renderer gets the random
+// cue ID. It can report a whole 80 ms cue, never arbitrary transcript text.
+const playback = z.strictObject({
+  itemId: z.uuid(),
+  epoch: z.int().min(0).max(2),
+  sequence: z.int().min(0).max(1),
+  cueId: z.uuid(),
+  playedMs: z.literal(80),
+});
+type Ticket = Readonly<Omit<z.infer<typeof playback>, "playedMs">>;
+type Heard = Omit<Ticket, "cueId"> & { readonly sentence: string };
 type Item = {
   id: string;
   abort: AbortController;
   frames: number;
-  locale?: Locale;
+  sample?: Sample;
   weak?: boolean;
   phase: "capture" | "checking" | "ready" | "playing" | "done";
-  played: number;
+  generated: readonly string[];
+  queued: { ticket: Ticket; expires: number }[];
+  heard: number;
+  acknowledging: boolean;
 };
 type Draft = (
   | { kind: "review"; locale: Locale; draft: string; confidence: "high" }
@@ -124,7 +145,7 @@ async function abortable(signal: AbortSignal, work: () => Promise<void>) {
 export function voiceLab(
   current: () => unknown,
   target: unknown,
-  sink: (cue: ArrayBuffer, signal: AbortSignal) => void,
+  sink: (cue: ArrayBuffer, signal: AbortSignal, ticket: Ticket) => void,
   transport: (signal: AbortSignal) => Promise<void> = () => Promise.resolve(),
 ) {
   offlineOnly();
@@ -147,9 +168,11 @@ export function voiceLab(
     link = "",
     turns = 0,
     mediaFrames = 0,
+    contextReads = 0,
     reconnects = 0;
   const created = performance.now(),
     lifetime = new AbortController();
+  const heard: Heard[] = [];
   let deadline = created + 30000,
     timer: ReturnType<typeof setTimeout> | undefined;
   function clear() {
@@ -160,6 +183,7 @@ export function voiceLab(
   function stop() {
     state = "closed";
     link = "";
+    heard.length = 0;
     clearTimeout(timer);
     lifetime.abort();
     clear();
@@ -223,6 +247,7 @@ export function voiceLab(
   function disconnect(key: string) {
     active(key);
     state = "lost";
+    heard.length = 0;
     clear();
   }
   async function reconnect(key: string, resume: unknown) {
@@ -244,7 +269,10 @@ export function voiceLab(
     item = {
       id: randomUUID(),
       frames: 0,
-      played: 0,
+      generated: [],
+      queued: [],
+      heard: 0,
+      acknowledging: false,
       phase: "capture",
       abort: new AbortController(),
     };
@@ -280,12 +308,12 @@ export function voiceLab(
         const same = (hz: number, level?: number) =>
           Buffer.compare(part, new Uint8Array(tone(hz, level))) === 0;
         if (seq === 0)
-          i.locale = (Object.keys(samples) as Locale[]).find((l) =>
+          i.sample = (Object.keys(samples) as Sample[]).find((l) =>
             same(samples[l].hz),
           );
         if (seq === 2) i.weak = same(700, 64);
         if (
-          i.locale &&
+          i.sample &&
           (seq === 0 ||
             (seq === 1 && same(600)) ||
             (seq === 2 && (i.weak || same(700))))
@@ -318,7 +346,7 @@ export function voiceLab(
   async function finish(key: string, id: string): Promise<Draft> {
     const i = selected(key, id);
     if (i.phase !== "capture") deny();
-    if (i.frames !== 3 || !i.locale) {
+    if (i.frames !== 3 || !i.sample) {
       clear();
       return deny();
     }
@@ -334,32 +362,86 @@ export function voiceLab(
       i.phase = "done";
       return { kind: "repeat", confidence: "low", source };
     }
+    i.generated = ["A draft is ready.", "You can review it here."];
     i.phase = "ready";
     return {
       kind: "review",
       confidence: "high",
-      locale: i.locale,
-      draft: samples[i.locale].draft,
+      locale: samples[i.sample].locale,
+      draft: samples[i.sample].draft,
       source,
     };
   }
   async function play(key: string, id: string, seq: number) {
     const i = selected(key, id);
-    if (i.phase !== "ready" || seq !== i.played) deny();
+    if (i.phase !== "ready" || seq !== i.queued.length) deny();
     i.phase = "playing";
     await release(key, i);
     selected(key, id);
     accountFrame();
     const cue = tone(seq === 0 ? 800 : 900);
     try {
-      sink(cue, i.abort.signal);
+      const ticket = Object.freeze({
+        itemId: id,
+        epoch: reconnects,
+        sequence: seq,
+        cueId: randomUUID(),
+      });
+      sink(cue, i.abort.signal, ticket);
       selected(key, id);
-      i.phase = ++i.played === 2 ? "done" : "ready";
+      i.queued.push({ ticket, expires: performance.now() + 5000 });
+      i.phase = i.queued.length === i.generated.length ? "done" : "ready";
     } catch {
       if (item === i) stop();
       return deny();
     } finally {
       new Uint8Array(cue).fill(0);
+    }
+  }
+  async function acknowledge(key: string, input: unknown) {
+    const receipt = checked(playback, input);
+    const i = selected(key, receipt.itemId);
+    const slot = i.queued[i.heard],
+      sentence = i.generated[i.heard];
+    if (
+      !slot ||
+      !sentence ||
+      i.acknowledging ||
+      performance.now() >= slot.expires ||
+      !isDeepStrictEqual(receipt, { ...slot.ticket, playedMs: 80 })
+    )
+      deny();
+    i.acknowledging = true;
+    try {
+      await release(key, i);
+      selected(key, i.id);
+      if (performance.now() >= slot.expires) deny();
+      heard.push(
+        Object.freeze({
+          itemId: i.id,
+          epoch: slot.ticket.epoch,
+          sequence: slot.ticket.sequence,
+          sentence,
+        }),
+      );
+      i.heard++;
+    } finally {
+      i.acknowledging = false;
+    }
+  }
+  // Simulated next-turn input. Never expose unheard text, pending cue IDs,
+  // user drafts or audio. Only the acknowledged prefix survives barge-in.
+  async function simulatedContext(key: string) {
+    active(key);
+    if (contextReads >= 16) deny();
+    contextReads++;
+    try {
+      await abortable(lifetime.signal, () => authority(owner, s));
+      active(key);
+      return Object.freeze(heard.slice());
+    } catch {
+      if (key === link && state === "live") stop();
+      return deny();
     }
   }
   return {
@@ -369,6 +451,8 @@ export function voiceLab(
     push,
     finish,
     play,
+    acknowledge,
+    simulatedContext,
     interrupt,
     disconnect,
     reconnect,

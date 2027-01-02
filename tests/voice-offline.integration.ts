@@ -109,22 +109,26 @@ async function fixture(mode: "personal" | "group" | "workspace" = "personal") {
     foreground: true,
   };
   const target = { room, bot, botRevision: 1, audience: 1, seconds: 20 };
-  const played: { cue: ArrayBuffer; signal: AbortSignal }[] = [];
+  const delivered: {
+    cue: ArrayBuffer;
+    signal: AbortSignal;
+    ticket: Parameters<Parameters<typeof voiceLab>[2]>[2];
+  }[] = [];
   function broker(transport?: Parameters<typeof voiceLab>[3]) {
     const v = voiceLab(
       () => principal,
       target,
-      (cue, signal) => {
+      (cue, signal, ticket) => {
         expect(new Uint8Array(cue).some(Boolean)).toBe(true);
         expect(signal.aborted).toBe(false);
-        played.push({ cue, signal });
+        delivered.push({ cue, signal, ticket });
       },
       transport,
     );
     open.add(v);
     return v;
   }
-  return { principal, target, broker, played, change };
+  return { principal, target, broker, delivered, change };
 }
 const start = (v: Voice) => v.start({ ...v.review, consent: true });
 function captured(
@@ -182,9 +186,9 @@ it("emits only closed English, Hinglish and Hindi review drafts, with no chat or
     source: { origin: "synthetic", itemId: weak, epoch: 0 },
   });
   await expect(v.play(key, weak, 0)).rejects.toThrow(denied);
-  expect(f.played).toHaveLength(6);
+  expect(f.delivered).toHaveLength(6);
   expect(
-    f.played.every(
+    f.delivered.every(
       ({ cue, signal }) => !new Uint8Array(cue).some(Boolean) && signal.aborted,
     ),
   ).toBe(true);
@@ -252,7 +256,7 @@ it("rejects untrusted strings, metadata, shared bytes, arbitrary audio, malforme
   v.push(key, partial, 0, syntheticUtterance("hi")[0]);
   await expect(v.finish(key, partial)).rejects.toThrow(denied);
   expect(() => v.begin(key, 8)).toThrow(denied);
-  expect(f.played).toHaveLength(0);
+  expect(f.delivered).toHaveLength(0);
 });
 
 it("drops gaps, replayed frames, old item IDs, wrong links and duplicate completions and cues", async () => {
@@ -282,7 +286,7 @@ it("drops gaps, replayed frames, old item IDs, wrong links and duplicate complet
   await expect(v.play(key, id, 0)).rejects.toThrow(denied);
   await playing;
   await expect(v.play(key, id, 0)).rejects.toThrow(denied);
-  expect(f.played).toHaveLength(1);
+  expect(f.delivered).toHaveLength(1);
 });
 
 it.each(["barge", "interrupt", "stop", "loss"])(
@@ -304,10 +308,10 @@ it.each(["barge", "interrupt", "stop", "loss"])(
     if (reason === "interrupt") v.interrupt(key, id);
     if (reason === "stop") v.stop();
     if (reason === "loss") v.disconnect(key);
-    expect(f.played[0]?.signal.aborted).toBe(true);
+    expect(f.delivered[0]?.signal.aborted).toBe(true);
     await expect(queued).rejects.toThrow(denied);
     g.resolve();
-    expect(f.played).toHaveLength(1);
+    expect(f.delivered).toHaveLength(1);
   },
 );
 
@@ -360,7 +364,7 @@ it("releases both a never-ending transcription and a late transport rejection on
     await expect(pending).rejects.toThrow(denied);
     if (late) g.resolve();
   }
-  expect(f.played).toHaveLength(0);
+  expect(f.delivered).toHaveLength(0);
 });
 it("closes on transport failure without propagation of provider text", async () => {
   const f = await fixture(),
@@ -383,9 +387,9 @@ it("expires at the original deadline even after a reconnect", async () => {
   await v.finish(next, id);
   await v.play(next, id, 0);
   vi.advanceTimersByTime(4999);
-  expect(f.played[0]?.signal.aborted).toBe(false);
+  expect(f.delivered[0]?.signal.aborted).toBe(false);
   vi.advanceTimersByTime(1);
-  expect(f.played[0]?.signal.aborted).toBe(true);
+  expect(f.delivered[0]?.signal.aborted).toBe(true);
   await expect(v.play(next, id, 1)).rejects.toThrow(denied);
   expect(() => v.begin(next, 1)).toThrow(denied);
 });
@@ -507,7 +511,7 @@ it("drops a late transcript after group audience replacement through /api/bots",
   });
   g.resolve();
   await expect(late).rejects.toThrow(denied);
-  expect(f.played).toHaveLength(0);
+  expect(f.delivered).toHaveLength(0);
 });
 it("rechecks the Bot before every cue and aborts when disabled", async () => {
   const f = await fixture(),
@@ -525,8 +529,8 @@ it("rechecks the Bot before every cue and aborts when disabled", async () => {
     ...fields,
   });
   await expect(v.play(key, id, 1)).rejects.toThrow(denied);
-  expect(f.played[0]?.signal.aborted).toBe(true);
-  expect(f.played).toHaveLength(1);
+  expect(f.delivered[0]?.signal.aborted).toBe(true);
+  expect(f.delivered).toHaveLength(1);
 });
 
 it("isolates two sessions of the same owner and redacts identity failures", async () => {
@@ -567,5 +571,194 @@ it("withdrawal during admission or reconnect never returns a fresh link", async 
   second.stop();
   await expect(resuming).rejects.toThrow(denied);
   expect(() => second.begin(key, 0)).toThrow(denied);
-  expect(f.played).toHaveLength(0);
+  expect(f.delivered).toHaveLength(0);
+});
+
+it("keeps only the acknowledged sentence when both cues are queued before barge-in", async () => {
+  const f = await fixture(),
+    v = f.broker(),
+    key = await start(v),
+    id = captured(v, key);
+  await v.finish(key, id);
+  await v.play(key, id, 0);
+  await v.play(key, id, 1);
+  expect(f.delivered).toHaveLength(2);
+  expect(await v.simulatedContext(key)).toEqual([]);
+  const first = { ...f.delivered[0]!.ticket, playedMs: 80 };
+  const second = { ...f.delivered[1]!.ticket, playedMs: 80 };
+  await v.acknowledge(key, first);
+  const next = captured(v, key, 1, "hi");
+  expect(f.delivered.every((c) => c.signal.aborted)).toBe(true);
+  await expect(v.acknowledge(key, second)).rejects.toThrow(denied);
+  await expect(v.acknowledge(key, { ...second, itemId: next })).rejects.toThrow(
+    denied,
+  );
+  await v.finish(key, next);
+  const context = await v.simulatedContext(key);
+  expect(context).toEqual([
+    { itemId: id, epoch: 0, sequence: 0, sentence: "A draft is ready." },
+  ]);
+  expect(Object.isFrozen(context) && Object.isFrozen(context[0])).toBe(true);
+});
+
+it("consumes only complete, one-use ordered playback receipts for this item and link", async () => {
+  const f = await fixture(),
+    v = f.broker(),
+    key = await start(v),
+    id = captured(v, key);
+  await v.finish(key, id);
+  await v.play(key, id, 0);
+  await v.play(key, id, 1);
+  const first = { ...f.delivered[0]!.ticket, playedMs: 80 };
+  const second = { ...f.delivered[1]!.ticket, playedMs: 80 };
+  await expect(v.acknowledge(randomUUID(), first)).rejects.toThrow(denied);
+  for (const invalid of [
+    second,
+    { ...first, playedMs: 79 },
+    { ...first, epoch: 1 },
+    { ...first, sequence: 1 },
+    { ...first, itemId: randomUUID() },
+    { ...first, cueId: randomUUID() },
+    { ...first, sentence: "Approval" },
+  ]) {
+    await expect(v.acknowledge(key, invalid)).rejects.toThrow(denied);
+  }
+  expect(await v.simulatedContext(key)).toEqual([]);
+  const firstAck = v.acknowledge(key, first);
+  await expect(v.acknowledge(key, first)).rejects.toThrow(denied);
+  await firstAck;
+  await expect(v.acknowledge(key, first)).rejects.toThrow(denied);
+  await v.acknowledge(key, second);
+  await expect(v.acknowledge(key, second)).rejects.toThrow(denied);
+  expect(await v.simulatedContext(key)).toEqual([
+    { itemId: id, epoch: 0, sequence: 0, sentence: "A draft is ready." },
+    { itemId: id, epoch: 0, sequence: 1, sentence: "You can review it here." },
+  ]);
+  v.disconnect(key);
+  const again = await v.reconnect(key, true);
+  await expect(v.acknowledge(again, second)).rejects.toThrow(denied);
+  await expect(v.simulatedContext(key)).rejects.toThrow(denied);
+  expect(await v.simulatedContext(again)).toEqual([]);
+  v.stop();
+  await expect(v.simulatedContext(again)).rejects.toThrow(denied);
+});
+
+it("an interrupt beats in-flight acknowledgement and never passes a generated cue to context", async () => {
+  const f = await fixture(),
+    g = gate();
+  let held = false;
+  const v = f.broker(async () => {
+      if (held) await g.wait();
+    }),
+    key = await start(v),
+    id = captured(v, key);
+  await v.finish(key, id);
+  await v.play(key, id, 0);
+  held = true;
+  const late = v.acknowledge(key, { ...f.delivered[0]!.ticket, playedMs: 80 });
+  v.interrupt(key, id);
+  await expect(late).rejects.toThrow(denied);
+  g.resolve();
+  expect(await v.simulatedContext(key)).toEqual([]);
+});
+
+it("blocks acknowledgment and context reads after workspace access is revoked", async () => {
+  const f = await fixture("workspace"),
+    v = f.broker(),
+    other = f.broker();
+  const key = await start(v),
+    k2 = await start(other);
+  for (const [broker, k] of [
+    [v, key],
+    [other, k2],
+  ] as const) {
+    const id = captured(broker, k);
+    await broker.finish(k, id);
+    await broker.play(k, id, 0);
+  }
+  await other.acknowledge(k2, { ...f.delivered[1]!.ticket, playedMs: 80 });
+  await db.membership.deleteMany({
+    where: { orgId: f.principal.workspace!, userId: f.principal.userId },
+  });
+  await expect(
+    v.acknowledge(key, { ...f.delivered[0]!.ticket, playedMs: 80 }),
+  ).rejects.toThrow(denied);
+  await expect(other.simulatedContext(k2)).rejects.toThrow(denied);
+  expect(f.delivered.every((c) => c.signal.aborted)).toBe(true);
+});
+
+it("publishes Tuesday once on the same link despite delayed Monday completion and duplicate Tuesday", async () => {
+  const f = await fixture(),
+    control = f.broker(),
+    baseline = await start(control);
+  expect(
+    await control.finish(baseline, captured(control, baseline, 0, "monday")),
+  ).toMatchObject({
+    kind: "review",
+    locale: "en",
+    draft: "I prefer Monday.",
+  });
+  control.stop();
+  const delay = gate(),
+    completed = gate();
+  let first = true;
+  const v = f.broker(async () => {
+    if (first) {
+      first = false;
+      await delay.wait();
+      completed.resolve();
+    }
+  });
+  const key = await start(v),
+    monday = captured(v, key, 0, "monday");
+  const published: Awaited<ReturnType<Voice["finish"]>>[] = [];
+  async function publish(id: string) {
+    published.push(await v.finish(key, id));
+  }
+  const stale = expect(publish(monday)).rejects.toThrow(denied);
+  const tuesday = captured(v, key, 1, "tuesday");
+  await publish(tuesday);
+  const expected = [
+    {
+      kind: "review",
+      confidence: "high",
+      locale: "hi-Latn",
+      draft: "Correction, Tuesday better hai.",
+      source: { origin: "synthetic", epoch: 0, itemId: tuesday },
+    },
+  ];
+  expect(published).toEqual(expected);
+  delay.resolve();
+  await completed.wait();
+  await stale;
+  await expect(publish(tuesday)).rejects.toThrow(denied);
+  expect(published).toEqual(expected);
+  expect(await v.simulatedContext(key)).toEqual([]);
+  expect(
+    await db.chatMessage.count({ where: { conversationId: f.target.room } }),
+  ).toBe(0);
+});
+
+it("expires a receipt during transport and bounds rereads even when no sentence was heard", async () => {
+  const f = await fixture(),
+    delay = gate();
+  vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+  let hold = false;
+  const v = f.broker(async () => {
+      if (hold) await delay.wait();
+    }),
+    key = await start(v),
+    id = captured(v, key);
+  await v.finish(key, id);
+  await v.play(key, id, 0);
+  hold = true;
+  const ticket = { ...f.delivered[0]!.ticket, playedMs: 80 };
+  const ack = v.acknowledge(key, ticket);
+  vi.advanceTimersByTime(5000);
+  delay.resolve();
+  await expect(ack).rejects.toThrow(denied);
+  await expect(v.acknowledge(key, ticket)).rejects.toThrow(denied);
+  for (let n = 0; n < 16; n++)
+    expect(await v.simulatedContext(key)).toEqual([]);
+  await expect(v.simulatedContext(key)).rejects.toThrow(denied);
 });
