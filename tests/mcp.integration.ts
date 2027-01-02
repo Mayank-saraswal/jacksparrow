@@ -765,3 +765,51 @@ it("blocks a second operation by this owner even with a free workspace slot", as
     data: { count: 17 },
   });
 });
+
+it.each(["tools/list", "tools/call"])(
+  "refuses legacy-only %s without initializing, downgrading or replaying",
+  async (method) => {
+    const { a, q, approve, state } = await fixture();
+    await approve();
+    const f = fake();
+    const respond = f.respond.getMockImplementation()!;
+    f.respond.mockImplementation(async (r, s) =>
+      r.headers["Mcp-Method"] === method
+        ? {
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: JSON.parse(r.body).id,
+              error: { code: -32600, message: "Initialize 2025-11-25 first" },
+            }),
+          }
+        : respond(r, s),
+    );
+    await expect(executeRead(a, q, f)).rejects.toThrow(denied);
+    await expect(executeRead(a, q, f)).rejects.toThrow(denied);
+    const methods =
+      method === "tools/list" ? ["tools/list"] : ["tools/list", "tools/call"];
+    expect(f.seen.map((r) => r.headers["Mcp-Method"])).toEqual(methods);
+    expect(
+      f.seen.every((r) => r.headers["MCP-Protocol-Version"] === "2026-07-28"),
+    ).toBe(true);
+    expect(await state()).toEqual([
+      { calls: methods.length, phase: "failed", receipt: null },
+    ]);
+  },
+);
+it("revalidates authority after the second peer check even without a catalog change notice", async () => {
+  const { a, q, approve } = await fixture();
+  await approve();
+  const f = fake();
+  const open = f.open.getMockImplementation()!;
+  f.open.mockImplementation(async (d, s) => {
+    const channel = await open(d, s);
+    if (f.seen.length === 1) await revokeRead(a, q.grant);
+    return channel;
+  });
+  await expect(executeRead(a, q, f)).rejects.toThrow(denied);
+  expect(f.open).toHaveBeenCalledTimes(2);
+  expect(f.seen.map((r) => r.headers["Mcp-Method"])).toEqual(["tools/list"]);
+});
