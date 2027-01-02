@@ -780,7 +780,7 @@ it.each(["tools/list", "tools/call"])(
             contentType: "application/json",
             body: JSON.stringify({
               jsonrpc: "2.0",
-              id: JSON.parse(r.body).id,
+              id: (JSON.parse(r.body) as { id: string }).id,
               error: { code: -32600, message: "Initialize 2025-11-25 first" },
             }),
           }
@@ -799,17 +799,30 @@ it.each(["tools/list", "tools/call"])(
     ]);
   },
 );
-it("revalidates authority after the second peer check even without a catalog change notice", async () => {
-  const { a, q, approve } = await fixture();
-  await approve();
-  const f = fake();
-  const open = f.open.getMockImplementation()!;
-  f.open.mockImplementation(async (d, s) => {
-    const channel = await open(d, s);
-    if (f.seen.length === 1) await revokeRead(a, q.grant);
-    return channel;
-  });
-  await expect(executeRead(a, q, f)).rejects.toThrow(denied);
-  expect(f.open).toHaveBeenCalledTimes(2);
-  expect(f.seen.map((r) => r.headers["Mcp-Method"])).toEqual(["tools/list"]);
-});
+it.each(["revocation", "membership"])(
+  "revalidates %s after the second peer check even without a catalog change notice",
+  async (change) => {
+    const { a, q, approve } = await fixture();
+    await approve();
+    const f = fake();
+    const open = f.open.getMockImplementation()!;
+    let silentLoss = false;
+    f.open.mockImplementation(async (d, s) => {
+      const channel = await open(d, s);
+      if (f.seen.length === 1) {
+        if (change === "revocation") await revokeRead(a, q.grant);
+        else {
+          const lost = await db.membership.deleteMany({
+            where: { userId: a.owner, orgId: a.workspace },
+          });
+          silentLoss = lost.count === 1 && !s.aborted;
+        }
+      }
+      return channel;
+    });
+    await expect(executeRead(a, q, f)).rejects.toThrow(denied);
+    expect(f.open).toHaveBeenCalledTimes(2);
+    expect(silentLoss).toBe(change === "membership");
+    expect(f.seen.map((r) => r.headers["Mcp-Method"])).toEqual(["tools/list"]);
+  },
+);
