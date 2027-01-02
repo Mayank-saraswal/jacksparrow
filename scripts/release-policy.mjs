@@ -15,8 +15,14 @@ export function releasePolicy(env) {
     ref === "local/hedwigs-combined-review" ||
     ref === "local/hedwigs-production-budget" ||
     ref === "local/hedwigs-effect-recovery" ||
+    ref === "local/hedwigs-reviewed-eval" ||
+    ref === "local/hedwigs-protected-review" ||
     ref === "local/hedwigs-reviewed-fix" ||
-    (hosted && !ref)
+    (hosted && !ref) ||
+    (hosted &&
+      ((env.HEDWIGS_CONTEXT_MODE && env.HEDWIGS_CONTEXT_MODE !== "off") ||
+        (env.HEDWIGS_SIGNED_EVENTS && env.HEDWIGS_SIGNED_EVENTS !== "0") ||
+        (env.HEDWIGS_GMAIL_RECONCILE && env.HEDWIGS_GMAIL_RECONCILE !== "0")))
   )
     fail();
   if (!prod) {
@@ -49,6 +55,8 @@ export function releasePolicy(env) {
   const stage = env.HEDWIGS_RELEASE_STAGE;
   const revision = env.HEDWIGS_RELEASE_SHA;
   if (
+    // Only the manually selected merge revision can be staged or activated.
+    ref !== "main" ||
     env.VERCEL !== "1" ||
     (env.VERCEL_TARGET_ENV && env.VERCEL_TARGET_ENV !== "production") ||
     !/^ins_[a-zA-Z0-9]+$/.test(env.HEDWIGS_CLERK_INSTANCE_ID ?? "") ||

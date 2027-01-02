@@ -20,6 +20,14 @@ if (
 const config = {
   // Freeze only public release metadata into both middleware and server components.
   env: {
+    // Freeze the held lanes in hosted bundles, even on runtime env drift.
+    ...(release.stage !== "local" || process.env.VERCEL || process.env.VERCEL_ENV
+      ? {
+          HEDWIGS_CONTEXT_MODE: "off",
+          HEDWIGS_SIGNED_EVENTS: "0",
+          HEDWIGS_GMAIL_RECONCILE: "0",
+        }
+      : {}),
     HEDWIGS_BUILD_STAGE: release.stage,
     HEDWIGS_BUILD_SHA: release.revision,
     HEDWIGS_PUBLIC_ONLY: process.env.HEDWIGS_PUBLIC_ONLY === "1" ? "1" : "0",

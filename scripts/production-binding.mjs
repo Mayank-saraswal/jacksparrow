@@ -5,6 +5,13 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 const fields = [
+  "VERCEL_GIT_COMMIT_REF",
+  "VERCEL_GIT_COMMIT_SHA",
+  "HEDWIGS_DRAIN",
+  "HEDWIGS_PRODUCTION_READY",
+  "HEDWIGS_CONTEXT_MODE",
+  "HEDWIGS_SIGNED_EVENTS",
+  "HEDWIGS_GMAIL_RECONCILE",
   "HEDWIGS_RELEASE_STAGE",
   "HEDWIGS_RELEASE_SHA",
   "HEDWIGS_CLERK_INSTANCE_ID",

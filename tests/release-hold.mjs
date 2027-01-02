@@ -15,6 +15,8 @@ import { parse } from "yaml";
 const config = JSON.parse(readFileSync("vercel.json", "utf8"));
 const reviewBranches = [
   "hedwigs-review-9b038ba-c41e",
+  "local/hedwigs-reviewed-eval",
+  "local/hedwigs-protected-review",
   "local/hedwigs-reviewed-fix",
   "hedwigs-review-20270101-core",
   "local/hedwigs-combined-review",
@@ -243,6 +245,16 @@ for (const flags of [verify, active]) {
     revision: sha,
   });
   for (const key of Object.keys(flags)) reject({ ...flags, [key]: "" });
+  for (const toggle of [
+    "HEDWIGS_DRAIN",
+    "HEDWIGS_PRODUCTION_READY",
+    "HEDWIGS_CONTEXT_MODE",
+    "HEDWIGS_SIGNED_EVENTS",
+    "HEDWIGS_GMAIL_RECONCILE",
+    "VERCEL_GIT_COMMIT_REF",
+    "VERCEL_GIT_COMMIT_SHA",
+  ])
+    assert.notEqual(binding({ ...flags, [toggle]: "changed" }), binding(flags));
   for (const field of [
     "CLERK_SECRET_KEY",
     "CLERK_WEBHOOK_SIGNING_SECRET",
@@ -290,6 +302,11 @@ for (const flags of [verify, active]) {
     { DIRECT_URL: verify.DIRECT_URL.replace("/hedwigs", "/old") },
     { DIRECT_URL: verify.DIRECT_URL + "&host=other.invalid" },
     { INNGEST_DEV: "1" },
+    { VERCEL_GIT_COMMIT_REF: "unreviewed" },
+    { HEDWIGS_CONTEXT_MODE: "compact" },
+    { HEDWIGS_CONTEXT_MODE: "shadow" },
+    { HEDWIGS_SIGNED_EVENTS: "1" },
+    { HEDWIGS_GMAIL_RECONCILE: "1" },
     { INNGEST_ENABLE_UNAUTHED_SYNC: "1" },
     { INNGEST_SIGNING_KEY_FALLBACK: "old" },
     { INNGEST_EVENT_API_BASE_URL: "https://other.invalid" },
@@ -317,6 +334,28 @@ console.log(
   refused,
   "unsafe release configurations refused.",
 );
+
+// Check Next's frozen runtime values in the health-only build.
+// The last denied-branch probe left the readiness flag set.
+delete process.env.HEDWIGS_PRODUCTION_READY;
+Object.assign(process.env, verify);
+delete process.env.SKIP_ENV_VALIDATION;
+delete process.env.HEDWIGS_PUBLIC_ONLY;
+const staged = (await import("../next.config.js?verify=" + ++n)).default;
+assert.equal(staged.env.HEDWIGS_BUILD_STAGE, "verify");
+assert.equal(staged.env.HEDWIGS_BUILD_SHA, sha);
+assert.equal(staged.env.HEDWIGS_CONTEXT_MODE, "off");
+assert.equal(staged.env.HEDWIGS_SIGNED_EVENTS, "0");
+assert.equal(staged.env.HEDWIGS_GMAIL_RECONCILE, "0");
+
+// The legacy manual command must fail before loading configuration or an SDK.
+const watch = readFileSync("scripts/gmail-watch.ts", "utf8");
+assert.doesNotMatch(watch, /import|require\(|process\.env|fetch\(/);
+const held = spawnSync(process.execPath, ["--input-type=module", "-e", watch], {
+  env: {},
+});
+assert.equal(held.status, 1);
+assert.match(held.stderr.toString(), /registration is held/);
 
 // Exercise Next itself with an otherwise valid active binding. Neither a key
 // nor a release binding can approve a provider contract.

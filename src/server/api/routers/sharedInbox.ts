@@ -8,7 +8,6 @@ import { assertSharedInboxAccess } from "@/server/authz";
 import { audit } from "@/server/audit";
 import { getMailProvider } from "@/server/mail/provider";
 import { OPERATION_PATH } from "@/server/agent/pending";
-import { sendChannelText } from "@/server/channels/dispatch";
 import {
   applyAssignmentAction,
   assignmentEventKind,
@@ -27,17 +26,15 @@ import {
 const inboxRef = z.object({ sharedInboxId: z.string().min(1) });
 const threadRef = inboxRef.extend({ threadId: z.string().min(1) });
 
-/** Notify a member through any linked channel (best-effort, fire-and-forget). */
-function notifyMember(userId: string, text: string): void {
-  void (async () => {
-    try {
-      const { db } = await import("@/server/db");
-      const link = await db.channelLink.findFirst({ where: { userId } });
-      if (link) await sendChannelText(link.channel, link.externalChatId, text);
-    } catch {
-      /* best-effort */
-    }
-  })();
+// A dual member must still be operating in the inbox's own workspace.
+// Verify this before any read, mutation, provider access or draft creation.
+async function currentInbox(
+  inboxId: string,
+  ctx: { userId: string; orgId: string },
+) {
+  const inbox = await assertSharedInboxAccess(inboxId, ctx.userId);
+  if (inbox.orgId !== ctx.orgId) throw new TRPCError({ code: "FORBIDDEN" });
+  return inbox;
 }
 
 export const sharedInboxRouter = createTRPCRouter({
@@ -68,7 +65,7 @@ export const sharedInboxRouter = createTRPCRouter({
 
   /** Open / mine / unassigned counts for a single inbox. */
   counts: orgProcedure.input(inboxRef).query(async ({ ctx, input }) => {
-    await assertSharedInboxAccess(input.sharedInboxId, ctx.userId);
+    await currentInbox(input.sharedInboxId, ctx);
     const [open, mine, unassigned] = await Promise.all([
       ctx.db.threadAssignment.count({
         where: {
@@ -102,10 +99,7 @@ export const sharedInboxRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const access = await assertSharedInboxAccess(
-        input.sharedInboxId,
-        ctx.userId,
-      );
+      const access = await currentInbox(input.sharedInboxId, ctx);
       const inbox = await ctx.db.sharedInbox.findUniqueOrThrow({
         where: { id: input.sharedInboxId },
         select: { plugin: true },
@@ -141,10 +135,7 @@ export const sharedInboxRouter = createTRPCRouter({
 
   /** Full thread (org tenant) + assignment + comments + audit trail. */
   thread: orgProcedure.input(threadRef).query(async ({ ctx, input }) => {
-    const access = await assertSharedInboxAccess(
-      input.sharedInboxId,
-      ctx.userId,
-    );
+    const access = await currentInbox(input.sharedInboxId, ctx);
     const inbox = await ctx.db.sharedInbox.findUniqueOrThrow({
       where: { id: input.sharedInboxId },
       select: { plugin: true },
@@ -215,7 +206,7 @@ export const sharedInboxRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertSharedInboxAccess(input.sharedInboxId, ctx.userId);
+      await currentInbox(input.sharedInboxId, ctx);
 
       const existing = await ctx.db.threadAssignment.findUnique({
         where: {
@@ -320,18 +311,8 @@ export const sharedInboxRouter = createTRPCRouter({
         });
       }
 
-      // Notify a newly-assigned member (unless they assigned themselves).
-      if (
-        action.type === "assign" &&
-        result.next.assigneeUserId &&
-        result.next.assigneeUserId !== ctx.userId
-      ) {
-        notifyMember(
-          result.next.assigneeUserId,
-          " A shared-inbox thread was assigned to you in Hedwigs.",
-        );
-      }
-
+      // Assignments and notes stay in this workspace. Linking a personal
+      // reminder destination does not authorize disclosing team activity.
       return {
         status: saved.status,
         assigneeUserId: saved.assigneeUserId,
@@ -339,11 +320,11 @@ export const sharedInboxRouter = createTRPCRouter({
       };
     }),
 
-  /** Internal note on a thread (never emailed). @mentions notify members. */
+  /** Internal note. Mentions stay visible only on the shared thread. */
   addComment: orgProcedure
     .input(threadRef.extend({ body: z.string().min(1).max(4000) }))
     .mutation(async ({ ctx, input }) => {
-      await assertSharedInboxAccess(input.sharedInboxId, ctx.userId);
+      await currentInbox(input.sharedInboxId, ctx);
       const comment = await ctx.db.threadComment.create({
         data: {
           sharedInboxId: input.sharedInboxId,
@@ -362,25 +343,6 @@ export const sharedInboxRouter = createTRPCRouter({
         },
       });
 
-      // Notify @mentioned members (tokens that match an org member id).
-      const mentioned = [...input.body.matchAll(/@(user_[A-Za-z0-9]+)/g)].map(
-        (m) => m[1]!,
-      );
-      if (mentioned.length > 0) {
-        const members = await ctx.db.membership.findMany({
-          where: { orgId: ctx.orgId, userId: { in: mentioned } },
-          select: { userId: true },
-        });
-        for (const m of members) {
-          if (m.userId !== ctx.userId) {
-            notifyMember(
-              m.userId,
-              "💬 You were mentioned in a shared-inbox note.",
-            );
-          }
-        }
-      }
-
       return { id: comment.id, createdAt: comment.createdAt.toISOString() };
     }),
 
@@ -396,7 +358,7 @@ export const sharedInboxRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await assertSharedInboxAccess(input.sharedInboxId, ctx.userId);
+      await currentInbox(input.sharedInboxId, ctx);
       const action = await propose({
         workspace: ctx.orgId,
         data: {

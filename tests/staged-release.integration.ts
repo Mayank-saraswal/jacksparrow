@@ -58,6 +58,11 @@ it("health-only candidate refuses app, intake, worker dispatch, sync and publish
   await expect(inngest.fetch("https://invalid.test")).rejects.toThrow(
     "maintenance",
   );
+  const { sendChannelText } = await import("@/server/channels/dispatch");
+  for (const channel of ["whatsapp", "telegram"])
+    await expect(sendChannelText(channel, "fixture", "Test")).rejects.toThrow(
+      "maintenance",
+    );
   expect(fetch).not.toHaveBeenCalled();
 });
 

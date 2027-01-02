@@ -402,3 +402,43 @@ it("streams ordered text and retains final usage from the last chunk", async () 
     reasoning: 1,
   });
 });
+
+it.each([true, false])(
+  "health-only build blocks both SDK paths before HTTP even with a direct key (gateway present %s)",
+  async (hasGateway) => {
+    const network = vi.fn().mockRejectedValue(Error("Unexpected network"));
+    vi.stubGlobal("fetch", network);
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("HEDWIGS_BUILD_STAGE", "verify");
+    vi.stubEnv("HEDWIGS_DRAIN", "1");
+    if (!hasGateway) env.LITELLM_API_KEY = undefined;
+    const { generationOptions, FAST_MODEL, aiAvailable, llm, EMBED_MODEL } =
+      await import("./models");
+    expect(aiAvailable).toBe(false);
+    const ledger = await import("./scale/monthly");
+    const admission = vi.spyOn(ledger, "guardedFetch");
+    await expect(
+      generateText({
+        ...generationOptions(FAST_MODEL),
+        prompt: "Offline check",
+        maxOutputTokens: 16,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      embed({
+        model: llm.textEmbeddingModel(EMBED_MODEL),
+        value: "Offline check",
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow();
+    expect(admission.mock.calls.map(([url]) => String(url))).toEqual([
+      endpoint,
+      "https://llm.corsair.dev/v1/embeddings",
+    ]);
+    for (const attempt of admission.mock.results)
+      await expect(attempt.value).rejects.toMatchObject({ reason: "budget" });
+    admission.mockRestore();
+    expect(network).not.toHaveBeenCalled();
+  },
+);
