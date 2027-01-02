@@ -1,6 +1,11 @@
 import "server-only";
 import { safeEvidence } from "@/server/memory/records";
-import { fieldQuestion, fieldSafe } from "./field-value";
+import {
+  editQuestion,
+  fieldQuestion,
+  fieldSafe,
+  transition,
+} from "./field-value";
 import { unverifiedEffect } from "./routing";
 import { canonical, tentative } from "@/server/memory/time";
 
@@ -31,6 +36,7 @@ export function askedProperty(query: string) {
       " $1 $2 क्या है",
     );
   const key =
+    editQuestion(q) ??
     property ??
     /^(?:which|what) (?:is |was )?(?:the )?(.+?) (?:was chosen|is final|did (?:i|we) (?:choose|pick|select)|is confirmed)$/u.exec(
       q,
@@ -84,7 +90,12 @@ export function scalar(value: string) {
 // A finite grammar for first-person changes. Bind a single subject and
 // predicate, never combine clauses across speakers or messages. For a
 // withdrawal, the only value that can be returned is the visible suffix.
-export function revisedChoice(source: string, key: string, projected: string) {
+export function revisedChoice(
+  source: string,
+  key: string,
+  projected: string,
+  validate: (s: string) => boolean,
+) {
   if (
     source.length > 320 ||
     source.normalize("NFC") !== source.normalize("NFKC")
@@ -97,7 +108,7 @@ export function revisedChoice(source: string, key: string, projected: string) {
     if (canonical(subject) !== key || !one(value)) return;
     if (
       prior !== undefined &&
-      (!one(prior) || canonical(value) === canonical(prior))
+      (!one(prior) || !transition(prior, value, validate))
     )
       return;
     if (projected !== source && scalar(projected) !== value) return;

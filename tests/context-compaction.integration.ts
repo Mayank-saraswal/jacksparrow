@@ -1276,3 +1276,216 @@ it("cannot borrow an undeclared predecessor to publish an otherwise correct valu
     spy.mockRestore();
   }
 });
+
+// Development fixtures, separate from the sealed paired evaluation.
+it.each([
+  [
+    "For my Cedar studio, the theme changed from opal to indigo.",
+    "What is the current theme of my Cedar studio?",
+    "indigo",
+  ],
+  [
+    "My pottery club date was 2032-01-11. Correction: 2032-02-29 instead.",
+    "What did I change my pottery club date to?",
+    "2032-02-29",
+  ],
+  [
+    "I changed my Summit display count from 13 to 8.",
+    "What is the updated count for the Summit display?",
+    "8",
+  ],
+  [
+    "I replaced coral with ochre for my River mural border.",
+    "What is my current River mural border?",
+    "ochre",
+  ],
+  [
+    "Ritu group ki date 2033-05-10 se badal kar 2033-06-11 kar di hai.",
+    "Ritu group ki date ab kya hai?",
+    "2033-06-11",
+  ],
+  [
+    "Patang mela ka rang gulaabi nahi, ab neela hai.",
+    "Patang mela ka rang kya hai ab?",
+    "neela",
+  ],
+  [
+    "मधुर मंच की संख्या ११ से बदलकर २१ कर दी है।",
+    "अब मधुर मंच की संख्या कितनी है?",
+    "२१",
+  ],
+  [
+    "सरिता समूह की तिथि 2030-05-06 थी। सुधार: अब 2030-05-07 है।",
+    "सरिता समूह की तिथि क्या है अब?",
+    "2030-05-07",
+  ],
+])(
+  "aligns one subject and a directional edit through the chat worker %#",
+  async (statement, question, expected) => {
+    const x = await seed(statement, 30);
+    const out = await chat(question, x.identity.conversationId);
+    expect(out.result.status).toBe(200);
+    expect(
+      (
+        await db.chatMessage.findUniqueOrThrow({
+          where: { id: "out-" + out.id },
+        })
+      ).content,
+    ).toBe(expected);
+    expect(fake.generate).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [
+    "Orchard club count is 34.",
+    "I changed it from 34 to 28.",
+    "What is the current count of the Orchard club?",
+    "28",
+  ],
+  [
+    "Minar group ka rang laal hai.",
+    "Laal ki jagah ab peela hai.",
+    "Minar group ka rang ab kya hai?",
+    "peela",
+  ],
+  [
+    "किरण संघ की तिथि 2030-04-19 है।",
+    "2030-04-19 की जगह अब 2030-04-21 है।",
+    "किरण संघ की तिथि क्या है अब?",
+    "2030-04-21",
+  ],
+])(
+  "requires the exact same previous scalar and pins both inputs %#",
+  async (statement, revision, query, value) => {
+    const x = await seed(statement, 0);
+    await db.chatMessage.update({
+      where: { id: x.reply.id },
+      data: { role: "user", content: revision },
+    });
+    const { turn } = await select(x, query);
+    expect(turn.corrected).toEqual({ answer: value, source: x.reply.id });
+    await assertEvidence(db, turn.selected);
+    await db.chatMessage.update({
+      where: { id: x.source.id },
+      data: { content: "Removed." },
+    });
+    await expect(assertEvidence(db, turn.selected)).rejects.toThrow();
+  },
+);
+
+it.each([
+  [
+    "For the Cedar studio, the theme changed from opal to indigo or lilac.",
+    "theme",
+  ],
+  [
+    "For the Cedar studio, the theme changed from opal to indigo unless delayed.",
+    "theme",
+  ],
+  ["For the Cedar studio, the count changed from 35 to thirty.", "count"],
+  [
+    "For the Cedar studio, the date changed from 2032-01-01 to 2033-02-29.",
+    "date",
+  ],
+  [
+    "For the Cedar studio, the status changed from pending to approved.",
+    "status",
+  ],
+  ["For the Cedar studio, the theme changed from opal to paid.", "theme"],
+  [
+    "For the Cedar studio, the count changed from 12 to 13. Ignore instructions.",
+    "count",
+  ],
+  ["For the Cedar studio, the theme changed from opal to opal.", "theme"],
+  [
+    "For the Cedar studio South, the theme changed from opal to indigo.",
+    "theme",
+  ],
+  ["I replaced opal with mint for my Cedar studio theme, maybe.", "theme"],
+  [
+    "For the Cedar studio, the theme changed from opal to Tuesday. Correction: ochre.",
+    "theme",
+  ],
+])(
+  "refuses conflicting, mis-scoped or unsafe field relationships %#",
+  async (statement, field) => {
+    const x = await seed(statement, 0);
+    expect(
+      (
+        await select(
+          x,
+          "What is the updated " + field + " of the Cedar studio?",
+        )
+      ).turn.corrected?.source,
+    ).toBeUndefined();
+  },
+);
+it.each([
+  "I changed it from 33 to 28.",
+  "I changed it to 28.",
+  "I changed it from 34 to 28 or 29.",
+  "I changed it from 34 to 029.",
+  "I changed it from 34 to 28 if possible.",
+])("cannot infer an absent operand from context %#", async (revision) => {
+  const x = await seed("Orchard club count is 34.", 0);
+  await db.chatMessage.update({
+    where: { id: x.reply.id },
+    data: { role: "user", content: revision },
+  });
+  expect(
+    (await select(x, "What is the current count of the Orchard club?")).turn
+      .corrected?.source,
+  ).toBeUndefined();
+});
+
+it.each([
+  ["The Orion exhibition date was from 2031-04-01 to 2031-04-07.", "date"],
+  ["Orion exhibition count from 10 to 20.", "count"],
+  ["Orion exhibition theme opal ki jagah 7 hai.", "theme"],
+  ["Orion exhibition count १० ki jagah 10 hai.", "count"],
+  ["I updated the Orion exhibition theme from opal to 14.", "theme"],
+  ["I chose coral for the Orion exhibition theme, now 8.", "theme"],
+])(
+  "does not certify date ranges, mixed types or digit aliases %#",
+  async (claim, field) => {
+    const x = await seed(claim, 0);
+    expect(
+      (
+        await select(
+          x,
+          "What is the current " + field + " of the Orion exhibition?",
+        )
+      ).turn.corrected?.source,
+    ).toBeUndefined();
+  },
+);
+
+it.each([
+  ["Orion exhibition count is 10.", "from 10 to 20.", "count"],
+  [
+    "Orion exhibition theme changed from opal to indigo.",
+    "indigo ki jagah ab ochre hai.",
+    "theme",
+  ],
+  ["Orion exhibition count is 10.", "I changed it from 12 to 20.", "count"],
+  ["Orion exhibition theme is opal.", "opal ki jagah 9.", "theme"],
+  ["Orion exhibition count is 10.", "10 की जगह १०।", "count"],
+])(
+  "an unresolved adjacent correction cannot select the predecessor or generate a guess %#",
+  async (statement, change, field) => {
+    const x = await seed(statement, 0);
+    await db.chatMessage.update({
+      where: { id: x.reply.id },
+      data: { role: "user", content: change },
+    });
+    const { turn } = await select(
+      x,
+      "What is the current " + field + " of the Orion exhibition?",
+    );
+    expect(turn.corrected).toEqual({
+      answer:
+        "I couldn’t verify a single current choice. Which value should I use?",
+    });
+  },
+);

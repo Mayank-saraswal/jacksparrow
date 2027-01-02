@@ -3,6 +3,34 @@ import { z } from "zod";
 import { canonical, tentative } from "@/server/memory/time";
 import { safeEvidence } from "@/server/memory/records";
 
+// Keep the field and the complete named subject. Reorder grammatical
+// arguments only. In particular a short substring, translated entity or
+// merely matching date is not an identity. A date "as of" is historical.
+export function editQuestion(q: string) {
+  const relation =
+    /^(?:what|which|who) is (?:my |the )?(?:(?:current|corrected|latest|final|updated|new|revised) )?([\p{L}\p{M}]+) (?:for|of) (?:the |my )?(.+?)(?: now| currently)?$/u.exec(
+      q,
+    );
+  if (
+    relation &&
+    !/^(?:choice|selection|meaning|definition|status|result|value|state|purpose|point|description)$/u.test(
+      relation[1]!,
+    )
+  )
+    return relation[2] + " " + relation[1];
+  const target =
+    /^what did i (?:change|revise|update|switch|move) (?:my |the )?(.+) to$/u.exec(
+      q,
+    )?.[1];
+  if (target) return target;
+  // These adverbs qualify the question. Don't strip words from the entity.
+  const post =
+    /^(.+? (?:ka|ki|ke|का|की|के) [\p{L}\p{M}]+) (?:kya|kitna|kitne|kitni|kab|क्या|कितना|कितने|कितनी|कब) (?:hai|hain|है|हैं) (?:ab|अब)$/u.exec(
+      q,
+    );
+  return post?.[1];
+}
+
 // Only syntactic variation is folded. Keep the entity, field, language and
 // word order. Similarity, name substrings or translations are not identity.
 export function fieldQuestion(q: string) {
@@ -139,6 +167,85 @@ function getField(sentence: string, topic: string) {
   return { predicate, marked };
 }
 
+// An edit needs one ordered pair. Match both operands as whole scalar
+// tokens. Never extract the last plausible token from an arbitrary clause.
+export function transition(
+  old: string,
+  replacement: string,
+  validate: (v: string) => boolean,
+) {
+  const identity = (s: string) =>
+    canonical(s).replace(/[०-९]/gu, (d) => String(d.charCodeAt(0) - 0x966));
+  const category = (s: string) =>
+    /^\p{L}/u.test(s) ? "label" : s.includes("-") ? "date" : "quantity";
+  if (
+    !validate(old) ||
+    !validate(replacement) ||
+    category(old) !== category(replacement) ||
+    identity(old) === identity(replacement)
+  )
+    return;
+  return replacement;
+}
+
+function editPair(
+  predicate: string,
+  validate: (v: string) => boolean,
+  expectedOld?: string,
+) {
+  const match =
+    /^(?:changed|moved|switched|revised|updated) from (\S+) to (\S+)$/iu.exec(
+      predicate,
+    ) ??
+    /^(\S+) (?:se (?:badal kar|badalkar)|से (?:बदलकर|बदल कर)|की जगह|ki jagah) (?:ab |अब )?(\S+)(?: kar (?:di|diya)(?: hai)?| कर (?:दी|दिया)(?: है)?| है| hai| हैं| hain)?$/iu.exec(
+      predicate,
+    ) ??
+    /^(\S+) (?:nahi|nahin|नहीं), (?:ab |अब )?(\S+)(?: hai| है| hain| हैं)?$/iu.exec(
+      predicate,
+    ) ??
+    /^(\S+)(?: tha| thi| था| थी)?[.।,] (?:correction|revision|sudhar|सुधार|संशोधन)[:,] (?:now |अब |ab )?(\S+)(?: instead| hai| है| hain| हैं)?$/iu.exec(
+      predicate,
+    );
+  if (
+    match &&
+    (expectedOld === undefined ||
+      canonical(match[1]!) === canonical(expectedOld))
+  )
+    return transition(match[1]!, match[2]!, validate);
+}
+
+// Normalize the subject-first and field-first forms to the *same* exact
+// topic used by publication and saved-fact conflict checking.
+function declaredEdit(
+  source: string,
+  topic: string,
+  validate: (v: string) => boolean,
+) {
+  const line = source.trim().replace(/[.!।]$/u, "");
+  const reverse = /^i replaced (\S+) with (\S+) for (?:my |the )?(.+)$/iu.exec(
+    line,
+  );
+  if (reverse && canonical(reverse[3]!) === topic)
+    return transition(reverse[1]!, reverse[2]!, validate);
+  const headed =
+    /^for (?:my |the )?([^,]+), (?:the |my )?([\p{L}\p{M}]+) (.+)$/iu.exec(
+      line,
+    );
+  const body = headed
+    ? headed[1] + " " + headed[2] + " " + headed[3]
+    : line.replace(/^(?:my |the |maine |मैंने )/iu, "");
+  const pieces = body.split(/\s+/u);
+  const size = topic.split(" ").length;
+  if (canonical(pieces.slice(0, size).join(" ")) !== topic) return;
+  return editPair(
+    pieces
+      .slice(size)
+      .join(" ")
+      .replace(/^(?:was|were) /iu, ""),
+    validate,
+  );
+}
+
 export function changeSpan(
   source: string,
   topic: string,
@@ -151,18 +258,14 @@ export function changeSpan(
     tentative(source)
   )
     return;
+  const declared = declaredEdit(source, topic, validate);
+  if (declared) return declared;
   const picked =
     /^i (?:selected|picked|chose|wanted|want) (\S+) for (?:the |my )?(.+?)[,.] (?:but )?(?:i(?:'ve| have)? (?:changed it|switched) to|actually|now|i meant) (?:just |only )?(\S+?)[.!]?$/iu.exec(
       source,
     );
-  if (
-    picked &&
-    canonical(picked[2]!) === topic &&
-    validate(picked[1]!) &&
-    validate(picked[3]!) &&
-    canonical(picked[1]!) !== canonical(picked[3]!)
-  )
-    return picked[3];
+  if (picked && canonical(picked[2]!) === topic)
+    return transition(picked[1]!, picked[3]!, validate);
   const claim = getField(source, topic);
   if (!claim) return;
   const { predicate, marked } = claim;
@@ -174,14 +277,7 @@ export function changeSpan(
     /(?:[,।.] +(?:but |पर |lekin |par )?(?:now |ab |अब |actually |sorry, |correction[:,] |सुधार[:,] |बल्कि |instead |i meant |make that )| (?:se badal kar|se badalkar|की जगह|से बदलकर|ki jagah) )/iu,
   );
   const fromTo = /^from (\S+) (?:to|→) (\S+)$/iu.exec(predicate);
-  if (
-    marked &&
-    fromTo &&
-    validate(fromTo[1]!) &&
-    validate(fromTo[2]!) &&
-    canonical(fromTo[1]!) !== canonical(fromTo[2]!)
-  )
-    return fromTo[2];
+  if (marked && fromTo) return transition(fromTo[1]!, fromTo[2]!, validate);
   if (split.length !== 2) return;
   const prior = valueOf(
     split[0]!.replace(
@@ -195,14 +291,7 @@ export function changeSpan(
       "",
     ),
   );
-  if (
-    prior &&
-    replacement &&
-    canonical(prior) !== canonical(replacement) &&
-    validate(prior) &&
-    validate(replacement)
-  )
-    return replacement;
+  if (prior && replacement) return transition(prior, replacement, validate);
 }
 
 // A bare pronoun is insufficient. A correction may refer back to a unique
@@ -219,15 +308,26 @@ export function adjacentChange(
   const old = valueOf(initial.predicate);
   if (!old || !validate(old)) return;
   const clause = next.replace(correction, "").replace(/[.।!]$/u, "");
+  // Bind an explicitly repeated old literal in a replacement to this
+  // immediately preceding statement only. The caller pins both original rows.
+  const editedClause = clause.replace(
+    /^i (changed|moved|updated|switched|revised) it /iu,
+    "$1 ",
+  );
+  const answer = editPair(editedClause, validate, old);
+  if (answer) return answer;
   const pair =
     /^(?:not|nahi|नहीं) (\S+?)[,।] (?:use |only |make it |sirf |सिर्फ़? )?(\S+)$/iu.exec(
       clause,
     ) ?? /^(\S+) (?:ki jagah|की जगह|nahi,|नहीं,) (\S+)$/iu.exec(clause);
-  if (
-    pair &&
-    canonical(pair[1]!) === canonical(old) &&
-    canonical(pair[2]!) !== canonical(old) &&
-    validate(pair[2]!)
-  )
-    return pair[2];
+  if (pair && canonical(pair[1]!) === canonical(old))
+    return transition(pair[1]!, pair[2]!, validate);
+}
+
+// A failed edit is never a license to repeat an older value or ask a
+// generator to infer the missing operand. Veto only explicit repair shapes.
+export function possibleRepair(line: string) {
+  return /^(?:i (?:changed|moved|updated|switched|revised) it |(?:changed |moved |updated |switched |revised )?from \S+ to |\S+ (?:ki jagah|की जगह|se badal|से बदल|nahi,|nahin,|नहीं,))/iu.test(
+    line.trim(),
+  );
 }

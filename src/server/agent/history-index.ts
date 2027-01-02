@@ -10,7 +10,12 @@ import {
   scalar,
   revisedChoice,
 } from "./decision";
-import { fieldType, changeSpan, adjacentChange } from "./field-value";
+import {
+  fieldType,
+  changeSpan,
+  adjacentChange,
+  possibleRepair,
+} from "./field-value";
 import { canonical } from "@/server/memory/time";
 import { safeHistory, safeEvidence } from "@/server/memory/records";
 import { stopPhrase, redirectPhrase } from "@/lib/turn-recovery";
@@ -375,7 +380,7 @@ export function correctedProperty(
   const revised = (s: string) =>
     marker.test(s) ||
     excerpt(s) !== s ||
-    !!revisedChoice(s, key, s) ||
+    !!revisedChoice(s, key, s, valid) ||
     !!changeSpan(s, key, valid);
   // A single contiguous, still-authorized pair can resolve an implicit
   // reference only if the newer turn names the precise value it replaces.
@@ -413,6 +418,7 @@ export function correctedProperty(
   }
   const adjacent =
     first.newer ?? candidates[candidates.indexOf(first) - 1]?.content ?? "";
+  if (possibleRepair(adjacent)) return clarify;
   if (!relevant.some((r) => revised(r.content))) {
     if (
       // A failed adjacent repair must not fall back to the old literal.
@@ -461,7 +467,7 @@ export function correctedProperty(
   const head = matchingSubject(body, query);
   if (!head || canonical(head) !== key) {
     const answer =
-      revisedChoice(first.content, key, pin.content) ??
+      revisedChoice(first.content, key, pin.content, valid) ??
       (pin.content === first.content
         ? changeSpan(first.content, key, valid)
         : undefined);
@@ -493,7 +499,7 @@ export function correctedProperty(
   }
   if (!literal || !valid(literal))
     literal =
-      revisedChoice(first.content, key, pin.content) ??
+      revisedChoice(first.content, key, pin.content, valid) ??
       (pin.content === first.content
         ? changeSpan(first.content, key, valid)
         : undefined);
