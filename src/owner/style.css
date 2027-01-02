@@ -1,0 +1,85 @@
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bar {
+  background: #123735;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: env(safe-area-inset-top) 10px 0;
+  text-align: center;
+  font-size: 13px;
+}
+.bar button,
+.help button,
+.notice button {
+  min-width: 55px;
+  min-height: 48px;
+  text-decoration: underline;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.login,
+.notice {
+  margin: auto;
+  width: min(100%, 420px);
+  padding: 18px;
+  line-height: 1.6;
+}
+.login h1,
+.help h2 {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+.help {
+  width: min(430px, 94vw);
+  max-height: 86dvh;
+  overflow: auto;
+  margin: auto;
+  padding: 20px;
+  color: #173838;
+  background: #fffefa;
+  border-radius: 16px;
+}
+.help p {
+  margin-top: 12px;
+}
+.help button,
+.notice button {
+  margin-right: 12px;
+  color: #ae3600;
+}
+.help::backdrop {
+  background: #071e1ccc;
+}
+@media (max-width: 490px) {
+  .bar button:first-child {
+    max-width: 88px;
+  }
+  .bar {
+    font-size: 12px;
+  }
+}
+
+@media (width < 48rem) {
+  #root .letter-input {
+    grid-column: 1 / 3;
+    padding-left: 14px;
+  }
+  #root .letter-footer {
+    padding-bottom: 12px;
+  }
+  #root .letter-composer [role="status"] {
+    grid-column: 1 / -1;
+    padding-inline: 14px;
+  }
+  #root .letter-composer [role="status"]:empty {
+    display: none;
+  }
+}

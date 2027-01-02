@@ -1,3 +1,5 @@
+import { ownerSource } from "./owner-source.mjs";
+import { settings } from "../src/owner/policy.mjs";
 import { binding } from "./production-binding.mjs";
 // Build-time Vercel interlock. Never return credentials or parsed connection
 // strings. The only exported build metadata is a public revision and stage.
@@ -18,6 +20,7 @@ export function releasePolicy(env) {
     ref === "local/hedwigs-reviewed-eval" ||
     ref === "local/hedwigs-protected-review" ||
     ref === "local/hedwigs-reviewed-fix" ||
+    ref === "local/hedwigs-production-owner" ||
     (hosted && !ref) ||
     (hosted &&
       ((env.HEDWIGS_CONTEXT_MODE && env.HEDWIGS_CONTEXT_MODE !== "off") ||
@@ -53,6 +56,11 @@ export function releasePolicy(env) {
     return { stage: "local", revision: "" };
   }
   const stage = env.HEDWIGS_RELEASE_STAGE;
+  if (stage === "owner-test") {
+    const { p, seal } = settings(env);
+    if (p.source !== ownerSource()) fail();
+    return { stage, revision: p.revision, seal };
+  }
   const revision = env.HEDWIGS_RELEASE_SHA;
   if (
     // Only the manually selected merge revision can be staged or activated.

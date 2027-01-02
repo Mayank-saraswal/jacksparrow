@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "next build",
+    "build": "next build && node scripts/check-owner-output.mjs",
     "check": "next lint && tsc --noEmit",
     "corsair:setup": "bun run scripts/corsair-setup.ts",
     "gmail:watch": "bun run scripts/gmail-watch.ts",

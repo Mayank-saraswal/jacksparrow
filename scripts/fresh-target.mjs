@@ -135,3 +135,57 @@ export function checkManifest() {
   )
     throw Error("Bootstrap manifest mismatch");
 }
+
+// This helper is only used for the reviewed owner test. The operator must
+// independently attest project, branch, role and endpoint from the console.
+export function productionPair(env) {
+  const fail = () => {
+    throw Error("Unverified owner-test target");
+  };
+  try {
+    if (freshTarget(env) !== "hosted") fail();
+    const direct = new URL(env.DIRECT_URL);
+    const pool = new URL(env.DATABASE_URL);
+    if (
+      createHash("sha256").update(direct.hostname).digest("hex") !==
+        "f4e587d00b071b746ce585c077707b1777ee7ff4ee1f96ea58eda29c0c52a22e" ||
+      env.HEDWIGS_BOOTSTRAP_BRANCH !== "br-blue-forest-bscnn9u7" ||
+      direct.username !== "hedwigs_owner" ||
+      pool.username !== direct.username ||
+      pool.hostname !== direct.hostname.replace(".", "-pooler.") ||
+      !pool.password ||
+      pool.pathname !== "/hedwigs" ||
+      (pool.port && pool.port !== "5432") ||
+      pool.hash ||
+      !["postgres:", "postgresql:"].includes(pool.protocol) ||
+      !["require", "verify-full"].includes(pool.searchParams.get("sslmode")) ||
+      [...pool.searchParams].some(
+        ([k, v]) =>
+          pool.searchParams.getAll(k).length !== 1 ||
+          !(
+            k === "sslmode" ||
+            (k === "channel_binding" && v === "require") ||
+            (k === "pgbouncer" && v === "true") ||
+            (["connect_timeout", "pool_timeout", "connection_limit"].includes(
+              k,
+            ) &&
+              /^[1-9][0-9]{0,2}$/.test(v))
+          ),
+      )
+    )
+      fail();
+    return [direct, pool].map((u) => ({
+      database: "hedwigs",
+      host: u.hostname,
+      port: 5432,
+      user: u.username,
+      password: decodeURIComponent(u.password),
+      ssl: { rejectUnauthorized: true },
+      enableChannelBinding: true,
+      connectionTimeoutMillis: 12000,
+      query_timeout: 12000,
+    }));
+  } catch {
+    return fail();
+  }
+}
