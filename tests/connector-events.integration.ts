@@ -723,3 +723,49 @@ it("rejects shifted and multidimensional database batches", async () => {
     db.$queryRaw`SELECT record_slack_batch(repeat('a',64),ARRAY['foo'],ARRAY['x'],ARRAY[[1]]::bigint[],ARRAY['new'])`,
   ).rejects.toThrow(/Invalid Slack batch/);
 });
+it.each([1, 6])(
+  "admits a waiting sibling while the first %i durable responses are stalled",
+  async (width) => {
+    const q = await setup();
+    let mark!: () => void;
+    let release!: () => void;
+    const committed = new Promise<void>((r) => {
+      mark = r;
+    });
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const original = db.$queryRaw.bind(db);
+    const slow = vi.spyOn(db, "$queryRaw").mockImplementationOnce(function (
+      statement,
+      ...args: unknown[]
+    ) {
+      const result = original(statement, ...args);
+      return result.then(async (value) => {
+        mark();
+        await held;
+        return value;
+      }) as typeof result;
+    });
+    const inputs = Array.from({ length: width }, (_, i) => q.payload(i + 1));
+    const first = Promise.all(inputs.map((item) => post(item)));
+    const last = q.payload(width + 1);
+    const queued = width === 6 ? post(last) : undefined;
+    try {
+      await committed;
+      const sibling = await (queued ?? post(last));
+      expect(sibling.status).toBe(200);
+    } finally {
+      release();
+      slow.mockRestore();
+      expect((await first).map((r) => r.status)).toEqual(
+        Array<number>(width).fill(200),
+      );
+    }
+    expect((await post(inputs[0])).status).toBe(200);
+    await sweepConnectorEvents();
+    expect((await q.ledger()).map((r) => r.state)).toEqual(
+      Array<string>(width + 1).fill("applied"),
+    );
+  },
+);

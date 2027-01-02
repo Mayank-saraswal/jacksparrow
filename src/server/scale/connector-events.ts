@@ -90,6 +90,17 @@ export async function acceptSignal(
       ready: resolve,
     };
     if (current.active >= 1) {
+      // A slow reply from the first statement must not monopolize the
+      // channel. Submit a distinct waiting group at most once, only if
+      // it is still queued halfway through its existing deadline. The
+      // subscription lock and receipt claims serialize both statements.
+      const backup =
+        current.active === 1
+          ? setTimeout(() => {
+              if (current.active === 1 && queue[0] === ticket)
+                void pump(hint.route, current);
+            }, 150)
+          : undefined;
       const timer = setTimeout(() => {
         const i = queue.indexOf(ticket);
         if (i >= 0) {
@@ -100,6 +111,7 @@ export async function acceptSignal(
       }, 300);
       ticket.ready = (state) => {
         clearTimeout(timer);
+        if (backup) clearTimeout(backup);
         resolve(state);
       };
     }
@@ -175,9 +187,20 @@ export async function sweepConnectorEvents() {
     if (!picks.length) return 0;
     // A delete is terminal for one immutable Slack message timestamp. A
     // later-arriving edit cannot undo it, even with a newer delivery time.
+    // Check only the distinct claimed subscriptions. OFFSET 0 keeps
+    // the authority lookup correlated on its primary key even when the
+    // planner underestimates how many other grants exist.
     const rows = await tx.$queryRaw<
       { n: number }[]
-    >`WITH decisions AS MATERIALIZED (
+    >`WITH batch AS MATERIALIZED (
+    SELECT id,subscription_id,entity,source_us,change_kind FROM assistant_sync_outbox
+    WHERE id=ANY(${picks.map((x) => x.id)}::text[]) AND state='signal'
+   ), grants AS MATERIALIZED (
+    SELECT x.subscription_id,live.id FROM (SELECT DISTINCT subscription_id FROM batch) x
+    LEFT JOIN LATERAL (
+      SELECT id FROM connector_authority a WHERE a.id=x.subscription_id OFFSET 0
+    ) live ON TRUE
+   ), decisions AS MATERIALIZED (
     SELECT o.id,CASE
       WHEN a.id IS NULL OR NOT EXISTS(SELECT FROM connector_deliveries d WHERE d.operation=o.id)
       THEN 'revoked'
@@ -186,8 +209,7 @@ export async function sweepConnectorEvents() {
         ((newer.change_kind='remove' AND o.change_kind<>'remove') OR
          (newer.source_us>o.source_us AND (o.change_kind<>'remove' OR newer.change_kind='remove'))))
       THEN 'obsolete' ELSE 'applied' END AS result
-    FROM assistant_sync_outbox o LEFT JOIN connector_authority a ON a.id=o.subscription_id
-    WHERE o.id=ANY(${picks.map((x) => x.id)}::text[]) AND o.state='signal'
+    FROM batch o LEFT JOIN grants a ON a.subscription_id=o.subscription_id
    ), done AS (
     UPDATE assistant_sync_outbox o SET state=d.result,
       applied_at=CASE WHEN d.result='applied' THEN clock_timestamp() END
@@ -201,12 +223,13 @@ export async function sweepConnectorEvents() {
     // A second account can appear without modifying the locked account.
     // Revalidate in a fresh statement after writing the watermark. On
     // mismatch roll back this batch. A later wave can mark it revoked.
-    const stale = await tx.$queryRaw<
-      unknown[]
-    >`SELECT 1 FROM assistant_sync_outbox o
-     WHERE o.id=ANY(${picks.map((x) => x.id)}::text[]) AND o.state='applied'
-     AND NOT EXISTS (SELECT FROM connector_authority a WHERE a.id=o.subscription_id)
-     LIMIT 1`;
+    const stale = await tx.$queryRaw<unknown[]>`WITH applied AS MATERIALIZED (
+       SELECT DISTINCT subscription_id FROM assistant_sync_outbox
+       WHERE id=ANY(${picks.map((x) => x.id)}::text[]) AND state='applied'
+     )
+     SELECT 1 FROM applied x LEFT JOIN LATERAL (
+       SELECT id FROM connector_authority a WHERE a.id=x.subscription_id OFFSET 0
+     ) live ON TRUE WHERE live.id IS NULL LIMIT 1`;
     if (stale.length) throw Error("Connector authority changed");
     return rows[0]!.n;
   });
