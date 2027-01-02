@@ -244,6 +244,8 @@ try {
     await db.exec(events);
     const notices=readFileSync("prisma/migrations/20270102010000_scoped_notices/migration.sql","utf8");
     await db.exec(notices);
+    const slackReceipts=readFileSync("prisma/migrations/20270102020000_slack_receipts/migration.sql","utf8");
+    await db.exec(slackReceipts);
     const gmailPush=readFileSync("prisma/migrations/20270102000000_gmail_push/migration.sql","utf8");
     await db.exec(gmailPush);
     await db.exec(readFileSync("prisma/rollback-gmail-push.sql","utf8"));
@@ -294,6 +296,11 @@ try {
       assert.equal(offline.status,503);
       assert.equal(offline.headers.get("cache-control"),"no-store");
     }
+    await db.exec(readFileSync("prisma/rollback-slack-receipts.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(slackReceipts);
+    await assertStatus(200);
+    console.log("Slack receipt fences required. Empty rollback and reapply passed.");
     await db.exec(readFileSync("prisma/rollback-scoped-notices.sql","utf8"));
     await assertStatus(503);
     await db.exec(notices);

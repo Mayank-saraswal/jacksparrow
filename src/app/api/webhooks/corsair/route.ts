@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { noticeJSON } from "@/server/scale/notice-contract";
 import { env } from "@/env";
 import {
   acceptSignal,
@@ -107,18 +108,26 @@ async function boundedBody(request: Request) {
   const reader = request.body?.getReader();
   if (!reader) return;
   const chunks: Uint8Array[] = [];
+  const guard = AbortSignal.any([AbortSignal.timeout(1500), request.signal]);
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  guard.addEventListener("abort", cancel, { once: true });
   let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > limit) {
-      await reader.cancel();
-      return;
+  try {
+    while (!guard.aborted) {
+      const { done, value } = await reader.read();
+      if (done) return guard.aborted ? undefined : Buffer.concat(chunks);
+      length += value.byteLength;
+      if (!value.byteLength || length > limit) break;
+      chunks.push(value);
     }
-    chunks.push(value);
+    cancel();
+    return;
+  } finally {
+    guard.removeEventListener("abort", cancel);
+    reader.releaseLock();
   }
-  return Buffer.concat(chunks, length);
 }
 
 // Raw v0 authentication precedes JSON parsing, challenge reflection and
@@ -163,7 +172,7 @@ export async function POST(request: Request) {
       .digest();
     if (!timingSafeEqual(mac, Buffer.from(signature.slice(3), "hex")))
       return reject(401);
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    body = noticeJSON(bytes);
   } catch {
     return reject(400);
   }
@@ -197,7 +206,12 @@ export async function POST(request: Request) {
   const hint = normalize(body, Number(stamp));
   if (!hint) return reject(400);
   try {
-    const state = await acceptSignal(hint);
+    const state = await acceptSignal(
+      hint,
+      () =>
+        !request.signal.aborted &&
+        Math.abs(Math.floor(Date.now() / 1000) - Number(stamp)) <= 300,
+    );
     if (state === "accepted" || state === "duplicate")
       return Response.json({ ok: true });
     if (state === "full" || state === "disabled" || state === "busy")

@@ -1,3 +1,4 @@
+import { listen } from "./slack-loopback";
 import { beforeEach, vi, it, expect, afterAll } from "vitest";
 import { randomUUID, createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -255,13 +256,20 @@ it("commits before ACK, survives replay, deduplicates beyond one day and publish
   const q = await setup(),
     a = q.payload();
   // Discard the first response, as if the client disconnected.
-  await post(a);
+  await db.$executeRaw`ALTER TABLE assistant_sync_outbox ALTER COLUMN created_at SET DEFAULT now()-interval '25 hours'`;
+  try {
+    await post(a);
+  } finally {
+    await db.$executeRaw`ALTER TABLE assistant_sync_outbox ALTER COLUMN created_at SET DEFAULT now()`;
+  }
   const replies = await Promise.all([post(a), post(q.payload()), post(a)]);
   expect(replies.map((r) => r.status)).toEqual([200, 200, 200]);
   const [row] = await q.ledger();
   expect(row?.state).toBe("signal");
   expect(row?.applied_at).toBeNull();
-  await db.$executeRaw`UPDATE assistant_sync_outbox SET created_at=now()-interval '25 hours' WHERE id=${row!.id}`;
+  expect(
+    await db.$queryRaw`SELECT id FROM assistant_sync_outbox WHERE id=${row!.id} AND created_at<=now()-interval '25 hours'`,
+  ).toHaveLength(1);
   expect((await post(a)).status).toBe(200);
   expect((await post({ ...q.payload(10), event_id: a.event_id })).status).toBe(
     409,
@@ -450,4 +458,268 @@ it("hard disables hosted and production ingress even with test opt-in", async ()
   vi.stubEnv("VERCEL", undefined);
   vi.stubEnv("NODE_ENV", "production");
   expect((await post(sample)).status).toBe(503);
+});
+
+it("rejects a semantic conflict before the quota decision without taking an extra receipt", async () => {
+  const q = await setup(),
+    a = q.payload();
+  expect((await post(a)).status).toBe(200);
+  await db.$executeRaw`UPDATE connector_subscriptions SET received=4096 WHERE id=${q.sub}`;
+  const conflict = {
+    ...q.payload(),
+    event: {
+      ...a.event,
+      subtype: "message_changed",
+      message: { ts: a.event.ts, edited: { ts: a.event.ts } },
+    },
+  };
+  expect((await post(conflict)).status).toBe(409);
+  expect((await post(a)).status).toBe(200);
+  expect((await post(q.payload())).status).toBe(503);
+  expect(await q.ledger()).toHaveLength(1);
+  await sweepConnectorEvents();
+});
+it("fences immutable Slack operation, applied time and delivery targets", async () => {
+  const q = await setup();
+  for (const n of [0, 1]) expect((await post(q.payload(n))).status).toBe(200);
+  const [a, b] = await q.ledger();
+  await expect(
+    db.$executeRaw`UPDATE assistant_sync_outbox SET source_us=source_us+5 WHERE id=${a!.id}`,
+  ).rejects.toThrow();
+  await expect(
+    db.$executeRaw`UPDATE connector_deliveries SET operation=${b!.id} WHERE operation=${a!.id}`,
+  ).rejects.toThrow();
+  await sweepConnectorEvents();
+  const prior = await q.ledger();
+  await expect(
+    db.$executeRaw`UPDATE assistant_sync_outbox SET applied_at=clock_timestamp() WHERE id=${a!.id}`,
+  ).rejects.toThrow();
+  await expect(
+    db.$executeRaw`UPDATE assistant_sync_outbox SET state='signal',applied_at=null WHERE id=${b!.id}`,
+  ).rejects.toThrow();
+  expect(await q.ledger()).toEqual(prior);
+});
+it("resolves a simultaneous delivery-ID collision across owners to one operation", async () => {
+  const x = await setup(),
+    y = await setup();
+  const a = x.payload(),
+    b = { ...y.payload(), event_id: a.event_id };
+  const result = (await Promise.all([post(a), post(b)])).map((r) => r.status);
+  expect([...result].sort()).toEqual([200, 409]);
+  const winner = result[0] === 200 ? x : y,
+    loser = winner === x ? y : x;
+  expect(await loser.ledger()).toHaveLength(0);
+  await Promise.all([sweepConnectorEvents(), sweepConnectorEvents()]);
+  expect((await winner.ledger()).map((o) => o.state)).toEqual(["applied"]);
+  expect(await connectorActivity(loser.user, loser.org)).toMatchObject([
+    { changedAt: null },
+  ]);
+});
+it.each(["receipt", "projection"])(
+  "rolls back %s when the account becomes ambiguous before publication",
+  async (stage) => {
+    const q = await setup();
+    const a = q.payload();
+    if (stage === "projection") expect((await post(a)).status).toBe(200);
+    // Insert the new binding at the last SQL boundary inside the transaction.
+    await db.$executeRaw`CREATE FUNCTION slack_change_owner() RETURNS trigger LANGUAGE plpgsql AS $$
+ DECLARE i text:=gen_random_uuid()::text;
+ BEGIN
+ INSERT INTO corsair_integrations(id,name,updated_at) VALUES(i,'slack',now());
+ INSERT INTO corsair_accounts(id,tenant_id,integration_id,updated_at)
+ SELECT gen_random_uuid()::text,tenant_id,i,now() FROM corsair_accounts WHERE id=NEW.account_id;
+ RETURN NEW; END $$`;
+    try {
+      if (stage === "receipt") {
+        await db.$executeRaw`CREATE TRIGGER slack_change_test AFTER UPDATE OF received ON connector_subscriptions FOR EACH ROW EXECUTE FUNCTION slack_change_owner()`;
+        expect((await post(a)).status).toBe(403);
+        expect(await q.ledger()).toHaveLength(0);
+      } else {
+        await db.$executeRaw`CREATE TRIGGER slack_change_test AFTER UPDATE OF watermark ON connector_subscriptions FOR EACH ROW EXECUTE FUNCTION slack_change_owner()`;
+        await expect(sweepConnectorEvents()).rejects.toThrow();
+        expect((await q.ledger()).map((o) => o.state)).toEqual(["signal"]);
+      }
+    } finally {
+      await db.$executeRaw`DROP FUNCTION slack_change_owner() CASCADE`;
+    }
+    expect((await post(a)).status).toBe(200);
+    await sweepConnectorEvents();
+    expect((await q.ledger()).map((o) => o.state)).toEqual(["applied"]);
+  },
+);
+it("measures loopback busy and a lost HTTP acknowledgement, then redelivers after reconnect", async () => {
+  const http = await listen(POST);
+  const q = await setup(),
+    other = await setup();
+  const a = q.payload();
+  const call = (item: unknown) => {
+    const raw = JSON.stringify(item);
+    return http.post(
+      new Request("http://127.0.0.1/", {
+        method: "POST",
+        body: raw,
+        headers: { ...sign(raw), "content-type": "application/json" },
+      }),
+    );
+  };
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM connector_subscriptions WHERE id=${q.sub} FOR UPDATE`;
+      const started = performance.now();
+      const [busy, ok] = await Promise.all([call(a), call(other.payload())]);
+      expect(busy.status).toBe(503);
+      expect(busy.headers.get("retry-after")).toBe("60");
+      expect(ok.status).toBe(200);
+      expect(await q.ledger()).toHaveLength(0);
+      console.log(
+        "HELD_HTTP",
+        JSON.stringify({
+          busy: busy.status,
+          peer: ok.status,
+          ms: Math.round(performance.now() - started),
+        }),
+      );
+    });
+    http.loseNext();
+    await expect(call(a)).rejects.toThrow();
+    expect((await q.ledger()).map((v) => v.state)).toEqual(["signal"]);
+    await db.$disconnect();
+    expect((await call(a)).status).toBe(200);
+    const [left, right, replayed] = await Promise.all([
+      sweepConnectorEvents(),
+      sweepConnectorEvents(),
+      call(q.payload()),
+    ]);
+    expect(replayed.status).toBe(200);
+    // Both workers may skip an in-flight receipt lock. The first recovery
+    // sweep after commit must finish exactly the two owners in total.
+    const recovered = await sweepConnectorEvents();
+    expect(left + right + recovered).toBe(2);
+    expect(
+      await db.$queryRaw`SELECT s.received,count(d.id)::int n FROM connector_subscriptions s JOIN assistant_sync_outbox o ON o.subscription_id=s.id JOIN connector_deliveries d ON d.operation=o.id WHERE s.id=${q.sub} GROUP BY s.received`,
+    ).toEqual([{ received: 2, n: 2 }]);
+    expect((await q.ledger()).map((v) => v.state)).toEqual(["applied"]);
+    expect(await sweepConnectorEvents()).toBe(0);
+  } finally {
+    await http.close();
+  }
+});
+
+it("refuses ambiguous signed keys and aborted requests before intake", async () => {
+  const q = await setup();
+  const bytes = JSON.stringify(q.payload()).replace(
+    '{"type":',
+    '{"type":"event_callback","type":',
+  );
+  expect((await make(bytes, sign(bytes))).status).toBe(400);
+  const controller = new AbortController();
+  const body = JSON.stringify(q.payload());
+  controller.abort();
+  const result = await POST(
+    new Request("http://127.0.0.1/api/webhooks/corsair", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...sign(body) },
+      body,
+      signal: controller.signal,
+    }),
+  );
+  expect(result.ok).toBe(false);
+  expect(await q.ledger()).toHaveLength(0);
+});
+it("bounds queued hot requests, times them out without a late admission and releases the lane", async () => {
+  const q = await setup(),
+    other = await setup();
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM connector_subscriptions WHERE id=${q.sub} FOR UPDATE`;
+    const [peer, ...busy] = await Promise.all([
+      post(other.payload()),
+      ...Array.from({ length: 20 }, (_, i) => post(q.payload(i))),
+    ]);
+    expect(peer.status).toBe(200);
+    expect(busy.every((r) => r.status === 503)).toBe(true);
+  });
+  expect((await post(q.payload(100))).status).toBe(200);
+  await sweepConnectorEvents();
+  expect((await q.ledger()).map((x) => x.state)).toEqual(["applied"]);
+});
+it("coalesces only the round trip, preserving per-delivery results and counters", async () => {
+  const q = await setup(),
+    a = q.payload();
+  expect((await post(a)).status).toBe(200);
+  const data = [
+    q.payload(1),
+    a,
+    { ...q.payload(10), event_id: a.event_id },
+    q.payload(1),
+    q.payload(2),
+  ];
+  const r = await Promise.all(data.map((item) => post(item)));
+  expect(r.map((a) => a.status)).toEqual([200, 200, 409, 200, 200]);
+  await Promise.all([sweepConnectorEvents(), sweepConnectorEvents()]);
+  expect((await q.ledger()).map((x) => x.state)).toEqual([
+    "applied",
+    "applied",
+    "applied",
+  ]);
+  expect(
+    await db.$queryRaw`SELECT received FROM connector_subscriptions WHERE id=${q.sub}`,
+  ).toEqual([{ received: 4 }]);
+});
+
+it("skips the locked oldest channel and serves the other eligible route on the same account", async () => {
+  const q = await setup(),
+    a = q.payload(),
+    b = q.payload(2);
+  b.event.channel = "C" + external();
+  const route = signalHash(
+    "slack.channel.activity/v1",
+    app,
+    b.team_id,
+    bot,
+    b.event.channel,
+  );
+  const sibling = randomUUID();
+  await db.$executeRaw`INSERT INTO connector_subscriptions(id,route,member_id,account_id,owner_id,audience,owner_epoch,grant_hash,profile,starts,expires)
+ SELECT ${sibling},${route},member_id,account_id,owner_id,audience,owner_epoch,grant_hash,profile,starts,expires
+ FROM connector_subscriptions WHERE id=${q.sub}`;
+  expect((await post(a)).status).toBe(200);
+  expect((await post(b)).status).toBe(200);
+  const [first, second] = [q.sub, sibling].sort();
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM connector_subscriptions WHERE id=${first} FOR UPDATE`;
+    expect(await sweepConnectorEvents()).toBe(1);
+    expect(
+      await tx.$queryRaw`SELECT subscription_id,state FROM assistant_sync_outbox WHERE account_id=${q.account} ORDER BY subscription_id`,
+    ).toEqual([
+      { subscription_id: first, state: "signal" },
+      { subscription_id: second, state: "applied" },
+    ]);
+  });
+  expect(await sweepConnectorEvents()).toBe(1);
+  expect(await sweepConnectorEvents()).toBe(0);
+});
+
+it("arbitrates the last slot by delivery hash and maps each result to the original ticket", async () => {
+  const q = await setup();
+  await db.$executeRaw`UPDATE connector_subscriptions SET received=4095 WHERE id=${q.sub}`;
+  const key = (id: string) => signalHash("slack/delivery/v1", app, id);
+  const items = [q.payload(), q.payload(1)].sort((x, y) =>
+    key(x.event_id) < key(y.event_id) ? 1 : -1,
+  );
+  const replies = await Promise.all(items.map((item) => post(item)));
+  expect(replies.map((x) => x.status)).toEqual([503, 200]);
+  expect((await post(items[1])).status).toBe(200);
+  expect(
+    await db.$queryRaw`SELECT d.id,s.received FROM connector_subscriptions s JOIN assistant_sync_outbox o ON o.subscription_id=s.id
+ JOIN connector_deliveries d ON d.operation=o.id WHERE s.id=${q.sub}`,
+  ).toEqual([{ id: key(items[1]!.event_id), received: 4096 }]);
+  await sweepConnectorEvents();
+});
+it("rejects shifted and multidimensional database batches", async () => {
+  await expect(
+    db.$queryRaw`SELECT record_slack_batch(repeat('a',64),'[0:0]={foo}'::text[],ARRAY['x'],ARRAY[1]::bigint[],ARRAY['new'])`,
+  ).rejects.toThrow(/Invalid Slack batch/);
+  await expect(
+    db.$queryRaw`SELECT record_slack_batch(repeat('a',64),ARRAY['foo'],ARRAY['x'],ARRAY[[1]]::bigint[],ARRAY['new'])`,
+  ).rejects.toThrow(/Invalid Slack batch/);
 });

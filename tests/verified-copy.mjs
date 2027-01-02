@@ -37,6 +37,7 @@ try {
     "20270101100000_connector_events",
     "20270102000000_gmail_push",
     "20270102010000_scoped_notices",
+    "20270102020000_slack_receipts",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),

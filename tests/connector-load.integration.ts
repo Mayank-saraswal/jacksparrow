@@ -1,3 +1,4 @@
+import { listen } from "./slack-loopback";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { NextRequest } from "next/server";
@@ -58,7 +59,9 @@ vi.mock("@/server/observability/sentry", () => ({
   captureMessage: vi.fn(),
 }));
 
+let http: Awaited<ReturnType<typeof listen>> | undefined;
 afterAll(async () => {
+  await http?.close();
   vi.unstubAllGlobals();
   if (f.previous === undefined) delete process.env.HEDWIGS_SIGNED_EVENTS;
   else process.env.HEDWIGS_SIGNED_EVENTS = f.previous;
@@ -79,8 +82,9 @@ async function footprint() {
   return row!.bytes;
 }
 
+const chaos = f.load && process.env.HEDWIGS_EVENT_CHAOS === "1";
 const count = f.load ? 10_000 : 10,
-  accounts = f.load ? 100 : 3,
+  accounts = f.load ? (chaos ? 160 : 100) : 3,
   noisy = f.load ? 3_000 : 4;
 const profile = "slack.channel.activity/v1";
 const namespace = randomUUID().replaceAll("-", "").slice(0, 7).toUpperCase();
@@ -181,7 +185,7 @@ async function ingest(size: number, body: (index: number) => string) {
   const started = performance.now();
   await Promise.all(
     Array.from({ length: Math.min(6, size) }, async () => {
-      while (!failures.length && next < size) {
+      while (next < size) {
         const raw = body(next++);
         const timestamp = Math.floor(Date.now() / 1000).toString();
         const signature =
@@ -202,18 +206,30 @@ async function ingest(size: number, body: (index: number) => string) {
           },
         );
         const t = performance.now();
-        const response = await POST(request);
+        const response = await (http ? http.post(request) : POST(request));
         latencies.push(performance.now() - t);
         if (!response.ok) failures.push(response.status);
       }
     }),
   );
   // Drain in-flight requests before disconnecting. Never silently retry a 503.
+  if (f.load)
+    console.log(
+      "SLACK_INTAKE",
+      JSON.stringify({
+        http: !!http,
+        n: next,
+        ok: next - failures.length,
+        unavailable: failures.filter((n) => n === 503).length,
+        over3s: latencies.filter((n) => n > 3000).length,
+        ms: percentiles(latencies),
+      }),
+    );
   if (failures.length)
     throw Error(
       JSON.stringify({
         attempted: next,
-        failedStatuses: failures,
+        failedStatuses: [...new Set(failures)],
         ackMs: percentiles(latencies),
       }),
     );
@@ -227,6 +243,7 @@ async function ingest(size: number, body: (index: number) => string) {
 }
 
 it("applies signed Slack revisions fairly and retains dedup through simulated 25h delivery age", async () => {
+  if (process.env.HEDWIGS_EVENT_HTTP === "1") http = await listen(POST);
   vi.stubGlobal("fetch", f.external);
   if (f.load)
     expect(
@@ -238,12 +255,68 @@ it("applies signed Slack revisions fairly and retains dedup through simulated 25
   const seconds = Math.floor(Date.now() / 1000) + 1;
   await delay(seconds * 1000 + 30 - Date.now());
   const cpu = process.cpuUsage();
-  const intake = await ingest(count, (i) => payload(i, seconds));
+  // Age the creation timestamp at fixture insertion, never edit a committed
+  // receipt. due_at remains the real queue start. No time travel for grants.
+  await db.$executeRaw`ALTER TABLE assistant_sync_outbox ALTER COLUMN created_at SET DEFAULT now()-interval '25 hours'`;
+  let intake;
+  try {
+    intake = await ingest(count, (i) => payload(i, seconds));
+  } finally {
+    await db.$executeRaw`ALTER TABLE assistant_sync_outbox ALTER COLUMN created_at SET DEFAULT now()`;
+  }
   const sweepMs: number[] = [];
   const waves = f.load && process.env.HEDWIGS_EVENT_WAVES === "1";
   let processed = 0;
   let firstBatch: { accounts: number; removed: number } | undefined;
   const started = performance.now();
+  if (chaos) {
+    // Fail the whole transaction *after* it attempted to update receipts,
+    // discard the pool, then recover from the same committed inputs.
+    await db.$executeRaw`CREATE FUNCTION interrupt_slack_wave() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic lost worker'; END $$`;
+    try {
+      await db.$executeRaw`CREATE TRIGGER interrupt_wave AFTER UPDATE OF watermark ON connector_subscriptions FOR EACH ROW EXECUTE FUNCTION interrupt_slack_wave()`;
+      await expect(sweepConnectorEvents()).rejects.toThrow(
+        /synthetic lost worker/,
+      );
+    } finally {
+      await db.$executeRaw`DROP FUNCTION interrupt_slack_wave() CASCADE`;
+    }
+    await db.$disconnect();
+    expect(
+      await db.$queryRaw`SELECT count(*)::int n FROM assistant_sync_outbox WHERE state='signal' AND applied_at IS NULL`,
+    ).toEqual([{ n: count }]);
+    // Occupy the noisy owner. Two workers and real signed redeliveries
+    // compete for other subscriptions while this lock is still held.
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM connector_subscriptions WHERE id=${subscriptions[0]} FOR UPDATE`;
+      const [left, right, racing] = await Promise.all([
+        sweepConnectorEvents(),
+        sweepConnectorEvents(),
+        ingest(6, (i) => payload(noisy + i, seconds, true)),
+      ]);
+      processed = left + right;
+      expect(processed).toBeGreaterThanOrEqual(128);
+      expect(processed).toBeLessThanOrEqual(256);
+      const [check] = await tx.$queryRaw<
+        {
+          n: number;
+          blocked: number;
+          distinct_owners: number;
+          removed: number;
+        }[]
+      >`SELECT count(*)::int n,
+       count(*) FILTER(WHERE subscription_id=${subscriptions[0]})::int blocked,count(DISTINCT account_id)::int distinct_owners,
+       count(*) FILTER (WHERE change_kind='remove')::int removed FROM assistant_sync_outbox WHERE state='applied'`;
+      expect(check?.n).toBe(processed);
+      expect(check?.blocked).toBe(0);
+      expect(check!.distinct_owners).toBeGreaterThanOrEqual(40);
+      expect(check!.removed).toBeGreaterThanOrEqual(32);
+      console.log(
+        "SLACK_OVERLAP",
+        JSON.stringify({ left, right, racing, check }),
+      );
+    });
+  }
   while (processed < count) {
     const t = performance.now();
     const n = waves ? await drainConnectorWave() : await sweepConnectorEvents();
@@ -274,7 +347,7 @@ it("applies signed Slack revisions fairly and retains dedup through simulated 25
     { account: string; sub: string; us: bigint; kind: string; age: number }[]
   >`
     SELECT account_id AS account,subscription_id AS sub,source_us AS us,change_kind AS kind,
-      (1000*extract(epoch FROM applied_at-created_at))::float8 AS age
+      (1000*extract(epoch FROM applied_at-due_at))::float8 AS age
     FROM assistant_sync_outbox WHERE subscription_id=ANY(${subscriptions}) AND state='applied'
     ORDER BY source_us`;
   expect(projection).toHaveLength(count);
@@ -292,12 +365,11 @@ it("applies signed Slack revisions fairly and retains dedup through simulated 25
     WHERE id=ANY(${subscriptions}) AND watermark=(SELECT max(source_us) FROM assistant_sync_outbox o WHERE o.subscription_id=s.id)`;
   expect(watermarks!.current).toBe(accounts);
 
-  // Age the durable rows only. Re-sign the original logical revisions both
-  // under their original transport IDs and fresh IDs, never age the grant.
-  expect(
-    await db.$executeRaw`UPDATE assistant_sync_outbox SET created_at=clock_timestamp()-interval '25 hours'
-      WHERE subscription_id=ANY(${subscriptions})`,
-  ).toBe(count);
+  const [aged] = await db.$queryRaw<
+    { n: number }[]
+  >`SELECT count(*)::int n FROM assistant_sync_outbox
+      WHERE subscription_id=ANY(${subscriptions}) AND created_at<=now()-interval '25 hours'`;
+  expect(aged!.n).toBe(count);
   const duplicates = await ingest(2 * accounts, (i) =>
     payload(
       i % accounts === 0 ? 0 : noisy + (i % accounts) - 1,

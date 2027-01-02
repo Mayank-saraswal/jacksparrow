@@ -93,4 +93,5 @@ await db.query(readFileSync("prisma/migrations/20270101090000_mail_effects/migra
 await db.query(readFileSync("prisma/migrations/20270101100000_connector_events/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20270102000000_gmail_push/migration.sql","utf8"));
 await db.query(readFileSync("prisma/migrations/20270102010000_scoped_notices/migration.sql","utf8"));
+await db.query(readFileSync("prisma/migrations/20270102020000_slack_receipts/migration.sql","utf8"));
 await db.end();

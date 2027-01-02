@@ -97,6 +97,7 @@ async function ready() {
           AND to_regclass('public.connector_read_access') IS NOT NULL
           AND to_regclass('public.gmail_authority') IS NOT NULL
           AND to_regprocedure('public.record_mail_signal(text,text,text,timestamptz,text)') IS NOT NULL
+          AND to_regprocedure('public.record_slack_batch(text,text[],text[],bigint[],text[])') IS NOT NULL
           AND to_regprocedure('public.record_connector_signal(text,text,text,bigint,text)') IS NOT NULL
           AND to_regclass('public.calendar_check_due') IS NOT NULL
           AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.assistant_sync_outbox')
@@ -107,6 +108,8 @@ async function ready() {
             AND attname IN ('id','scheduled_at','finished_at','last_success_at','outcome','offered','fallback','failed'))=8
           AND NOT EXISTS (
             SELECT FROM (VALUES
+              ('assistant_sync_outbox','slack_terminal','guard_slack_signal'),
+              ('connector_deliveries','slack_transport','guard_slack_delivery'),
               ('connector_subscriptions','connector_revision','connector_immutable'),
               ('connector_reads','connector_revision','guard_connector_read'),
               ('assistant_sync_outbox','connector_receipt_fence','guard_connector_receipt'),
@@ -157,6 +160,7 @@ async function ready() {
               ('assistant_mail_checks','mail_check_due',false),
               ('assistant_tasks','reply_pending',false),
               ('assistant_sync_outbox','sync_repair_source',false),
+              ('assistant_sync_outbox','slack_ready',false),
               ('assistant_sync_outbox','connector_revision_once',true), ('assistant_sync_outbox','connector_due',false),
               ('connector_deliveries','connector_deliveries_pkey',true),
               ('connector_reads','connector_one_read',true),
