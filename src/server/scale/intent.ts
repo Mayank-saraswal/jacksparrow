@@ -324,11 +324,18 @@ export async function claimIntent(
     if (row.workspace)
       await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${row.workspace},516))`;
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},514))`;
+    // The row is locked, but account grants and erasure can change while
+    // waiting for capacity. Use this statement's fresh snapshot to grant
+    // the lease. A lost race leaves no attempt for recovery to repeat.
     const [task] = await tx.$queryRaw<
       Intent[]
     >`UPDATE assistant_intents a SET state='running',attempts=attempts+1,
  lease_until=clock_timestamp()+interval '75 seconds',started_at=clock_timestamp(),version=version+1
- WHERE id=${id} AND expires_at>clock_timestamp()
+ WHERE a.id=${id} AND a.owner_id=${userId} AND a.version=${row.version}
+ AND a.expires_at>clock_timestamp()
+ AND privacy_valid(a.owner_id,a.workspace,a.created_at)
+ AND a.grants=intent_grant(a.owner_id,a.workspace,a.capability)
+ AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a.owner_id AND m.org_id=a.workspace))
  AND (${wake ?? null}::uuid IS NULL OR (wake_token=${wake ?? null}::uuid AND wake_version=version AND wake_until>clock_timestamp()))
  AND NOT EXISTS(SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running'))
  AND (SELECT count(*) FROM assistant_intents b WHERE b.owner_id=a.owner_id AND b.state='running' AND b.lease_until>now())<3

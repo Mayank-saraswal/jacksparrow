@@ -62,6 +62,76 @@ afterEach(async () => {
   fixture.list.mockReset();
 });
 
+// Delay the owner lock after the eligibility read. Changes to an account
+// don't have to take the intent row lock, so the two snapshots can differ.
+it.each(["stable", "rotated"] as const)(
+  "checks a %s connector grant again after a worker lock wait",
+  async (mode) => {
+    const { Client } = await import("pg");
+    const { setTimeout: wait } = await import("node:timers/promises");
+    const owner = randomUUID(),
+      id = randomUUID();
+    owners.push(owner);
+    await db.user.create({ data: { id: owner } });
+    const account = await db.corsairAccount.create({
+      data: {
+        id: randomUUID(),
+        tenantId: owner,
+        integration: { create: { id: randomUUID(), name: "googlecalendar" } },
+      },
+    });
+    await admit({ userId: owner, workspace: null }, id, {
+      text: "What is on my Google Calendar for July 2?",
+    });
+    const guard = new Client({
+      connectionString: process.env.TEST_DATABASE_URL,
+    });
+    await guard.connect();
+    let claiming: ReturnType<typeof claimIntent> | undefined;
+    try {
+      await guard.query("SELECT pg_advisory_lock(hashtextextended($1,514))", [
+        owner,
+      ]);
+      claiming = claimIntent(id, owner);
+      const until = performance.now() + 3000;
+      // Observe the held lock, never infer waiter arrival from a fixed delay.
+      for (;;) {
+        const waiting = await guard.query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) AND wait_event='advisory' LIMIT 1",
+        );
+        if (waiting.rowCount) break;
+        if (performance.now() > until)
+          throw Error("worker did not reach the owner lock");
+        await wait(10);
+      }
+      if (mode === "rotated") {
+        const change = await guard.query(
+          "UPDATE corsair_accounts SET updated_at=updated_at+interval '1 second' WHERE id=$1",
+          [account.id],
+        );
+        expect(change.rowCount).toBe(1);
+      }
+    } finally {
+      await guard.end();
+    }
+    const task = await claiming;
+    if (mode === "stable") {
+      expect(task).toMatchObject({ state: "running", attempts: 1 });
+    } else {
+      expect(task === undefined).toBe(true);
+      expect(
+        await db.$queryRaw`SELECT attempts,started_at,calls FROM assistant_intents WHERE id=${id}`,
+      ).toEqual([{ attempts: 0, started_at: null, calls: 0 }]);
+      // Recovery must retire the revoked turn without a new lease.
+      expect(await claimIntent(id, owner)).toBeUndefined();
+      expect(
+        await db.$queryRaw`SELECT state,reason,attempts FROM assistant_intents WHERE id=${id}`,
+      ).toEqual([{ state: "failed", reason: "revoked", attempts: 0 }]);
+    }
+    expect(fixture.list).not.toHaveBeenCalled();
+  },
+);
+
 const interval = {
   timeMin: "2028-07-02T00:00:00Z",
   timeMax: "2028-07-03T00:00:00Z",
