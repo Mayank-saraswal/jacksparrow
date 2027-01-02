@@ -43,12 +43,15 @@ const recipe = z.strictObject({
   enabled: z.literal(false),
   trigger: z.null(),
 });
-const proposal = z.strictObject({
-  request: uuid,
+const destination = z.strictObject({
   source: uuid,
   sourceRevision: z.int().positive(),
   publisher: identity,
   recipient: identity,
+});
+const proposal = z.strictObject({
+  request: uuid,
+  ...destination.shape,
   style,
   recipe: recipe.optional(),
   previous: ref.optional(),
@@ -56,6 +59,7 @@ const proposal = z.strictObject({
 });
 const preview = z.strictObject({
   ...ref.shape,
+  sourceRevision: z.int().positive(),
   purpose: z.enum(["publish", "clone"]),
   workspace: identity,
   recipient: identity,
@@ -82,6 +86,7 @@ type Template = Parties &
     recipe: View["recipe"] | null;
     authority: string;
     published: Date | null;
+    cutoff: Date;
   };
 function deny(): never {
   throw Error("Template unavailable");
@@ -157,20 +162,26 @@ async function original(
  FOR SHARE OF b,r,c NOWAIT`;
   return src ?? deny();
 }
-async function load(tx: Tx, o: Actor, r: Ref, requireSource = true) {
+async function load(
+  tx: Tx,
+  o: Actor,
+  r: Ref,
+  requireSource = true,
+  erasing = false,
+) {
   const [actors] = await tx.$queryRaw<
     Parties[]
   >`SELECT author,publisher,recipient FROM lab_bot_templates
  WHERE id=${r.id}::uuid AND version=${r.version} AND workspace=${o.workspace}
- AND ${o.userId} IN (author,publisher,recipient) AND retired IS NULL`;
+ AND ${o.userId} IN (author,publisher,recipient) AND (${erasing} OR retired IS NULL)`;
   if (!actors) return deny();
   const stamp = await authority(tx, o, actors);
   const [t] = await tx.$queryRaw<
     Template[]
   >`SELECT id,version,author,publisher,recipient,workspace,source,
- source_revision,room,audience,role,style,recipe,authority,published FROM lab_bot_templates
+ source_revision,room,audience,role,style,recipe,authority,published,date_trunc('milliseconds',issued+interval '168 hours') AS cutoff FROM lab_bot_templates
  WHERE id=${r.id}::uuid AND version=${r.version} AND workspace=${o.workspace}
- AND retired IS NULL AND authority=${stamp}
+ AND (${erasing} OR (retired IS NULL AND issued>clock_timestamp()-interval '168 hours')) AND authority=${stamp}
  AND (NOT ${requireSource} OR published IS NULL OR EXISTS (
   SELECT FROM lab_bot_preview p WHERE p.id=lab_bot_templates.id AND p.version=lab_bot_templates.version
    AND p.purpose='publish' AND p.accepted>=lab_bot_templates.published))
@@ -186,6 +197,44 @@ async function load(tx: Tx, o: Actor, r: Ref, requireSource = true) {
       return deny();
   }
   return t;
+}
+
+type Destination = z.infer<typeof destination>;
+const enrollment = (
+  who: Actor,
+  p: Destination,
+  room: string,
+  audience: number,
+  stamp: string,
+) =>
+  digest(
+    "template-permit/v1",
+    who,
+    p.source,
+    p.sourceRevision,
+    p.publisher,
+    p.recipient,
+    room,
+    audience,
+    stamp,
+  );
+
+// The actor never chooses a request ID. Once a permit is consumed or expires,
+// deleting its invitation cannot turn an old proposal into a new invitation.
+export async function reserveTemplate(actor: Actor, value: unknown) {
+  offlineOnly();
+  const p = parse(destination, value);
+  return run(actor, async (tx, o) => {
+    const stamp = await authority(tx, o, { author: o.userId, ...p });
+    const src = await original(tx, o, o.userId, p.source, p.sourceRevision);
+    const [row] = await tx.$queryRaw<{ request: string }[]>`
+    INSERT INTO lab_template_permits(workspace,author,publisher,recipient,source,room,stamp)
+    SELECT ${o.workspace},${o.userId},${p.publisher},${p.recipient},${p.source},${src.room},
+           ${enrollment(o, p, src.room, src.audience, stamp)}
+    WHERE (SELECT count(*) FROM lab_template_permits WHERE author=${o.userId} AND expires>clock_timestamp())<8
+    RETURNING request`;
+    return row?.request ?? deny();
+  });
 }
 
 // One explicit recipient. A new version never updates an installed copy.
@@ -210,19 +259,22 @@ export async function proposeTemplate(
     const [prior] = await tx.$queryRaw<
       (Ref & { definition: string; retired: Date | null })[]
     >`
-    SELECT id,version,definition,retired FROM lab_bot_templates WHERE author=${o.userId} AND request=${p.request}::uuid`;
+    SELECT id,version,definition,retired FROM lab_bot_templates WHERE author=${o.userId} AND request=${p.request}::uuid
+    AND issued>clock_timestamp()-interval '168 hours' FOR UPDATE`;
     if (prior) {
       if (prior.definition !== definition || prior.retired) return deny();
       return { id: prior.id, version: prior.version };
     }
-    // A request stays spent even after membership loss or account erasure
-    // removes the invitation. A rejected transaction never consumes the key.
     if (
-      (await tx.$executeRaw`INSERT INTO lab_bot_spent(marker)
-    VALUES(lab_bot_marker(${o.userId},${p.request}::uuid)) ON CONFLICT DO NOTHING`) !==
+      (await tx.$executeRaw`DELETE FROM lab_template_permits WHERE request=${p.request}::uuid
+      AND stamp=${enrollment(o, p, src.room, src.audience, stamp)} AND expires>clock_timestamp()`) !==
       1
     )
       return deny();
+    // Release this exact expired slot. Other users' old records are swept separately.
+    await tx.$executeRaw`DELETE FROM lab_bot_templates WHERE author=${o.userId} AND workspace=${o.workspace}
+      AND source=${p.source} AND recipient=${p.recipient} AND retired IS NULL
+      AND issued<=clock_timestamp()-interval '168 hours'`;
     const id = p.previous?.id ?? randomUUID(),
       version = (p.previous?.version ?? 0) + 1;
     if (version > 32) return deny();
@@ -253,6 +305,7 @@ function view(
   return parse(preview, {
     id: t.id,
     version: t.version,
+    sourceRevision: t.source_revision,
     purpose,
     workspace: t.workspace,
     recipient: t.recipient,
@@ -275,10 +328,11 @@ export async function previewTemplate(actor: Actor, value: unknown) {
     if (o.userId !== (t.published ? t.recipient : t.publisher)) return deny();
     const [v] = await tx.$queryRaw<{ challenge: string; expires: Date }[]>`
    INSERT INTO lab_bot_preview(id,version,purpose,challenge,expires)
-    VALUES(${r.id}::uuid,${r.version},${purpose},gen_random_uuid(),date_trunc('milliseconds',clock_timestamp())+interval '5 minutes')
+    VALUES(${r.id}::uuid,${r.version},${purpose},gen_random_uuid(),least(${t.cutoff}::timestamptz,date_trunc('milliseconds',clock_timestamp())+interval '5 minutes'))
     ON CONFLICT(id,version,purpose) DO UPDATE SET challenge=excluded.challenge,expires=excluded.expires
     WHERE lab_bot_preview.accepted IS NULL RETURNING challenge,expires`;
-    return v ? view(t, purpose, v.challenge, v.expires) : deny();
+    if (!v) return deny();
+    return view(t, purpose, v.challenge, v.expires);
   });
 }
 async function create(tx: Tx, o: Actor, v: View) {
@@ -293,7 +347,7 @@ async function create(tx: Tx, o: Actor, v: View) {
     await tx.$executeRaw`INSERT INTO bot_profiles(id,owner_id,scope,name,role,gmail_key,reminders,enabled)
  VALUES(${bot},${o.userId},${o.workspace},${v.name},${v.role},NULL,false,${!v.recipe}) ON CONFLICT DO NOTHING`;
   if (ok !== 1) return deny();
-  await tx.$executeRaw`INSERT INTO lab_bot_styles(bot,style,recipe) VALUES(${bot},${v.style},${v.recipe ? JSON.stringify(v.recipe) : null}::jsonb)`;
+  await tx.$executeRaw`INSERT INTO lab_bot_styles(bot,style,source_revision,definition_version,recipe) VALUES(${bot},${v.style},${v.sourceRevision},${v.version},${v.recipe ? JSON.stringify(v.recipe) : null}::jsonb)`;
   await tx.chatConversation.create({
     data: {
       id: direct,
@@ -359,6 +413,7 @@ export async function confirmTemplate(actor: Actor, value: unknown) {
        AND r.members=ARRAY[b.id]::text[]
       JOIN chat_conversations c ON c.id=r.id AND c.user_id=b.owner_id AND c.workspace=b.scope
       WHERE b.id=${bot} AND b.owner_id=${o.userId} AND b.scope=${o.workspace}
+       AND s.source_revision=${v.sourceRevision} AND s.definition_version=${v.version}
        AND s.recipe IS NOT DISTINCT FROM ${v.recipe ? JSON.stringify(v.recipe) : null}::jsonb
        AND b.enabled=${!v.recipe} AND bot_room_open(r)=b.enabled
        AND privacy_valid(b.owner_id,b.scope,b.created_at)
@@ -398,5 +453,83 @@ export async function revokeTemplate(actor: Actor, value: unknown) {
     )
       return deny();
     return { revoked: true };
+  });
+}
+
+// An invitation and an installed copy have different owners. Deletion of a
+// version cascades only to its previews. No one can recall another user's Bot.
+export async function eraseInvitation(actor: Actor, value: unknown) {
+  offlineOnly();
+  const r = parse(
+    z.strictObject({
+      ...ref.shape,
+      sourceRevision: z.int().positive(),
+      confirm: z.literal(true),
+    }),
+    value,
+  );
+  return run(actor, async (tx, o) => {
+    const t = await load(tx, o, r, false, true);
+    if (t.source_revision !== r.sourceRevision) return deny();
+    if (
+      (await tx.$executeRaw`DELETE FROM lab_bot_templates WHERE id=${r.id}::uuid AND version=${r.version}
+    AND workspace=${o.workspace} AND source_revision=${r.sourceRevision}`) !== 1
+    )
+      return deny();
+    return { erased: true };
+  });
+}
+
+// Remove only the recipient's independently held snapshot, never their chat.
+export async function forgetSnapshot(actor: Actor, value: unknown) {
+  offlineOnly();
+  const x = parse(
+    z.strictObject({
+      bot: uuid,
+      botRevision: z.int().positive(),
+      sourceRevision: z.int().positive(),
+      version: ref.shape.version,
+      confirm: z.literal(true),
+    }),
+    value,
+  );
+  return run(actor, async (tx, o) => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock_shared(hashtextextended(${o.userId},529))`;
+    await lockOwner(tx, o);
+    const [b] = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT b.id FROM bot_profiles b JOIN memberships m ON m.user_id=b.owner_id AND m.org_id=b.scope
+    JOIN users u ON u.id=m.user_id WHERE b.owner_id=${o.userId} AND b.scope=${o.workspace} AND b.id=${x.bot} AND b.revision=${x.botRevision}
+    AND m.access_key=${o.epoch}::uuid AND m.role IN ('member','admin') AND u.deletion_scheduled_at IS NULL
+    AND privacy_open(b.owner_id) AND privacy_valid(b.owner_id,b.scope,b.created_at) FOR SHARE OF b,m,u NOWAIT`;
+    if (
+      !b ||
+      (await tx.$executeRaw`DELETE FROM lab_bot_styles WHERE bot=${b.id} AND source_revision=${x.sourceRevision}
+    AND definition_version=${x.version}`) !== 1
+    )
+      return deny();
+    // The spent install receipt also links this copy to its one invitation.
+    // Erase that exact version while preserving later offers and the Bot.
+    await tx.$executeRaw`DELETE FROM lab_bot_templates t USING lab_bot_preview p
+      WHERE p.id=t.id AND p.version=t.version AND p.purpose='clone' AND p.bot=${b.id}
+       AND p.accepted IS NOT NULL AND t.workspace=${o.workspace} AND t.recipient=${o.userId}
+       AND t.version=${x.version} AND t.source_revision=${x.sourceRevision}`;
+    return { erased: true };
+  });
+}
+
+// Fixture maintenance, not a requester API. No principals or inventory returned.
+export async function purgeTemplateData() {
+  offlineOnly();
+  return db.$transaction(async (tx) => {
+    const permits =
+      await tx.$executeRaw`DELETE FROM lab_template_permits WHERE request IN
+    (SELECT request FROM lab_template_permits WHERE expires<=statement_timestamp()
+     ORDER BY expires,request LIMIT 32 FOR UPDATE SKIP LOCKED)`;
+    const invitations =
+      await tx.$executeRaw`DELETE FROM lab_bot_templates WHERE (id,version) IN
+    (SELECT id,version FROM lab_bot_templates WHERE retired IS NOT NULL OR issued<=statement_timestamp()-interval '168 hours'
+     ORDER BY issued,id,version LIMIT 32 FOR UPDATE SKIP LOCKED)`;
+    return { permits, invitations };
   });
 }

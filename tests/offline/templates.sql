@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS lab_bot_preview (
 -- the author, original Bot or template. No executable configuration here.
 CREATE TABLE IF NOT EXISTS lab_bot_styles (
  bot text PRIMARY KEY REFERENCES bot_profiles(id) ON DELETE CASCADE,
- style text NOT NULL CHECK(style IN ('brief','steps'))
+ style text NOT NULL CHECK(style IN ('brief','steps')),
+ source_revision int NOT NULL CHECK(source_revision>0),
+ definition_version int NOT NULL CHECK(definition_version BETWEEN 1 AND 32)
 );
 
 -- Disposable fixture upgrade. The review pins the entire definition.
@@ -66,17 +68,41 @@ $$;
 CREATE OR REPLACE TRIGGER lab_preview_immutable BEFORE UPDATE ON lab_bot_preview
  FOR EACH ROW EXECUTE FUNCTION lab_preview_guard();
 
+-- The trusted coordinator mints a short-lived, one-use request. No
+-- permanent marker is necessary after a consumed invitation is erased.
+CREATE TABLE IF NOT EXISTS lab_template_permits (
+ request uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ workspace text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+ author text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ publisher text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ recipient text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ source text NOT NULL REFERENCES bot_profiles(id) ON DELETE CASCADE,
+ room text NOT NULL REFERENCES bot_rooms(id) ON DELETE CASCADE,
+ stamp text NOT NULL CHECK(stamp ~ '^[a-f0-9]{64}$'),
+ expires timestamptz NOT NULL DEFAULT clock_timestamp()+interval '5 minutes'
+);
+CREATE INDEX IF NOT EXISTS lab_template_permit_due ON lab_template_permits(expires,request);
+CREATE INDEX IF NOT EXISTS lab_template_permit_owner ON lab_template_permits(author,expires);
+CREATE INDEX IF NOT EXISTS lab_template_issued ON lab_bot_templates(issued,id,version);
+CREATE INDEX IF NOT EXISTS lab_template_retired ON lab_bot_templates(retired,id,version) WHERE retired IS NOT NULL;
+
 -- Retire challenges on loss of membership or deletion even if a later
 -- session reuses the same Clerk ID. Independent recipient Bots remain.
 CREATE OR REPLACE FUNCTION lab_template_detach() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_TABLE_NAME='memberships' THEN
    IF TG_OP='UPDATE' AND OLD.access_key=NEW.access_key THEN RETURN NULL; END IF;
+   DELETE FROM lab_template_permits WHERE workspace=OLD.org_id AND OLD.user_id IN (author,publisher,recipient);
    DELETE FROM lab_bot_templates WHERE workspace=OLD.org_id AND OLD.user_id IN (author,publisher,recipient);
+   DELETE FROM lab_bot_styles s USING bot_profiles b WHERE s.bot=b.id AND b.owner_id=OLD.user_id AND b.scope=OLD.org_id;
  ELSIF TG_TABLE_NAME='users' THEN
+   DELETE FROM lab_template_permits WHERE OLD.id IN (author,publisher,recipient);
    DELETE FROM lab_bot_templates WHERE OLD.id IN (author,publisher,recipient);
+   DELETE FROM lab_bot_styles s USING bot_profiles b WHERE s.bot=b.id AND b.owner_id=OLD.id;
  ELSE
+   DELETE FROM lab_template_permits WHERE NEW.actor IN (author,publisher,recipient);
    DELETE FROM lab_bot_templates WHERE NEW.actor IN (author,publisher,recipient);
+   DELETE FROM lab_bot_styles s USING bot_profiles b WHERE s.bot=b.id AND b.owner_id=NEW.actor;
  END IF;
  RETURN NULL;
 END;
@@ -88,29 +114,14 @@ CREATE OR REPLACE TRIGGER lab_template_epoch AFTER UPDATE OF deletion_version ON
 CREATE OR REPLACE TRIGGER lab_template_delete AFTER INSERT ON privacy_erasure
  FOR EACH ROW EXECUTE FUNCTION lab_template_detach();
 
--- Detached invitations must not be recreated by a delayed request. Only a
--- domain-separated digest survives. No principal, definition or copy ID.
-CREATE TABLE IF NOT EXISTS lab_bot_spent (
- marker bytea PRIMARY KEY CHECK (octet_length(marker)=32)
-);
-CREATE OR REPLACE FUNCTION lab_bot_marker(actor text,request_id uuid)
- RETURNS bytea LANGUAGE sql IMMUTABLE STRICT AS $$
- SELECT sha256(convert_to('lab-bot/request/v1/'||actor||'/'||request_id::text,'UTF8'))
-$$;
-INSERT INTO lab_bot_spent(marker) SELECT lab_bot_marker(author,request)
- FROM lab_bot_templates ON CONFLICT DO NOTHING;
-CREATE OR REPLACE FUNCTION lab_bot_keep_spent() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN RAISE EXCEPTION 'Immutable request marker'; END;
-$$;
-CREATE OR REPLACE TRIGGER lab_bot_request_seal BEFORE UPDATE OR DELETE ON lab_bot_spent
- FOR EACH ROW EXECUTE FUNCTION lab_bot_keep_spent();
-
 -- Even a same-version restoration must not reopen a withdrawn offer.
 CREATE OR REPLACE FUNCTION lab_template_withdraw() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_TABLE_NAME='bot_profiles' THEN
+   DELETE FROM lab_template_permits WHERE source=OLD.id;
    UPDATE lab_bot_templates SET retired=clock_timestamp() WHERE source=OLD.id AND retired IS NULL;
  ELSE
+   DELETE FROM lab_template_permits WHERE room=OLD.id;
    UPDATE lab_bot_templates SET retired=clock_timestamp() WHERE room=OLD.id AND retired IS NULL;
  END IF;
  RETURN NULL;

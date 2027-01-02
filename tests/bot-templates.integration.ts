@@ -22,6 +22,10 @@ import {
 import { offlineOnly } from "@/server/offline/guard";
 import {
   proposeTemplate,
+  reserveTemplate,
+  purgeTemplateData,
+  eraseInvitation,
+  forgetSnapshot,
   previewTemplate,
   confirmTemplate,
   revokeTemplate,
@@ -157,13 +161,17 @@ async function setup() {
   expect(response.status).toBe(200);
   const room = ((await response.json()) as { id: string }).id;
   const source = (await roster(author)).rooms.find((r) => r.id === room)!.lead;
-  const input = {
-    request: randomUUID(),
+  const destination = {
     source,
     sourceRevision: 1,
-    style: "brief",
     publisher: publisher.userId,
     recipient: recipient.userId,
+  };
+  const reserve = () => reserveTemplate(author, destination);
+  const input = {
+    ...destination,
+    request: await reserve(),
+    style: "brief",
     confirm: true,
   };
   const proposal = () => proposeTemplate(author, input);
@@ -176,6 +184,7 @@ async function setup() {
     room,
     source,
     input,
+    reserve,
     proposal,
   };
 }
@@ -407,7 +416,7 @@ it("a valid epoch in a second workspace cannot authorize a read, publication, re
   await denied(
     proposeTemplate(await actor(x.author.userId, workspace), {
       ...x.input,
-      request: randomUUID(),
+      request: await x.reserve(),
     }),
   );
   await fresh(alternate);
@@ -441,7 +450,7 @@ it("renewal invalidates an earlier preview and updating a version requires new p
   await denied(x.copy());
   const revision = await proposeTemplate(x.author, {
     ...x.input,
-    request: randomUUID(),
+    request: await x.reserve(),
     style: "steps",
     previous: x.ref,
   });
@@ -452,7 +461,7 @@ it("renewal invalidates an earlier preview and updating a version requires new p
   await denied(
     proposeTemplate(x.author, {
       ...x.input,
-      request: randomUUID(),
+      request: await x.reserve(),
       previous: x.ref,
     }),
   );
@@ -586,6 +595,9 @@ it("all entry points refuse inherited hosted environment flags before validation
     previewTemplate,
     confirmTemplate,
     revokeTemplate,
+    reserveTemplate,
+    eraseInvitation,
+    forgetSnapshot,
   ]) {
     await expect(handler(x.author, {})).rejects.toThrow(
       "Offline fixture unavailable",
@@ -609,7 +621,7 @@ it.each(["publisher", "recipient"] as const)(
     ).toEqual([]);
     const freshRef = await proposeTemplate(x.author, {
       ...x.input,
-      request: randomUUID(),
+      request: await x.reserve(),
     });
     expect(freshRef.id).not.toBe(x.ref.id);
     await denied(x.copy());
@@ -737,7 +749,15 @@ it("reviews only inert merchant placeholders and keeps a disabled copy independe
     expect((await handle(x.recipient, copy.direct!)).status).toBe(404);
     expect(
       await db.$queryRaw`SELECT * FROM lab_bot_styles WHERE bot=${copy.bot}`,
-    ).toEqual([{ bot: copy.bot, style: "brief", recipe }]);
+    ).toEqual([
+      {
+        bot: copy.bot,
+        style: "brief",
+        recipe,
+        source_revision: 1,
+        definition_version: 1,
+      },
+    ]);
     expect(
       await db.chatConversation.findUnique({
         where: { id: copy.direct! },
@@ -755,7 +775,7 @@ it("reviews only inert merchant placeholders and keeps a disabled copy independe
   const next = await proposeTemplate(x.author, {
     ...x.input,
     previous: ref,
-    request: randomUUID(),
+    request: await x.reserve(),
     style: "steps",
   });
   await confirmTemplate(
@@ -765,4 +785,176 @@ it("reviews only inert merchant placeholders and keeps a disabled copy independe
   expect((await previewTemplate(x.recipient, next)).recipe).toBeUndefined();
   await revokeTemplate(x.author, { ...next, confirm: true });
   await inspect();
+});
+
+it("an invitation exposes only its source revision and cannot be confirmed against another revision", async () => {
+  const x = await ready();
+  expect(x.review).toHaveProperty("sourceRevision", 1);
+  expect(x.clone).toHaveProperty("sourceRevision", 1);
+  await denied(
+    confirmTemplate(x.recipient, accepted({ ...x.clone, sourceRevision: 2 })),
+  );
+  await fresh(x.recipient);
+});
+
+it.each(["author", "publisher", "recipient"] as const)(
+  "allows %s to erase just the reviewed invitation, never the recipient's independent Bot",
+  async (who) => {
+    const x = await ready();
+    const copy = await x.copy();
+    const exact = {
+      ...x.ref,
+      sourceRevision: x.review.sourceRevision,
+      confirm: true,
+    };
+    await denied(eraseInvitation(x.other, exact));
+    await denied(eraseInvitation(x[who], { ...exact, confirm: false }));
+    await denied(eraseInvitation(x[who], { ...exact, sourceRevision: 2 }));
+    await revokeTemplate(x.publisher, { ...x.ref, confirm: true });
+    await eraseInvitation(x[who], exact);
+    expect(
+      await db.$queryRaw`SELECT id FROM lab_bot_templates WHERE id=${x.ref.id}::uuid`,
+    ).toEqual([]);
+    expect(
+      await db.$queryRaw`SELECT id FROM lab_bot_preview WHERE id=${x.ref.id}::uuid`,
+    ).toEqual([]);
+    await denied(x.proposal());
+    await denied(x.copy());
+    await denied(eraseInvitation(x[who], exact));
+    const snapshot = {
+      bot: copy.bot,
+      botRevision: 1,
+      version: x.ref.version,
+      sourceRevision: 1,
+      confirm: true,
+    };
+    await denied(forgetSnapshot(x.author, snapshot));
+    await denied(forgetSnapshot(x.publisher, snapshot));
+    await denied(forgetSnapshot(x.recipient, { ...snapshot, version: 2 }));
+    await denied(
+      forgetSnapshot(x.recipient, { ...snapshot, sourceRevision: 2 }),
+    );
+    await denied(forgetSnapshot(x.recipient, { ...snapshot, confirm: false }));
+    expect(
+      await db.$queryRaw`SELECT source_revision,definition_version FROM lab_bot_styles WHERE bot=${copy.bot}`,
+    ).toEqual([{ source_revision: 1, definition_version: 1 }]);
+    await forgetSnapshot(x.recipient, snapshot);
+    await denied(forgetSnapshot(x.recipient, snapshot));
+    expect(
+      await db.$queryRaw`SELECT bot FROM lab_bot_styles WHERE bot=${copy.bot}`,
+    ).toEqual([]);
+    expect((await handle(x.recipient, copy.direct!)).status).toBe(200);
+  },
+);
+
+it("consumes only a fresh scoped request, purges expired versions and rejects stale proposals without permanent markers", async () => {
+  const x = await setup();
+  await denied(
+    proposeTemplate(x.author, { ...x.input, request: randomUUID() }),
+  );
+  await db.$executeRaw`UPDATE lab_template_permits SET expires=clock_timestamp()-interval '1 second' WHERE request=${x.input.request}::uuid`;
+  await denied(x.proposal());
+  const body = { ...x.input, request: await x.reserve() };
+  const ref = await proposeTemplate(x.author, body);
+  await revokeTemplate(x.recipient, { ...ref, confirm: true });
+  const stale = { id: randomUUID(), version: 1 };
+  // Synthetic older issue time. The app never accepts timestamps from the client.
+  await db.$executeRaw`INSERT INTO lab_bot_templates(id,version,workspace,author,publisher,recipient,source,source_revision,room,audience,role,style,authority,request,definition,issued)
+   SELECT ${stale.id}::uuid,1,workspace,author,publisher,recipient,source,source_revision,room,audience,role,style,authority,gen_random_uuid(),definition,clock_timestamp()-interval '169 hours'
+    FROM lab_bot_templates WHERE id=${ref.id}::uuid`;
+  await denied(previewTemplate(x.publisher, stale));
+  const outcomes = await Promise.all([
+    purgeTemplateData(),
+    purgeTemplateData(),
+  ]);
+  expect(outcomes.reduce((n, r) => n + r.permits, 0)).toBeGreaterThanOrEqual(1);
+  expect(
+    await db.$queryRaw`SELECT id FROM lab_bot_templates WHERE author=${x.author.userId}`,
+  ).toEqual([]);
+  expect(
+    await db.$queryRaw`SELECT request FROM lab_template_permits WHERE author=${x.author.userId}`,
+  ).toEqual([]);
+  await denied(x.proposal());
+  await denied(proposeTemplate(x.author, body));
+  const freshRef = await proposeTemplate(x.author, {
+    ...x.input,
+    request: await x.reserve(),
+  });
+  expect(freshRef.id).not.toEqual(ref.id);
+});
+
+it("bounds outstanding proposal permits and invalidates even unused ones on role churn", async () => {
+  const x = await setup();
+  for (let i = 1; i < 8; i++) await x.reserve();
+  await denied(x.reserve());
+  for (const role of ["member", "admin"])
+    await db.membership.update({
+      where: {
+        orgId_userId: { orgId: x.workspace, userId: x.publisher.userId },
+      },
+      data: { role },
+    });
+  await denied(x.proposal());
+  expect(
+    await db.$queryRaw`SELECT request FROM lab_template_permits WHERE author=${x.author.userId}`,
+  ).toEqual([]);
+  await proposeTemplate(x.author, { ...x.input, request: await x.reserve() });
+});
+
+it("deletion racing the last confirmation cannot create two copies or reopen an invitation", async () => {
+  const x = await ready();
+  const result = await Promise.allSettled([
+    x.copy(),
+    eraseInvitation(x.recipient, {
+      ...x.ref,
+      sourceRevision: 1,
+      confirm: true,
+    }),
+  ]);
+  expect(result[1].status).toBe("fulfilled");
+  const copies = (await roster(x.recipient)).bots.filter(
+    (b) => b.role !== "primary",
+  );
+  expect(copies).toHaveLength(result[0].status === "fulfilled" ? 1 : 0);
+  await denied(x.proposal());
+  await denied(x.copy());
+});
+
+it("membership exit removes the installed snapshot and the old invitation", async () => {
+  const x = await ready();
+  const copy = await x.copy();
+  await db.membership.deleteMany({
+    where: { userId: x.recipient.userId, orgId: x.workspace },
+  });
+  expect(
+    await db.$queryRaw`SELECT bot FROM lab_bot_styles WHERE bot=${copy.bot}`,
+  ).toEqual([]);
+  await denied(x.copy());
+});
+
+it("recipient forget unlinks only the installed version and never withdraws a later offer", async () => {
+  const x = await ready();
+  const bot = await x.copy();
+  const next = await proposeTemplate(x.author, {
+    ...x.input,
+    request: await x.reserve(),
+    previous: x.ref,
+    style: "steps",
+  });
+  await forgetSnapshot(x.recipient, {
+    bot: bot.bot,
+    botRevision: 1,
+    sourceRevision: 1,
+    version: x.ref.version,
+    confirm: true,
+  });
+  expect(
+    await db.$queryRaw`SELECT id FROM lab_bot_preview WHERE bot=${bot.bot}`,
+  ).toEqual([]);
+  expect(
+    await db.$queryRaw`SELECT version FROM lab_bot_templates WHERE id=${x.ref.id}::uuid`,
+  ).toEqual([{ version: 2 }]);
+  expect((await previewTemplate(x.publisher, next)).style).toBe("steps");
+  await denied(x.copy());
+  expect((await handle(x.recipient, bot.direct!)).status).toBe(200);
 });
