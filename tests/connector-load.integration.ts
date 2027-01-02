@@ -1,11 +1,13 @@
 import { listen } from "./slack-loopback";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { monitorEventLoopDelay, PerformanceObserver } from "node:perf_hooks";
 import { NextRequest } from "next/server";
 import { afterAll, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/corsair/route";
 import { db } from "@/server/db";
 import {
+  signalPressure,
   drainConnectorWave,
   sweepConnectorEvents,
 } from "@/server/scale/connector-events";
@@ -179,45 +181,71 @@ function payload(i: number, seconds: number, alternate = false) {
 }
 
 async function ingest(size: number, body: (index: number) => string) {
+  const startPressure = signalPressure();
+  const delay = f.load ? monitorEventLoopDelay({ resolution: 10 }) : undefined;
+  let maxGcMs = 0;
+  const gc = f.load
+    ? new PerformanceObserver((list) => {
+        for (const entry of list.getEntries())
+          maxGcMs = Math.max(maxGcMs, entry.duration);
+      })
+    : undefined;
+  gc?.observe({ entryTypes: ["gc"] });
+  delay?.enable();
   const latencies: number[] = [];
   let next = 0;
   const failures: number[] = [];
   const started = performance.now();
-  await Promise.all(
-    Array.from({ length: Math.min(6, size) }, async () => {
-      while (next < size) {
-        const raw = body(next++);
-        const timestamp = Math.floor(Date.now() / 1000).toString();
-        const signature =
-          "v0=" +
-          createHmac("sha256", f.secret)
-            .update("v0:" + timestamp + ":" + raw)
-            .digest("hex");
-        const request = new NextRequest(
-          "https://example.invalid/api/webhooks/corsair",
-          {
-            method: "POST",
-            body: raw,
-            headers: {
-              "content-type": "application/json",
-              "x-slack-request-timestamp": timestamp,
-              "x-slack-signature": signature,
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(6, size) }, async () => {
+        while (next < size) {
+          const raw = body(next++);
+          const timestamp = Math.floor(Date.now() / 1000).toString();
+          const signature =
+            "v0=" +
+            createHmac("sha256", f.secret)
+              .update("v0:" + timestamp + ":" + raw)
+              .digest("hex");
+          const request = new NextRequest(
+            "https://example.invalid/api/webhooks/corsair",
+            {
+              method: "POST",
+              body: raw,
+              headers: {
+                "content-type": "application/json",
+                "x-slack-request-timestamp": timestamp,
+                "x-slack-signature": signature,
+              },
             },
-          },
-        );
-        const t = performance.now();
-        const response = await (http ? http.post(request) : POST(request));
-        latencies.push(performance.now() - t);
-        if (!response.ok) failures.push(response.status);
-      }
-    }),
-  );
+          );
+          const t = performance.now();
+          const response = await (http ? http.post(request) : POST(request));
+          latencies.push(performance.now() - t);
+          if (!response.ok) failures.push(response.status);
+        }
+      }),
+    );
+  } finally {
+    gc?.disconnect();
+    delay?.disable();
+  }
   // Drain in-flight requests before disconnecting. Never silently retry a 503.
+  const current = signalPressure();
+  const pressure = Object.fromEntries(
+    (Object.keys(current) as (keyof typeof current)[]).map((key) => [
+      key,
+      current[key] - startPressure[key],
+    ]),
+  );
   if (f.load)
     console.log(
       "SLACK_INTAKE",
       JSON.stringify({
         http: !!http,
+        pressure,
+        maxLoopMs: delay?.count ? Math.round(delay.max / 1e6) : null,
+        maxObservedGcMs: Math.round(maxGcMs),
         n: next,
         ok: next - failures.length,
         unavailable: failures.filter((n) => n === 503).length,

@@ -94,6 +94,9 @@ it("rejects a caller-selected tenant before SDK processing", async () => {
 import { afterEach } from "vitest";
 import {
   signalHash,
+  signalPressure,
+  acceptSignal,
+  retireSignals,
   sweepConnectorEvents,
   connectorActivity,
 } from "@/server/scale/connector-events";
@@ -203,6 +206,7 @@ async function setup(ttl = 86400) {
   SELECT * FROM assistant_sync_outbox WHERE subscription_id=${sub} ORDER BY source_us`;
   return {
     payload,
+    route,
     ledger,
     user,
     org,
@@ -417,11 +421,16 @@ it("does not admit new work under backpressure but acknowledges a recorded repla
     a = q.payload();
   await post(a);
   await db.$executeRaw`UPDATE connector_subscriptions SET received=4096 WHERE id=${q.sub}`;
+  const before = signalPressure();
   const res = await post(q.payload(30));
   expect(res.status).toBe(503);
   expect(res.headers.get("Retry-After")).toBe("60");
   expect((await post(a)).status).toBe(200);
   expect((await q.ledger()).length).toBe(1);
+  expect(signalPressure()).toEqual({
+    ...before,
+    grantLimit: before.grantLimit + 1,
+  });
   await expect(
     db.$executeRaw`UPDATE connector_subscriptions SET expires=expires+interval '1 day' WHERE id=${q.sub}`,
   ).rejects.toThrow();
@@ -566,7 +575,12 @@ it("measures loopback busy and a lost HTTP acknowledgement, then redelivers afte
     await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM connector_subscriptions WHERE id=${q.sub} FOR UPDATE`;
       const started = performance.now();
+      const before = signalPressure();
       const [busy, ok] = await Promise.all([call(a), call(other.payload())]);
+      expect(signalPressure()).toEqual({
+        ...before,
+        lockTimeout: before.lockTimeout + 1,
+      });
       expect(busy.status).toBe(503);
       expect(busy.headers.get("retry-after")).toBe("60");
       expect(ok.status).toBe(200);
@@ -631,12 +645,21 @@ it("bounds queued hot requests, times them out without a late admission and rele
     other = await setup();
   await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM connector_subscriptions WHERE id=${q.sub} FOR UPDATE`;
+    const before = signalPressure();
     const [peer, ...busy] = await Promise.all([
       post(other.payload()),
       ...Array.from({ length: 20 }, (_, i) => post(q.payload(i))),
     ]);
     expect(peer.status).toBe(200);
     expect(busy.every((r) => r.status === 503)).toBe(true);
+    const after = signalPressure();
+    expect(after.routeLimit).toBeGreaterThan(before.routeLimit);
+    expect(after.lockTimeout).toBeGreaterThan(before.lockTimeout);
+    expect(after.unknownCommit).toBe(before.unknownCommit);
+    const sum = (x: typeof before) =>
+      Object.values(x).reduce((a, n) => a + n, 0);
+    expect(sum(after) - sum(before)).toBe(20);
+    console.log("INTENTIONAL_OVERLOAD", JSON.stringify({ before, after }));
   });
   expect((await post(q.payload(100))).status).toBe(200);
   await sweepConnectorEvents();
@@ -769,3 +792,96 @@ it.each([1, 6])(
     );
   },
 );
+
+it("accounts for missing replies without exposing the error or refunding a possible commit", async () => {
+  const q = await setup();
+  const input = q.payload();
+  const before = signalPressure();
+  const execute = db.$queryRaw.bind(db);
+  const spy = vi.spyOn(db, "$queryRaw").mockImplementationOnce(function (
+    query,
+    ...args: unknown[]
+  ) {
+    const rows = execute(query, ...args);
+    return rows.then(() => {
+      throw Error("private synthetic marker");
+    }) as typeof rows;
+  });
+  try {
+    const response = await post(input);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ ok: false });
+    expect(signalPressure()).toEqual({
+      ...before,
+      unknownCommit: before.unknownCommit + 1,
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await q.ledger()).toHaveLength(1);
+  expect((await post(input)).status).toBe(200);
+  await sweepConnectorEvents();
+  expect((await q.ledger()).map((r) => r.state)).toEqual(["applied"]);
+  expect(Object.keys(signalPressure()).sort()).toEqual([
+    "eventLoop",
+    "grantLimit",
+    "invalidated",
+    "lockTimeout",
+    "processLimit",
+    "routeLimit",
+    "unknownCommit",
+    "waitingForLane",
+  ]);
+});
+
+it("drains an idle verified lane before the next poll while retaining the original absolute deadline", async () => {
+  const q = await setup();
+  const makeHint = (i: number) => ({
+    route: q.route,
+    delivery: signalHash("transport", String(i)),
+    resource: signalHash("resource", String(i)),
+    version: BigInt(q.ts(i).replace(".", "")),
+    kind: "new" as const,
+  });
+  const sent = vi.spyOn(db, "$queryRaw");
+  const before = signalPressure();
+  try {
+    const head = acceptSignal(makeHint(1));
+    const during = acceptSignal(makeHint(2));
+    await Promise.resolve();
+    const dispatched = sent.mock.calls.length;
+    expect(await Promise.all([head, during])).toEqual(["accepted", "accepted"]);
+    expect(dispatched).toBe(1);
+    sent.mockClear();
+    const now = vi.spyOn(performance, "now");
+    try {
+      now.mockReturnValueOnce(0).mockReturnValueOnce(301);
+      expect(await acceptSignal(makeHint(3))).toBe("busy");
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+    expect(signalPressure()).toEqual({
+      ...before,
+      eventLoop: before.eventLoop + 1,
+    });
+  } finally {
+    sent.mockRestore();
+  }
+  expect(await q.ledger()).toHaveLength(2);
+  await sweepConnectorEvents();
+});
+it("retires at most two expired subscriptions with stale queue statistics", async () => {
+  const q = await setup();
+  await db.$executeRaw`ANALYZE connector_subscriptions`;
+  await db.$executeRaw`INSERT INTO connector_subscriptions(route,account_id,member_id,owner_id,audience,owner_epoch,grant_hash,profile,starts,expires)
+ SELECT encode(sha256(convert_to(s.id||'/'||i,'UTF8')),'hex'),account_id,member_id,owner_id,audience,owner_epoch,grant_hash,profile,now()-interval '7 days',now()-interval '3 days'
+ FROM connector_subscriptions s CROSS JOIN generate_series(1,21) i WHERE s.id=${q.sub}`;
+  expect(await retireSignals()).toBe(2);
+  expect(
+    await db.$queryRaw`SELECT count(*)::int n FROM connector_subscriptions WHERE owner_id=${q.user}`,
+  ).toEqual([{ n: 20 }]);
+  await db.$executeRaw`DELETE FROM connector_subscriptions WHERE owner_id=${q.user} AND expires<now()`;
+  expect((await post(q.payload())).status).toBe(200);
+  await sweepConnectorEvents();
+});

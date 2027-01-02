@@ -21,6 +21,26 @@ export type Signal = Readonly<{
   kind: "new" | "edit" | "remove";
 }>;
 
+// Process-local totals only. Never label by request, provider identifiers,
+// account, payload or exception text. These are not proof of acceptance.
+const pressure = {
+  processLimit: 0,
+  routeLimit: 0,
+  grantLimit: 0,
+  invalidated: 0,
+  eventLoop: 0,
+  waitingForLane: 0,
+  lockTimeout: 0,
+  unknownCommit: 0,
+};
+export function signalPressure() {
+  return { ...pressure };
+}
+function decline(reason: keyof typeof pressure) {
+  pressure[reason]++;
+  return "busy";
+}
+
 // One short transaction for a few already-verified requests on the same
 // route. The database locks and rechecks that grant, validates each item
 // independently, then returns per-transport results in input order. A
@@ -28,6 +48,7 @@ export type Signal = Readonly<{
 type Ticket = {
   hint: Signal;
   until: number;
+  queued: boolean;
   ready: (state: string) => void;
   valid: () => boolean;
 };
@@ -44,28 +65,34 @@ async function submit(batch: Ticket[]) {
 }
 async function pump(route: string, lane: Lane) {
   lane.active++;
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  // Coalesce same-turn admissions without parking an idle route behind
+  // an entire poll phase. Keep the deadline check even on this first pass.
+  await Promise.resolve();
   while (lane.pending.length) {
     const next = lane.pending.splice(0, 6);
+    let batch = next;
     try {
-      const batch = next.filter((ticket) => {
-        if (
-          signalsEnabled() &&
-          ticket.valid() &&
-          performance.now() < ticket.until
-        )
-          return true;
-        ticket.ready("busy");
+      batch = next.filter((ticket) => {
+        if (!signalsEnabled() || !ticket.valid())
+          ticket.ready(decline("invalidated"));
+        else if (performance.now() >= ticket.until)
+          ticket.ready(decline(ticket.queued ? "waitingForLane" : "eventLoop"));
+        else return true;
         return false;
       });
       if (batch.length) {
         const results = await submit(batch);
         if (results.length !== batch.length)
           throw Error("Incomplete admission");
-        batch.forEach((t, i) => t.ready(results[i]!.state));
+        // busy is returned only by the SQL lock_not_available handler.
+        batch.forEach((t, i) => {
+          const state = results[i]!.state;
+          if (state === "full") pressure.grantLimit++;
+          t.ready(state === "busy" ? decline("lockTimeout") : state);
+        });
       }
     } catch {
-      for (const t of next) t.ready("busy");
+      for (const t of batch) t.ready(decline("unknownCommit"));
     } finally {
       admitted -= next.length;
     }
@@ -78,7 +105,8 @@ export async function acceptSignal(
 ) {
   if (!signalsEnabled()) return "disabled";
   const lane = waiting.get(hint.route);
-  if (admitted >= 128 || (lane && lane.pending.length >= 12)) return "busy";
+  if (admitted >= 128) return decline("processLimit");
+  if (lane && lane.pending.length >= 12) return decline("routeLimit");
   admitted++;
   return new Promise<string>((resolve) => {
     const current = lane ?? { pending: [], active: 0 };
@@ -86,6 +114,7 @@ export async function acceptSignal(
     const ticket: Ticket = {
       hint,
       valid,
+      queued: current.active > 0,
       until: performance.now() + 300,
       ready: resolve,
     };
@@ -106,7 +135,7 @@ export async function acceptSignal(
         if (i >= 0) {
           queue.splice(i, 1);
           admitted--;
-          resolve("busy");
+          ticket.ready(decline("waitingForLane"));
         }
       }, 300);
       ticket.ready = (state) => {
@@ -278,7 +307,8 @@ export async function retireSignals() {
   if (process.env.HEDWIGS_DRAIN === "1") return 0;
   // Keep acknowledgements through expiry. Bounded cascade, no account or
   // original provider data can be removed by this maintenance operation.
-  return db.$executeRaw`DELETE FROM connector_subscriptions WHERE id IN (
+  return db.$executeRaw`WITH retired AS MATERIALIZED (
    SELECT id FROM connector_subscriptions WHERE expires<now()-interval '2 days'
-   ORDER BY expires,id LIMIT 2 FOR UPDATE SKIP LOCKED)`;
+   ORDER BY expires,id LIMIT 2 FOR UPDATE SKIP LOCKED)
+   DELETE FROM connector_subscriptions s USING retired WHERE s.id=retired.id`;
 }
