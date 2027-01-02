@@ -407,28 +407,37 @@ export async function checkpoint(
 
 export async function maintainTurns() {
   if (draining()) return;
-  await db.$executeRaw`UPDATE assistant_intents SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
+  // Freeze each bounded selection before mutation. With stale statistics
+  // a nested-loop semi-join can rescan an inline FOR UPDATE SKIP LOCKED
+  // subquery and select new rows after each update, exceeding its LIMIT.
+  await db.$executeRaw`WITH due AS MATERIALIZED (
+ SELECT id FROM assistant_intents
+ WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL OR channel<>'web' OR link_id IS NOT NULL)
+ ORDER BY (channel<>'web' OR link_id IS NOT NULL) DESC,expires_at,seq LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE assistant_intents t SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
  version=version+1,reason=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN 'revoked' ELSE 'expiry' END,
  lease_until=null,ended_at=now(),input=null,wake_token=null,wake_version=null,wake_until=null,
  progress=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN NULL ELSE progress END
- WHERE id IN (SELECT id FROM assistant_intents
- WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL OR channel<>'web' OR link_id IS NOT NULL)
- ORDER BY (channel<>'web' OR link_id IS NOT NULL) DESC,expires_at,seq LIMIT 200 FOR UPDATE SKIP LOCKED)`;
-  await db.$executeRaw`UPDATE bot_work SET result=NULL WHERE id IN (SELECT id FROM bot_work
- WHERE result IS NOT NULL AND ended_at<now()-interval '24 hours' ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+ FROM due WHERE t.id=due.id`;
+  await db.$executeRaw`WITH due AS MATERIALIZED (
+ SELECT id FROM bot_work WHERE result IS NOT NULL AND ended_at<now()-interval '24 hours'
+ ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE bot_work b SET result=NULL FROM due WHERE b.id=due.id`;
   // Keep a compact replay tombstone after erasing sensitive inputs.
-  await db.$executeRaw`WITH compacted AS (
-    DELETE FROM assistant_intents WHERE id IN (
-      SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days'
-      ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)
-    RETURNING id,owner_id,workspace,channel,digest,ended_at
+  await db.$executeRaw`WITH aged AS MATERIALIZED (
+    SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days'
+    ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED
+  ), compacted AS (
+    DELETE FROM assistant_intents t USING aged WHERE t.id=aged.id
+    RETURNING t.id,t.owner_id,t.workspace,t.channel,t.digest,t.ended_at
   ), retained AS (
     INSERT INTO assistant_replays(key_hash,actor_hash,digest,forget_at)
     SELECT sha256(convert_to(id,'UTF8')), replay_actor(owner_id,workspace,channel),digest,
       ended_at+interval '90 days' FROM compacted
-  ) DELETE FROM assistant_replays WHERE key_hash IN (
-     SELECT key_hash FROM assistant_replays WHERE forget_at<=now()
-     ORDER BY forget_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+  ), expired AS MATERIALIZED (
+    SELECT key_hash FROM assistant_replays WHERE forget_at<=now()
+    ORDER BY forget_at LIMIT 200 FOR UPDATE SKIP LOCKED
+  ) DELETE FROM assistant_replays r USING expired WHERE r.key_hash=expired.key_hash`;
 }
 export async function dueIntents() {
   if (draining()) return [];

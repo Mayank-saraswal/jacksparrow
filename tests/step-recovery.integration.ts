@@ -10,6 +10,7 @@ import {
   hash,
   type Fence,
 } from "@/server/scale/intent";
+import { expireWakes, maxRounds } from "@/server/scale/recovery";
 import { inScope } from "@/server/scale/scope";
 
 const fixture = vi.hoisted(() => {
@@ -531,6 +532,9 @@ it("R3 prioritizes revoked channel leases ahead of an expired web backlog withou
   const c = await db.chatConversation.create({
     data: { userId: owner, title: "channel:whatsapp" },
   });
+  // Model a previously drained queue with stale statistics. On PG17 this
+  // can select a nested-loop semi-join that rescans an inline locking LIMIT.
+  await db.$executeRaw`ANALYZE assistant_intents`;
   await db.$executeRaw`INSERT INTO assistant_intents(id,owner_id,conversation,channel,phase,state,digest,grants,expires_at)
     SELECT gen_random_uuid()::text,${owner},${c.id},'web','accepted','queued','fake',intent_grant(${owner},NULL,'*'),now()-interval '1 hour'
     FROM generate_series(1,401)`;
@@ -566,4 +570,40 @@ it("R3 prioritizes revoked channel leases ahead of an expired web backlog withou
   expect(await receipt(second)).toMatchObject([{ state: "running" }]);
   expect(await claimIntent(second, owner)).toBeUndefined();
   expect(await receipt(second)).toEqual(closed);
+});
+
+it("R3 freezes each exhausted wake batch before expiring intents and pausing tasks", async () => {
+  const owner = randomUUID();
+  owners.push(owner);
+  await db.user.create({ data: { id: owner } });
+  const c = await db.chatConversation.create({
+    data: { userId: owner, title: "Batch recovery" },
+  });
+  await db.$executeRaw`ANALYZE assistant_intents`;
+  await db.$executeRaw`ANALYZE assistant_tasks`;
+  const at = new Date(1000);
+  await db.$executeRaw`INSERT INTO assistant_intents(id,owner_id,conversation,channel,phase,state,digest,grants,expires_at)
+ SELECT gen_random_uuid()::text,${owner},${c.id},'web','accepted','queued','fixture',intent_grant(${owner},NULL,'*'),now()+interval '1 hour'
+ FROM generate_series(1,401)`;
+  await db.assistantTask.createMany({
+    data: Array.from({ length: 401 }, () => ({
+      userId: owner,
+      goal: "synthetic",
+      kind: "reminder",
+      expiresAt: new Date(Date.now() + 3600000),
+    })),
+  });
+  await db.$executeRaw`UPDATE assistant_intents SET wake_until=to_timestamp(0), wake_count=${maxRounds},wake_version=version WHERE owner_id=${owner}`;
+  await db.$executeRaw`UPDATE assistant_tasks SET wake_until=to_timestamp(0), wake_count=${maxRounds},wake_version=version WHERE user_id=${owner}`;
+  for (const expected of [200, 200, 1, 0]) {
+    expect(await expireWakes(at)).toEqual({ turns: expected, tasks: expected });
+  }
+  expect(
+    await db.assistantTask.count({
+      where: { userId: owner, paused: true, attempts: 0 },
+    }),
+  ).toBe(401);
+  expect(
+    await db.$queryRaw`SELECT count(*)::int n FROM assistant_intents WHERE owner_id=${owner} AND reason='dispatch_limit'`,
+  ).toEqual([{ n: 401 }]);
 });

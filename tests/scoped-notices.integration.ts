@@ -230,6 +230,32 @@ it("Calendar checks the pinned channel tuple before Clerk, account or reader acc
   a.close();
   expect(await a.post()).toBe(503);
 });
+it("Calendar contention refuses the hint without a partial receipt and accepts redelivery once", async () => {
+  const a = await calendar();
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM connector_reads WHERE id=${a.id} FOR UPDATE`;
+    expect(await a.post("3")).toBe(503);
+  });
+  expect(await status(a.id)).toMatchObject({ received: 0, applied: 0 });
+  expect(await receipts(a.id)).toEqual([]);
+  expect(a.read).not.toHaveBeenCalled();
+  expect(await a.post("3")).toBe(204);
+  expect(await a.post("3")).toBe(204);
+  expect(await status(a.id)).toMatchObject({ received: 1, applied: 0 });
+  a.read.mockResolvedValueOnce(end("recovered"));
+  expect(await sweepNotices()).toBe(1);
+  expect(await sweepNotices()).toBe(0);
+  expect(await status(a.id)).toMatchObject({
+    received: 1,
+    applied: 1,
+    position: "recovered",
+  });
+  const recovered = await receipts(a.id);
+  expect(recovered).toHaveLength(1);
+  expect(recovered[0]?.state).toBe("feed_checked");
+  expect(recovered[0]?.feed_proof).toMatch(/^[a-f0-9]{64}$/);
+  expect(a.read).toHaveBeenCalledOnce();
+});
 it("Calendar deduplicates lost ACKs and reordered uint64 hints past 24h, then commits only a final cursor through maintenance", async () => {
   const a = await calendar();
   const top = "18446744073709551615";
