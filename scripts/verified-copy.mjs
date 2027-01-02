@@ -35,6 +35,7 @@ const additions = [
   "assistant_sync_outbox",
   "connector_deliveries", "connector_subscriptions",
   "gmail_subscriptions",
+  "connector_nonces", "connector_reads",
   "assistant_mail_cursor",
   "assistant_mail_checks",
 ];

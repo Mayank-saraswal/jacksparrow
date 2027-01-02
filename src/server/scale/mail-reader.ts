@@ -45,7 +45,7 @@ export class Inactive extends Error {}
 
 // Enforce a byte bound before parsing even with no content-length or a
 // compressed/chunked response. No body, snippets or arbitrary headers requested.
-export async function readJson(response: Response) {
+export async function readJson(response: Response, parse?: (text: string) => unknown) {
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
     throw Object.assign(Error("Provider metadata unavailable"), {
@@ -66,7 +66,8 @@ export async function readJson(response: Response) {
       if (size > 524288) throw new Oversize();
       text += decoder.decode(part.value, { stream: true });
     }
-    return JSON.parse(text + decoder.decode()) as unknown;
+    text += decoder.decode();
+    return parse ? parse(text) : (JSON.parse(text) as unknown);
   } finally {
     await stream.cancel().catch(() => undefined);
   }

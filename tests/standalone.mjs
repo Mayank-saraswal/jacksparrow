@@ -66,6 +66,7 @@ try {
       "/api/inngest",
       "/api/webhooks/corsair",
       "/api/webhooks/gmail",
+      "/api/webhooks/calendar",
       "/api/trpc/assistant.add",
     ]) {
       const blocked = await fetch(origin + path, {
@@ -239,6 +240,8 @@ try {
     await db.exec(events);
     await db.exec(readFileSync("prisma/rollback-connector-events.sql","utf8"));
     await db.exec(events);
+    const notices=readFileSync("prisma/migrations/20270102010000_scoped_notices/migration.sql","utf8");
+    await db.exec(notices);
     const gmailPush=readFileSync("prisma/migrations/20270102000000_gmail_push/migration.sql","utf8");
     await db.exec(gmailPush);
     await db.exec(readFileSync("prisma/rollback-gmail-push.sql","utf8"));
@@ -284,6 +287,16 @@ try {
       assert.equal(res.status,code);
       assert.deepEqual(await res.json(),{ok:code===200});
     };
+    for(const path of ["calendar"]){
+      const offline = await fetch(origin + "/api/webhooks/" + path, { method:"POST", redirect:"manual" });
+      assert.equal(offline.status,503);
+      assert.equal(offline.headers.get("cache-control"),"no-store");
+    }
+    await db.exec(readFileSync("prisma/rollback-scoped-notices.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(notices);
+    await assertStatus(200);
+    console.log("Hosted source reads disabled. Missing scope schema refused, reapply passed.");
     const held = await fetch(origin + "/api/webhooks/gmail", { method:"POST", redirect:"manual" });
     assert.equal(held.status,503);
     assert.equal(held.headers.get("cache-control"),"no-store");
