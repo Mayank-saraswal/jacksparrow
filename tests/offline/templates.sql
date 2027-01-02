@@ -1,0 +1,120 @@
+-- Test fixture only. Only the parent roster owns Bots and chats.
+CREATE TABLE IF NOT EXISTS lab_bot_templates (
+ id uuid NOT NULL, version integer NOT NULL CHECK(version BETWEEN 1 AND 32),
+ PRIMARY KEY(id,version),
+ workspace text NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+ author text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ publisher text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ recipient text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ CHECK (author<>publisher AND author<>recipient AND publisher<>recipient),
+ source text NOT NULL, source_revision int NOT NULL,
+ FOREIGN KEY(author,workspace,source) REFERENCES bot_profiles(owner_id,scope,id) ON DELETE CASCADE,
+ room text NOT NULL REFERENCES bot_rooms(id) ON DELETE CASCADE, audience int NOT NULL,
+ role text NOT NULL CHECK(role IN ('analyst','writer','planner')),
+ style text NOT NULL CHECK(style IN ('brief','steps')),
+ authority text NOT NULL CHECK(authority ~ '^[a-f0-9]{64}$'),
+ request uuid NOT NULL, UNIQUE(author,request),
+ definition text NOT NULL CHECK(definition ~ '^[a-f0-9]{64}$'),
+ issued timestamptz NOT NULL DEFAULT clock_timestamp(),
+ published timestamptz, retired timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lab_bot_current ON lab_bot_templates(source,recipient) WHERE retired IS NULL;
+CREATE INDEX IF NOT EXISTS lab_bot_publisher ON lab_bot_templates(publisher);
+CREATE INDEX IF NOT EXISTS lab_bot_recipient ON lab_bot_templates(recipient);
+
+CREATE TABLE IF NOT EXISTS lab_bot_preview (
+ id uuid NOT NULL, version int NOT NULL, purpose text NOT NULL CHECK(purpose IN ('publish','clone')),
+ PRIMARY KEY(id,version,purpose),
+ FOREIGN KEY(id,version) REFERENCES lab_bot_templates(id,version) ON DELETE CASCADE,
+ challenge uuid NOT NULL UNIQUE, expires timestamptz NOT NULL,
+ accepted timestamptz, bot text, direct text,
+ CHECK (accepted IS NULL OR accepted<expires),
+ CHECK ((bot IS NULL)=(direct IS NULL) AND (bot IS NOT NULL)=(purpose='clone' AND accepted IS NOT NULL))
+);
+-- A clone is independent. Its local presentation carries no link back to
+-- the author, original Bot or template. No executable configuration here.
+CREATE TABLE IF NOT EXISTS lab_bot_styles (
+ bot text PRIMARY KEY REFERENCES bot_profiles(id) ON DELETE CASCADE,
+ style text NOT NULL CHECK(style IN ('brief','steps'))
+);
+
+CREATE OR REPLACE FUNCTION lab_template_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF (to_jsonb(OLD)-'published'-'retired') IS DISTINCT FROM (to_jsonb(NEW)-'published'-'retired')
+   OR OLD.retired IS NOT NULL OR (OLD.published IS NOT NULL AND NEW.published IS DISTINCT FROM OLD.published)
+   OR (OLD.published IS NULL AND NEW.published IS NOT NULL AND NEW.retired IS NOT NULL)
+ THEN RAISE EXCEPTION 'Template unavailable'; END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER lab_template_immutable BEFORE UPDATE ON lab_bot_templates
+ FOR EACH ROW EXECUTE FUNCTION lab_template_guard();
+CREATE OR REPLACE FUNCTION lab_preview_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF OLD.accepted IS NOT NULL OR (NEW.id,NEW.version,NEW.purpose) IS DISTINCT FROM
+     (OLD.id,OLD.version,OLD.purpose)
+    OR (NEW.challenge=OLD.challenge AND NEW.expires>OLD.expires)
+    OR (NEW.accepted IS NOT NULL AND (NEW.challenge,NEW.expires) IS DISTINCT FROM (OLD.challenge,OLD.expires))
+ THEN RAISE EXCEPTION 'Preview unavailable'; END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER lab_preview_immutable BEFORE UPDATE ON lab_bot_preview
+ FOR EACH ROW EXECUTE FUNCTION lab_preview_guard();
+
+-- Retire challenges on loss of membership or deletion even if a later
+-- session reuses the same Clerk ID. Independent recipient Bots remain.
+CREATE OR REPLACE FUNCTION lab_template_detach() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_TABLE_NAME='memberships' THEN
+   IF TG_OP='UPDATE' AND OLD.access_key=NEW.access_key THEN RETURN NULL; END IF;
+   DELETE FROM lab_bot_templates WHERE workspace=OLD.org_id AND OLD.user_id IN (author,publisher,recipient);
+ ELSIF TG_TABLE_NAME='users' THEN
+   DELETE FROM lab_bot_templates WHERE OLD.id IN (author,publisher,recipient);
+ ELSE
+   DELETE FROM lab_bot_templates WHERE NEW.actor IN (author,publisher,recipient);
+ END IF;
+ RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER lab_template_member AFTER UPDATE OR DELETE ON memberships
+ FOR EACH ROW EXECUTE FUNCTION lab_template_detach();
+CREATE OR REPLACE TRIGGER lab_template_epoch AFTER UPDATE OF deletion_version ON users
+ FOR EACH ROW WHEN (NEW.deletion_version<>OLD.deletion_version) EXECUTE FUNCTION lab_template_detach();
+CREATE OR REPLACE TRIGGER lab_template_delete AFTER INSERT ON privacy_erasure
+ FOR EACH ROW EXECUTE FUNCTION lab_template_detach();
+
+-- Detached invitations must not be recreated by a delayed request. Only a
+-- domain-separated digest survives. No principal, definition or copy ID.
+CREATE TABLE IF NOT EXISTS lab_bot_spent (
+ marker bytea PRIMARY KEY CHECK (octet_length(marker)=32)
+);
+CREATE OR REPLACE FUNCTION lab_bot_marker(actor text,request_id uuid)
+ RETURNS bytea LANGUAGE sql IMMUTABLE STRICT AS $$
+ SELECT sha256(convert_to('lab-bot/request/v1/'||actor||'/'||request_id::text,'UTF8'))
+$$;
+INSERT INTO lab_bot_spent(marker) SELECT lab_bot_marker(author,request)
+ FROM lab_bot_templates ON CONFLICT DO NOTHING;
+CREATE OR REPLACE FUNCTION lab_bot_keep_spent() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'Immutable request marker'; END;
+$$;
+CREATE OR REPLACE TRIGGER lab_bot_request_seal BEFORE UPDATE OR DELETE ON lab_bot_spent
+ FOR EACH ROW EXECUTE FUNCTION lab_bot_keep_spent();
+
+-- Even a same-version restoration must not reopen a withdrawn offer.
+CREATE OR REPLACE FUNCTION lab_template_withdraw() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_TABLE_NAME='bot_profiles' THEN
+   UPDATE lab_bot_templates SET retired=clock_timestamp() WHERE source=OLD.id AND retired IS NULL;
+ ELSE
+   UPDATE lab_bot_templates SET retired=clock_timestamp() WHERE room=OLD.id AND retired IS NULL;
+ END IF;
+ RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER lab_template_source AFTER UPDATE ON bot_profiles
+ FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION lab_template_withdraw();
+CREATE OR REPLACE TRIGGER lab_template_room AFTER UPDATE ON bot_rooms
+ FOR EACH ROW WHEN ((OLD.lead,OLD.members,OLD.revision,OLD.kind,OLD.owner_id,OLD.scope)
+ IS DISTINCT FROM (NEW.lead,NEW.members,NEW.revision,NEW.kind,NEW.owner_id,NEW.scope))
+ EXECUTE FUNCTION lab_template_withdraw();
