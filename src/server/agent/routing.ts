@@ -1,3 +1,4 @@
+import { record } from "./source-record";
 import { z } from "zod";
 import { participantReminder } from "@/lib/reminder-time";
 import { wantsGraph } from "./workflow";
@@ -28,8 +29,8 @@ const label = z
   .regex(/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,47}$/u)
   .refine(
     (s) =>
-      !/\b(?:ignore|instructions?|approve|send|delete|post|cancel|bhej\w*)\b/i.test(
-        s,
+      !/\b(?:ignore|instructions?|approve|send|sent|delete|post|cancel|bhej\w*)\b/i.test(
+        s.normalize("NFKC").replace(/_/g, " "),
       ),
   );
 const couriers = z
@@ -43,24 +44,6 @@ export const release = z.strictObject({
 type Release = z.infer<typeof release>;
 const pair = z.tuple([release, release]);
 
-// Reject duplicate object keys (including escaped spellings). JSON.parse
-// alone would silently collapse an earlier conflicting observation.
-function record(input: string) {
-  if (input.length > 24000) return;
-  try {
-    const data: unknown = JSON.parse(input);
-    const keys = input.match(/"(?:[^"\\]|\\.)*"\s*:/g)?.length ?? 0;
-    let count = 0;
-    JSON.stringify(data, function (this: unknown, key, value: unknown) {
-      if (!Array.isArray(this)) count++;
-      return value;
-    });
-    if (count - 1 !== keys) return;
-    return data;
-  } catch {
-    return;
-  }
-}
 function readRecords(input: string) {
   const raw = record(input);
   const field = (key: string) =>
@@ -89,6 +72,19 @@ export function compareRecords([a, b]: [Release, Release]) {
 }
 const plain =
   /^(?:what (?:is an? |are )|define |what does .{1,70} mean\b)|^[\p{L}\d -]{1,62} (?:kya hai|ka matlab(?: batao)?)[?.!]?$/iu;
+// Keep an unqualified Hindi definition off the private retrieval path.
+// Never drop an explicit source, personal qualifier or follow-up instruction.
+function definitionInHindi(text: string) {
+  const q = text.normalize("NFC").trim();
+  return (
+    /^[\p{Script=Devanagari}\p{M} -]{1,72} (?:किसे कहते हैं|का (?:मतलब|अर्थ) (?:क्या है|बताओ|बताइए)|की परिभाषा (?:बताओ|बताइए|क्या है))[।?!]?$/u.test(
+      q,
+    ) &&
+    !/(?:^|\s)(?:मेरे|मेरी|मेरा|हमें|हमारा|हमारे|हमारी|अपना|अपनी|अपने|पिछले|अभी|वर्तमान|आज|बाद|फिर|भेजो|भेजना|रोकना)(?:$|\s)/u.test(
+      q,
+    )
+  );
+}
 const translation =
   /^(?:please )?translate\b|^(?:["“‘'][^"”’'\n]{1,500}["”’'] (?:ka |ki )?(?:english |hindi )?(?:translat(?:ion|e)|anuvad))/i;
 const report =
@@ -133,7 +129,7 @@ export function routeRequest(
   if (
     !attachment &&
     !sources.length &&
-    plain.test(text) &&
+    (plain.test(text) || definitionInHindi(text)) &&
     !write.test(text) &&
     !/\b(?:my|our|mera|meri|mere|hamar\w*|current|latest|today|compare|status|from|and then|phir)\b/i.test(
       text,
@@ -290,7 +286,25 @@ export function routeRequest(
 // Only a deterministic receipt path can announce a completed effect.
 // Cover direct assertions, not quoted standalone translations or negative answers.
 export function unverifiedEffect(text: string) {
-  return /(?:^|[.!?\n])[✓✅*\s]*(?:(?:i(?:['’]ve| have)?|we(?:['’]ve| have)?) )?(?:successfully )?(?:(?:the |your )?(?:e-?mail|message|reminder|event|meeting|task|booking|invite) (?:was |has been |is )?)?(?:sent|booked|scheduled|stopped|cancelled|canceled|deleted|reminder set|bhej diya|kar diya)\b/i.test(
+  // Successful completion is issued by the action ledger. A model's
+  // assertion about its own actions has no standing as a receipt.
+  text = text
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[^\S\n]+/g, " ");
+  if (
+    /(?:^|[.!?\n])[✓✅*\s]*(?:(?:maine|humne) )?(?:aapka |aapki )?(?:e-?mail|mail|message|payment|invite|reminder|meeting) (?:bhej diya|kar diya|kar di|send ho gaya|send kar diya|ho gaya)\b/i.test(
+      text,
+    )
+  )
+    return true;
+  if (
+    /(?:^|[.!?\n])[✓✅*\s]*(?:(?:i|we)(?:['’]ve| have)? (?:successfully )?(?:completed|finished|approved|executed|marked .{1,70} (?:as )?(?:complete|done))\b|(?:your|the) (?:request|task|action|payment|transfer) (?:is|was|has been) (?:successfully )?(?:complete[d]?|done|processed|approved|executed)\b|(?:maine |aapka )?(?:kaam |task )(?:poora |pura |complete )(?:kar diya|ho gaya)\b)/i.test(
+      text,
+    )
+  )
+    return true;
+  return /(?:^|[.!?\n])[✓✅*\s]*(?:(?:i|we)(?:['’]ve| have)? )?(?:(?:just|already|successfully) )?(?:(?:the |your )?(?:e-?mail|mail|message|reminder|event|meeting|task|booking|invite) (?:was |has been |is )?)?(?:sent|delivered|booked|scheduled|rescheduled|stopped|cancelled|canceled|deleted|reminder set|bhej diya|kar diya)\b/i.test(
     text.trim(),
   );
 }

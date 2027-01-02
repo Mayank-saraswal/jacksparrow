@@ -83,9 +83,7 @@ export function MemoryPane({
             ) : (
               <Action
                 name={
-                  draft.audience === "shared"
-                    ? "All private Bots & linked chats"
-                    : "Hedwigs & linked chats"
+                  draft.audience === "shared" ? "All private Bots" : "Hedwigs only"
                 }
                 onPress={() =>
                   change({

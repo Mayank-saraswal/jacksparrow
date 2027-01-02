@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { propose } from "@/server/agent/approval";
 import { z } from "zod";
 
@@ -5,15 +6,10 @@ import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { getTenant } from "@/server/scale/tenant";
 import { threadDetail } from "@/server/gmail";
 
-/**
- * Follow-up reminders. When a user sends a message and asks to be reminded if
- * there's no reply, we create a FollowUp watching that thread. An Inngest cron
- * flips overdue watchers to "reminded" and pushes a nudge. Inbound replies on a
- * watched thread mark it "replied" (handled in the webhook pipeline).
- */
-
+// Retain historical review, dismissal and draft creation. No-reply
+// reminders need authoritative coverage of incoming replies first.
 export const followupsRouter = createTRPCRouter({
-  /** Start (or refresh) a follow-up watch on a thread. */
+  /** Older clients receive an explicit unavailable response. */
   watch: protectedProcedure
     .input(
       z.object({
@@ -21,39 +17,11 @@ export const followupsRouter = createTRPCRouter({
         days: z.number().int().min(1).max(60).optional(),
       }),
     )
-    .mutation(async ({ ctx, input }) => {
-      await ctx.db.user.upsert({
-        where: { id: ctx.userId },
-        create: { id: ctx.userId },
-        update: {},
+    .mutation(() => {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "No-reply checks are paused. You can ask Hedwigs to alert you when a reply arrives.",
       });
-
-      const pref = await ctx.db.userPreference.findUnique({
-        where: { userId: ctx.userId },
-        select: { followUpDays: true },
-      });
-      const days = input.days ?? pref?.followUpDays ?? 3;
-      const now = new Date();
-      const remindAt = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-
-      const row = await ctx.db.followUp.upsert({
-        where: {
-          userId_threadId: { userId: ctx.userId, threadId: input.threadId },
-        },
-        create: {
-          userId: ctx.userId,
-          threadId: input.threadId,
-          lastSentAt: now,
-          remindAt,
-          status: "watching",
-        },
-        update: {
-          lastSentAt: now,
-          remindAt,
-          status: "watching",
-        },
-      });
-      return { id: row.id, remindAt: remindAt.toISOString() };
     }),
 
   /** Stop watching a thread for replies. */

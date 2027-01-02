@@ -1,3 +1,4 @@
+import { contextMode } from "@/server/agent/compact";
 import "server-only";
 import { procedureParts } from "@/lib/memory-contract";
 import { randomUUID } from "node:crypto";
@@ -76,6 +77,15 @@ function eligible(
 export const decisionFollowUp =
   /^(?:what did we (?:settle on|decide|choose|pick)|(?:toh? )?kya (?:decide|final) hua(?: tha)?)[?.!]?$/i;
 
+export function currentChoice(query: string) {
+  return (
+    decisionFollowUp.test(query) ||
+    (contextMode() === "compact" &&
+      /^(?:तो )?(?:आख़?िर(?:कार)? )?(?:क्या तय हुआ|हमने क्या तय किया|हमने क्या चुना)[।?!]?$/u.test(
+        query.normalize("NFD").trim(),
+      ))
+  );
+}
 type ReadSpace = Space & { incomingId?: string };
 
 // A topic-free question cannot select an arbitrary recent note. Only match a
@@ -150,7 +160,10 @@ export async function recall(
     );
   const writing = /\b(?:draft|write|rewrite|compose|likho)\b/i.test(query);
   const when = point(query);
-  if (when?.invalid || (!when && !words.length && !overview && !writing))
+  if (
+    when?.invalid ||
+    (!when && !words.length && !overview && !writing && !currentChoice(query))
+  )
     return [];
   const base = await validateSpace(db, s);
   const exact = async (topic: string, on?: string) => {
@@ -167,7 +180,7 @@ export async function recall(
   };
   if (when) return exact(when.topic, when.on);
   const filter = eligible(s, base);
-  if (decisionFollowUp.test(query)) return precedingChoice(s, filter);
+  if (currentChoice(query)) return precedingChoice(s, filter);
   type Ranked = Fact & { overflow: boolean; canEmbed: boolean };
   const search = async (embedding: string | null) => db.$queryRaw<
     Ranked[]
@@ -274,6 +287,15 @@ function project(s: Space, rows: Fact[]) {
   return chosen;
 }
 
+type CompilerProof = {
+  version: 1;
+  incoming: string;
+  digest: string;
+  source?: string;
+  antecedent?: string;
+  topic?: string;
+  answer?: string;
+};
 export type Selection = {
   id: string;
   space: Space;
@@ -283,6 +305,13 @@ export type Selection = {
   match?: string;
   stamp?: string;
   transcriptOnly?: boolean;
+  compiled?: boolean;
+  decision?: {
+    compiler: CompilerProof;
+    pins: { id: string; body: string; role: string }[];
+  };
+  topic?: string;
+  answer?: string;
 };
 export async function selectEvidence(
   space: Space,
@@ -290,7 +319,14 @@ export async function selectEvidence(
   root?: string,
   remote = false,
   pins?: {
-    messages: { id: string; content: string; role: string }[];
+    compiler?: CompilerProof;
+    messages: {
+      id: string;
+      content: string;
+      role: string;
+      createdAt?: Date;
+      summaryAfterId?: string | null;
+    }[];
     tasks: {
       id: string;
       goal: string;
@@ -304,6 +340,7 @@ export async function selectEvidence(
     tasks = pins?.tasks ?? [];
   if (
     !facts.length &&
+    !pins?.compiler &&
     !remote &&
     !space.revision &&
     !messages.length &&
@@ -318,6 +355,7 @@ export async function selectEvidence(
     : undefined;
   const checks = {
     match,
+    compiler: pins?.compiler,
     facts: facts.map((f) => ({
       id: f.id,
       body: digest(f.text),
@@ -330,6 +368,10 @@ export async function selectEvidence(
       id: m.id,
       body: digest(m.content),
       role: m.role,
+      ...(pins?.compiler && {
+        at: m.createdAt,
+        marker: digest(m.summaryAfterId ?? ""),
+      }),
     })),
     tasks: tasks.map((t) => ({
       id: t.id,
@@ -342,14 +384,42 @@ export async function selectEvidence(
   const stamp = digest(JSON.stringify(checks));
   const id = root ?? randomUUID(),
     refs = facts.map(({ id, version }) => ({ id, version }));
+  const compiler = pins?.compiler;
+  // Preserve the original IDs and hashes outside the stored JSON. Comparing
+  // its own stamp alone cannot detect replacement/removal of a proof field.
+  let decision: Selection["decision"];
+  if (
+    compiler &&
+    (compiler.answer ||
+      compiler.topic ||
+      compiler.source ||
+      compiler.antecedent)
+  ) {
+    if (!compiler.answer || !compiler.topic || !compiler.source)
+      throw Error("Incomplete decision proof");
+    const ids = [
+      compiler.source,
+      ...(compiler.antecedent ? [compiler.antecedent] : []),
+    ];
+    const proof = checks.messages.filter(
+      (m) => ids.includes(m.id) && m.role === "user",
+    );
+    if (new Set(proof.map((m) => m.id)).size !== ids.length)
+      throw Error("Incomplete decision proof");
+    decision = { compiler: { ...compiler }, pins: proof };
+  }
   const selected = {
     id,
+    decision,
     space,
     refs,
     remote,
     on,
     match,
     stamp,
+    compiled: !!pins?.compiler,
+    topic: pins?.compiler?.topic,
+    answer: pins?.compiler?.answer,
     transcriptOnly: !refs.length && !remote && !tasks.length,
   };
   await db.$transaction(async (tx) => {
@@ -361,14 +431,71 @@ export async function selectEvidence(
   });
   return selected;
 }
+// A conflict is intentionally absent from usable facts. It must still
+// veto a transcript-only answer, both now and under the publication lock.
+export async function hasSavedTopic(space: Space, topic: string) {
+  const rows = await db.$queryRaw<
+    unknown[]
+  >`${eligible(space, "personal", null, topic)} SELECT 1 FROM authorized LIMIT 1`;
+  return rows.length > 0;
+}
 export async function assertEvidence(tx: Tx, selected?: Selection) {
   if (!selected) return;
   const { id, space: s, refs, remote } = selected;
-  const base = await validateSpace(tx, s);
+  // For a personal compiled request the mandatory incoming-message join
+  // below is stricter than the same owner/room lookup in validateSpace.
+  // Re-evaluate it on every check. Other scopes retain full validation.
+  const personal =
+    selected.compiled &&
+    s.workspace === null &&
+    s.channel === "web" &&
+    !s.link &&
+    !s.revision &&
+    s.conversationId &&
+    !/^(bot-|tg-|wa-)/.test(s.conversationId);
+  const { decision } = selected;
+  if (
+    (decision || selected.answer || selected.topic) &&
+    (!personal || !decision)
+  )
+    throw Error("Evidence expired or changed. Ask again.");
+  const base = personal ? "personal" : await validateSpace(tx, s);
   const { membership, linkDigest } = await binding(tx, s);
-  const [valid] = await tx.$queryRaw<
-    unknown[]
-  >`${eligible(s, base, selected.on, selected.match)}
+  // A transcript-only session has no facts to authorize. Do not plan the
+  // entire memory view on every fence; require both persisted arrays empty.
+  const empty =
+    personal && !refs.length && !remote && !selected.on && !selected.match;
+  const available =
+    empty && !selected.topic
+      ? Prisma.sql`WITH usable AS (
+     SELECT NULL::text id, NULL::text text, NULL::text source,
+       NULL::timestamptz "sourceAt", NULL::text "validFrom",
+       NULL::text "validUntil", NULL::int version WHERE false)`
+      : eligible(s, base, selected.on, selected.topic ?? selected.match);
+  // Only the compiled projection may read continuation metadata. Bind
+  // the selected mode to the stored manifest so callers cannot downgrade
+  // compiled pins into ordinary body-only evidence on retry.
+  const metadata = selected.compiled
+    ? Prisma.sql`r.at=date_trunc('milliseconds',m.created_at) AND
+      encode(sha256(convert_to(coalesce(m.summary_after_id,''),'UTF8')),'hex')=r.marker`
+    : Prisma.sql`r.marker IS NULL AND r.at IS NULL`;
+  // Only implicit corrections require a predecessor. Recheck adjacency in
+  // the real room, including hidden rows and tied times, under the same
+  // publication fence. Newer user context invalidates the implicit link.
+  const pair = decision?.compiler.antecedent
+    ? Prisma.sql`AND EXISTS (
+      SELECT FROM chat_messages a, chat_messages b
+      WHERE a.id=${decision.compiler.antecedent} AND b.id=${decision.compiler.source!}
+        AND a.conversation_id=j.room AND b.conversation_id=j.room
+        AND a.role='user' AND b.role='user'
+        AND a.created_at<b.created_at AND b.created_at<q.created_at
+        AND NOT EXISTS (
+          SELECT FROM chat_messages n WHERE n.conversation_id=j.room
+          AND n.created_at>=a.created_at AND n.created_at<q.created_at
+          AND (n.created_at<=b.created_at OR n.role='user')
+          AND n.id NOT IN (a.id,b.id)))`
+    : Prisma.empty;
+  const [valid] = await tx.$queryRaw<unknown[]>`${available}
  SELECT 1 FROM memory_sessions j WHERE j.id=${id} AND j.owner_id=${s.userId} AND j.workspace=${s.workspace ?? ""}
  AND j.room IS NOT DISTINCT FROM ${s.conversationId ?? null}::text AND j.revision IS NOT DISTINCT FROM ${s.revision ?? null}::int
  AND j.channel=${s.channel ?? "web"} AND j.link_id IS NOT DISTINCT FROM ${s.link ?? null}::text
@@ -377,9 +504,31 @@ export async function assertEvidence(tx: Tx, selected?: Selection) {
  AND j.expires_at>clock_timestamp() AND j.evidence=${JSON.stringify(refs)}::jsonb AND j.remote=${remote}
  AND j.as_of IS NOT DISTINCT FROM ${selected.on ?? null}::date
  AND j.checks->>'match' IS NOT DISTINCT FROM ${selected.match ?? null}::text
+ AND (NOT ${!!empty} OR (j.checks->'facts'='[]'::jsonb AND j.evidence='[]'::jsonb))
+ AND j.checks->'compiler'->>'topic' IS NOT DISTINCT FROM ${selected.topic ?? null}::text
+ AND j.checks->'compiler'->>'answer' IS NOT DISTINCT FROM ${selected.answer ?? null}::text
+ ${selected.topic ? Prisma.sql`AND NOT EXISTS(SELECT FROM authorized)` : Prisma.empty}
+ ${
+   decision
+     ? Prisma.sql`AND j.checks->'compiler'=${JSON.stringify(decision.compiler)}::jsonb
+                AND j.checks->'messages' @> ${JSON.stringify(decision.pins)}::jsonb`
+     : Prisma.sql`AND NOT coalesce(j.checks->'compiler' ?| ARRAY['source','antecedent'],false)`
+ }
  AND j.checks->>'stamp'=${selected.stamp ?? null}
- AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'messages') AS r(id text,body text,role text)
+ AND (j.checks ? 'compiler')=${!!selected.compiled}
+ AND (NOT (j.checks ? 'compiler') OR EXISTS(
+   SELECT FROM chat_messages q JOIN chat_conversations c ON c.id=q.conversation_id
+   WHERE c.user_id=j.owner_id AND c.workspace IS NOT DISTINCT FROM nullif(j.workspace,'')
+   AND privacy_valid(c.user_id,c.workspace,c.created_at) AND c.title NOT LIKE 'channel:%'
+   AND q.id=j.checks->'compiler'->>'incoming'
+   AND q.conversation_id=j.room AND q.role='user'
+   ${pair}
+   AND encode(sha256(convert_to(q.content,'UTF8')),'hex')=j.checks->'compiler'->>'digest'
+   AND NOT EXISTS (SELECT FROM chat_messages n WHERE n.conversation_id=j.room AND n.role='user'
+     AND n.created_at>=q.created_at AND n.id<>q.id)))
+ AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'messages') AS r(id text,body text,role text,at timestamptz,marker text)
  WHERE NOT EXISTS(SELECT FROM chat_messages m WHERE m.id=r.id AND m.role=r.role AND m.conversation_id=j.room
+ AND ${metadata}
  AND encode(sha256(convert_to(m.content,'UTF8')),'hex')=r.body AND NOT EXISTS(SELECT FROM memory_outputs mo WHERE mo.id=m.id)))
  AND NOT EXISTS(SELECT FROM jsonb_to_recordset(j.checks->'tasks') AS r(id text,body text,version int,state text,wake timestamptz)
  WHERE NOT EXISTS(SELECT FROM assistant_tasks t WHERE t.id=r.id AND t.user_id=j.owner_id AND t.workspace IS NOT DISTINCT FROM nullif(j.workspace,'')

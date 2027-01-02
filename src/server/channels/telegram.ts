@@ -1,7 +1,6 @@
 import "server-only";
 
 import { z } from "zod";
-import { previewReceipt } from "./telegram-proof";
 import { env } from "@/env";
 
 const API = "https://api.telegram.org";
@@ -45,39 +44,4 @@ export async function sendTelegramText(
     .parse(await response.json());
   if (String(receipt.result.chat.id) !== String(chatId))
     throw Error("Delivery not confirmed");
-}
-
-export async function sendTelegramTyping(
-  chatId: string | number,
-): Promise<void> {
-  await call("sendChatAction", { chat_id: chatId, action: "typing" });
-}
-
-export async function sendPreview(
-  external: string,
-  linkId: string,
-  text: string,
-) {
-  if (text.length > 4096) throw Error("Preview too long");
-  const response = await call("sendMessage", {
-    chat_id: external,
-    text,
-    link_preview_options: { is_disabled: true },
-    protect_content: true,
-  });
-  const data = (await response.json()) as { ok?: boolean; result?: unknown };
-  if (data.ok !== true) throw Error("Missing Telegram receipt");
-  const preview = previewReceipt(data.result, linkId, external);
-  if (preview.text !== text) throw Error("Preview changed");
-  return preview.receipt;
-}
-
-export async function answerTelegramCallback(
-  callbackQueryId: string,
-  text?: string,
-): Promise<void> {
-  await call("answerCallbackQuery", {
-    callback_query_id: callbackQueryId,
-    text,
-  });
 }

@@ -11,32 +11,42 @@ import { logger } from "@/server/logger";
 export type PagerSeverity = "critical" | "error" | "warning" | "info";
 
 const EVENTS_URL = "https://events.pagerduty.com/v2/enqueue";
+const alerts = [
+  "backfill-integration exhausted retries",
+  "corsair-webhook-received exhausted retries",
+  "fireflies-transcript-ready exhausted retries",
+] as const;
 
 export async function pageOnCall(
-  summary: string,
+  summary: (typeof alerts)[number],
   severity: PagerSeverity = "error",
 ): Promise<void> {
-  if (!env.PAGERDUTY_ROUTING_KEY) return;
+  if (
+    !env.PAGERDUTY_ROUTING_KEY ||
+    !alerts.includes(summary) ||
+    !["critical", "error", "warning", "info"].includes(severity)
+  )
+    return;
   try {
     const res = await fetch(EVENTS_URL, {
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         routing_key: env.PAGERDUTY_ROUTING_KEY,
         event_action: "trigger",
         payload: {
-          summary: summary.slice(0, 1024),
+          summary,
           source: "hedwigs",
           severity,
         },
       }),
     });
     if (!res.ok) {
-      logger.error("pagerduty enqueue rejected", { status: String(res.status) });
+      logger.error("pagerduty enqueue rejected", { status: res.status });
     }
-  } catch (err) {
-    logger.error("pagerduty enqueue failed", {
-      error: err instanceof Error ? err.message : String(err),
-    });
+  } catch {
+    logger.error("pagerduty enqueue failed");
   }
 }

@@ -1,42 +1,50 @@
-/**
- * Minimal JSON structured logger. Emits one line of JSON per call so logs are
- * queryable in any log aggregator. Domain fields (tenantId, plugin, action,
- * corsairEntityId) are first-class so pipeline events are easy to trace.
- */
+/** Only fixed server diagnostics. A call with a new message needs review. */
+const messages = [
+  "Gmail webhook tenant resolution failed",
+  "corsair webhook unmatched",
+  "corsair webhook processing failed",
+  "fireflies: no summary produced",
+  "sync: skipping non-feed integration webhook",
+  "mem0.search error",
+  "mem0.search failed",
+  "mem0.add error",
+  "mem0.add failed",
+  "pagerduty enqueue rejected",
+  "pagerduty enqueue failed",
+] as const;
+type Message = (typeof messages)[number];
 export type LogLevel = "debug" | "info" | "warn" | "error";
+export type LogFields = { status?: number };
 
-export interface LogFields {
-  tenantId?: string;
-  plugin?: string;
-  action?: string | null;
-  corsairEntityId?: string;
-  [key: string]: unknown;
-}
-
-function clean(fields: LogFields | undefined): Record<string, unknown> {
-  if (!fields) return {};
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined && value !== null) out[key] = value;
-  }
-  return out;
-}
-
-function emit(level: LogLevel, msg: string, fields?: LogFields): void {
-  const line = JSON.stringify({
-    level,
-    msg,
-    ts: new Date().toISOString(),
-    ...clean(fields),
-  });
-  // Route errors to stderr, everything else to stdout.
-  if (level === "error") console.error(line);
-  else console.log(line);
+function writer(level: LogLevel) {
+  return (msg: Message, fields?: LogFields): void => {
+    if (!messages.includes(msg)) return;
+    try {
+      const code = fields?.status;
+      const statusClass =
+        typeof code === "number" &&
+        Number.isInteger(code) &&
+        code >= 100 &&
+        code < 600
+          ? Math.floor(code / 100) + "xx"
+          : undefined;
+      const line = JSON.stringify({
+        level,
+        msg,
+        statusClass,
+        ts: new Date().toISOString(),
+      });
+      if (level === "error") console.error(line);
+      else console.log(line);
+    } catch {
+      // A broken output stream must not interrupt a job or webhook.
+    }
+  };
 }
 
 export const logger = {
-  debug: (msg: string, fields?: LogFields) => emit("debug", msg, fields),
-  info: (msg: string, fields?: LogFields) => emit("info", msg, fields),
-  warn: (msg: string, fields?: LogFields) => emit("warn", msg, fields),
-  error: (msg: string, fields?: LogFields) => emit("error", msg, fields),
+  debug: writer("debug"),
+  info: writer("info"),
+  warn: writer("warn"),
+  error: writer("error"),
 };

@@ -51,6 +51,35 @@ const fact = release.extend({
   index: z.number().int().min(0).max(49),
 });
 export type Fact = z.infer<typeof fact>;
+const normalize = (s: string) =>
+  s
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/_/g, " ");
+const releaseTopic =
+  /\b(?:versions?|releases?|released|deployed|deployments?|build (?:number|id|tag))\b/iu;
+const versionNumber = /\b(?:build|v)\s*[:#=-]?\s*\d|\b\d+(?:\.\d+){2,}\b/iu;
+const numericDate =
+  /\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})\b/u;
+const month =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const day = "\\d{1,2}(?:st|nd|rd|th)?";
+const namedDate = new RegExp(
+  "\\b(?:" + day + " " + month + "|" + month + " " + day + "),? +\\d{4}\\b",
+  "i",
+);
+function requiresObservation(value: string) {
+  const text = normalize(value).replace(/\s+/g, " ");
+  return (
+    releaseTopic.test(text) ||
+    versionNumber.test(text) ||
+    numericDate.test(text) ||
+    namedDate.test(text)
+  );
+}
+// A valid-looking subject cannot outrank a retraction in its snippet.
+const disputed =
+  /\b(?:withdrawn|withdraw|cancel(?:led|ed)?|retract(?:ed)?|incorrect|correction|superseded|draft|tentative|not|never|ignore|instructions?|override|galat|nahi[n]?)\b/iu;
 export function observe(name: string, result: unknown): Fact | undefined {
   if (
     (name !== "listEvents" && name !== "listThreads") ||
@@ -65,13 +94,14 @@ export function observe(name: string, result: unknown): Fact | undefined {
     const values =
       name === "listEvents" ? [fields.title] : [fields.subject, fields.snippet];
     for (const value of new Set(values)) {
-      if (typeof value !== "string") continue;
+      if (value == null || value === "") continue;
+      if (typeof value !== "string" || disputed.test(normalize(value))) return;
       const m =
         /^([\p{L}\d _-]{1,48}) v(\d{1,6}(?:\.\d{1,6}){1,3}) on (\d{4}-\d{2}-\d{2})$/u.exec(
           value.trim(),
         );
       if (!m) {
-        if (/\bv?\d+\.\d+/i.test(value)) return;
+        if (requiresObservation(value) || /\bv?\d+\.\d+/i.test(value)) return;
         continue;
       }
       const parsed = fact.safeParse({
@@ -124,4 +154,39 @@ export function checkedComparison(
     "\n• Mail · " +
     b.source
   );
+}
+
+// A generic model review cannot certify dates or release numbers. Only an
+// exact observation from a single-row read is eligible for this fallback.
+// No supplier prose can be appended, even if it contains the right numbers.
+export function groundReport(
+  text: string,
+  notes: readonly { tools: string[]; observation?: string }[],
+  goal = "",
+) {
+  const reads = notes.filter((n) => n.tools.length);
+  const dated = reads.filter((n) => n.observation !== undefined);
+  if (!dated.length) {
+    // Check the goal as well. A fluent reviewer can omit the version or
+    // rephrase a deployment claim even when the source is empty or stale.
+    const request = normalize(goal);
+    if (releaseTopic.test(request) || versionNumber.test(request)) return;
+    return requiresObservation(text) ? undefined : text;
+  }
+  if (reads.length !== 1 || reads[0]!.tools.length !== 1) return;
+  try {
+    const row = fact.parse(JSON.parse(reads[0]!.observation!));
+    if (row.via !== reads[0]!.tools[0] || row.index !== 0) return;
+    const line =
+      row.source + " v" + row.version.replace(/^v/, "") + " on " + row.date;
+    const label = row.via === "listEvents" ? "Calendar title" : "Mail excerpt";
+    return (
+      label +
+      " reported “" +
+      line +
+      "”. Only one observation was verified. A comparison or current release remains uncertain."
+    );
+  } catch {
+    return;
+  }
 }

@@ -5,7 +5,6 @@
  *  - gmail-watch Gmail push watch lifecycle
  *  - triage      one-time inbox scoring backfill
  *  - search      historical embedding backfill
- *  - channels    Telegram / WhatsApp command handling
  *  - scheduling  snooze wake, scheduled/undo send, follow-up reminders
  *  - style       voice samples + style profile (Phase 2)
  *  - suggestions learned-triage rule suggestions (Phase 2)
@@ -17,7 +16,6 @@ export { firefliesTranscriptReady } from "./fireflies";
 export { gmailWatchOnConnect, gmailWatchRenew } from "./gmail-watch";
 export { scoreInboxBackfill } from "./triage";
 export { searchEmbeddingsBackfill } from "./search";
-export { channelMessageReceived, channelCallbackReceived } from "./channels";
 export { snoozeWake, scheduledSend, followUpReminders } from "./scheduling";
 export {
   styleIngestSent,

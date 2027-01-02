@@ -1,7 +1,9 @@
 "use client";
+import { composing } from "@/lib/ime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
+import { useChatScroll } from "@/app/_components/use-chat-scroll";
 import {
   ArrowLeft,
   ArrowUp,
@@ -28,7 +30,7 @@ import {
 import { TurnUnavailable, sendTurn, type Attempt } from "@/lib/turn-client";
 
 const button =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium hover:bg-muted focus-visible:ring-2 disabled:opacity-50";
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium hover:bg-muted focus-visible:ring-2 disabled:opacity-50 max-md:min-h-11 max-md:min-w-11 max-md:rounded-full";
 const field = "min-h-11 rounded-xl border px-3 bg-background text-base w-full";
 const link = (id: string) => "/dashboard?room=" + encodeURIComponent(id);
 async function resource<T>(path: string, body?: BotChange): Promise<T> {
@@ -93,8 +95,8 @@ function Desk({ selected, result }: { selected: string; result?: string }) {
       r.name.toLowerCase().includes(search.trim().toLowerCase()),
     ) ?? [];
   return (
-    <main className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 pt-3 pb-5 md:px-8">
-      <header className="mb-3 flex items-center gap-3 border-b pb-3">
+    <main className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-3 pt-1 pb-2.5 md:px-8 md:pt-3 md:pb-5">
+      <header className="mb-2 flex shrink-0 items-center gap-3 border-b pb-1 md:mb-3 md:pb-3">
         <Link
           className={button}
           href={selected === "roster" ? "/dashboard" : link("roster")}
@@ -104,7 +106,10 @@ function Desk({ selected, result }: { selected: string; result?: string }) {
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">
           {chosen?.name ?? "My Bots"}
         </h1>
-        <Link className="text-muted-foreground text-sm" href="/activity">
+        <Link
+          className="text-muted-foreground text-sm max-md:inline-flex max-md:min-h-11 max-md:items-center"
+          href="/activity"
+        >
           Activity
         </Link>
       </header>
@@ -157,8 +162,8 @@ function Desk({ selected, result }: { selected: string; result?: string }) {
                   </span>
                 </span>
               </Link>
-              <div className="flex flex-wrap gap-2">
-                <label className="relative min-w-36 flex-1">
+              <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
+                <label className="relative col-span-2 min-w-36 flex-1">
                   <MagnifyingGlass className="absolute top-3.5 left-3" />
                   <input
                     className={field + " pl-9"}
@@ -224,7 +229,7 @@ function Desk({ selected, result }: { selected: string; result?: string }) {
                     {r.open ? (
                       <Link
                         href={link(r.id)}
-                        className="flex min-w-0 flex-1 items-center gap-3"
+                        className="flex min-w-0 flex-1 items-center gap-3 max-md:min-h-11"
                       >
                         {row}
                       </Link>
@@ -304,7 +309,7 @@ function Editor({
   }
   return (
     <form
-      className="mx-auto grid max-w-md gap-4 py-4"
+      className="mx-auto grid max-w-md gap-4 py-4 max-md:[&>label]:min-h-11 max-md:[&>label>input[type=checkbox]]:size-5"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -499,7 +504,6 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
   const pending = useRef<Attempt | null>(null),
     request = useRef<AbortController | null>(null),
     generation = useRef(0);
-  const tip = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
     const n = ++generation.current;
     try {
@@ -562,9 +566,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
     return () => clearTimeout(timer);
   }, [busy, timeline, load]);
   const last = timeline?.turns.at(-1);
-  useEffect(() => {
-    tip.current?.scrollIntoView({ block: "nearest" });
-  }, [last?.id, last?.state]);
+  const scroll = useChatScroll(last ? last.id + ":" + last.state : undefined);
   const readOlder = async () => {
     const ticket = generation.current;
     const first = older[0] ?? timeline?.turns[0];
@@ -611,6 +613,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
     const c = new AbortController();
     request.current = c;
     lock(true);
+    scroll.follow();
     fail("");
     write("");
     const timeout = setTimeout(() => c.abort(), 42000);
@@ -679,15 +682,20 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
   const people = roster.bots.filter((b) => room.members.includes(b.id));
   return (
     <>
-      <div className="text-muted-foreground mb-3 text-sm">
-        {group
-          ? "Shared text only. Start with one or two @names for their input."
-          : "Private · " + scopeLabel(people[0])}
+      <div className="text-muted-foreground mb-1 shrink-0 text-sm max-md:px-1 md:mb-3">
+        {group ? (
+          <>
+            Shared text only. Start with one or two @names
+            <span className="hidden md:inline"> for their input</span>.
+          </>
+        ) : (
+          "Private · " + scopeLabel(people[0])
+        )}
         {group && (
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-1 flex gap-2 max-md:-mx-1 max-md:overflow-x-auto max-md:overscroll-x-contain max-md:p-1 md:mt-2 md:flex-wrap">
             {people.map((b) => (
               <button
-                className={button}
+                className={button + " shrink-0"}
                 key={b.id}
                 onClick={() => write((v) => "@" + b.name + " " + v)}
               >
@@ -698,7 +706,9 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
         )}
       </div>
       <div
-        className="min-h-0 flex-1 space-y-5 overflow-y-auto px-1 py-4"
+        ref={scroll.attach}
+        tabIndex={0}
+        className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 py-2 [overflow-wrap:anywhere] md:py-4"
         aria-label="Conversation"
         role="log"
       >
@@ -718,9 +728,9 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
           [...older, ...timeline.turns].map((t) => (
             <section
               key={t.id}
-              className="space-y-3 [overflow-wrap:anywhere] whitespace-pre-wrap"
+              className="space-y-1 [overflow-wrap:anywhere] whitespace-pre-wrap md:space-y-3"
             >
-              <div className="bg-muted ml-auto w-fit max-w-[85%] rounded-2xl px-4 py-3">
+              <div className="bg-muted ml-auto w-fit max-w-[85%] rounded-2xl px-4 py-3 max-md:rounded-3xl max-md:rounded-br-md max-md:py-2.5">
                 {t.text}
               </div>
               <div className="flex items-center justify-between gap-2 font-medium">
@@ -728,7 +738,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
                 {t.result && (
                   <Link
                     prefetch={false}
-                    className="text-muted-foreground text-sm underline"
+                    className="text-muted-foreground shrink-0 text-sm underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
                     href={link(room.id) + "&result=" + t.id}
                   >
                     Open reply
@@ -760,10 +770,12 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
               )}
             </section>
           ))}
-        <div ref={tip} />
       </div>
       {error && (
-        <p role="alert">
+        <p
+          role="alert"
+          className="max-md:max-h-24 max-md:overflow-auto max-md:text-sm"
+        >
           {error}{" "}
           <button
             className={button}
@@ -777,14 +789,17 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
         </p>
       )}
       <form
-        className="flex items-end gap-2 pt-3"
+        className="flex shrink-0 items-end gap-2 pt-2 max-md:flex-wrap md:pt-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
         <textarea
-          className={field + " max-h-40 resize-y py-3"}
+          className={
+            field +
+            " max-h-40 resize-y py-3 max-md:[field-sizing:content] max-md:max-h-[min(142px,calc(var(--app-height,100dvh)*.22))] max-md:min-w-0 max-md:flex-1 max-md:resize-none max-md:rounded-3xl max-md:py-[9px]"
+          }
           placeholder={"Message " + room.name}
           aria-label="Your message"
           rows={2}
@@ -796,7 +811,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
-              !e.nativeEvent.isComposing
+              !composing(e.nativeEvent)
             ) {
               e.preventDefault();
               void send();
@@ -806,14 +821,17 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
         {target && input.trim() && (
           <button
             type="button"
-            className={button}
+            className={button + " max-md:order-first max-md:w-full"}
             onClick={() => void send(true)}
           >
             Stop and send instead
           </button>
         )}
         <button
-          className={button}
+          className={
+            button +
+            " max-md:bg-primary max-md:text-primary-foreground max-md:disabled:bg-muted max-md:disabled:text-muted-foreground"
+          }
           disabled={
             !timeline ||
             (busy && !redirectPhrase(input) && !stopPhrase(input)) ||
@@ -821,7 +839,7 @@ function Thread({ room, roster }: { room: Room; roster: Roster }) {
           }
           aria-label="Send message"
         >
-          {busy ? "Waiting…" : <ArrowUp />}
+          {busy ? "Waiting…" : <ArrowUp className="max-md:size-5" />}
         </button>
       </form>
     </>

@@ -10,6 +10,7 @@ import {
   checkpoint,
   claimIntent,
   currentTurn,
+  directDigestMatches,
   readerOf,
   content,
   dispatchIntent,
@@ -17,7 +18,6 @@ import {
   type Fence,
 } from "./intent";
 import { finishMorning } from "./morning";
-import { runLinked } from "./linked";
 import { AdmissionDenied, category } from "./capacity";
 import { inScope } from "./scope";
 import { TemporaryReadFailure, retryAfterFromError } from "@/server/rate-limit";
@@ -54,14 +54,14 @@ export async function runIntent(
   immediate = false,
 ) {
   const task = await claimIntent(id, userId, wake, immediate);
-  if (!task?.conversation) return "skipped";
+  if (!task?.conversation || task.channel !== "web" || task.link_id !== null)
+    return "skipped";
   const abort = new AbortController();
   const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60000)]);
   const fence: Fence = {
     id,
     version: task.version,
     resume: task.phase === "generation",
-    redirected: task.channel === "telegram" && task.reason === "redirected",
     reader: readerOf(task),
     signal,
   };
@@ -95,20 +95,27 @@ export async function runIntent(
         });
     }
   }, 3000);
-  let linked: unknown;
   let committed = false;
   try {
     const execute = async () => {
-      if (task.channel !== "web") {
-        linked = await runLinked(task, fence);
-        return;
-      }
       if (task.conversation?.startsWith("bot-")) {
         await runRoom(task, fence);
         committed = true;
         return;
       }
       const input = content.parse(task.input);
+      if (
+        !directDigestMatches(
+          { userId, workspace: task.workspace },
+          task.conversation!,
+          input,
+          task.digest,
+        )
+      ) {
+        await fail(task, "revoked");
+        committed = true;
+        return;
+      }
       committed = await finishMorning(task, input, fence);
       if (committed) return;
       const { response } = await turn({
@@ -171,9 +178,9 @@ export async function runIntent(
   }
   const [next] = await db.$queryRaw<
     { id: string }[]
-  >`SELECT id FROM assistant_intents WHERE conversation=${task.conversation} AND seq>${task.seq} AND state='queued' ORDER BY seq LIMIT 1`;
+  >`SELECT id FROM assistant_intents WHERE conversation=${task.conversation} AND seq>${task.seq} AND state='queued' AND channel='web' AND link_id IS NULL ORDER BY seq LIMIT 1`;
   if (next) await dispatchIntent(next.id, userId, task.id);
-  return linked ?? "checked";
+  return "checked";
 }
 export const wakeTurn = inngest.createFunction(
   {

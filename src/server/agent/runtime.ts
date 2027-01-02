@@ -1,4 +1,6 @@
 import { visibleSince } from "@/server/privacy/access";
+import { compactMessages, contextMode, toolGuard } from "./compact";
+import { currentScope } from "@/server/scale/scope";
 import { modelText } from "@/server/privacy/content";
 import "server-only";
 import {stopPhrase,redirectPhrase} from "@/lib/turn-recovery";
@@ -9,10 +11,9 @@ import {
   staleRead,
   type Fence,
 } from "@/server/scale/intent";
-import {
-  telegramIds,
-  type TelegramAdmission,
-} from "@/server/channels/telegram-proof";
+import { grounded, type FactReceipt } from "./grounded";
+import { groundReport, observe } from "./release-observations";
+import { InvalidGraph } from "./workflow";
 import { routeRequest, unverifiedEffect } from "./routing";
 import { z } from "zod";
 import { reportGroups, reportNotes } from "./report-plan";
@@ -109,6 +110,7 @@ import {
 import { endOfLocalDay } from "@/lib/calendar-brief";
 import { memoryIntent, rememberFrom } from "@/server/memory/records";
 import { assertEvidence, recall, selectEvidence, type Selection } from "@/server/memory/recall";
+import { askedProperty } from "./decision";
 import { point, cite } from "@/server/memory/time";
 import type { MemoryTurn } from "./context";
 import { hoursPrefix, manageHours, workingHoursRequest } from "./working-hours";
@@ -125,14 +127,18 @@ import {
   type Identity,
 } from "./goals";
 import { buildAgentTools } from "./tools";
-import {
-  aiAvailable,
-  generationOptions,
-  FAST_MODEL,
-  REASONING_MODEL,
-} from "@/server/models";
+import { aiAvailable } from "@/server/models";
+import { plannedGeneration, primaryNeed } from "./model-plan";
 
-export async function options(
+// Workers must always prepare a generation. A personal turn may instead
+// finish locally from pinned evidence before routing or charging usage.
+export async function options(...args: Parameters<typeof prepareOptions>) {
+  const config = await prepareOptions(...args);
+  if (!config) throw Error("Generation not required");
+  return config;
+}
+
+async function prepareOptions(
   identity: Identity,
   text: string,
   channel: string,
@@ -142,6 +148,7 @@ export async function options(
   accounts?: Record<string, string>,
   memory?: MemoryTurn,
   fence?: Fence,
+  permitted?: (name: string) => boolean,
 ) {
   const { userId, workspace, conversationId } = identity;
   if (!aiAvailable) throw new Error("AI unavailable");
@@ -168,7 +175,7 @@ export async function options(
           background: "{}",
         }
       : await contextFor(identity, text, memory);
-  await incrementUsage(owner, userId, "ai_action");
+  if (!readOnly && memory?.resolveDecision && memory.selected?.compiled && memory.corrected) return;
   const tools = buildAgentTools(
     userId,
     channel,
@@ -214,14 +221,17 @@ export async function options(
     scheduling: /\b(?:calendly|scheduling|booking)\b/i,
     connections: /\b(?:connections|connectors|providers)\b/i,
   };
+  const names = [];
+  let draft = false;
   for (const name of Object.keys(tools)) {
     const rule = registry[name as keyof typeof registry];
     const source = rule.source === "gmail" ? "mail" : rule.source;
     const named = sources.includes(source);
     const authorizedDraft = name === "proposeGoal" ? wantsWatch : wantsDraft;
     const limitReads =
-      Boolean(memory?.selected && !memory.selected.transcriptOnly) || analyzeOnly || (fileRequest && !wantsDraft);
+      Boolean(memory?.selected && (memory.selected.compiled === true || !memory.selected.transcriptOnly)) || analyzeOnly || (fileRequest && !wantsDraft);
     if (
+      (permitted && (!permitted(name) || !tools[name]?.execute)) ||
       policy.risk === "none" ||
       policy.route === "clarify" ||
       policy.route === "local" ||
@@ -233,15 +243,24 @@ export async function options(
         (readOnly ||
           readers.has(source) ||
           (limitReads && !optionalReads[source]?.test(text))))
-    )
+    ) {
       delete tools[name];
+      continue;
+    }
+    names.push(name);
+    draft ||= rule.mode === "draft";
   }
+  const need = primaryNeed(
+    policy,
+    readOnly,
+    names,
+    draft,
+    !!fence && !fence.resume && !attachment,
+  );
+  const generation = await plannedGeneration(need);
+  await incrementUsage(owner, userId, "ai_action");
   return {
-    ...generationOptions(
-      policy.route === "strong" || policy.route === "graph"
-        ? REASONING_MODEL
-        : FAST_MODEL,
-    ),
+    ...generation,
     system:
       context.system +
       (readOnly
@@ -253,7 +272,7 @@ export async function options(
       currentRequest: modelText(text),
     }),
     tools,
-    maxOutputTokens: readOnly ? 3600 : 1800,
+    maxOutputTokens: need.output,
     stopWhen: stepCountIs(6),
     abortSignal: AbortSignal.timeout(readOnly ? 65000 : 26000),
   };
@@ -286,17 +305,31 @@ export async function report(
     grants.source !== (sources.join(", ") || "conversation only")
   )
     throw Error("Scope changed");
-  const current = await reportBindings(
-    identity,
-    goal,
-    sources,
-    grants.selected,
-  );
-  if (
-    Object.keys(current).length !== Object.keys(grants.accounts).length ||
-    Object.entries(current).some(([name, key]) => key !== grants.accounts[name])
-  )
-    throw Error("Connection changed. Authorize the report again.");
+  const verifyAccounts = async () => {
+    const current = await reportBindings(
+      identity,
+      goal,
+      sources,
+      grants.selected,
+    );
+    if (
+      Object.keys(current).length !== Object.keys(grants.accounts).length ||
+      Object.entries(current).some(([name, key]) => key !== grants.accounts[name])
+    )
+      throw Error("Connection changed. Authorize the report again.");
+  };
+  await verifyAccounts();
+  const worker = currentScope();
+  if (worker?.kind === "work" && active) {
+    worker.check = async () => {
+      if (identity.workspace)
+        await db.membership.findFirstOrThrow({
+          where: { orgId: identity.workspace, userId: identity.userId },
+        });
+      await verifyAccounts();
+      await active();
+    };
+  }
   const groups = reportGroups(sources);
   const staged = groups.length > 1 && grants.steps === groups.length + 1;
   const notes = grants.notes;
@@ -323,6 +356,12 @@ export async function report(
     undefined,
     undefined,
     grants.accounts,
+    undefined,
+    undefined,
+    staged ? (name) => {
+      const source = registry[name as keyof typeof registry].source;
+      return required.includes(source === "gmail" ? "mail" : source);
+    } : undefined,
   );
   if (grants.selected)
     config.system +=
@@ -330,11 +369,6 @@ export async function report(
       grants.selected +
       " for the ambiguous pair. Do not imply you checked the other app.";
   if (staged) {
-    for (const name of Object.keys(config.tools)) {
-      const source = registry[name as keyof typeof registry].source;
-      if (!required.includes(source === "gmail" ? "mail" : source))
-        delete config.tools[name];
-    }
     if (research) {
       config.system +=
         "\nThis stage only collects evidence from " +
@@ -348,12 +382,22 @@ export async function report(
   }
   // A worker cannot outlive its parent lease or start a second read after pause.
   await active?.();
-  for (const tool of Object.values(config.tools)) {
+  // A generated step or a stored plain-text summary is not an observation.
+  // Only the actual, policy-checked executor can supply one in this turn.
+  const reserveCall = contextMode() === "compact" ? toolGuard() : undefined;
+  const reads: { tools: string[]; observation?: string }[] = [];
+  for (const [name, tool] of Object.entries(config.tools)) {
     const execute = tool.execute;
-    if (execute && active)
+    if (execute)
       tool.execute = async (input, options) => {
-        await active();
+        reserveCall?.(options.toolCallId);
+        await active?.();
         const verified: unknown = await execute(input, options);
+        const row =
+          Array.isArray(verified) && verified.length === 1
+            ? observe(name, verified)
+            : undefined;
+        reads.push({ tools: [name], observation: row && JSON.stringify(row) });
         return verified;
       };
   }
@@ -365,10 +409,10 @@ export async function report(
       generateText({
         ...config,
         onStepFinish: meter.step,
-        prepareStep: async ({ stepNumber }) => {
+        prepareStep: async ({ stepNumber, messages }) => {
           await active?.();
           await meter.next(stepNumber);
-          return {};
+          return contextMode()==="compact"?{messages:compactMessages(messages,81920)}:{};
         },
         output: Output.object({ schema }),
       }),
@@ -455,8 +499,17 @@ export async function report(
     for (const source of note.sources) verified.add(source);
     for (const link of note.links) links.add(link);
   }
+  // Staged reports only retain prose between steps. A release claim there
+  // must abstain rather than borrow a reader's unverified summary.
+  if (
+    reads.some((read) => read.observation) &&
+    (tools.length !== 1 || tools[0] !== reads[0]?.tools[0])
+  )
+    throw new InvalidGraph();
+  const checked = groundReport(outcome.answer, staged ? [] : reads, goal);
+  if (!checked) throw new InvalidGraph();
   return (
-    outcome.answer +
+    checked +
     (verified.size ? "\n\nChecked " + [...verified].join(", ") : "") +
     (links.size
       ? "\n\nSources\n" +
@@ -472,13 +525,10 @@ export async function turn(args: {
   redirect?:unknown;
   draftRef?: string;
   fence?: Fence;
-  linkedFence?: Fence;
-  telegram?: TelegramAdmission;
   userId: string;
   workspace?: string | null;
   channel: string;
   personalSession?: boolean;
-  channelLinkId?: string;
   text: string;
   conversationId?: string;
   timeZone?: string;
@@ -490,32 +540,14 @@ export async function turn(args: {
   selection?: MemoryTurn["selected"];
 }> {
   const { userId, channel, text, attachment } = args;
+  if (channel !== "web" || "linkedFence" in args || "telegram" in args || "channelLinkId" in args)
+    throw Error("Open Hedwigs to chat.");
   const missingPersonal =
     channel === "web" && !args.workspace && args.personalSession === false;
   let workspace = args.workspace ?? null;
   const prefs = await db.userPreference.findUnique({ where: { userId } });
   const timeZone = zone.parse(args.timeZone ?? prefs?.timeZone ?? "UTC");
-  const telegram =
-    channel === "telegram" &&
-    !workspace &&
-    args.telegram &&
-    args.telegram.linkId === args.channelLinkId &&
-    !args.conversationId
-      ? args.telegram
-      : undefined;
-  const ids = telegram && telegramIds(userId, telegram);
-  const existing = ids
-    ? await db.chatConversation.upsert({
-        where: { id: ids.conversationId, userId, workspace: null },
-        create: {
-          id: ids.conversationId,
-          userId,
-          workspace: null,
-          title: "channel:telegram",
-        },
-        update: {},
-      })
-    : args.conversationId
+  const existing = args.conversationId
       ? await db.chatConversation.findFirst({
           where: {
             id: args.conversationId,
@@ -523,17 +555,9 @@ export async function turn(args: {
             OR: [{ workspace: null }, { workspace }],
           },
         })
-      : channel === "web"
-        ? null
-        : await db.chatConversation.findFirst({
-            where: {
-              userId,
-              title: "channel:" + channel,
-              workspace,
-              NOT: { id: { startsWith: "tg-" } },
-            },
-          });
-  if (existing?.id.startsWith("bot-")) throw Error("Conversation unavailable");
+      : null;
+  if (existing && (/^(bot-|tg-|wa-)/.test(existing.id) || existing.title.startsWith("channel:")))
+    throw Error("Conversation unavailable");
   if (args.conversationId && !existing) throw Error("Conversation unavailable");
   if (existing) workspace = existing.workspace;
   if (!existing)
@@ -548,7 +572,7 @@ export async function turn(args: {
       data: {
         userId,
         workspace,
-        title: channel === "web" ? text.slice(0, 60) : "channel:" + channel,
+        title: text.slice(0, 60),
       },
     }));
   const conversationId = conversation.id;
@@ -562,14 +586,7 @@ export async function turn(args: {
     !args.workspace &&
     !workspace &&
     !conversation.title.startsWith("channel:");
-  const calendarChat = personal
-    ? "personal"
-    : !args.workspace &&
-        !workspace &&
-        args.channelLinkId &&
-        (channel === "telegram" || channel === "whatsapp")
-      ? { channel, linkId: args.channelLinkId }
-      : undefined;
+  const calendarChat = personal ? "personal" : undefined;
   const next =
     personal && existing && !attachment
       ? await summaryContinuation(identity, text)
@@ -598,27 +615,9 @@ export async function turn(args: {
             data: { id, conversationId, role: "user", content: text },
           });
         })
-      : args.linkedFence
-        ? await db.$transaction(async (tx) => {
-            const linked = args.linkedFence!;
-            await checkpoint(linked, "executing", tx);
-            return tx.chatMessage.create({
-              data: {
-                id: ids?.incoming ?? "in-" + linked.id,
-                conversationId,
-                role: "user",
-                content: text,
-              },
-            });
-          })
-        : await db.chatMessage.create({
-            data: {
-              id: ids?.incoming,
-              conversationId,
-              role: "user",
-              content: text,
-            },
-          });
+      : await db.chatMessage.create({
+          data: { conversationId, role: "user", content: text },
+        });
   type Reply = string | { text: string; cursor: string };
   async function reply(
     result: Reply,
@@ -626,6 +625,7 @@ export async function turn(args: {
     guard?: { requestId: string; staleReply: string },
     review = false,
     selection?: Selection,
+    facts?: FactReceipt,
   ) {
     if (drafts.length && canReview) {
       const lead = (typeof result === "string" ? result : result.text) + "\n\n";
@@ -649,8 +649,8 @@ export async function turn(args: {
       fence,
       undefined,
       selection,
-      args.linkedFence && { fence: args.linkedFence, drafts },
       review && directReview,
+      facts ? { receipt: facts, text, attachment } : undefined,
     );
     if (!saved && guard && fence)
       await staleRead(fence, guard.staleReply.startsWith("Is beech"));
@@ -693,7 +693,7 @@ export async function turn(args: {
   // Resume only the exact read. Do not route a recovered turn back through
   // intent selection, a model, a proposal or a mutating tool.
   if (fence?.reader) {
-    if (!personal || attachment || !existing) throw Error("Read scope changed");
+    if (!personal || attachment !== undefined || !existing) throw Error("Read scope changed");
     const last = await db.chatMessage.findFirst({
       where: { conversationId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -721,25 +721,121 @@ export async function turn(args: {
     throw Error("Read no longer available");
   }
   if (redirectPhrase(text)||stopPhrase(text)){
-    if(!(fence&&args.redirect) && !(telegram?.target && args.linkedFence?.redirected))
+    if(!(fence&&args.redirect))
       return reply("I couldn’t verify which active request to stop. Check the latest reply or Activity.");
     if(stopPhrase(text))return reply("Stopped.");
     return generate();
   }
-  if (fence?.resume) return generate();
-  if (telegram?.unsafe)
+  // Private requests use the same recognizers whether the general evidence
+  // parser also matches or not. This function performs no reads or writes.
+  function privateRequests() {
+    const repeat = summaryReminderRequest(text);
+    const cityPick = cityChoiceRequest(text);
+    const watchStatus = retryTimeRequest(text) ?? releaseStatusRequest(text);
+    const jobRetries = jobRetryRequest(text);
+    const linkedRetry = linkedJobRetry(text);
+    // A bare phrase like “snow removal” only has meaning as an alert
+    // selection after a specific question in a personal conversation.
+    const choiceRequest = linkedJobRetryChoice(text);
+    const retryChoice =
+      choiceRequest?.contextOnly && !(existing && personal)
+        ? undefined
+        : choiceRequest;
+    const refresh = developerRecheck(text);
+    const recheck =
+      refresh?.explicit || (existing && personal && attachment === undefined)
+        ? refresh
+        : undefined;
+    const developer = developerTurn(text);
+    // A branch or project can contain another app's name. Keep the developer
+    // clarification too, e.g. for a short commit SHA on feat/onedrive.
+    const microsoft = developer ? undefined : microsoftTurn(text);
+    const cloud = cloudTurn(text);
+    // A complete lookup treats app names inside the project or domain as text.
+    const scopedLookup =
+      cloud &&
+      "plugin" in cloud &&
+      ((cloud.plugin === "neon" && cloud.search !== undefined) ||
+        (cloud.plugin === "supabase" &&
+          (cloud.projectName !== undefined || cloud.projectRef !== undefined)) ||
+        (cloud.plugin === "cloudflare" && cloud.zoneName !== undefined));
+    const change =
+      reminderStatusRequest(text) ??
+      moveRequest(text) ??
+      cancelReminderRequest(text);
+    const upcoming = nextReminderRequest(text);
+    const agenda = reminderAgendaRequest(text);
+    const renewals = renewalRequest(text);
+    const todayBrief = briefRequest(text);
+    const hours = workingHoursRequest(text);
+    const estimate =
+      todayBrief && "renewals" in todayBrief ? todayBrief.renewals : undefined;
+    const watches =
+      todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
+    const followUp =
+      linkedRetry ??
+      retryChoice ??
+      hours ??
+      cityPick ??
+      recheck ??
+      microsoft ??
+      developer ??
+      jobRetries ??
+      watchStatus ??
+      repeat ??
+      change ??
+      upcoming ??
+      agenda ??
+      renewals ??
+      watches ??
+      (estimate?.include ? estimate : undefined);
+    const cloudReadRequest =
+      cloud && (scopedLookup || (!developer && !microsoft)) ? cloud : undefined;
+    const refusal = cloudReadRequest
+      ? { hinglish: cloudReadRequest.hinglish, prefix: cloudPrefix }
+      : followUp
+        ? {
+            hinglish: followUp.hinglish,
+            prefix: repeat ? quietPrefix : retryChoice ? watchBriefPrefix : "",
+          }
+        : undefined;
+    return {
+      linkedRetry, retryChoice, hours, cityPick, recheck, microsoft, developer,
+      jobRetries, watchStatus, repeat, change, upcoming, agenda, renewals, watches,
+      estimate, todayBrief, refusal, cloudReadRequest,
+    };
+  }
+  function privateReadOnly(hinglish: boolean, prefix: string) {
     return reply(
-      "I can’t verify a forwarded, edited or quoted message. Request a new review here.",
+      hinglish
+        ? "Bina attachment ke Hedwigs mein personal chat kholo."
+        : "Use a personal chat in Hedwigs without an attachment.",
+      prefix,
     );
-  if (telegram && /^review draft$/i.test(text))
-    return reply("Checking the current draft.");
+  }
+  // Interpret supplied rows only as data, even on a recovered generation.
+  const reading = grounded(text, attachment);
+  if (reading) {
+    if (args.draftRef || args.redirect)
+      return reply("Please ask in a separate message. I didn’t take action.");
+    // "Check status" may also name a scoped connector read. Its attachment
+    // must neither supply an answer nor trigger the connector or a model.
+    if (attachment !== undefined) {
+      const check = ciRecheckCommand(text);
+      if (check) return privateReadOnly(check.hinglish, developerPrefix);
+      const { refusal } = privateRequests();
+      if (refusal) return privateReadOnly(refusal.hinglish, refusal.prefix);
+    }
+    return reply(reading.reply, "", undefined, false, undefined, reading.receipt);
+  }
+  if (fence?.resume) return generate();
   const decision = await permissionReply(
-    { ...identity, telegram },
+    identity,
     incoming.id,
     text,
-    telegram?.ref ?? args.draftRef,
-    canReview || Boolean(telegram?.receipt),
-    fence ?? args.linkedFence,
+    args.draftRef,
+    canReview,
+    fence,
   );
   if (decision) return reply(decision, "", undefined, true);
   // Bound decisions and receipts take precedence over natural language.
@@ -749,20 +845,20 @@ export async function turn(args: {
   const at = point(text);
   if (routing.intent === "translation" || (routing.intent === "definition" && !at)) return generate();
   if (
-    at && !missingPersonal && !attachment && !telegram?.receipt &&
+    at && !missingPersonal && !attachment &&
     workspace === (args.workspace ?? null) &&
-    (channel === "web" ? !conversation.title.startsWith("channel:") : args.channelLinkId)
+    !conversation.title.startsWith("channel:")
   ) {
-    const room = { userId, workspace, conversationId, channel, link: args.channelLinkId };
+    const room = { userId, workspace, conversationId, channel };
     const facts = await recall(room, text);
-    const selection = await selectEvidence(room, facts, (fence ?? args.linkedFence)?.id);
+    const selection = await selectEvidence(room, facts, fence?.id);
     return reply(cite(at, facts), "", undefined, false, selection);
   }
   const exactTask =
     /^(?:status of task|task status|task ka status) #?([a-z0-9_-]{6,128})[?]?$/i.exec(
       text,
     )?.[1];
-  if (exactTask && canReview && !telegram?.receipt) {
+  if (exactTask && canReview) {
     const task = await db.assistantTask.findFirst({
       where: {
         id: exactTask,
@@ -789,7 +885,6 @@ export async function turn(args: {
   }
   // Structured calendar preferences have stricter parsing and a separate private scope.
   if (
-    !telegram?.receipt &&
     memoryIntent.test(text) &&
     !workingHoursRequest(text)
   ) {
@@ -804,7 +899,7 @@ export async function turn(args: {
       );
     return reply(
       await db.$transaction(async (tx) => {
-        const current = fence ?? args.linkedFence;
+        const current = fence;
         if (current) await checkpoint(current, "active", tx);
         return rememberFrom(
           tx,
@@ -813,7 +908,6 @@ export async function turn(args: {
             workspace,
             conversationId,
             channel,
-            link: args.channelLinkId,
           },
           incoming.id,
           text,
@@ -821,10 +915,6 @@ export async function turn(args: {
       }),
     );
   }
-  if (telegram?.receipt)
-    return reply(
-      "I didn’t act. Ask “review draft” for the exact proposal, then use Reply on that message.",
-    );
   if (canReview && /^review draft$/i.test(text))
     return reply(await question(identity, incoming.id), "", undefined, true);
   if (priorityRequest.test(text))
@@ -836,13 +926,8 @@ export async function turn(args: {
   const ci = ciRecheckCommand(text);
   if (ci) {
     const { hinglish } = ci;
-    if (!personal || attachment)
-      return reply(
-        hinglish
-          ? "Bina attachment ke Hedwigs mein personal chat kholo."
-          : "Use a personal chat in Hedwigs without an attachment.",
-        developerPrefix,
-      );
+    if (!personal || attachment !== undefined)
+      return privateReadOnly(hinglish, developerPrefix);
     if ("status" in ci)
       return reply(await ciRecheckStatus(identity, hinglish), developerPrefix);
     if ("cancel" in ci)
@@ -959,83 +1044,14 @@ export async function turn(args: {
       hinglish,
     );
   }
-  const repeat = summaryReminderRequest(text);
-  const cityPick = cityChoiceRequest(text);
-  const watchStatus = retryTimeRequest(text) ?? releaseStatusRequest(text);
-  const jobRetries = jobRetryRequest(text);
-  const linkedRetry = linkedJobRetry(text);
-  // A bare phrase like “snow removal” only has meaning as an alert
-  // selection after a specific question in a personal conversation.
-  const choiceRequest = linkedJobRetryChoice(text);
-  const retryChoice =
-    choiceRequest?.contextOnly && !(existing && personal)
-      ? undefined
-      : choiceRequest;
-  const refresh = developerRecheck(text);
-  const recheck =
-    refresh?.explicit || (existing && personal && !attachment)
-      ? refresh
-      : undefined;
-  const developer = developerTurn(text);
-  // A branch or project can contain another app's name. Keep the developer
-  // clarification too, e.g. for a short commit SHA on feat/onedrive.
-  const microsoft = developer ? undefined : microsoftTurn(text);
-  const cloud = cloudTurn(text);
-  // A complete lookup treats app names inside the project or domain as text.
-  const scopedLookup =
-    cloud &&
-    "plugin" in cloud &&
-    ((cloud.plugin === "neon" && cloud.search !== undefined) ||
-      (cloud.plugin === "supabase" &&
-        (cloud.projectName !== undefined || cloud.projectRef !== undefined)) ||
-      (cloud.plugin === "cloudflare" && cloud.zoneName !== undefined));
-  if (cloud && (scopedLookup || (!developer && !microsoft))) {
-    if (!personal || attachment)
-      return reply(
-        cloud.hinglish
-          ? "Bina attachment ke Hedwigs mein personal chat kholo."
-          : "Use a personal chat in Hedwigs without an attachment.",
-        cloudPrefix,
-      );
-    return cloudRead(cloud);
-  }
-  const change =
-    reminderStatusRequest(text) ??
-    moveRequest(text) ??
-    cancelReminderRequest(text);
-  const upcoming = nextReminderRequest(text);
-  const agenda = reminderAgendaRequest(text);
-  const renewals = renewalRequest(text);
-  const todayBrief = briefRequest(text);
-  const hours = workingHoursRequest(text);
-  const estimate =
-    todayBrief && "renewals" in todayBrief ? todayBrief.renewals : undefined;
-  const watches =
-    todayBrief && "watches" in todayBrief ? todayBrief.watches : undefined;
-  const followUp =
-    linkedRetry ??
-    retryChoice ??
-    hours ??
-    cityPick ??
-    recheck ??
-    microsoft ??
-    developer ??
-    jobRetries ??
-    watchStatus ??
-    repeat ??
-    change ??
-    upcoming ??
-    agenda ??
-    renewals ??
-    watches ??
-    (estimate?.include ? estimate : undefined);
-  if (followUp && (!personal || attachment))
-    return reply(
-      followUp.hinglish
-        ? "Bina attachment ke Hedwigs mein personal chat kholo."
-        : "Use a personal chat in Hedwigs without an attachment.",
-      repeat ? quietPrefix : retryChoice ? watchBriefPrefix : "",
-    );
+  const {
+    linkedRetry, retryChoice, hours, cityPick, recheck, microsoft, developer,
+    jobRetries, watchStatus, repeat, change, upcoming, agenda, renewals, watches,
+    estimate, todayBrief, refusal, cloudReadRequest,
+  } = privateRequests();
+  if (refusal && (!personal || attachment !== undefined))
+    return privateReadOnly(refusal.hinglish, refusal.prefix);
+  if (cloudReadRequest) return cloudRead(cloudReadRequest);
   if (linkedRetry)
     return reply(
       await linkedJobRetryStatus(identity, linkedRetry, incoming.id),
@@ -1146,12 +1162,6 @@ export async function turn(args: {
         await reminderRecap(identity, check, {
           personal,
           channel,
-          linkId:
-            !args.workspace &&
-            !workspace &&
-            args.channelLinkId === prefs?.deliveryLinkId
-              ? args.channelLinkId
-              : undefined,
         }),
       );
     return reply(
@@ -1498,19 +1508,33 @@ export async function turn(args: {
       return reply(
         "AI is unavailable. Timed reminders and saved memory still work.",
       );
-    const guard = fence ?? args.linkedFence;
+    const guard = fence;
+    const compiled = contextMode() === "compact";
     const memory: MemoryTurn = {
       incomingId: incoming.id,
       channel,
+      resolveDecision: compiled && personal && !attachment && !drafts.length && !redirectPhrase(text) && !requestedSources(text).length,
       root: guard?.id,
-      link: args.channelLinkId,
       disabled:
         missingPersonal ||
-        (channel !== "web" && !args.channelLinkId) ||
         workspace !== (args.workspace ?? null) ||
         (channel === "web" && conversation.title.startsWith("channel:")),
     };
-    const config = await options(
+    // A qualified Roman-Hindi follow-up may resemble a public definition.
+    // Check locally for an exact replacement first. Never send that lookup,
+    // private context, or an embedding to the public-definition model path.
+    if (memory.resolveDecision && !memory.disabled &&
+        /\b(?:ka|ki|ke) [\p{L} -]+ kya hai[?.!]?$/iu.test(text) &&
+        !/\b(?:matlab|arth|paribhasha|meaning|definition)\b/iu.test(text) &&
+        askedProperty(text) &&
+        routeRequest(text, []).intent === "definition") {
+      memory.localOnly = true;
+      await contextFor(identity, text, memory);
+      if (memory.selected?.compiled && memory.corrected)
+        return reply(memory.corrected.answer, "", undefined, false, memory.selected);
+    }
+    const redirect = !!guard && redirectPhrase(text);
+    const config = await prepareOptions(
       identity,
       text,
       channel,
@@ -1520,18 +1544,34 @@ export async function turn(args: {
       undefined,
       memory,
       fence,
+      redirect ? () => false : undefined,
     );
+    // The compiler found one explicit source or an unresolved conflict.
+    // Use the normal fenced publisher, with no model or tool dispatch.
+    if (memory.resolveDecision && memory.selected?.compiled && memory.corrected) {
+      return reply(memory.corrected.answer, "", undefined, false, memory.selected);
+    }
+    if (!config) throw Error("Decision no longer available");
     if (guard) {
-      if(redirectPhrase(text)) {
-        for (const name of Object.keys(config.tools)) delete config.tools[name];
+      const reserveCall = compiled ? toolGuard() : undefined;
+      const scope = currentScope();
+      if (scope?.kind === "turn" && memory.selected?.compiled) {
+        const previous = scope.check;
+        scope.check = async () => {
+          await previous?.();
+          await assertEvidence(db, memory.selected);
+        };
+      }
+      if (redirect) {
         config.system+="\nOnly summarize the conversation. No tools or changes are authorized.";
       }
-      await checkpoint(guard, fence ? "generation" : telegram ? "composing":"active");
+      await checkpoint(guard, "generation");
       config.abortSignal = AbortSignal.any([config.abortSignal, guard.signal]);
       for (const [name, tool] of Object.entries(config.tools)) {
         const execute = tool.execute;
         if (execute)
           tool.execute = async (input, opts) => {
+            reserveCall?.(opts.toolCallId);
             const policy = registry[name as keyof typeof registry];
             if (!policy) throw Error("Unknown operation");
             await checkpoint(
@@ -1567,11 +1607,11 @@ export async function turn(args: {
         await meter.close(error ?? Error("Stream failed"));
       },
       ...(guard && {
-        prepareStep: async ({ stepNumber }) => {
+        prepareStep: async ({ stepNumber, messages }) => {
           await checkpoint(guard, "active");
           await assertEvidence(db, memory.selected);
           await meter.next(stepNumber);
-          return {};
+          return contextMode()==="compact"?{messages:compactMessages(messages,81920)}:{};
         },
       }),
       onFinish: async ({ text, totalUsage, finishReason }) => {
@@ -1581,13 +1621,6 @@ export async function turn(args: {
         );
         if (guard && (finishReason === "error" || finishReason === "length"))
           return;
-        if (args.linkedFence)
-          await checkpoint(
-            args.linkedFence,
-            "active",
-            db,
-            totalUsage?.totalTokens,
-          );
         // Model tools can prepare a proposal, never attest an effect.
         if (unverifiedEffect(text)) {
           replacement = "I couldn’t verify that action. Check Activity for the latest status.";
@@ -1611,12 +1644,11 @@ export async function turn(args: {
           fence,
           totalUsage?.totalTokens,
           memory.selected,
-          args.linkedFence && { fence: args.linkedFence, drafts },
         );
       },
     });
     const response = stream.toTextStreamResponse();
-    if (memory.selected || guard || channel !== "web") {
+    if (memory.selected || guard) {
       // Worker delivery must agree with the durable, checked answer.
       const body = await response.text();
       await assertEvidence(db, memory.selected);

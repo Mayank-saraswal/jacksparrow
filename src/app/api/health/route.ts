@@ -15,25 +15,58 @@ async function ready() {
       db.$queryRaw<{ ready: boolean }[]>`
         SELECT
           EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='assistant_events' AND column_name='delivery')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='scheduled_emails' AND column_name='lease_until')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='user_preferences' AND column_name='scheduled_mail_alerts')
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='scheduled_emails'
-            AND column_name IN ('reviewed_at','review_version')) = 2
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='user_preferences'
-            AND column_name IN ('quiet_start','quiet_end','quiet_zone','quiet_summary')) = 4
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='assistant_latest_summaries'
-            AND column_name IN ('id','event_ids','claimed_at')) = 3
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='chat_messages' AND column_name='summary_after_id')
-          AND EXISTS (SELECT 1 FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='assistant_runs' AND column_name='session' AND data_type='jsonb')
+          -- One catalog join preserves information_schema privilege and type
+          -- checks without expanding its views separately for each relation.
+          AND NOT EXISTS (
+            SELECT FROM (VALUES
+              ('assistant_events','delivery'),
+              ('scheduled_emails','lease_until'),
+              ('scheduled_emails','reviewed_at'),
+              ('scheduled_emails','review_version'),
+              ('user_preferences','scheduled_mail_alerts'),
+              ('user_preferences','quiet_start'),
+              ('user_preferences','quiet_end'),
+              ('user_preferences','quiet_zone'),
+              ('user_preferences','quiet_summary'),
+              ('assistant_latest_summaries','id'),
+              ('assistant_latest_summaries','event_ids'),
+              ('assistant_latest_summaries','claimed_at'),
+              ('chat_messages','summary_after_id'),
+              ('assistant_runs','session'),
+              ('assistant_intents','wake_token'),
+              ('assistant_intents','wake_version'),
+              ('assistant_intents','wake_until'),
+              ('assistant_intents','wake_count'),
+              ('assistant_tasks','wake_token'),
+              ('assistant_tasks','wake_version'),
+              ('assistant_tasks','wake_until'),
+              ('assistant_tasks','wake_count'),
+              ('users','personal_export_proof'),
+              ('users','personal_export_until'),
+              ('assistant_bulk_receipts','snapshot'), ('mail_snooze','grant_stamp'), ('mail_snooze','fence'),
+              ('gateway_month','period'),
+              ('gateway_month','contract'),
+              ('gateway_month','ceiling'),
+              ('gateway_month','committed'),
+              ('gateway_month','held'),
+              ('gateway_month','stopped'),
+              ('gateway_month','inflight'),
+              ('gateway_attempt','id'),
+              ('gateway_attempt','period'),
+              ('gateway_attempt','kind'),
+              ('gateway_attempt','reserved'),
+              ('gateway_attempt','opened'),
+              ('gateway_attempt','dispatched'),
+              ('gateway_attempt','settled'),
+              ('gateway_attempt','input_tokens'),
+              ('gateway_attempt','output_tokens'),
+              ('gateway_attempt','charged')
+            ) required(rel,col)
+            WHERE NOT EXISTS (
+              SELECT FROM information_schema.columns c
+              WHERE c.table_schema='public'
+                AND c.table_name=required.rel::name AND c.column_name=required.col::name
+                AND (required.col <> 'session' OR c.data_type='jsonb')))
           AND to_regclass('public.memory_sources') IS NOT NULL
           AND to_regclass('public.memory_authorized') IS NOT NULL
           AND to_regclass('public.memory_index') IS NOT NULL
@@ -51,13 +84,7 @@ async function ready() {
           AND to_regprocedure('public.admit_attempt(jsonb)') IS NOT NULL
           AND to_regprocedure('public.admit_direct(text,text,text,text,text,text,jsonb)') IS NOT NULL
           AND to_regprocedure('public.claim_direct(text,text)') IS NOT NULL
-          AND (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
-            AND table_name IN ('assistant_intents','assistant_tasks')
-            AND column_name IN ('wake_token','wake_version','wake_until','wake_count'))=8
           AND to_regclass('public.privacy_exports') IS NOT NULL
-          AND (SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='public' AND table_name='users'
-            AND column_name IN ('personal_export_proof','personal_export_until')) = 2
           AND to_regclass('public.privacy_webhooks') IS NOT NULL
           AND to_regclass('public.assistant_replays') IS NOT NULL
           AND to_regclass('public.one_effect_dispatch') IS NOT NULL
@@ -66,6 +93,12 @@ async function ready() {
           AND to_regclass('public.assistant_mail_cursor') IS NOT NULL
           AND to_regclass('public.assistant_mail_checks') IS NOT NULL
           AND to_regclass('public.assistant_sync_outbox') IS NOT NULL
+          AND to_regclass('public.connector_authority') IS NOT NULL
+          AND to_regclass('public.connector_read_access') IS NOT NULL
+          AND to_regclass('public.gmail_authority') IS NOT NULL
+          AND to_regprocedure('public.record_mail_signal(text,text,text,timestamptz,text)') IS NOT NULL
+          AND to_regprocedure('public.record_slack_batch(text,text[],text[],bigint[],text[])') IS NOT NULL
+          AND to_regprocedure('public.record_connector_signal(text,text,text,bigint,text)') IS NOT NULL
           AND to_regclass('public.calendar_check_due') IS NOT NULL
           AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.assistant_sync_outbox')
             AND attname='calendar_until' AND NOT attisdropped)
@@ -75,6 +108,12 @@ async function ready() {
             AND attname IN ('id','scheduled_at','finished_at','last_success_at','outcome','offered','fallback','failed'))=8
           AND NOT EXISTS (
             SELECT FROM (VALUES
+              ('assistant_sync_outbox','slack_terminal','guard_slack_signal'),
+              ('connector_deliveries','slack_transport','guard_slack_delivery'),
+              ('connector_subscriptions','connector_revision','connector_immutable'),
+              ('connector_reads','connector_revision','guard_connector_read'),
+              ('assistant_sync_outbox','connector_receipt_fence','guard_connector_receipt'),
+              ('gmail_subscriptions','gmail_revision','guard_mail_watch'),
               ('assistant_effects','protect_effect','immutable_effect'),
               ('assistant_intents','bot_stopped','bot_close_work'),
               ('assistant_intents','clear_progress','erase_intent_progress'),
@@ -121,9 +160,23 @@ async function ready() {
               ('assistant_mail_checks','mail_check_due',false),
               ('assistant_tasks','reply_pending',false),
               ('assistant_sync_outbox','sync_repair_source',false),
+              ('assistant_sync_outbox','slack_ready',false),
+              ('assistant_sync_outbox','connector_revision_once',true), ('assistant_sync_outbox','connector_due',false),
+              ('connector_deliveries','connector_deliveries_pkey',true),
+              ('connector_reads','connector_one_read',true),
+              ('connector_reads','connector_read_due',false),
+              ('connector_nonces','connector_nonces_pkey',true),
+              ('assistant_sync_outbox','connector_read_once',true),
+              ('assistant_sync_outbox','gmail_signal_once',true),
+              ('gmail_subscriptions','gmail_route',true),
+              ('gmail_subscriptions','gmail_account',true),
               ('assistant_sync_outbox','calendar_check_due',false),
               ('assistant_intents','intent_chat_replay',false),
-              ('memory_index','memory_repair',false)
+              ('memory_index','memory_repair',false),
+              ('gateway_attempt','gateway_unsettled',false),
+              ('assistant_bulk_receipts','assistant_bulk_receipts_pkey',true), ('mail_snooze','mail_snooze_current',true), ('mail_snooze','mail_snooze_recovery',false),
+              ('gateway_month','gateway_month_pkey',true),
+              ('gateway_attempt','gateway_attempt_pkey',true)
             ) keys(relation,idx,unique_key)
             WHERE NOT EXISTS (
               SELECT FROM pg_index i WHERE i.indrelid=to_regclass('public.'||keys.relation)
@@ -153,7 +206,12 @@ export async function GET() {
     { ok },
     {
       status: ok ? 200 : 503,
-      headers: { "Cache-Control": "no-store" },
+      headers: {
+        "Cache-Control": "no-store",
+        ...(process.env.HEDWIGS_BUILD_SHA
+          ? { "X-Hedwigs-Revision": process.env.HEDWIGS_BUILD_SHA }
+          : {}),
+      },
     },
   );
 }

@@ -31,7 +31,11 @@ const additions = [
   "assistant_capacity",
   "assistant_slots",
   "assistant_sweeps",
+  "gateway_month", "gateway_attempt", "assistant_bulk_receipts", "mail_snooze",
   "assistant_sync_outbox",
+  "connector_deliveries", "connector_subscriptions",
+  "gmail_subscriptions",
+  "connector_nonces", "connector_reads",
   "assistant_mail_cursor",
   "assistant_mail_checks",
 ];
@@ -55,7 +59,7 @@ async function inspect(db, target) {
       row.filtered ||
       // These destination-only tables are checked for emptiness. No
       // legacy rows are copied into them and they have non-id primary keys.
-      (!row.ordered && !(target && ["assistant_capacity","assistant_mail_cursor","assistant_effects","assistant_replays","privacy_erasure","privacy_exports","privacy_webhooks"].includes(row.name))) ||
+      (!row.ordered && !(target && ["assistant_capacity","assistant_mail_cursor","assistant_effects","assistant_replays","privacy_erasure","privacy_exports","privacy_webhooks","gateway_month","gateway_attempt","assistant_bulk_receipts","mail_snooze"].includes(row.name))) ||
       !(baseline.has(row.name) || (target && additions.includes(row.name)))
     )
       throw Error(

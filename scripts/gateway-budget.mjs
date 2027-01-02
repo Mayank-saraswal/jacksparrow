@@ -11,7 +11,8 @@ try {
   if (!response.ok) throw Error("unavailable");
   const { info } = await response.json();
   const { max_budget: limit, spend } = info;
-  if (!Number.isFinite(spend)) throw Error("unknown");
+  if (!Number.isFinite(spend) || spend < 0) throw Error("unknown");
+  /** @param {number} value */
   const usd = (value) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -22,7 +23,35 @@ try {
     console.log("Limit", usd(limit));
     console.log("Remaining", usd(Math.max(0, limit - spend)));
   } else console.log("Budget limit unavailable");
-  const reset = Date.parse(info.budget_reset_at);
+  console.log(
+    "Duration",
+    ["monthly", "1mo"].includes(info.budget_duration)
+      ? "calendar candidate"
+      : "unverified",
+  );
+  console.log(
+    "Key status",
+    info.blocked === false ? "unblocked" : "unverified or blocked",
+  );
+  console.log(
+    "Restricted model count",
+    Array.isArray(info.models) &&
+      info.models.length &&
+      info.models.every(
+        /** @param {unknown} v */
+        (v) => typeof v === "string" && /^[a-zA-Z0-9._-]{1,96}$/.test(v),
+      )
+      ? info.models.length
+      : "unverified",
+  );
+  console.log(
+    "Provider hard enforcement and rates require independent review.",
+  );
+  const reset =
+    typeof info.budget_reset_at === "string" &&
+    /(?:Z|[+-]\d\d:\d\d)$/.test(info.budget_reset_at)
+      ? Date.parse(info.budget_reset_at)
+      : NaN;
   console.log(
     "Reset",
     Number.isFinite(reset) ? new Date(reset).toISOString() : "unspecified",

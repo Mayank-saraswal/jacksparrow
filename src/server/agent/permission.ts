@@ -16,7 +16,7 @@ import { decide } from "./approval";
 const unavailable =
   "I can’t match that reply to one current draft. Check Activity and ask “review draft” in the original chat.";
 async function single(
-  { userId, conversationId, workspace, telegram }: Chat,
+  { userId, conversationId, workspace }: Chat,
   replying = false,
 ) {
   const rows = await db.pendingAction.findMany({
@@ -27,7 +27,7 @@ async function single(
   if (
     rows.length !== 1 ||
     !a?.taskId ||
-    a.channel !== (telegram ? "telegram" : "web") ||
+    a.channel !== "web" ||
     !a.binding ||
     !a.expiresAt ||
     (!replying && a.expiresAt <= new Date())
@@ -54,6 +54,7 @@ export async function question(
   ids?: string[],
   prefix = "",
 ) {
+  if ("telegram" in chat) return { text: unavailable, cursor: "" };
   const a = await single(chat);
   if (!a || (ids && (ids.length !== 1 || a.id !== ids[0])))
     return { text: unavailable, cursor: "" };
@@ -89,9 +90,7 @@ export async function question(
       (a.kind === "send_email"
         ? "send this email"
         : a.kind.replaceAll("_", " ")) +
-      (chat.telegram
-        ? "? Use Reply on this exact message within 15 minutes. Say “"
-        : "? Reply within 15 minutes before expiry. Say “") +
+      "? Reply within 15 minutes before expiry. Say “" +
       phrase(a.kind) +
       "”" +
       (a.kind === "send_email" ? " or “haan bhej do”" : "") +
@@ -123,7 +122,7 @@ export async function permissionReply(
         ? unavailable
         : "I can’t verify this reply here. Review the action in Hedwigs Activity."
       : undefined;
-  if (!allowed) return unavailable;
+  if ("telegram" in chat || !allowed) return unavailable;
   if (
     !/^(yes|no|haan|nahi|send|bhej|cancel|mat|okay|ok|approve|reject)\b/i.test(
       text,
@@ -134,8 +133,6 @@ export async function permissionReply(
   // draft. It still needs the full proof and cannot queue an expired write.
   const a = await single(chat, true);
   if (!a) return unavailable;
-  if (chat.telegram && (!chat.telegram.receipt || chat.workspace))
-    return unavailable;
   const decision = intent(a.kind, text);
   if (!decision)
     return "I didn’t act. Ask “review draft” to check the exact action again.";

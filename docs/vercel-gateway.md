@@ -2,6 +2,8 @@
 
 [Architecture](architecture.md) · [Original audit, OpenBot and product research](assistant-research.md) · [Tests, screenshots and reproduction](assistant-delivery.md) · [Development setup](local_development.md)
 
+> Historical setup notes. Follow the [fresh release checklist](fresh-release.md) for the current production candidate.
+
 ## Deployment decision
 
 Keep Vercel for the Next.js app and Inngest for durable execution. The branch uses the Singapore function region near the empty Neon project. Prisma and Corsair use the pooled endpoint. A direct Postgres listener fans out invalidations to authenticated streams. Browser and Expo clients fetch authorized data again on reconnect. Private responses and permission checks stay out of shared caches.

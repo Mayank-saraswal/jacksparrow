@@ -42,13 +42,29 @@ const withClerk = clerkMiddleware(async (auth, req) => {
 // A public-only release can serve a local planner while the source database
 // is unavailable. Providers must see retryable failures, never a false receipt.
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
+  const stage = process.env.HEDWIGS_BUILD_STAGE;
+  const path = req.nextUrl.pathname;
+  const probe = path === "/api/health" && ["GET", "HEAD"].includes(req.method);
+  if (
+    (stage === "verify" && !probe) ||
+    (stage === "active" &&
+      !probe &&
+      req.nextUrl.hostname !== "www.hedwigs.site")
+  ) {
+    return NextResponse.json(
+      { ok: false, mode: "maintenance" },
+      {
+        status: 503,
+        headers: { "Cache-Control": "no-store", "Retry-After": "300" },
+      },
+    );
+  }
   if (process.env.HEDWIGS_PUBLIC_ONLY !== "1") {
     // Public, boolean-only probe. Don't rewrite IP-address probes via Clerk.
-    if (
-      req.nextUrl.pathname === "/api/health" &&
-      ["GET", "HEAD"].includes(req.method)
-    )
-      return NextResponse.next();
+    if (probe) return NextResponse.next();
+    // Pub/Sub authenticates a service account, never a Clerk session.
+    // Each exact service endpoint verifies its own proof before any lookup.
+    if (/^\/api\/webhooks\/(gmail|calendar|github|outlook)\/?$/.test(path)) return NextResponse.next();
     return withClerk(req, event);
   }
   const { pathname } = req.nextUrl;
@@ -71,6 +87,10 @@ export const config = {
   matcher: [
     // Skip Next.js internals and static files, unless found in search params
     "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // Dynamic app segments can end in an apparent static extension.
+    "/dashboard/c/:path*",
+    "/sign-in/:path*",
+    "/sign-up/:path*",
     // Always run for API routes
     "/(api|trpc)(.*)",
   ],

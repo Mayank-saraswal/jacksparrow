@@ -31,7 +31,7 @@ export function DemoLoginPopover({ children }: { children: React.ReactNode }) {
       const url = await getDemoLoginUrl(email);
       window.location.href = url;
     } catch (err) {
-      console.error(err);
+      console.error("Demo login failed");
       alert(
         "Failed to generate demo login link. " +
           (err instanceof Error ? err.message : ""),

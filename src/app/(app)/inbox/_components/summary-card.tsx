@@ -6,13 +6,11 @@ import {
   CaretRight,
   Sparkle,
   ArrowsClockwise,
-  BellRinging,
 } from "@phosphor-icons/react";
 
 import { api } from "@/trpc/react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/app/_components/toast";
 
 /**
  * Collapsed summary card pinned above the first message. Auto-renders for long
@@ -26,7 +24,6 @@ export function SummaryCard({
   threadId: string;
   autoRender: boolean;
 }) {
-  const { toast } = useToast();
   const [enabled, setEnabled] = React.useState(autoRender);
   const [refresh, setRefresh] = React.useState(false);
   const [expanded, setExpanded] = React.useState(false);
@@ -41,10 +38,6 @@ export function SummaryCard({
     { threadId, refresh },
     { enabled, refetchOnWindowFocus: false },
   );
-
-  const watch = api.followups.watch.useMutation({
-    onSuccess: () => toast({ title: "Reminder set", duration: 2500 }),
-  });
 
   if (!enabled) {
     return (
@@ -155,15 +148,6 @@ export function SummaryCard({
                       </span>
                       {a.text}
                     </span>
-                    {a.owner === "me" && (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => watch.mutate({ threadId })}
-                      >
-                        <BellRinging /> Remind
-                      </Button>
-                    )}
                   </li>
                 ))}
               </ul>

@@ -10,6 +10,7 @@ import {
 import type { Owner } from "./intent";
 import { currentScope } from "./scope";
 import { counters, quote } from "./usage";
+import { providerAttempts } from "@/server/observability/provider-attempts";
 
 import type { Provider } from "./pools";
 type Options = {
@@ -108,15 +109,27 @@ export async function reserve(
       : undefined,
     ceiling,
   };
+  const operation = p.op === "generate" ? (p.tier ?? "custom") : p.op;
+  const started = performance.now();
   const [result] = await db.$queryRaw<
     { delay: number }[]
   >`SELECT admit_attempt(${JSON.stringify(p)}::jsonb) AS delay`;
   const delay = result!.delay;
-  if (delay > 0) throw new Congested(delay);
-  if (delay < 0)
-    throw new AdmissionDenied(
-      delay === -1 ? "budget" : delay === -3 ? "expired" : "revoked",
+  if (delay > 0) {
+    providerAttempts.record(
+      operation,
+      "congested",
+      performance.now() - started,
     );
+    throw new Congested(delay);
+  }
+  if (delay < 0) {
+    const reason =
+      delay === -1 ? "budget" : delay === -3 ? "expired" : "revoked";
+    providerAttempts.record(operation, reason, performance.now() - started);
+    throw new AdmissionDenied(reason);
+  }
+  let observed = false;
   return async (error?: unknown, raw?: unknown, sent = true) => {
     const outcome = sent ? category(error) : "skipped",
       transient = ["quota", "server", "timeout"].includes(outcome);
@@ -124,6 +137,18 @@ export async function reserve(
       u = counters(sent ? raw : undefined);
     const held = sent && ceiling ? (u.total ?? ceiling) : 0;
     const estimate = sent ? (price?.estimate(u) ?? null) : null;
+    // Observe only the first local callback. This is neither settlement
+    // evidence nor permission to retry. The durable CAS still decides.
+    if (!observed) {
+      observed = true;
+      providerAttempts.record(
+        operation,
+        outcome,
+        performance.now() - started,
+        u,
+        estimate,
+      );
+    }
     // CAS and breaker transition are one statement. A late success cannot
     // close a newer generation, and an interrupted probe reopens on expiry.
     await db.$executeRaw`WITH finished AS (

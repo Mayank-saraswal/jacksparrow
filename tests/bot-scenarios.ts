@@ -92,6 +92,118 @@ export function botScenarios(
       if (saved) fake.answer.mockImplementation(saved);
     });
     const fresh = () => (fake.user = randomUUID());
+    it("Grounded lead isolates row choices across roles and proves both source positions", async () => {
+      const u = fresh(),
+        { group } = await team();
+      const before = fake.answer.mock.calls.length;
+      const replies = [
+        [
+          "@Mira @Kavi compare transport risks\nHill: Most roads are closed. Blue building.\nEast: Night shift. Trains are delayed.",
+          1,
+          2,
+        ],
+        [
+          "@Mira @Kavi dono reports review karo\nEast: Trains are delayed. Night shift.\nHill: Blue building. Most roads are closed.",
+          1,
+          2,
+        ],
+      ] as const;
+      for (const [goal, first, second] of replies) {
+        const id = randomUUID();
+        fake.answer.mockImplementation(
+          async ({ system, prompt, tools, maxOutputTokens }) => {
+            const { note, context, evidence } = JSON.parse(
+              prompt as string,
+            ) as {
+              note: { ref: string; label: string };
+              context: unknown;
+              evidence: unknown;
+            };
+            const ref = note.ref;
+            expect(system).not.toMatch(/draft|Analyze|assumption/i);
+            expect(system).toContain(ref + ".2");
+            expect(system).toContain("this source alone");
+            expect(system).toContain("NONE");
+            expect(system).not.toContain((ref === "R1" ? "R2" : "R1") + ".");
+            expect(tools).toBeUndefined();
+            expect(maxOutputTokens).toBe(64);
+            expect(context).toEqual([]);
+            expect(evidence).toBeUndefined();
+            expect(prompt).not.toMatch(
+              note.label === "East" ? /Hill|roads/ : /East|Trains/,
+            );
+            return {
+              text: ref + "." + (ref === "R1" ? first : second),
+              finishReason: "stop",
+            };
+          },
+        );
+        expect((await ask(group, goal, id)).status).toBe(202);
+        await Promise.all([runIntent(id, u), runIntent(id, u)]);
+        const answer = await (await GET(lookup(id))).text();
+        expect(answer).toContain("Hill reports “Most roads are closed.”");
+        expect(answer).toContain("East reports “Trains are delayed.”");
+        expect(answer).not.toMatch(/Night shift|Blue building/);
+        const [turn] = await db.$queryRaw<
+          { calls: number; reserved: number; receipt: unknown }[]
+        >`select calls,reserved,receipt from bot_turns where id=${id}`;
+        expect(turn).toMatchObject({
+          calls: 2,
+          reserved: 0,
+          receipt: {
+            policy: "lead-v2",
+            decision: "evidence",
+            sources: [
+              { line: first, evidence: ["in-" + id + "#R1"] },
+              { line: second, evidence: ["in-" + id + "#R2"] },
+            ],
+          },
+        });
+        expect(await (await ask(group, goal, id)).text()).toBe(answer);
+        expect(await runIntent(id, u)).toBe("skipped");
+      }
+      expect(fake.answer.mock.calls.length).toBe(before + 4);
+    });
+    it("Grounded lead compares typed fields and catches an unselected contradiction without inference", async () => {
+      const u = fresh(),
+        { group } = await team(),
+        n = fake.answer.mock.calls.length;
+      for (const [goal, match] of [
+        [
+          "Compare status and count\nNorth: 12 forms pending.\nSouth: twelve forms complete.",
+          /North.*pending.*12.*South.*complete.*12.*conflict/is,
+        ],
+        [
+          "Check both reports\nNorth: Dock is ready. Dock is not ready.\nSouth: Dock is ready.",
+          /Dock is ready.*Dock is not ready.*conflict/is,
+        ],
+        [
+          "Reports ki tulna karo\nNorth: Pump ready hai.\nSouth: Pump ready nahi hai.",
+          /Pump ready hai.*Pump ready nahi hai.*conflict/is,
+        ],
+        [
+          "Compare deadlines\nNorth: 2028-01-01\nSouth: 2028-02-01",
+          /dates conflict/i,
+        ],
+      ] as const) {
+        const id = randomUUID();
+        await ask(group, "@Mira @Kavi " + goal, id);
+        await runIntent(id, u);
+        expect(await (await GET(lookup(id))).text()).toMatch(match);
+        const [result] = await db.$queryRaw<
+          { calls: number; receipt: { sources: { evidence: string[] }[] } }[]
+        >`select calls,receipt from bot_turns where id=${id}`;
+        expect(result).toMatchObject({
+          calls: 0,
+          receipt: { decision: "conflict" },
+        });
+        expect(result!.receipt.sources[0]!.evidence).toEqual([
+          "in-" + id + "#R1",
+        ]);
+      }
+      expect(fake.answer.mock.calls.length).toBe(n);
+      expect(await db.pendingAction.count({ where: { userId: u } })).toBe(0);
+    });
     // M9 room evaluation hook
     if (process.env.M9_ARM)
       leadBench(fake, fresh, team, ask, lookup, async () => {
@@ -173,6 +285,12 @@ export function botScenarios(
       for (const mode of [
         "valid",
         "foreign",
+        "length",
+        "missing-finish",
+        "abstain",
+        "filtered",
+        "oversized",
+        "control",
         "forged",
         "duplicate",
         "recursive",
@@ -189,8 +307,22 @@ export function botScenarios(
           const ref = note.ref;
           const quote = note.lines[1];
           const ok = JSON.stringify({ ref, quote, uncertain: false });
-          if (ref === "R1" || mode === "valid") return { text: ok };
+          if (ref === "R1" || mode === "valid")
+            return { text: ok, finishReason: "stop" };
+          if (mode === "abstain") return { text: "NONE", finishReason: "stop" };
+          if (mode === "length") return { text: ok, finishReason: "length" };
+          if (mode === "filtered")
+            return { text: ok, finishReason: "content-filter" };
+          if (mode === "missing-finish") return { text: ok };
+          if (mode === "oversized")
+            return { text: ok.padEnd(3000), finishReason: "stop" };
+          if (mode === "control")
+            return {
+              text: ok.replace("Ferries", "Fer\u0000ries"),
+              finishReason: "stop",
+            };
           return {
+            finishReason: "stop",
             text:
               mode === "duplicate"
                 ? ok.replace("{", '{"ref":"R1",')

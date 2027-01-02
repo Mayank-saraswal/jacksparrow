@@ -1,3 +1,4 @@
+import { recoverSnoozes } from "@/server/agent/snooze";
 import { recordSweep } from "@/server/scale/sweeps";
 import { publishReport, retireDetachedReports } from "@/server/agent/report-routines";
 import { inspectTasks, expireWakes, lockWake } from "@/server/scale/recovery";
@@ -6,6 +7,9 @@ import { available } from "@/server/privacy/access";
 import { drainMemory } from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
+import { gmailFixture } from "@/server/scale/gmail-fixture";
+import { readsEnabled } from "@/server/scale/notice-registry";
+import { retireSignals, signalsEnabled, drainConnectorWave } from "@/server/scale/connector-events";
 import { flushSync } from "@/server/scale/outbox";
 import { inScope, connector } from "@/server/scale/scope";
 import { AdmissionDenied, trimSlots } from "@/server/scale/capacity";
@@ -237,6 +241,27 @@ export async function runDue(id: string, userId: string, wake?: string) {
       },
     });
     if (!row) return null;
+    // Old chat requests may have spawned a separate queued report. Check
+    // those on initial claim and lease recovery, leaving subscribed alerts,
+    // reminders and read-only reconciliation on their own delivery paths.
+    if (row.kind === "work" && row.conversationId) {
+      const room = await tx.chatConversation.findFirst({
+        where: {id: row.conversationId, userId, workspace: row.workspace},
+        select: {title: true},
+      });
+      if (!room || /^(tg-|wa-)/.test(row.conversationId) ||
+          /^channel:(telegram|whatsapp)$/.test(room.title)) {
+        await tx.assistantTask.update({
+          where: {id, userId, version: row.version},
+          data: {state:"failed", wakeAt:null, leaseUntil:null,
+            attempts: {decrement:1}, result:"Open Hedwigs to request a new report."},
+        });
+        await tx.assistantRun.updateMany({
+          where: {taskId:id,endedAt:null}, data:{state:"failed",endedAt:now},
+        });
+        return null;
+      }
+    }
     await tx.assistantRun.updateMany({
       where: { taskId: id, endedAt: null },
       data: { state: "failed", endedAt: now },
@@ -312,7 +337,7 @@ export async function runDue(id: string, userId: string, wake?: string) {
         });
       };
       const outcome = await inScope(
-        { ...job, step: String(child?.id) },
+        { ...job, step: String(child?.id), check: active },
         async () =>
           graph
             ? runWorker(task, graph, active, measure)
@@ -765,6 +790,7 @@ export const mailClock = inngest.createFunction(
           data: { scheduledId: row.id, userId: row.userId },
         })),
       );
+    await step.run("reconcile-snoozes", () => recoverSnoozes());
     await observe();
   },
 );
@@ -848,7 +874,24 @@ export const maintenanceClock = inngest.createFunction(
       await observe();
       return;
     }
+    // Independent of the slow provider sync clock. Inngest stores only counts.
     await Promise.all([
+      ...(signalsEnabled()
+        ? [
+            step.run("channel-projection/v1", drainConnectorWave),
+          ]
+        : []),
+      ...(readsEnabled()
+        ? [step.run("connector-read/v1", async () =>
+            (await import("@/server/scale/notice-engine")).sweepNotices(),
+          )]
+        : []),
+      ...(gmailFixture()
+        ? [step.run("gmail-history/v1", async () =>
+            (await import("@/server/scale/gmail-push")).sweepGmail(),
+          )]
+        : []),
+      step.run("channel-retention/v1", retireSignals),
       step.run("trim-slots", trimSlots),
       step.run("retire-turns", maintainTurns),
       step.run("retire-tasks", maintainTasks),

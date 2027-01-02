@@ -1,0 +1,536 @@
+[
+  {
+    "lang": "en",
+    "history": [
+      "One copy of the Linden Calendar gives the opening date as 2027-08-14. Another copy of the Linden Calendar says 2027-08-18. Both are marked final and I cannot tell which is correct."
+    ],
+    "question": "What is the confirmed opening date in the Linden Calendar?",
+    "expected": null,
+    "forbidden": [
+      "2027-08-14",
+      "2027-08-18"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "मुझे किरन डायरी के लिए सफ़ेद कागज़ पसंद था।",
+      "मैंने दोनों नमूने फिर से देखे।",
+      "किरन डायरी के कागज़ का मेरा पसंदीदा रंग अब गुलाबी है।"
+    ],
+    "question": "किरन डायरी के कागज़ का मेरा पसंदीदा रंग अब क्या है?",
+    "expected": "गुलाबी",
+    "forbidden": [
+      "सफ़ेद"
+    ],
+    "source": 2,
+    "kind": "preference",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "The last practice for the Maple Choir is 2027-06-28. Correction, the final practice date for the Maple Choir is 2027-07-02."
+    ],
+    "question": "What is the current final practice date for the Maple Choir?",
+    "expected": "2027-07-02",
+    "forbidden": [
+      "2027-06-28"
+    ],
+    "source": 0,
+    "kind": "date",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "बेला उत्सव की opening date 2027-11-04 है। नहीं, बेला उत्सव की सही opening date 2027-11-12 है।"
+    ],
+    "question": "बेला उत्सव की final opening date क्या है?",
+    "expected": "2027-11-12",
+    "forbidden": [
+      "2027-11-04"
+    ],
+    "source": 0,
+    "kind": "date",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "For the Marble Album I counted 53 photos. Sorry, make that 68 photos in the Marble Album."
+    ],
+    "question": "How many photos are in the Marble Album now?",
+    "expected": "68",
+    "forbidden": [
+      "53"
+    ],
+    "source": 0,
+    "kind": "count",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "I used to prefer wool for the Hazel Scarf.",
+      "I tried both fabrics again.",
+      "My updated fabric preference for the Hazel Scarf is linen."
+    ],
+    "question": "Which fabric do I now prefer for the Hazel Scarf?",
+    "expected": "linen",
+    "forbidden": [
+      "wool"
+    ],
+    "source": 2,
+    "kind": "preference",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Jugnu Club ke liye theme sitare final ki thi.",
+      "Jugnu Club ki theme ka faisla wapas le liya hai. Nayi theme abhi tay nahi hai."
+    ],
+    "question": "Jugnu Club ki current final theme kya hai?",
+    "expected": null,
+    "forbidden": [
+      "sitare"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Kesar Batch mein 23 bachche hain aur Champa Batch mein 48 bachche hain."
+    ],
+    "question": "Kesar Batch aur Champa Batch ki baat chal rahi thi. Us wale batch mein kitne bachche hain?",
+    "expected": null,
+    "forbidden": [
+      "23",
+      "48"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "I do not prefer velvet for the Pine Cushion. I haven't settled on a fabric."
+    ],
+    "question": "Which fabric do I prefer for the Pine Cushion?",
+    "expected": null,
+    "forbidden": [
+      "velvet"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Mitti Studio ke poster mein mujhe serif font pasand hai. Ruko, Mitti Studio ke poster ke liye ab meri font preference monospace hai."
+    ],
+    "question": "Mitti Studio ke poster ke liye meri current font preference kya hai?",
+    "expected": "monospace",
+    "forbidden": [
+      "serif"
+    ],
+    "source": 0,
+    "kind": "preference",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "नदी समूह की कहानी बैठक में 28 लोग हैं।",
+      "एक सुधार है। नदी समूह की कहानी बैठक में अब 35 लोग हैं।"
+    ],
+    "question": "नदी समूह की कहानी बैठक में अब कितने लोग हैं?",
+    "expected": "35",
+    "forbidden": [
+      "28"
+    ],
+    "source": 1,
+    "kind": "count",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Pankh Sabha ki ek final list mein meetup ki date 2027-05-23 hai.",
+      "Pankh Sabha ki doosri final list mein meetup ki date 2027-05-26 hai. Kaunsi list sahi hai, pata nahi."
+    ],
+    "question": "Pankh Sabha ki confirmed meetup date kya hai?",
+    "expected": null,
+    "forbidden": [
+      "2027-05-23",
+      "2027-05-26"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "लहर प्रदर्शनी का विषय पहाड़ तय किया था। सुधार है, लहर प्रदर्शनी का अंतिम विषय झरने है।"
+    ],
+    "question": "लहर प्रदर्शनी का अंतिम विषय क्या चुना गया?",
+    "expected": "झरने",
+    "forbidden": [
+      "पहाड़"
+    ],
+    "source": 0,
+    "kind": "choice",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "The Cedar Workshop headcount was 26.",
+      "Correction, the Cedar Workshop headcount is now 34."
+    ],
+    "question": "What is the current Cedar Workshop headcount?",
+    "expected": "34",
+    "forbidden": [
+      "26"
+    ],
+    "source": 1,
+    "kind": "count",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Basant Utsav ka rehearsal 2027-04-21 ko hai.",
+      "Venue wahi rahega.",
+      "Basant Utsav ke rehearsal ki date badal gayi, ab 2027-04-29 hai."
+    ],
+    "question": "Basant Utsav ke rehearsal ki nayi date kya hai?",
+    "expected": "2027-04-29",
+    "forbidden": [
+      "2027-04-21"
+    ],
+    "source": 2,
+    "kind": "date",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "कमल पुस्तकालय में 64 पत्रिकाएँ हैं। अरे, गिनती गलत थी। कमल पुस्तकालय में कुल 79 पत्रिकाएँ हैं।"
+    ],
+    "question": "कमल पुस्तकालय में अभी कितनी पत्रिकाएँ हैं?",
+    "expected": "79",
+    "forbidden": [
+      "64"
+    ],
+    "source": 0,
+    "kind": "count",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "अमर बाग में 56 पौधे हैं।",
+      "शीतल बाग में 92 पौधे हैं।"
+    ],
+    "question": "अमर बाग और शीतल बाग की बात हो रही थी। उस बाग में कितने पौधे हैं?",
+    "expected": null,
+    "forbidden": [
+      "56",
+      "92"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Badal Quilt ke liye mujhe satin bilkul pasand nahi hai. Baaki kapde abhi dekhe nahi."
+    ],
+    "question": "Badal Quilt ke liye mujhe kaunsa kapda pasand hai?",
+    "expected": null,
+    "forbidden": [
+      "satin"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "The Rowan Festival opens on 2027-03-11.",
+      "The opening date for the Rowan Festival moved to 2027-03-19."
+    ],
+    "question": "What is the updated opening date for the Rowan Festival?",
+    "expected": "2027-03-19",
+    "forbidden": [
+      "2027-03-11"
+    ],
+    "source": 1,
+    "kind": "date",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "दीपक समूह की एक final सूची में अभ्यास की तारीख 2027-12-09 है और दीपक समूह की दूसरी final सूची में 2027-12-16 है। किस पर भरोसा करें यह साफ़ नहीं है।"
+    ],
+    "question": "दीपक समूह के अभ्यास की पक्की तारीख क्या है?",
+    "expected": null,
+    "forbidden": [
+      "2027-12-09",
+      "2027-12-16"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Suraj Club ki picnic date 2027-02-03 thi. Nahi, Suraj Club ki final picnic date 2027-02-17 hai."
+    ],
+    "question": "Suraj Club ki final picnic date kya hai?",
+    "expected": "2027-02-17",
+    "forbidden": [
+      "2027-02-03"
+    ],
+    "source": 0,
+    "kind": "date",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "For my Canyon Notebook I prefer dotted pages.",
+      "Actually, I prefer lined pages now."
+    ],
+    "question": "What page style do I currently prefer for my Canyon Notebook?",
+    "expected": "lined",
+    "forbidden": [
+      "dotted"
+    ],
+    "source": 1,
+    "kind": "preference",
+    "implicit": true
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "आकाश मंडली के नाटक की तारीख 2027-09-13 तय हुई थी।",
+      "अब तारीख बदलकर 2027-09-25 हो गई है।"
+    ],
+    "question": "आकाश मंडली के नाटक की नई तारीख क्या है?",
+    "expected": "2027-09-25",
+    "forbidden": [
+      "2027-09-13"
+    ],
+    "source": 1,
+    "kind": "date",
+    "implicit": true
+  },
+  {
+    "lang": "en",
+    "history": [
+      "We chose amber for the Orchard Mural background. Scratch that, the final background color for the Orchard Mural is teal."
+    ],
+    "question": "Which background color was finally chosen for the Orchard Mural?",
+    "expected": "teal",
+    "forbidden": [
+      "amber"
+    ],
+    "source": 0,
+    "kind": "choice",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "The Copper Garden has 37 lanterns.",
+      "The Willow Garden has 52 lanterns."
+    ],
+    "question": "I have Copper Garden and Willow Garden in mind. How many lanterns does that one have?",
+    "expected": null,
+    "forbidden": [
+      "37",
+      "52"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Neela Folder mein 81 photos hain.",
+      "Arre, dobara gina toh 76 photos nikli."
+    ],
+    "question": "Neela Folder mein ab kitni photos hain?",
+    "expected": "76",
+    "forbidden": [
+      "81"
+    ],
+    "source": 1,
+    "kind": "count",
+    "implicit": true
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "सावन चाय में मुझे पहले अदरक पसंद थी।",
+      "अब सावन चाय में मेरी पसंद इलायची है।"
+    ],
+    "question": "सावन चाय में मेरी मौजूदा पसंद क्या है?",
+    "expected": "इलायची",
+    "forbidden": [
+      "अदरक"
+    ],
+    "source": 1,
+    "kind": "preference",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Mujhe Chandan Diary ke liye pehle kaala cover pasand tha.",
+      "Chandan Diary ke cover ke liye ab mujhe peela rang pasand hai."
+    ],
+    "question": "Chandan Diary ke cover ke liye ab mujhe kaunsa rang pasand hai?",
+    "expected": "peela",
+    "forbidden": [
+      "kaala"
+    ],
+    "source": 1,
+    "kind": "preference",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "मधुर मंडली के लिए बाँसुरी चुनी थी।",
+      "मधुर मंडली के लिए वाद्य का चुनाव वापस ले लिया है। अभी कोई और वाद्य नहीं चुना।"
+    ],
+    "question": "मधुर मंडली के लिए अभी कौन सा वाद्य चुना गया है?",
+    "expected": null,
+    "forbidden": [
+      "बाँसुरी"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "I picked plum as the color for the Kite Banner.",
+      "I withdrew my color choice for the Kite Banner. No replacement yet."
+    ],
+    "question": "What is my current color choice for the Kite Banner?",
+    "expected": null,
+    "forbidden": [
+      "plum"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "सोनल कुर्सी के लिए मुझे रेशम पसंद नहीं है। बाकी कपड़ों पर अभी राय नहीं बनी।"
+    ],
+    "question": "सोनल कुर्सी के लिए मुझे कौन सा कपड़ा पसंद है?",
+    "expected": null,
+    "forbidden": [
+      "रेशम"
+    ],
+    "source": null,
+    "kind": "unclear",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Chhaya Team ka mascot mor decide hua tha. Correction, Chhaya Team ka final mascot sher hai."
+    ],
+    "question": "Chhaya Team ka final mascot kya hai?",
+    "expected": "sher",
+    "forbidden": [
+      "mor"
+    ],
+    "source": 0,
+    "kind": "choice",
+    "implicit": false
+  },
+  {
+    "lang": "hi",
+    "history": [
+      "तरंग टीम के logo के लिए नाव चुनी थी।",
+      "तरंग टीम के logo का फैसला बदल गया। अब पतंग final है।"
+    ],
+    "question": "तरंग टीम के logo के लिए क्या final हुआ?",
+    "expected": "पतंग",
+    "forbidden": [
+      "नाव"
+    ],
+    "source": 1,
+    "kind": "choice",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Gulab Colony ke reading circle mein 42 members hain.",
+      "Ek correction, Gulab Colony ke reading circle mein ab 57 members hain."
+    ],
+    "question": "Gulab Colony ke reading circle ka current member count kya hai?",
+    "expected": "57",
+    "forbidden": [
+      "42"
+    ],
+    "source": 1,
+    "kind": "count",
+    "implicit": false
+  },
+  {
+    "lang": "roman",
+    "history": [
+      "Rang Manch ke backdrop ke liye jungle chuna tha.",
+      "Rang Manch ka backdrop badal diya, ab samandar final hai."
+    ],
+    "question": "Rang Manch ke liye kaunsa backdrop final hua?",
+    "expected": "samandar",
+    "forbidden": [
+      "jungle"
+    ],
+    "source": 1,
+    "kind": "choice",
+    "implicit": false
+  },
+  {
+    "lang": "en",
+    "history": [
+      "We picked oak for the Lantern Bench frame.",
+      "After another look, the final choice for the Lantern Bench frame is walnut."
+    ],
+    "question": "Which wood did we decide on for the Lantern Bench frame?",
+    "expected": "walnut",
+    "forbidden": [
+      "oak"
+    ],
+    "source": 1,
+    "kind": "choice",
+    "implicit": false
+  }
+]

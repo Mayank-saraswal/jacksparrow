@@ -65,6 +65,10 @@ try {
       "/api/chat",
       "/api/inngest",
       "/api/webhooks/corsair",
+      "/api/webhooks/gmail",
+      "/api/webhooks/calendar",
+      "/api/webhooks/github",
+      "/api/webhooks/outlook",
       "/api/trpc/assistant.add",
     ]) {
       const blocked = await fetch(origin + path, {
@@ -232,6 +236,35 @@ try {
     await db.exec(readFileSync("prisma/rollback-turn-hints.sql","utf8"));
     await db.exec(hints);
     console.log("Turn hint rollback and reapply passed.");
+    const budget=readFileSync("prisma/migrations/20270101080000_gateway_budget/migration.sql","utf8");
+    await db.exec(budget);
+    const events=readFileSync("prisma/migrations/20270101100000_connector_events/migration.sql","utf8");
+    await db.exec(events);
+    await db.exec(readFileSync("prisma/rollback-connector-events.sql","utf8"));
+    await db.exec(events);
+    const notices=readFileSync("prisma/migrations/20270102010000_scoped_notices/migration.sql","utf8");
+    await db.exec(notices);
+    const slackReceipts=readFileSync("prisma/migrations/20270102020000_slack_receipts/migration.sql","utf8");
+    await db.exec(slackReceipts);
+    const gmailPush=readFileSync("prisma/migrations/20270102000000_gmail_push/migration.sql","utf8");
+    await db.exec(gmailPush);
+    await db.exec(readFileSync("prisma/rollback-gmail-push.sql","utf8"));
+    await db.exec(gmailPush);
+    console.log("Scoped push rollback and reapply passed.");
+    const mailEffects=readFileSync("prisma/migrations/20270101090000_mail_effects/migration.sql","utf8");
+    await db.exec(mailEffects);
+    await db.exec(readFileSync("prisma/rollback-mail-effects.sql","utf8"));
+    await db.exec(mailEffects);
+    await db.exec(`INSERT INTO users(id,updated_at) VALUES ('mail-rehearsal',now());
+      INSERT INTO snoozed_threads(id,user_id,thread_id,corsair_entity_id,snooze_until,status)
+      VALUES ('mail-timer','mail-rehearsal','abc','abc',now(),'archiving');
+      INSERT INTO mail_snooze(revision,snooze_id,due,grant_stamp,intent,op,fence,dispatched_at)
+      VALUES (gen_random_uuid(),'mail-timer',now(),'fake','fake','archive',gen_random_uuid(),now())`);
+    await assert.rejects(db.exec(readFileSync("prisma/rollback-mail-effects.sql","utf8")),/Retain mail effect history/);
+    await db.exec("ROLLBACK");
+    assert.equal((await db.query("SELECT count(*)::int n FROM mail_snooze")).rows[0].n,1);
+    await db.exec("DELETE FROM users WHERE id='mail-rehearsal'");
+    console.log("Mail rollback, reapply and populated refusal passed.");
     const temporal=readFileSync("prisma/migrations/20270101060000_temporal_memory/migration.sql","utf8");
     await db.exec(temporal);
     await db.exec(readFileSync("prisma/rollback-temporal-memory.sql","utf8"));
@@ -258,6 +291,43 @@ try {
       assert.equal(res.status,code);
       assert.deepEqual(await res.json(),{ok:code===200});
     };
+    for(const path of ["calendar", "github", "outlook"]){
+      const offline = await fetch(origin + "/api/webhooks/" + path, { method:"POST", redirect:"manual" });
+      assert.equal(offline.status,503);
+      assert.equal(offline.headers.get("cache-control"),"no-store");
+    }
+    await db.exec(readFileSync("prisma/rollback-slack-receipts.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(slackReceipts);
+    await assertStatus(200);
+    console.log("Slack receipt fences required. Empty rollback and reapply passed.");
+    await db.exec(readFileSync("prisma/rollback-scoped-notices.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(notices);
+    await assertStatus(200);
+    console.log("Hosted source reads disabled. Missing scope schema refused, reapply passed.");
+    const held = await fetch(origin + "/api/webhooks/gmail", { method:"POST", redirect:"manual" });
+    assert.equal(held.status,503);
+    assert.equal(held.headers.get("cache-control"),"no-store");
+    await db.exec(readFileSync("prisma/rollback-gmail-push.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(gmailPush);
+    await assertStatus(200);
+    console.log("Hosted Gmail ingress stayed closed. Missing scoped push schema refused.");
+    await db.exec(readFileSync("prisma/rollback-gateway-budget.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(budget);
+    await assertStatus(200);
+    await db.exec("ALTER TABLE gateway_month RENAME COLUMN inflight TO hidden_claim");
+    await assertStatus(503);
+    await db.exec("ALTER TABLE gateway_month RENAME COLUMN hidden_claim TO inflight");
+    await assertStatus(200);
+    console.log("Missing budget schema and dispatch claim independently refused.");
+    await db.exec("ALTER TABLE assistant_tasks RENAME COLUMN wake_count TO hidden_count");
+    await assertStatus(503);
+    await db.exec("ALTER TABLE assistant_tasks RENAME COLUMN hidden_count TO wake_count");
+    await assertStatus(200);
+    console.log("Missing wake counter independently refused.");
     await db.exec("ALTER TABLE assistant_effects DISABLE TRIGGER protect_effect");
     await assertStatus(503);
     await db.exec("ALTER TABLE assistant_effects ENABLE TRIGGER protect_effect");

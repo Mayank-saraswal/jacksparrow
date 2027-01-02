@@ -1,5 +1,5 @@
 "use client";
-import { LinkedReviewHelp, Preview } from "./review";
+import { DraftRecoveryHelp, Preview } from "./review";
 
 import * as React from "react";
 import { X as XIcon, PencilSimple } from "@phosphor-icons/react";
@@ -145,14 +145,15 @@ export function PendingTray({
 
                 {!isEditing && (
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    {item.channel !== "web" && <LinkedReviewHelp item={item} />}
-                    {item.conversationId && item.channel === "web" && (
+                    {item.conversationId && item.channel === "web" ? (
                       <a
                         className="underline"
                         href={"/dashboard/c/" + item.conversationId}
                       >
                         Ask “review draft” in chat
                       </a>
+                    ) : (
+                      <DraftRecoveryHelp />
                     )}
                     {item.channel === "web" && item.kind === "send_email" && (
                       <Button

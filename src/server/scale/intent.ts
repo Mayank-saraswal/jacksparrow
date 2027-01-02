@@ -59,7 +59,6 @@ export type Fence = {
   id: string;
   version: number;
   resume: boolean;
-  redirected?: boolean;
   reader?: "cloud" | "replacement";
   signal: AbortSignal;
   closeModel?: (error?: unknown) => Promise<void>;
@@ -68,6 +67,20 @@ export type Fence = {
 type Tx = Prisma.TransactionClient;
 export const hash = (...fields: unknown[]) =>
   createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+// Reconstruct from the strict schema, not JSONB property order. The
+// client may omit the conversation on the first turn. Bot rooms have
+// their own versioned audience commitment in runRoom.
+export function directDigestMatches(
+  owner: Owner,
+  conversation: string,
+  input: Content,
+  digest: string,
+) {
+  return [conversation, null].some(
+    (room) =>
+      hash(owner.userId, owner.workspace, "web", room, null, input) === digest,
+  );
+}
 export class AdmissionError extends Error {
   constructor(readonly status: number) {
     super("Request unavailable");
@@ -118,24 +131,17 @@ export async function admit(
   id: string,
   input: Content,
   conversationId?: string,
-  linked?: {
-    channel: "telegram" | "whatsapp";
-    linkId: string;
-    envelope: unknown;
-    original?: { id: number; date: number; digest: string; key: string };
-  },
+  legacyTransport?: never,
   audience?: number,
 ) {
   const { userId, workspace } = owner;
-  const channel = linked?.channel ?? "web",
-    link = linked?.linkId ?? null;
+  if (legacyTransport !== undefined) throw new AdmissionError(400);
+  const channel = "web",
+    link = null;
   const scoped = conversationId?.startsWith("bot-") ?? false;
   if (
     scoped !== (audience !== undefined) ||
-    (scoped &&
-      (linked ||
-        input.draftRef !== undefined ||
-        input.attachment !== undefined))
+    (scoped && (input.draftRef !== undefined || input.attachment !== undefined))
   )
     throw new AdmissionError(400);
   if (sensitive(input.text) || sensitive(input.attachment ?? ""))
@@ -143,7 +149,6 @@ export async function admit(
   if (
     input.redirect &&
     (!conversationId ||
-      linked ||
       input.attachment !== undefined ||
       input.draftRef ||
       input.redirect.id === id ||
@@ -152,7 +157,7 @@ export async function admit(
       ))
   )
     throw new AdmissionError(400);
-  const stored = linked?.envelope ?? input;
+  const stored = input;
   const digest = hash(
     userId,
     workspace,
@@ -166,12 +171,10 @@ export async function admit(
     workspace === null &&
     !input.redirect &&
     !scoped &&
-    !linked &&
     (conversationId !== undefined || morningLabel(input))
   )
     return admitDirect(userId, id, input, digest, conversationId);
   const request =
-    !linked &&
     !scoped &&
     !workspace &&
     !conversationId &&
@@ -184,7 +187,6 @@ export async function admit(
   // function pins the same wildcard grant, actor, digest and queue limits.
   if (
     workspace === null &&
-    !linked &&
     !scoped &&
     conversationId === undefined &&
     !input.redirect &&
@@ -233,33 +235,6 @@ export async function admit(
       )
         throw new Changed();
     }
-    let redirected = false;
-    if (
-      linked?.channel === "telegram" &&
-      linked.original &&
-      !workspace &&
-      conversationId
-    ) {
-      const q = linked.original;
-      const [found] = await tx.$queryRaw<
-        { text: string }[]
-      >`SELECT a.input->>'text' AS text FROM assistant_intents a
-        JOIN channel_links l ON l.id=a.link_id AND l.user_id=a.owner_id AND l.channel=a.channel
-        JOIN chat_conversations c ON c.id=a.conversation AND c.user_id=a.owner_id AND c.title='channel:telegram' AND c.workspace IS NULL
-        WHERE a.id=${q.key} AND a.owner_id=${userId} AND a.channel='telegram' AND a.link_id=${link} AND a.workspace IS NULL
-        AND a.conversation=${conversationId} AND a.state IN ('queued','running') AND a.expires_at>clock_timestamp()
-        AND a.progress IS NULL AND (a.phase='accepted' OR (a.phase='executing' AND a.reason='composing'))
-        AND privacy_valid(a.owner_id,NULL,a.created_at) AND privacy_valid(c.user_id,NULL,c.created_at)
-        AND a.grants=intent_grant(a.owner_id,NULL,a.capability)
-        AND a.input->'telegram'->'claims' @> ${JSON.stringify({ messageId: q.id, date: q.date, unsafe: false, linkId: link, receipt: null, ref: null })}::jsonb
-        AND NOT EXISTS(SELECT FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq>a.seq)
-        FOR UPDATE OF a`;
-      if (found && hash(found.text) === q.digest) {
-        await tx.$executeRaw`UPDATE assistant_intents SET state='canceled',reason='redirect',version=version+1,
-        input=null,lease_until=null,ended_at=clock_timestamp() WHERE id=${q.key}`;
-        redirected = true;
-      }
-    }
     const [count] = await tx.$queryRaw<
       { mine: number; shared: number; congested: boolean }[]
     >`SELECT
@@ -267,35 +242,14 @@ export async function admit(
  FROM assistant_intents WHERE state IN ('queued','running') AND (owner_id=${userId} OR workspace=${workspace})`;
     if (count!.mine >= ownerLimit || count!.shared >= 80 || count!.congested)
       throw new AdmissionError(429);
-    if (link)
-      await tx.channelLink.findFirstOrThrow({
-        where: { id: link, userId, channel },
-      });
-    if (!conversationId || linked)
+    if (!conversationId)
       await tx.user.upsert({
         where: { id: userId },
         update: {},
         create: { id: userId },
       });
     let conversation = conversationId;
-    if (linked) {
-      conversation = conversationId!;
-      await tx.chatConversation.upsert({
-        where: {
-          id: conversation,
-          userId,
-          workspace,
-          ...(await visibleSince(userId, workspace, tx)),
-        },
-        create: {
-          id: conversation,
-          userId,
-          workspace,
-          title: "channel:" + channel,
-        },
-        update: {},
-      });
-    } else if (conversation) {
+    if (conversation) {
       const c = await tx.chatConversation.findFirst({
         where: {
           id: conversation,
@@ -318,7 +272,7 @@ export async function admit(
         })
       ).id;
     await tx.$executeRaw`INSERT INTO assistant_intents(id,owner_id,workspace,channel,conversation,link_id,digest,input,grants,capability,reason)
- VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,intent_grant(${userId},${workspace},${capability}),${capability},${redirected ? "redirected" : null})`;
+ VALUES (${id},${userId},${workspace},${channel},${conversation},${link},${digest},${JSON.stringify(stored)}::jsonb,intent_grant(${userId},${workspace},${capability}),${capability},NULL)`;
     if (audience !== undefined)
       await appendRoom(tx, owner, conversation, audience, id, input.text);
     return { fresh: true, id, conversation };
@@ -339,40 +293,49 @@ export async function claimIntent(
     if (claimed) return claimed;
   }
   return db.$transaction(async (tx) => {
+    // A legacy link is never executable. Its current owner can fence the
+    // stored input immediately even if an old worker still holds a lease.
     const [row] = await tx.$queryRaw<
       Intent[]
     >`SELECT *, privacy_valid(owner_id,workspace,created_at) AND grants=intent_grant(owner_id,workspace,capability) AS unchanged FROM assistant_intents
- WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running') AND available_at<=now()
- AND (state='queued' OR lease_until<=now())
+ WHERE id=${id} AND owner_id=${userId} AND state IN ('queued','running')
+ AND (channel<>'web' OR link_id IS NOT NULL OR (available_at<=now() AND (state='queued' OR lease_until<=now())))
  AND (${wake ?? null}::uuid IS NULL OR (wake_token=${wake ?? null}::uuid AND wake_version=version AND wake_until>clock_timestamp()))
  FOR UPDATE SKIP LOCKED`;
     if (!row) return;
     const revoked =
+      row.channel !== "web" ||
+      row.link_id !== null ||
       !row.unchanged ||
       !row.conversation ||
       (row.workspace !== null &&
         !(await tx.membership.findFirst({
           where: { orgId: row.workspace, userId },
-        }))) ||
-      (row.link_id !== null &&
-        !(await tx.channelLink.findFirst({
-          where: { id: row.link_id, userId, channel: row.channel },
         })));
     const interrupted =
       !["accepted", "generation"].includes(row.phase) &&
-      !(row.phase === "executing" && resumable(row));
+      !(row.phase === "executing" && readerOf(row));
     if (revoked || interrupted || row.attempts >= 3) {
-      await tx.$executeRaw`UPDATE assistant_intents SET state=${interrupted ? "review" : "failed"},reason=${revoked ? "revoked" : interrupted ? "uncertain" : "attempt_limit"},input=null,ended_at=now(),version=version+1 WHERE id=${id}`;
+      await tx.$executeRaw`UPDATE assistant_intents SET state=${interrupted ? "review" : "failed"},reason=${revoked ? "revoked" : interrupted ? "uncertain" : "attempt_limit"},
+      input=null,ended_at=now(),version=version+1,lease_until=null,wake_token=null,wake_version=null,wake_until=null,
+      progress=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN NULL ELSE progress END WHERE id=${id}`;
       return;
     }
     if (row.workspace)
       await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${row.workspace},516))`;
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtextextended(${userId},514))`;
+    // The row is locked, but account grants and erasure can change while
+    // waiting for capacity. Use this statement's fresh snapshot to grant
+    // the lease. A lost race leaves no attempt for recovery to repeat.
     const [task] = await tx.$queryRaw<
       Intent[]
     >`UPDATE assistant_intents a SET state='running',attempts=attempts+1,
  lease_until=clock_timestamp()+interval '75 seconds',started_at=clock_timestamp(),version=version+1
- WHERE id=${id} AND expires_at>clock_timestamp()
+ WHERE a.id=${id} AND a.owner_id=${userId} AND a.version=${row.version}
+ AND a.expires_at>clock_timestamp()
+ AND privacy_valid(a.owner_id,a.workspace,a.created_at)
+ AND a.grants=intent_grant(a.owner_id,a.workspace,a.capability)
+ AND (a.workspace IS NULL OR EXISTS(SELECT 1 FROM memberships m WHERE m.user_id=a.owner_id AND m.org_id=a.workspace))
  AND (${wake ?? null}::uuid IS NULL OR (wake_token=${wake ?? null}::uuid AND wake_version=version AND wake_until>clock_timestamp()))
  AND NOT EXISTS(SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running'))
  AND (SELECT count(*) FROM assistant_intents b WHERE b.owner_id=a.owner_id AND b.state='running' AND b.lease_until>now())<3
@@ -387,15 +350,6 @@ export function readerOf(row: Intent) {
   return row.channel === "web" && !row.workspace && row.phase === "executing"
     ? readStep.safeParse(row.progress).data?.reader
     : undefined;
-}
-function resumable(row: Intent) {
-  return (
-    Boolean(readerOf(row)) ||
-    (row.channel !== "web" &&
-      z
-        .object({ delivery: z.object({ answer: z.string() }) })
-        .safeParse(row.progress).success)
-  );
 }
 export async function markReader(
   f: Fence,
@@ -420,14 +374,13 @@ export function currentTurn(f: Fence, increment: number) {
   f.signal.throwIfAborted();
   return Prisma.sql`id=${f.id} AND version=${f.version} AND state='running' AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()
  AND conversation IS NOT NULL AND (workspace IS NULL OR EXISTS (SELECT 1 FROM memberships m WHERE m.user_id=owner_id AND m.org_id=workspace))
- AND (link_id IS NULL OR EXISTS (SELECT 1 FROM channel_links l WHERE l.user_id=owner_id AND l.id=link_id AND l.channel=assistant_intents.channel))
+ AND channel='web' AND link_id IS NULL
  AND privacy_valid(owner_id,workspace,created_at) AND grants=intent_grant(owner_id,workspace,capability) AND calls+${increment}<=10`;
 }
 
 export async function checkpoint(
   f: Fence,
   phase:
-    | "composing"
     | "executing"
     | "generation"
     | "read"
@@ -446,14 +399,12 @@ export async function checkpoint(
     throw Error("Unregistered operation");
   const changed = await tx.$executeRaw`UPDATE assistant_intents SET
  state=case when ${done} then 'completed' else state end,
- reason=case when ${phase}='composing' then 'composing' else reason end,
- phase=case when ${phase}='composing' then phase when ${done || phase === "active" || phase === "read"} then phase else ${phase} end,
+ phase=case when ${done || phase === "active" || phase === "read"} then phase else ${phase} end,
  tools=CASE WHEN ${toolName ?? null}::text IS NULL THEN tools ELSE array_append(tools,${toolName ?? null}::text) END,
  calls=calls+${increment}, tokens=COALESCE(${tokens ?? null}::int,tokens),
  ended_at=case when ${done} then clock_timestamp() else ended_at end,
  input=case when ${done} then null else input end,version=version+${done ? 1 : 0}
  WHERE ${currentTurn(f, increment)}
- AND (${phase} <> 'composing' OR (phase='executing' AND progress IS NULL AND channel='telegram'))
  AND (${phase} <> 'generation' OR phase IN ('accepted','generation','executing'))
  AND (${phase} <> 'executing' OR phase='accepted')
  AND (${phase} NOT IN ('read','tool') OR (phase<>'delivery' AND NOT COALESCE(progress ? 'delivery',false)))
@@ -463,24 +414,37 @@ export async function checkpoint(
 
 export async function maintainTurns() {
   if (draining()) return;
-  await db.$executeRaw`UPDATE assistant_intents SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
- version=version+1,reason='expiry',ended_at=now(),input=null WHERE id IN (SELECT id FROM assistant_intents
- WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL) LIMIT 200 FOR UPDATE SKIP LOCKED)`;
-  await db.$executeRaw`UPDATE bot_work SET result=NULL WHERE id IN (SELECT id FROM bot_work
- WHERE result IS NOT NULL AND ended_at<now()-interval '24 hours' ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+  // Freeze each bounded selection before mutation. With stale statistics
+  // a nested-loop semi-join can rescan an inline FOR UPDATE SKIP LOCKED
+  // subquery and select new rows after each update, exceeding its LIMIT.
+  await db.$executeRaw`WITH due AS MATERIALIZED (
+ SELECT id FROM assistant_intents
+ WHERE state IN ('queued','running') AND (expires_at<=now() OR conversation IS NULL OR channel<>'web' OR link_id IS NOT NULL)
+ ORDER BY (channel<>'web' OR link_id IS NOT NULL) DESC,expires_at,seq LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE assistant_intents t SET state=CASE WHEN phase IN ('accepted','generation') THEN 'expired' ELSE 'review' END,
+ version=version+1,reason=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN 'revoked' ELSE 'expiry' END,
+ lease_until=null,ended_at=now(),input=null,wake_token=null,wake_version=null,wake_until=null,
+ progress=CASE WHEN channel<>'web' OR link_id IS NOT NULL THEN NULL ELSE progress END
+ FROM due WHERE t.id=due.id`;
+  await db.$executeRaw`WITH due AS MATERIALIZED (
+ SELECT id FROM bot_work WHERE result IS NOT NULL AND ended_at<now()-interval '24 hours'
+ ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE bot_work b SET result=NULL FROM due WHERE b.id=due.id`;
   // Keep a compact replay tombstone after erasing sensitive inputs.
-  await db.$executeRaw`WITH compacted AS (
-    DELETE FROM assistant_intents WHERE id IN (
-      SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days'
-      ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED)
-    RETURNING id,owner_id,workspace,channel,digest,ended_at
+  await db.$executeRaw`WITH aged AS MATERIALIZED (
+    SELECT id FROM assistant_intents WHERE ended_at<now()-interval '30 days'
+    ORDER BY ended_at LIMIT 200 FOR UPDATE SKIP LOCKED
+  ), compacted AS (
+    DELETE FROM assistant_intents t USING aged WHERE t.id=aged.id
+    RETURNING t.id,t.owner_id,t.workspace,t.channel,t.digest,t.ended_at
   ), retained AS (
     INSERT INTO assistant_replays(key_hash,actor_hash,digest,forget_at)
     SELECT sha256(convert_to(id,'UTF8')), replay_actor(owner_id,workspace,channel),digest,
       ended_at+interval '90 days' FROM compacted
-  ) DELETE FROM assistant_replays WHERE key_hash IN (
-     SELECT key_hash FROM assistant_replays WHERE forget_at<=now()
-     ORDER BY forget_at LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+  ), expired AS MATERIALIZED (
+    SELECT key_hash FROM assistant_replays WHERE forget_at<=now()
+    ORDER BY forget_at LIMIT 200 FOR UPDATE SKIP LOCKED
+  ) DELETE FROM assistant_replays r USING expired WHERE r.key_hash=expired.key_hash`;
 }
 export async function dueIntents() {
   if (draining()) return [];

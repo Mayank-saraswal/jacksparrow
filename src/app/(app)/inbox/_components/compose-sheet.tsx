@@ -1,5 +1,6 @@
 "use client";
 
+import { composing } from "@/lib/ime";
 import * as React from "react";
 import { PaperPlaneTilt, FloppyDisk, Clock, Sparkle } from "@phosphor-icons/react";
 import Link from "next/link";
@@ -171,16 +172,17 @@ export function ComposeSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="gap-0">
-        <SheetHeader>
+        <SheetHeader className="max-md:shrink-0">
           <SheetTitle>
             {initial?.threadId ? "Reply" : "New message"}
           </SheetTitle>
         </SheetHeader>
 
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex flex-col gap-3 p-4 max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:overscroll-contain max-md:[&>*]:shrink-0">
           <div className="flex items-center gap-2">
             <label className="w-16 text-xs text-muted-foreground">To</label>
             <Input
+              aria-label="To"
               value={to}
               onChange={(e) => setTo(e.target.value)}
               placeholder="comma,separated@emails.com"
@@ -191,6 +193,7 @@ export function ComposeSheet({
               Subject
             </label>
             <Input
+              aria-label="Subject"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Subject"
@@ -198,12 +201,13 @@ export function ComposeSheet({
           </div>
           {initial?.threadId && (
             <div className="flex flex-col gap-1.5 rounded-md border border-border bg-muted/40 p-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch">
                 <Input
+                  aria-label="Optional draft instruction"
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") {
+                    if (e.key === "Enter" && !composing(e.nativeEvent)) {
                       e.preventDefault();
                       void generateDraft();
                     }
@@ -219,7 +223,7 @@ export function ComposeSheet({
                 >
                   <Sparkle weight="fill" />
                   {drafting ? "Writing…" : "AI draft"}
-                  <kbd className="ml-1 rounded border border-border px-1 text-[9px]">
+                  <kbd className="ml-1 rounded border border-border px-1 text-[9px] max-md:hidden">
                     ⌘J
                   </kbd>
                 </Button>
@@ -238,6 +242,7 @@ export function ComposeSheet({
           )}
 
           <Textarea
+            aria-label="Message body"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
@@ -246,7 +251,7 @@ export function ComposeSheet({
                 void generateDraft();
                 return;
               }
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canSend) {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !composing(e.nativeEvent) && canSend) {
                 e.preventDefault();
                 send.mutate({ draft: draftFor(), useUndoDelay: true });
               }
@@ -257,7 +262,7 @@ export function ComposeSheet({
 
           {error && <p className="text-xs text-destructive">{error}</p>}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               disabled={!canSend}

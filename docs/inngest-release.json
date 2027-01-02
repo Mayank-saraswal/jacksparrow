@@ -1,0 +1,418 @@
+{
+  "app_id": "hedwigs",
+  "sdk": "js:v4.5.1",
+  "url": "https://www.hedwigs.site/api/inngest",
+  "handlers": [
+    {
+      "id": "hedwigs-account-delete",
+      "triggers": [
+        {
+          "event": "account/delete.execute"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-account-deletion-sweep",
+      "triggers": [
+        {
+          "cron": "0 4 * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-account-export",
+      "triggers": [
+        {
+          "event": "account/export.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-analytics-backfill",
+      "triggers": [
+        {
+          "event": "analytics/backfill.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-analytics-cron",
+      "triggers": [
+        {
+          "cron": "30 3 * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-background-clock",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-clock",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-deadline-worker",
+      "triggers": [
+        {
+          "event": "assistant/deadline"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-delivery",
+      "triggers": [
+        {
+          "event": "assistant/notify"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-enrichment",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-mail-receipts",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-maintenance",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-notices",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-private-exports",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-receipt-clock",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-receipt-worker",
+      "triggers": [
+        {
+          "event": "assistant/receipt-wake"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-scheduled",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-sync-outbox",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-turn",
+      "triggers": [
+        {
+          "event": "assistant/turn"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-turn-clock",
+      "triggers": [
+        {
+          "cron": "* * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-assistant-wake",
+      "triggers": [
+        {
+          "event": "assistant/wake"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-audit-export",
+      "triggers": [
+        {
+          "event": "audit/export.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-auto-summarize-thread",
+      "triggers": [
+        {
+          "event": "thread/summarize.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-backfill-integration",
+      "triggers": [
+        {
+          "event": "integration/connected"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-backfill-integration-failure",
+      "triggers": [
+        {
+          "event": "inngest/function.failed",
+          "expression": "event.data.function_id == 'hedwigs-backfill-integration'"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-billing-seats-sync",
+      "triggers": [
+        {
+          "event": "billing/seats.sync"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-clerk-membership-sync",
+      "triggers": [
+        {
+          "event": "clerk/membership.sync"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-clerk-org-sync",
+      "triggers": [
+        {
+          "event": "clerk/org.sync"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-corsair-webhook-received",
+      "triggers": [
+        {
+          "event": "corsair/webhook.received"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-corsair-webhook-received-failure",
+      "triggers": [
+        {
+          "event": "inngest/function.failed",
+          "expression": "event.data.function_id == 'hedwigs-corsair-webhook-received'"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-dodo-webhook-received",
+      "triggers": [
+        {
+          "event": "dodo/webhook.received"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-email-scheduled-receipt",
+      "triggers": [
+        {
+          "event": "email/scheduled.verify"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-email-scheduled-send",
+      "triggers": [
+        {
+          "event": "email/scheduled.send"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-fireflies-transcript-ready",
+      "triggers": [
+        {
+          "event": "fireflies/transcript.ready"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-fireflies-transcript-ready-failure",
+      "triggers": [
+        {
+          "event": "inngest/function.failed",
+          "expression": "event.data.function_id == 'hedwigs-fireflies-transcript-ready'"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-follow-up-reminders",
+      "triggers": [
+        {
+          "cron": "*/15 * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-gmail-watch-on-connect",
+      "triggers": [
+        {
+          "event": "integration/connected"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-gmail-watch-renew",
+      "triggers": [
+        {
+          "cron": "0 */6 * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-member-offboarding",
+      "triggers": [
+        {
+          "event": "clerk/membership.sync"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-process-task",
+      "triggers": [
+        {
+          "event": "app/task.created"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-recover-cached-replies",
+      "triggers": [
+        {
+          "cron": "*/5 * * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-retention-purge",
+      "triggers": [
+        {
+          "event": "retention/purge.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-retention-purge-cron",
+      "triggers": [
+        {
+          "cron": "0 3 * * *"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-rule-suggestions",
+      "triggers": [
+        {
+          "cron": "0 9 * * 1"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-score-inbox-backfill",
+      "triggers": [
+        {
+          "event": "triage/backfill.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-search-embeddings-backfill",
+      "triggers": [
+        {
+          "event": "search/embeddings.requested"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-style-backfill",
+      "triggers": [
+        {
+          "event": "style/backfill"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-style-ingest-sent",
+      "triggers": [
+        {
+          "event": "style/ingest.sent"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-style-profile-regenerate",
+      "triggers": [
+        {
+          "event": "style/profile.regenerate"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-summarize-backfill",
+      "triggers": [
+        {
+          "event": "thread/summarize.backfill"
+        }
+      ]
+    },
+    {
+      "id": "hedwigs-thread-snooze-wake",
+      "triggers": [
+        {
+          "event": "thread/snooze.created"
+        }
+      ]
+    }
+  ]
+}

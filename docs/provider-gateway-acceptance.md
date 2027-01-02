@@ -1,5 +1,7 @@
 # M5 acceptance · Provider attempts across active entry points
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 Review base `acd0783a070508ec2172930a4ac142df883d2257`. Local review only. The [first M5 report](provider-capacity.md) describes the existing migration, limits, metrics, model coverage, broader workload and rollback. This follow-up needs no further schema, deployment, access or rate configuration. Rolling back just this commit restores the narrower admission coverage. Already recorded slots and effect receipts must stay intact.
 
 ## Finding and decision

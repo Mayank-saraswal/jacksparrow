@@ -1,3 +1,4 @@
+import { contextDeclined } from "@/server/agent/compact";
 import "server-only";
 import { FAST_MODEL, REASONING_MODEL, usingGateway } from "@/server/models";
 import { reserve, category, wait } from "./capacity";
@@ -45,7 +46,7 @@ export async function beginModel(
   const end = async (error?: unknown, usage?: unknown) => {
     const settle = finish;
     finish = undefined;
-    await settle?.(error, usage);
+    await settle?.(error, usage, !contextDeclined(error));
   };
   await start();
   return {

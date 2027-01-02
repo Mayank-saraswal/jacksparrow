@@ -79,9 +79,9 @@ export async function getEntitlements(owner: OwnerRef): Promise<Entitlements> {
   let snapshot: SubscriptionSnapshot | null = null;
   try {
     snapshot = await getSubscriptionSnapshot(owner);
-  } catch (err) {
+  } catch {
     // Fail open to the caller; surface a free-ish view but log loudly.
-    console.error("[entitlements] subscription read failed (fail-open):", err);
+    console.error("[entitlements] subscription read failed (fail-open)");
   }
   const plan = effectivePlan(snapshot);
   return {
@@ -130,8 +130,8 @@ export async function assertWithinLimit(
     const snapshot = await getSubscriptionSnapshot(owner);
     plan = effectivePlan(snapshot);
     used = await getUsageCount(owner, userId, metric, periodStart);
-  } catch (err) {
-    console.error("[entitlements] limit check failed (fail-open):", err);
+  } catch {
+    console.error("[entitlements] limit check failed (fail-open)");
     return; // fail OPEN on transient infra errors
   }
 
@@ -197,8 +197,8 @@ export async function incrementUsage(
       },
       update: { count: { increment: by } },
     });
-  } catch (err) {
-    console.error("[entitlements] usage increment failed:", err);
+  } catch {
+    console.error("[entitlements] usage increment failed");
   }
 }
 

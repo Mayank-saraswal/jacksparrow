@@ -77,6 +77,9 @@ async function draft(req: Request) {
     kind: "adapter" as const,
     root: randomUUID(),
     signal: req.signal,
+    check: async () => {
+      if ((await current()) !== grant) throw Error("Draft access changed");
+    },
   };
   const tenant = getTenant(userId);
   // Fetch the thread (this also verifies tenant ownership).
@@ -147,7 +150,7 @@ async function draft(req: Request) {
 
   let result: ReturnType<typeof start>;
   try {
-    result = start();
+    result = inScope(scope, start);
   } catch (error) {
     await meter.close(error ?? Error("Draft failed"));
     throw error;

@@ -1,37 +1,32 @@
-# Command channels (Phase 10)
+# Telegram and WhatsApp notifications
 
-Command your inbox from Telegram or WhatsApp. Both reuse the Phase 7 agent +
-PendingAction approval flow — the only difference is the transport.
+Use **Hedwigs chat** on the web or in the app to give instructions, review a draft, approve an action or stop work. Telegram and WhatsApp can receive optional notifications. Replies, forwarded messages and old approval buttons cannot control Hedwigs. If you still see a draft from a linked chat, discard it in **Activity** and ask for a new one in a private Hedwigs chat.
 
-```
-Telegram / WhatsApp ─▶ /api/channels/{telegram,whatsapp}
-                          │ verify signature → emit Inngest event
-                          ▼
-        channel/message.received ──▶ run agent → reply + approval cards
-        channel/callback.received ─▶ approve/reject/edit → execute + confirm
-```
+## Link a private destination
 
-## Account linking
+1. On the web, go to **Settings → Notification channels**. Choose **Generate link code** for Telegram or WhatsApp. The six-character code is single-use and expires in ten minutes. Keep it private.
+2. Complete setup in a private chat on the selected service.
+   - For Telegram, scan the QR code or send `/link CODE` to the bot.
+   - For WhatsApp, send only the code to the configured business number.
+3. Refresh Settings. Under **Offline notifications** on the web or in the app’s **Profile**, choose the linked destination. Linking alone does not select it.
 
-1. In the app: **Settings → Command channels → Generate link code** (6 chars,
-   valid 10 minutes; stored in `link_codes`).
-2. From the chat:
-   - **Telegram**: message the bot `/link CODE`.
-   - **WhatsApp**: send the code as a message to your business number.
-3. The handler resolves the code → creates a `ChannelLink` (externalChatId →
-   userId). After that, every message runs the agent for that user.
+Choose **Activity only** to stop the assistant’s optional offline alerts. Individual reminders can include their text. Other assistant alerts point to Activity or summarize unread counts. Message charges may apply.
 
-Unlink any time from Settings.
+Email follow-up reminders and shared-inbox assignment and mention notices use a separate delivery path. They can use any linked destination even with **Activity only** selected. To stop all linked notifications, choose **Unlink** for each service in web Settings. Activity remains available in Hedwigs.
+
+## How delivery works
+
+The two provider webhooks verify requests and handle pairing. A valid code for that service can link a private destination. Ordinary messages do not start an assistant turn or invoke a model. A separate delivery worker checks the current preference, link and notification eligibility before sending. No model key is required for pairing or delivery.
 
 ## Telegram setup
 
 1. Create a bot with [@BotFather](https://t.me/botfather); copy the token →
    `TELEGRAM_BOT_TOKEN`.
 2. Choose a secret string → `TELEGRAM_WEBHOOK_SECRET`.
-3. Register the webhook (point at your public URL / ngrok):
+3. Register the webhook on your own trusted HTTPS origin. Replace the placeholder with the host for your installation.
    ```
    curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
-     -d "url=https://vast-lemur-notable.ngrok-free.app/api/channels/telegram" \
+     -d "url=https://<your-domain>/api/channels/telegram" \
      -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
    ```
    Telegram sends the secret in the `X-Telegram-Bot-Api-Secret-Token` header,
@@ -50,26 +45,10 @@ Unlink any time from Settings.
    secret).
 4. Subscribe to the **messages** webhook field.
 
-## Env
+## Retired approval cards
 
-```
-TELEGRAM_BOT_TOKEN=...
-TELEGRAM_WEBHOOK_SECRET=...        # a string you choose
-WHATSAPP_TOKEN=...
-WHATSAPP_PHONE_NUMBER_ID=...
-WHATSAPP_VERIFY_TOKEN=...          # a string you choose
-WHATSAPP_APP_SECRET=...            # signs X-Hub-Signature-256
-APP_URL=...                        # used for "Edit in app" deep links
-OPENAI_API_KEY=...                 # the agent needs this
-```
+The following archival description applies only to older versions. These callbacks are disabled. Opening an old card or replying to an old draft cannot grant approval, even when the destination is still linked.
 
-If a channel's env vars are unset, its routes accept nothing and sends are
-no-ops, so the feature is simply inactive.
-
-## Approval cards
-
-When the agent drafts a write action it creates a `PendingAction` (channel =
-`telegram`/`whatsapp`) and the handler sends an approval card:
 - **Telegram**: inline keyboard — Approve / Edit / Reject (`callback_data`
   = `decision:<pendingActionId>`).
 - **WhatsApp**: interactive reply buttons with the same ids (max 3).
@@ -77,5 +56,3 @@ When the agent drafts a write action it creates a `PendingAction` (channel =
 Tapping **Approve** executes via the shared `executePendingAction` (identical to
 the web tray), **Reject** cancels, and **Edit in app** replies with a deep link
 to the web Pending Actions tray.
-
-ZOOM_SECRET_TOKEN="f41gk8dmQeeloG2NtfD5pA"

@@ -42,11 +42,11 @@ function schedulePersist() {
     if (pendingWrite) {
       const client = pendingWrite;
       pendingWrite = null;
-      set(IDB_KEY, client).catch((err) => {
+      set(IDB_KEY, client).catch(() => {
         // Quota exceeded or other IDB write failure — log and move on.
         // The app still works fine; we just lose persistence until the
         // next successful write.
-        console.warn("[idb-persister] Failed to persist cache:", err);
+        console.warn("[idb-persister] Failed to persist cache");
       });
     }
   }, THROTTLE_MS);
@@ -64,9 +64,9 @@ export function createIDBPersister(): Persister {
       try {
         const cached = await get<PersistedClient>(IDB_KEY);
         return cached ?? undefined;
-      } catch (err) {
+      } catch {
         // Corrupted or incompatible cache — wipe and start fresh.
-        console.warn("[idb-persister] Failed to restore cache, clearing:", err);
+        console.warn("[idb-persister] Failed to restore cache, clearing");
         await del(IDB_KEY).catch(() => undefined);
         return undefined;
       }

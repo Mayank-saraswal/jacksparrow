@@ -14,12 +14,12 @@ const META: Record<Channel, { name: string; icon: React.ReactNode; hint: string 
   telegram: {
     name: "Telegram",
     icon: <TelegramLogo weight="fill" className="size-5" />,
-    hint: "Scan the QR code to connect your Telegram account directly, or message /link CODE",
+    hint: "Scan the QR code or send /link CODE in a private chat with the Hedwigs bot.",
   },
   whatsapp: {
     name: "WhatsApp",
     icon: <WhatsappLogo weight="fill" className="size-5" />,
-    hint: "On WhatsApp, send your number the code as a message",
+    hint: "Send just the code to the Hedwigs business number on WhatsApp.",
   },
 };
 

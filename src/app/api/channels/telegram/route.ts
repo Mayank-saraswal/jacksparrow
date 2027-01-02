@@ -1,76 +1,44 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { pairNotifications } from "@/server/channels/pair";
+import { verifyTelegramSecret } from "@/server/channels/telegram";
 
-import { queueLinked } from "@/server/scale/linked";
-import { telegramIngress } from "@/server/channels/telegram-proof";
-import { inngest } from "@/inngest/client";
-import {
-  verifyTelegramSecret,
-  answerTelegramCallback,
-  sendTelegramTyping,
-} from "@/server/channels/telegram";
-
-interface TelegramUpdate {
-  update_id?: number;
-  message?: { text?: string; chat?: { id?: number | string; type?: string } };
-  callback_query?: {
-    id: string;
-    data?: string;
-    message?: { chat?: { id?: number | string; type?: string } };
-  };
-}
+const integer = z.number().int().positive().safe();
+const setup = z
+  .object({
+    update_id: z.number().int().nonnegative().safe(),
+    message: z
+      .object({
+        message_id: integer,
+        date: integer,
+        chat: z.object({ id: integer, type: z.literal("private") }),
+        from: z.object({ id: integer, is_bot: z.literal(false) }),
+        text: z.string().max(16),
+        entities: z
+          .array(z.object({ type: z.literal("bot_command") }))
+          .max(1)
+          .optional(),
+      })
+      .passthrough(),
+  })
+  .strict();
 
 export async function POST(req: NextRequest) {
-  if (
-    !verifyTelegramSecret(req.headers.get("x-telegram-bot-api-secret-token"))
-  ) {
+  if (!verifyTelegramSecret(req.headers.get("x-telegram-bot-api-secret-token")))
     return NextResponse.json({ ok: false }, { status: 401 });
-  }
 
-  const update = (await req.json()) as TelegramUpdate;
-
+  // Accept only a direct setup command, including the QR deep link.
+  // Acknowledge replies, old buttons, edits and messages without processing them.
+  const m = setup.safeParse(await req.json().catch(() => null)).data?.message;
   if (
-    (update.message ?? update.callback_query?.message)?.chat?.type !== "private"
+    m &&
+    m.from.id === m.chat.id &&
+    !Object.keys(m).some((k) =>
+      /^(forward_|reply_|quote|edit_date|via_bot|sender_|business_|is_automatic_forward|external_reply|web_app_data|message_thread_id|is_topic_message)/.test(
+        k,
+      ),
+    )
   )
-    return NextResponse.json({ ok: true });
-  // Button presses.
-  if (update.callback_query) {
-    const cq = update.callback_query;
-    const chatId = cq.message?.chat?.id;
-    const [decision, actionId] = (cq.data ?? "").split(":");
-    await answerTelegramCallback(cq.id);
-    if (chatId && decision && actionId) {
-      await inngest.send({
-        id: "telegram:" + cq.id,
-        name: "channel/callback.received",
-        data: {
-          channel: "telegram",
-          externalChatId: String(chatId),
-          decision,
-          actionId,
-        },
-      });
-    }
-    return NextResponse.json({ ok: true });
-  }
-
-  // Text messages.
-  const text = update.message?.text;
-  const chatId = update.message?.chat?.id;
-  if (chatId && typeof text === "string") {
-    // Instantly show typing indicator to acknowledge receipt while Inngest processes.
-    const telegram = await telegramIngress(update.message);
-    await sendTelegramTyping(chatId).catch(() => undefined);
-
-    if (!update.update_id) return NextResponse.json({ ok: true });
-    await queueLinked(
-      {
-        channel: "telegram",
-        externalChatId: String(chatId),
-        text,
-        telegram: telegram ?? null,
-      },
-      String(update.update_id),
-    );
-  }
+    await pairNotifications("telegram", String(m.chat.id), m.text, m.date);
   return NextResponse.json({ ok: true });
 }

@@ -57,6 +57,8 @@ const evidence = z
     revision: z.number().int(),
     attempt: z.number().int().positive().max(graphBudget),
     summary: z.string().trim().min(1).max(3200),
+    // Set only by the tool executor. Never parsed from the reader's answer.
+    observation: z.string().min(1).max(512).optional(),
     tools: z.array(z.string().max(64)).max(4),
     status: z.literal("complete"),
     seal: hex,
@@ -199,6 +201,8 @@ function sign(
     e.summary,
     e.tools,
     e.status,
+    // Keep previous, unannotated checkpoints readable.
+    ...(e.observation === undefined ? [] : [e.observation]),
   ]);
 }
 
@@ -256,6 +260,8 @@ export function readGraph(
         (notes[i - 1]?.attempt ?? 0) < e.attempt &&
         e.seal === sign(task.id, plan, notes.slice(0, i), e),
     );
+    if (e.observation !== undefined)
+      requireGraph(n.role === "reader" && e.tools.length === 1);
     const checked = e.tools.map(toolSource);
     requireGraph(
       checked.every((s) => s && n.scope.includes(s)) &&
@@ -320,12 +326,13 @@ export function readGraph(
         [],
       );
     },
-    complete: (summary: string, tools: string[]) => {
+    complete: (summary: string, tools: string[], observation?: string) => {
       const item = {
         id: child.id,
         revision,
         attempt: task.attempts,
         summary,
+        ...(observation ? { observation } : {}),
         tools,
         status: "complete" as const,
       };

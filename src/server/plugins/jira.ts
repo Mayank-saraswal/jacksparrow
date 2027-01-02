@@ -134,8 +134,8 @@ export function jira<const T extends CustomJiraPluginOptions>(options?: CustomJi
                 ...(r.lead?.displayName && { leadDisplayName: r.lead.displayName }),
                 createdAt: new Date(),
               });
-            } catch (e) {
-              console.warn("Failed to save project to db:", e);
+            } catch {
+              console.warn("Failed to save project to db");
             }
           }
         }
@@ -176,8 +176,8 @@ export function jira<const T extends CustomJiraPluginOptions>(options?: CustomJi
                 projectKey: r.fields?.project?.key,
                 createdAt: new Date(),
               });
-            } catch (e) {
-              console.warn("Failed to save issue to db:", e);
+            } catch {
+              console.warn("Failed to save issue to db");
             }
           }
         }
@@ -218,8 +218,8 @@ export function jira<const T extends CustomJiraPluginOptions>(options?: CustomJi
             projectKey: s.project_key,
             createdAt: new Date(),
           });
-        } catch (e) {
-          console.warn("Failed to save issue to db:", e);
+        } catch {
+          console.warn("Failed to save issue to db");
         }
       }
       await logEventFromContext(o, "jira.issues.create", { ...s }, "completed");

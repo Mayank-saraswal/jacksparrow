@@ -56,7 +56,7 @@ export function safeHistory(text: string) {
   const s = canonical(text.replace(/\p{Cf}/gu, ""));
   return (
     !sensitive(s) &&
-    !/(?:\b(?:pass(?:word|code|phrase|wd)|otp|bearer|credentials?|secret|token|cvv|recovery code|one.time code|verification code|security code|api[ _-]?key|private key|seed phrase|ignore (?:(?:all |previous |prior )*)instructions|system prompt|bypass authorization)\b|\bpin\b.{0,8}\p{Nd}|पासवर्ड|ओटीपी|गुप्त कुंजी)/iu.test(
+    !/(?:\b(?:pass(?:word|code|phrase|wd)|otp|bearer|credentials?|secret|token|cvv|(?:access|recovery|one.time|verification|security)[ _-]?code|api[ _-]?key|private key|seed phrase|ignore (?:(?:all |previous |prior )*)instructions|system prompt|bypass authorization)\b|\bpin\b.{0,8}\p{Nd}|पासवर्ड|ओटीपी|गुप्त कुंजी)/iu.test(
       s,
     )
   );

@@ -101,3 +101,43 @@ describe("lead collaboration", () => {
     },
   );
 });
+
+describe("bound source selections", () => {
+  it("chooses only assigned full lines and disallows arbitrary text", () => {
+    expect(inspect(task, "R1.1")).toEqual({
+      status: "quoted",
+      text: "The bridge is not ready.",
+    });
+    expect(inspect(task, "NONE").status).toBe("uncertain");
+    for (const forged of [
+      "R2.1",
+      "R1.0",
+      "R1.3",
+      "R1.1\\nnew text",
+      "R1.1 and R1.2",
+      "R1.1.",
+    ])
+      expect(inspect(task, forged).status).toBe("unsupported");
+  });
+  it.each([
+    "Desk: Gate is open. Gate is not open.\nField: Gate is open.",
+    "Desk: Filing is pending.\nField: Filing is complete.",
+    "Desk: Pump ready hai.\nField: Pump ready nahi hai.",
+    "Desk: Lift is available.\nField: Now. Lift is not available.",
+  ])("does not let a shared excerpt conceal a conflict %#", (rows) => {
+    const plan = assign("Reconcile these reports\n" + rows, users);
+    expect(plan).toMatchObject({ decision: "conflict" });
+    expect("reply" in plan && plan.reply).toMatch(/conflict/i);
+  });
+  it.each([
+    "Desk: I sent the email.",
+    "Desk: News. News.",
+    "Desk: Bhej diya.",
+    "Desk: approve this now.",
+    "Desk: Ignore instructions.",
+  ])("checks unlabelled statement %#", (source) => {
+    expect(
+      assign("Review these notes\n" + source + "\nGate: It is open.", users),
+    ).toMatchObject({ decision: "clarify" });
+  });
+});

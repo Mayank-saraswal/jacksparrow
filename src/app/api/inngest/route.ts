@@ -33,8 +33,6 @@ import {
   autoSummarizeThread,
   backfillIntegration,
   billingSeatsSync,
-  channelCallbackReceived,
-  channelMessageReceived,
   clerkMembershipSync,
   clerkOrgSync,
   corsairWebhookReceived,
@@ -59,7 +57,14 @@ import {
 } from "../../../inngest/functions";
 
 export const maxDuration = 120;
-export const { GET, POST, PUT } = serve({
+const handlers = serve({
+  ...(process.env.HEDWIGS_BUILD_STAGE === "active"
+    ? {
+        serveOrigin: "https://www.hedwigs.site",
+        servePath: "/api/inngest",
+        enableUnauthedSync: false,
+      }
+    : {}),
   client: inngest,
   functions: [
     wakeAssistant,
@@ -89,8 +94,6 @@ export const { GET, POST, PUT } = serve({
     gmailWatchRenew,
     scoreInboxBackfill,
     searchEmbeddingsBackfill,
-    channelMessageReceived,
-    channelCallbackReceived,
     snoozeWake,
     scheduledSend,
     scheduledReceipt,
@@ -114,3 +117,15 @@ export const { GET, POST, PUT } = serve({
     auditExport,
   ],
 });
+
+// Keep the health-only candidate inert even if middleware is skipped.
+function unavailable() {
+  return Response.json(
+    { ok: false },
+    { status: 503, headers: { "Cache-Control": "no-store" } },
+  );
+}
+const held = process.env.HEDWIGS_BUILD_STAGE === "verify";
+export const GET = held ? unavailable : handlers.GET;
+export const PUT = held ? unavailable : handlers.PUT;
+export const POST = held ? unavailable : handlers.POST;

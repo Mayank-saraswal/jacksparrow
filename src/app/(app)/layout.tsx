@@ -1,14 +1,20 @@
+import type { Viewport } from "next";
 import { AppSidebar } from "./_components/app-sidebar";
 import { ProductTour } from "./_components/product-tour";
 
+// Only the signed-in shell draws under the device cutouts. Leave pinch zoom on.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-visual",
+};
+
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
-      <AppSidebar />
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-        {children}
-      </div>
+    <>
+      <AppSidebar>{children}</AppSidebar>
       <ProductTour />
-    </div>
+    </>
   );
 }

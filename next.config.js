@@ -4,22 +4,32 @@
  */
 import "./src/env.js";
 
-// Release interlock. A reviewed release change must lift the hold. Old
-// production/planner flags alone must never publish this branch or main.
-const ref = process.env.VERCEL_GIT_COMMIT_REF?.replace(/^refs\/heads\//, "");
+import { releasePolicy } from "./scripts/release-policy.mjs";
+import { approvedGateway } from "./scripts/approved-gateway.mjs";
+const release = releasePolicy(process.env);
 if (
-  process.env.VERCEL_ENV === "production" ||
-  ref === "main" ||
-  ref === "hedwigs-review-9b038ba-c41e" ||
-  ((process.env.VERCEL === "1" || process.env.VERCEL_ENV) && !ref)
+  release.stage === "active" &&
+  !approvedGateway(process.env.HEDWIGS_GATEWAY_CONTRACT)
 ) {
-  throw new Error("Hedwigs release hold. See docs/release-gate.md.");
+  throw new Error(
+    "Hedwigs release hold. Production gateway contract unverified.",
+  );
 }
 
 /** @type {import("next").NextConfig} */
 const config = {
-  // Freeze this public boolean into both middleware and server components.
+  // Freeze only public release metadata into both middleware and server components.
   env: {
+    // Freeze the held lanes in hosted bundles, even on runtime env drift.
+    ...(release.stage !== "local" || process.env.VERCEL || process.env.VERCEL_ENV
+      ? {
+          HEDWIGS_CONTEXT_MODE: "off",
+          HEDWIGS_SIGNED_EVENTS: "0",
+          HEDWIGS_GMAIL_RECONCILE: "0",
+        }
+      : {}),
+    HEDWIGS_BUILD_STAGE: release.stage,
+    HEDWIGS_BUILD_SHA: release.revision,
     HEDWIGS_PUBLIC_ONLY: process.env.HEDWIGS_PUBLIC_ONLY === "1" ? "1" : "0",
   },
   // Pin the file-tracing root to this project. Without this, Next walks UP the

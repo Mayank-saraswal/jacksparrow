@@ -6,11 +6,6 @@ import type {
   PendingAction,
   Prisma,
 } from "../../../generated/prisma";
-import {
-  telegramConversation,
-  telegramIds,
-  type TelegramAdmission,
-} from "@/server/channels/telegram-proof";
 import { checkpoint, type Fence } from "@/server/scale/intent";
 import { fingerprint } from "./revision";
 
@@ -19,7 +14,6 @@ export type Chat = {
   userId: string;
   conversationId: string;
   workspace: string | null;
-  telegram?: TelegramAdmission;
 };
 export type ReplyProof = Chat & {
   incoming: string;
@@ -93,19 +87,6 @@ export async function audience(
     SELECT title FROM chat_conversations WHERE id=${conversationId} AND user_id=${userId}
       AND workspace IS NOT DISTINCT FROM ${workspace}::text AND privacy_valid(user_id,workspace,created_at) FOR SHARE`;
   if (!chat) return;
-  if (a.channel === "telegram") {
-    if (
-      !link ||
-      workspace !== null ||
-      chat.title !== "channel:telegram" ||
-      conversationId !== telegramConversation(userId, link)
-    )
-      return;
-    const [row] = await tx.$queryRaw<{ external: string; since: string }[]>`
-      SELECT external_chat_id AS external,extract(epoch FROM linked_at)::text AS since
-      FROM channel_links WHERE id=${link} AND user_id=${userId} AND channel='telegram' FOR SHARE`;
-    return row && digest("telegram", link, row.external, row.since);
-  }
   if (
     link ||
     a.channel !== "web" ||
@@ -153,12 +134,8 @@ export async function previewCursor(
   ref: string,
   content: string,
 ) {
-  const key = await audience(
-    tx,
-    a,
-    chat.workspace,
-    chat.telegram?.linkId ?? null,
-  );
+  if ("telegram" in chat) return;
+  const key = await audience(tx, a, chat.workspace, null);
   if (!key) return;
   return cursor(
     a,
@@ -192,26 +169,18 @@ export async function consumeReply(
   proof: ReplyProof,
   decision: "approve" | "reject",
 ) {
-  const { userId, workspace, conversationId, incoming, telegram, ref, fence } =
-    proof;
+  const { userId, workspace, conversationId, incoming, ref, fence } = proof;
   if (
     !a.taskId ||
     a.userId !== userId ||
     a.conversationId !== conversationId ||
-    (telegram ? a.channel !== "telegram" : a.channel !== "web")
+    "telegram" in proof ||
+    a.channel !== "web"
   )
     throw Error("Wrong audience");
   if (fence) await checkpoint(fence, "active", tx);
-  if (
-    telegram &&
-    (telegram.unsafe ||
-      !telegram.receipt ||
-      telegram.ref !== ref ||
-      telegramIds(userId, telegram).incoming !== incoming)
-  )
-    throw Error("Unverified reply");
   await tx.$queryRaw`SELECT id FROM chat_conversations WHERE id=${conversationId} FOR UPDATE`;
-  const key = await audience(tx, a, workspace, telegram?.linkId ?? null);
+  const key = await audience(tx, a, workspace, null);
   const task = await tx.assistantTask.findFirstOrThrow({
     where: {
       id: a.taskId,
@@ -254,10 +223,7 @@ export async function consumeReply(
     })) !== 1
   )
     throw Error("Stale question");
-  const prefix = telegram ? "telegram/" + telegram.receipt + "/" : "";
-  const [scheme, version, shown, timestamp] = preview.token
-    .slice(prefix.length)
-    .split("/");
+  const [scheme, version, shown, timestamp] = preview.token.split("/");
   if (scheme !== "permission" || version !== "v1" || shown !== ref)
     throw Error("Wrong preview");
   const issued = Number(timestamp);
@@ -268,9 +234,7 @@ export async function consumeReply(
     request: request.id,
     preview: preview.id,
     answer: incoming,
-    transport: telegram
-      ? { link: telegram.linkId, receipt: telegram.receipt }
-      : null,
+    transport: null,
   });
   const token = cursor(
     a,
@@ -280,7 +244,7 @@ export async function consumeReply(
     proofRecord,
     preview.content,
   );
-  if (!fresh(issued) || preview.token !== prefix + token)
+  if (!fresh(issued) || preview.token !== token)
     throw Error("Expired or changed preview");
   await tx.chatMessage.update({
     where: {

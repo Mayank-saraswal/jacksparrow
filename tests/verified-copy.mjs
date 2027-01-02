@@ -32,6 +32,12 @@ try {
     "20270101050000_turn_hints",
     "20270101060000_temporal_memory",
     "20270101070000_worker_health",
+    "20270101080000_gateway_budget",
+    "20270101090000_mail_effects",
+    "20270101100000_connector_events",
+    "20270102000000_gmail_push",
+    "20270102010000_scoped_notices",
+    "20270102020000_slack_receipts",
   ])
     await dest.exec(
       readFileSync("prisma/migrations/" + name + "/migration.sql", "utf8"),
@@ -51,6 +57,12 @@ try {
     "INSERT INTO email_embeddings(id,user_id,corsair_entity_id,thread_id,subject_snippet,embedding) VALUES ('mail','test-2','entity','thread','test',$1::vector)",
     [embedding],
   );
+  // This fixture deliberately populates only a budget row. Never overwrite a
+  // destination that has had any financial activity, even with zero users.
+  await dest.exec("INSERT INTO gateway_month(period,contract,ceiling) VALUES('2027-01-01',repeat('a',64),100)");
+  await assert.rejects(verifiedCopy(source, dest), /Refusing populated/);
+  assert.equal((await dest.query("SELECT ceiling::int AS n FROM gateway_month")).rows[0].n,100);
+  await dest.exec("DELETE FROM gateway_month");
   await dest.exec(`CREATE FUNCTION distort_test_row() RETURNS trigger AS $$ BEGIN NEW.content='wrong'; RETURN NEW; END $$ LANGUAGE plpgsql;
  CREATE TRIGGER distort BEFORE INSERT ON chat_messages FOR EACH ROW EXECUTE FUNCTION distort_test_row();`);
   await assert.rejects(
@@ -61,6 +73,8 @@ try {
   console.log("Injected field mismatch rolled back all candidate rows");
   await dest.exec("DROP TRIGGER distort ON chat_messages");
   assert.deepEqual(await verifiedCopy(source, dest), { tables: 39, rows: 138 });
+  for (const table of ["gateway_month","gateway_attempt"])
+    assert.deepEqual((await dest.query("SELECT * FROM "+table)).rows, []);
   // Legacy cache imports must not activate any watch or backfill an outbox.
   assert.deepEqual((await dest.query("SELECT id FROM assistant_sync_outbox")).rows, []);
   assert.deepEqual(

@@ -6,7 +6,9 @@ import { getTenant, getOrgTenant } from "@/server/scale/tenant";
 import { z } from "zod";
 import { actionBinding } from "./binding";
 import { sendEmail } from "@/server/agent/execute";
-import { getMailProvider, resolveMailPlugin } from "@/server/mail/provider";
+import { executeBulk } from "./bulk-receipts";
+import { scheduleSnooze } from "./snooze";
+import { getMailProvider } from "@/server/mail/provider";
 import { resolveIssueTracker } from "@/server/issues/provider";
 import { resolveTaskProvider, taskProviderFor } from "@/server/tasks/provider";
 import { resolveSupportProvider } from "@/server/support/provider";
@@ -46,9 +48,6 @@ import {
   OPERATION_PATH,
   summarizePendingAction,
   confirmationCopy,
-  aggregateBulkResults,
-  summarizeBulkResult,
-  type BulkOutcome,
   type PendingKind,
 } from "@/lib/pending-kinds";
 import { markdownToBlocks } from "@/lib/notion-markdown";
@@ -444,79 +443,29 @@ export async function executePendingAction(
       }).parse(posted);
       return { summary: "Slack message sent", reference: posted.ts };
     }
-    case "bulk_archive": {
-      const p = bulkArchiveSchema.parse(payload);
-      const ref = { kind: "user", userId } as const;
-      const provider = getMailProvider(await resolveMailPlugin(ref), ref);
-      const outcomes: BulkOutcome[] = [];
-      for (const id of p.threadIds) {
-        try {
-          await provider.archive(id);
-          outcomes.push({ id, ok: true });
-        } catch (err) {
-          outcomes.push({
-            id,
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-      const result = aggregateBulkResults(outcomes);
-      return { summary: summarizeBulkResult("Archived", result) };
-    }
-    case "bulk_label": {
-      const p = bulkLabelSchema.parse(payload);
-      const ref = { kind: "user", userId } as const;
-      const provider = getMailProvider(await resolveMailPlugin(ref), ref);
-      const add = p.addLabels ?? [];
-      const remove = p.removeLabels ?? [];
-      const outcomes: BulkOutcome[] = [];
-      for (const id of p.threadIds) {
-        try {
-          await provider.modifyLabels(id, add, remove);
-          outcomes.push({ id, ok: true });
-        } catch (err) {
-          outcomes.push({
-            id,
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-      const result = aggregateBulkResults(outcomes);
-      return { summary: summarizeBulkResult("Labeled", result) };
-    }
+    case "bulk_archive":
+    case "bulk_label":
+      return executeBulk(
+        userId,
+        kind,
+        payload,
+        actionId,
+        binding,
+        deadline,
+        calls,
+        current,
+      );
     case "snooze_thread": {
-      const p = snoozeThreadSchema.parse(payload);
-      const wakeAt = new Date(p.snoozeUntil);
-      if (wakeAt.getTime() < Date.now() - 60_000) {
-        throw new Error("Snooze time must be in the future");
-      }
-      await db.user.upsert({
-        where: { id: userId },
-        create: { id: userId },
-        update: {},
-      });
-      const row = await db.snoozedThread.upsert({
-        where: { userId_threadId: { userId, threadId: p.threadId } },
-        create: {
-          userId,
-          threadId: p.threadId,
-          corsairEntityId: p.threadId,
-          snoozeUntil: wakeAt,
-          status: "snoozed",
-        },
-        update: { snoozeUntil: wakeAt, status: "snoozed", wokenAt: null },
-      });
-      const ref = { kind: "user", userId } as const;
-      const provider = getMailProvider(await resolveMailPlugin(ref), ref);
-      await provider.archive(p.threadId);
-      await inngest.send({
-        name: "thread/snooze.created",
-        data: { snoozeId: row.id, userId },
+      const p = snoozeThreadSchema.strict().parse(payload);
+      const receipt = await scheduleSnooze(userId, p, {
+        actionId,
+        binding,
+        deadline,
+        current,
       });
       return {
-        summary: `Snoozed until ${new Date(p.snoozeUntil).toISOString()}`,
+        summary: "Snoozed until " + receipt.snoozeUntil,
+        verified: true,
       };
     }
     case "schedule_send": {

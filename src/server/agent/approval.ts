@@ -20,6 +20,8 @@ import { inngest } from "@/inngest/client";
 import { db } from "@/server/db";
 import { audit } from "@/server/audit";
 import { actionBinding } from "./binding";
+import { reconcileBulk } from "./bulk-receipts";
+import { reconcileArchive } from "./snooze";
 import { readSent } from "./gmail-receipt";
 import { bookingBlocker } from "./calendar-conflict";
 import { primaryBooking, readBooking } from "./calendar-receipt";
@@ -32,6 +34,17 @@ import {
 } from "./pending";
 import type { Prisma } from "../../../generated/prisma";
 
+function itemized(kind: string) {
+  return (
+    kind === "bulk_label" || kind === "bulk_archive" || kind === "snooze_thread"
+  );
+}
+type Counters = {
+  writes: number;
+  reads: number;
+  verified?: number;
+  total?: number;
+};
 export const approvalTimeoutMs = 5 * 60_000;
 const executionTimeoutMs = 25_000;
 const uncertain =
@@ -61,6 +74,8 @@ export async function propose({
     linkId: string | null;
   };
 }) {
+  if (data.channel !== "web" || calendarOffer?.linkId != null)
+    throw Error("Open Hedwigs to review this action.");
   const { userId, kind, draftPayload } = data;
   const expiresAt = calendarOffer?.expiresAt ?? new Date(Date.now() + 86400000);
   const binding = await actionBinding(
@@ -69,6 +84,20 @@ export async function propose({
     draftPayload,
     workspace ?? null,
   );
+  if (kind === "snooze_thread" && !binding.startsWith("gmail · "))
+    throw Error("Snooze requires Gmail.");
+  if (kind === "bulk_label" || kind === "bulk_archive") {
+    const max = binding.startsWith("gmail · ") ? 17 : 11;
+    const ids = (draftPayload as { threadIds?: unknown }).threadIds;
+    if (
+      !Array.isArray(ids) ||
+      ids.length > max ||
+      new Set(ids).size !== ids.length
+    )
+      throw Error(
+        "Choose up to " + max + " distinct threads for a verified batch.",
+      );
+  }
   const goal = summarizePendingAction(kind, draftPayload);
   return db.$transaction(async (tx) => {
     if (!conversationId && data.channel === "web") {
@@ -95,10 +124,6 @@ export async function propose({
         expiresAt <= new Date()
       )
         throw Error("Calendar offer unavailable");
-      if (calendarOffer.linkId !== null)
-        await tx.channelLink.findFirstOrThrow({
-          where: { userId, channel: data.channel, id: calendarOffer.linkId },
-        });
       await tx.chatMessage.update({
         where: {
           id: calendarOffer.messageId,
@@ -178,6 +203,8 @@ export async function decide(
     where: { id, userId, status: "pending" },
   });
   const { kind, taskId } = action;
+  if (proof && (action.channel !== "web" || "telegram" in proof))
+    throw Error("Conversational review required");
   const reject = decision === "reject";
   const current = reject
     ? null
@@ -275,8 +302,7 @@ export async function decide(
   };
 }
 
-// The write claim commits before dispatch. Only a verifiable Calendar
-// booking gets a lease for one subsequent read, never another write.
+// Commit the claim before dispatch. A verification lease permits reads only.
 export async function runApproved(
   taskId: string,
   userId: string,
@@ -331,6 +357,33 @@ export async function runApproved(
     claimedAt: null,
     resolvedAt: null,
   } as const;
+  // An old approved but unclaimed channel draft may never start an effect.
+  // Preserve prior receipts and leave uncertain claims to reconciliation.
+  if (action.channel !== "web") {
+    const message =
+      "This channel can only receive notifications. Create a fresh draft in Hedwigs.";
+    await db.$transaction(async (tx) => {
+      if (wake && !(await lockWake(tx, taskId, userId, wake))) return;
+      const held = await tx.assistantTask.updateMany({
+        where: queued,
+        data: {
+          state: "failed",
+          wakeAt: null,
+          version: { increment: 1 },
+          result: message,
+        },
+      });
+      if (!held.count) return;
+      await tx.pendingAction.update({
+        where: approved,
+        data: { status: "expired", resolvedAt: new Date(), outcome: message },
+      });
+      await tx.assistantEvent.create({
+        data: { taskId, key: "notification-only", message },
+      });
+    });
+    return "skipped";
+  }
   if (needsReview(task)) {
     if (
       task.conversationId &&
@@ -406,7 +459,11 @@ export async function runApproved(
         state: valid ? "verifying" : "failed",
         leaseUntil: booking
           ? new Date(now.getTime() + approvalTimeoutMs)
-          : null,
+          : valid && itemized(kind)
+            ? new Date(
+                now.getTime() + (kind === "snooze_thread" ? 135000 : 90000),
+              )
+            : null,
         ...(booking && { scope: { receipt: { id, requested: false } } }),
         // A Gmail lease is issued only by a new user request.
         ...(valid &&
@@ -454,7 +511,7 @@ export async function runApproved(
   );
   let response: Awaited<ReturnType<typeof executePendingAction>> | undefined;
   let stopped = false;
-  const calls = { writes: 0, reads: 0 };
+  const calls: Counters = { writes: 0, reads: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
@@ -509,6 +566,26 @@ export async function runApproved(
     /* An ambiguous outcome must never release the claim. */
   } finally {
     clearTimeout(timer);
+  }
+  if (!response && !stopped && itemized(kind)) {
+    // Leave the original version sealed. Even a transport timeout only
+    // schedules a read. A crashed process already has the same lease.
+    const result =
+      (calls.total
+        ? (calls.verified ?? 0) + "/" + calls.total + " threads verified. "
+        : "") +
+      "Outcome uncertain. I’ll check the connected app once without repeating the change.";
+    await db.assistantTask.updateMany({
+      where: {
+        id: taskId,
+        userId,
+        state: "verifying",
+        attempts: 1,
+        version: task.version + 1,
+      },
+      data: { result },
+    });
+    return "uncertain";
   }
   if (response) {
     // A failed commit may have succeeded. Never translate that ambiguity to
@@ -570,6 +647,15 @@ export async function recoverReceipt(
     });
     if (!task || task.attempts >= task.budget) return;
     if (await readAnswer(tx, taskId, userId)) return;
+    const item = await tx.pendingAction.findFirst({
+      where: {
+        taskId,
+        userId,
+        status: "executing",
+        kind: { in: ["bulk_archive", "bulk_label", "snooze_thread"] },
+      },
+      select: { kind: true, id: true },
+    });
     const marker = receiptMarker(task.scope);
     const requested = marker?.requested === true;
     if (marker?.kind === "send_email" && !requested) return;
@@ -597,9 +683,9 @@ export async function recoverReceipt(
       attempt,
       version: task.version + 1,
       requested,
-      actionId: marker?.id,
+      actionId: item?.id ?? marker?.id,
       // Leases from before receipt markers were Calendar-only.
-      kind: marker?.kind ?? "create_event",
+      kind: item?.kind ?? marker?.kind ?? "create_event",
       workspace: task.workspace,
     };
   });
@@ -614,7 +700,7 @@ export async function recoverReceipt(
     },
   });
   let summary: string | undefined;
-  const calls = { writes: 0, reads: 0 };
+  const calls: Counters = { writes: 0, reads: 0 };
   // Recheck the original grant before each provider read, including
   // the metadata lookup after an exact Sent search. A rejoin is a new grant.
   const permitted = async () =>
@@ -629,7 +715,10 @@ export async function recoverReceipt(
           expiresAt: { gt: new Date() },
         },
       });
-      return !!current && sameEffect(tx, current, claim.workspace, true);
+      return (
+        !!current &&
+        sameEffect(tx, current, claim.workspace, !itemized(action.kind))
+      );
     });
   if (
     action.binding &&
@@ -654,27 +743,50 @@ export async function recoverReceipt(
         account: action.binding,
       },
       async () =>
-        action.kind === "send_email"
-          ? await readSent(
+        action.kind === "bulk_archive" || action.kind === "bulk_label"
+          ? reconcileBulk(
               userId,
+              action.kind,
+              action.draftPayload,
               action.id,
               action.binding!,
-              action.draftPayload,
-              action.expiresAt!,
+              new Date(
+                Math.min(
+                  action.expiresAt!.getTime(),
+                  Date.now() + executionTimeoutMs,
+                ),
+              ),
               calls,
               permitted,
             ).catch(() => null)
-          : draft
-            ? await readBooking(
-                userId,
-                action.id,
-                action.binding!,
-                draft,
-                permitted,
-              ).catch(() => null)
-            : null,
+          : action.kind === "snooze_thread"
+            ? reconcileArchive(userId, action.id).catch(() => null)
+            : action.kind === "send_email"
+              ? await readSent(
+                  userId,
+                  action.id,
+                  action.binding!,
+                  action.draftPayload,
+                  action.expiresAt!,
+                  calls,
+                  permitted,
+                ).catch(() => null)
+              : draft
+                ? await readBooking(
+                    userId,
+                    action.id,
+                    action.binding!,
+                    draft,
+                    permitted,
+                  ).catch(() => null)
+                : null,
     );
-    if (verified && action.expiresAt > new Date()) summary = verified.summary;
+    if (
+      verified &&
+      action.expiresAt > new Date() &&
+      (!itemized(action.kind) || (await permitted()))
+    )
+      summary = verified.summary;
   }
   return finishApproval(
     { id: action.id, kind: action.kind, userId, taskId },
@@ -695,7 +807,7 @@ async function finishApproval(
   attempt: number,
   confirmed?: string,
   requested = false,
-  calls?: { writes: number; reads: number },
+  calls?: Counters,
   stopped = false,
 ) {
   const ok = confirmed !== undefined;
@@ -706,7 +818,13 @@ async function finishApproval(
         ? "Send still uncertain. Check Gmail Sent before trying again. No email was resent."
         : requested
           ? "Booking still uncertain. Check Google Calendar before trying again. No new invite was sent."
-          : uncertain));
+          : calls?.total
+            ? (calls.verified ?? 0) +
+              "/" +
+              calls.total +
+              " threads verified. " +
+              uncertain
+            : uncertain));
   const state = ok ? "completed" : "failed";
   const saved = await db.$transaction(async (tx) => {
     // A delayed response from the original worker cannot settle a newer run.

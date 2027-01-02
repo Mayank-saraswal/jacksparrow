@@ -1,75 +1,83 @@
 # Observability
 
-Phase 0 (Fix 4) adds lightweight, opt-in observability. Everything is a no-op
-until the relevant environment variable is set, so local development and CI run
-unchanged.
+Server diagnostics use fixed categories. Per-process provider metrics stay in
+memory. External error reporting and paging remain opt-in.
 
-## Components
+| Concern | Source | Configuration |
+| --- | --- | --- |
+| Provider counters | `src/server/observability/provider-attempts.ts` | Local only |
+| Error reports | `src/server/observability/sentry.ts` | `SENTRY_DSN` |
+| On-call alerts | `src/server/observability/pagerduty.ts` | `PAGERDUTY_ROUTING_KEY` |
+| Structured diagnostics | `src/server/logger.ts` | Always on |
 
-| Concern            | Module                                  | Env var                 |
-| ------------------ | --------------------------------------- | ----------------------- |
-| Error tracking     | `src/server/observability/sentry.ts`    | `SENTRY_DSN`            |
-| On-call paging     | `src/server/observability/pagerduty.ts` | `PAGERDUTY_ROUTING_KEY` |
-| Structured logging | `src/server/logger.ts`                  | (always on)             |
+## Provider attempts v1
 
-### Sentry
+`scale/capacity.ts` records a database admission refusal or the first local
+completion callback per reservation. The monotonic clock starts immediately
+before the admission query. Duration includes admission, preflight checks
+and the callback interval, which may include SDK or tool time. It excludes
+the settlement query. Earlier refusals, lost callbacks and process failures
+can leave gaps. Even an `ok` callback can precede failed settlement, a stale
+lease, an invalid receipt or a later task failure. Only durable ledgers
+and task state determine outcome, billing, permissions and recovery.
 
-`captureException(error, tags)` and `captureMessage(message, level, tags)` lazily
-`init` the Sentry SDK the first time they are called, behind `SENTRY_DSN`. We do
-**not** run the Next.js Sentry build wizard — there are no
-`instrumentation.ts`/`sentry.*.config.ts` files and no webpack plugin. This keeps
-the build simple; the trade-off is no automatic request tracing (we only capture
-what we explicitly send).
+An operator inside the server process can inspect `providerAttempts.snapshot()`
+or poll `providerAttempts.flush(sink)` from outside request scopes. There is no
+route, background task, default transport or new external destination. Keep
+these process-wide counters away from tenant views. Authenticated owner
+diagnostics continue through `scale/metrics.ts`.
 
-### PagerDuty
+* The application passes fixed operation and outcome categories, elapsed
+  milliseconds, normalized token counters and an optional estimate. The
+  collector independently accepts seven operations and thirteen outcomes,
+  at most 91 series. Neither provider names nor model identifiers are labels.
+  There is no raw event buffer.
+* `latencyUpperMs` gives inclusive upper bounds for non-cumulative buckets.
+  Each row has a final overflow bucket. Summing its buckets yields `attempts`.
+  Each token field and USD micro estimate has its own `samples` denominator.
+  `knownSum` covers only those samples and stays null with no measurements.
+  Cache and reasoning subtotals overlap other counters. The observer never
+  assigns a billed amount.
+* One batch accepts 16,384 observations. Flush returns immediately, detaches
+  that batch and schedules the supplied JSON consumer once. A stalled sink
+  occupies its single slot. Further flushes return false while collection
+  continues up to one additional batch. Process-lifetime `dropped` counts
+  record invalid samples, overfill and failed batch sizes. There is no retry.
+  Without an operator poll, the first full window remains available and
+  later samples count as overfill. A restart discards all windows.
 
-`pageOnCall(summary, severity)` posts a `trigger` event to the PagerDuty Events
-API v2. It is reserved for **pipeline-fatal** failures only — specifically, an
-Inngest function that has exhausted its retries (dead-letter). It is wired via
-the `onFailure` handler on:
+## Sentry and PagerDuty
 
-- `backfill-integration`
-- `corsair-webhook-received`
+An isolated Sentry Node client sends only fixed job, webhook and severity
+categories when `SENTRY_DSN` is configured. The application discards the
+underlying exception. A fully prepared event avoids global hooks, request
+enrichment, traces, breadcrumbs and attachments. The SDK adds protocol
+metadata and send time. Its transport buffer holds at most 16 entries.
+This deliberately sacrifices raw stack traces and per-user lookup.
 
-Per-event errors (a single bad webhook, one failed Inngest enqueue) are sent to
-Sentry but do **not** page.
+Only the `onFailure` handlers for `backfill-integration`,
+`corsair-webhook-received` and `fireflies-transcript-ready` can send one of
+three fixed retry-exhaustion summaries to the existing PagerDuty endpoint.
+Transport authentication stays in the request envelope. A bad webhook by
+itself does not page. A Sentry alert routing rule for the same job might
+duplicate the existing direct alert. Keep pipeline tags limited to the
+known `fn` names and the fixed `corsair-webhook.process` scope.
 
-### Structured logging
+## Structured diagnostics
 
-`logger.{debug,info,warn,error}(msg, fields)` emits one JSON line per call:
+`logger.{debug,info,warn,error}` emits one JSON line for a recognized diagnostic.
 
 ```json
-{ "level": "info", "msg": "corsair webhook handled", "ts": "…", "tenantId": "…", "plugin": "gmail", "action": "message.created" }
+{ "level": "warn", "msg": "mem0.search failed", "statusClass": "4xx", "ts": "…" }
 ```
 
-Domain fields (`tenantId`, `plugin`, `action`, `corsairEntityId`) are first-class
-so pipeline events can be traced end-to-end in any log aggregator.
+Only a coarse HTTP status class can be added to a fixed diagnostic.
+Unlisted messages and additional fields are discarded.
 
-## Alert wiring (Sentry → PagerDuty)
+## Verification
 
-The `onFailure` handlers already page directly via the Events API, which is the
-fast path. To additionally route Sentry **issues** to PagerDuty (recommended, so
-spikes in non-fatal errors are visible):
-
-1. In PagerDuty, create a service (e.g. "Hedwigs Pipeline") and add a
-   **Sentry** integration to it. Copy the generated routing key.
-2. In Sentry, open **Settings → Integrations → PagerDuty**, install it, and paste
-   the service + routing key.
-3. Create a Sentry **Alert Rule**:
-   - When: `An event is captured`
-   - If: `tags[fn] equals corsair-webhook-received` OR `tags[fn] equals
-     backfill-integration`
-   - Then: `Send a notification to PagerDuty` (the service above).
-4. Optionally add a second rule on `level:warning` + `tags[scope]` =
-   `corsair-webhook.*` to surface unmatched webhooks without paging.
-
-## Environment variables
-
-All optional. See `.env.example`.
-
-| Variable                    | Default | Purpose                                  |
-| --------------------------- | ------- | ---------------------------------------- |
-| `SENTRY_DSN`                | unset   | Enables Sentry capture.                  |
-| `PAGERDUTY_ROUTING_KEY`     | unset   | Enables on-call paging for fatal events. |
-| `BACKFILL_CONCURRENCY`      | `2`     | Max concurrent backfills per user.       |
-| `BACKFILL_THROTTLE_PER_MIN` | `60`    | Max backfill starts/min per user.        |
+Run `node node_modules/vitest/vitest.mjs run src/server/observability src/server/scale/usage.test.ts`.
+Scoped tests use synthetic identities, mocked SQL, the actual capacity adapter
+and Sentry envelope encoder, and no external transport. This checks the
+specified diagnostics. Third-party framework logging, database diagnostics,
+connector records and durable product audit are separately governed.

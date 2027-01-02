@@ -32,7 +32,7 @@ function tasks(lane: Exclude<Lane, "turn"> | "all", at: Date) {
 const turns = (at: Date) => Prisma.sql`
  SELECT id,owner_id AS actor,workspace,version,wake_version,wake_until,wake_count,
  CASE WHEN state='running' THEN lease_until ELSE available_at END AS priority,expires_at AS deadline
- FROM assistant_intents a WHERE state IN ('queued','running') AND (state='queued' OR lease_until<=${at})
+ FROM assistant_intents a WHERE a.channel='web' AND a.link_id IS NULL AND state IN ('queued','running') AND (state='queued' OR lease_until<=${at})
  AND conversation IS NOT NULL AND available_at<=${at} AND expires_at>${at} AND NOT EXISTS(
  SELECT 1 FROM assistant_intents b WHERE b.conversation=a.conversation AND b.seq<a.seq AND b.state IN ('queued','running'))`;
 
@@ -85,26 +85,29 @@ export function reservePage(lane: Lane, at = new Date()) {
 // Exhausted dispatch is distinct from exhausted execution or an uncertain
 // external effect. Keep potential writes and receipt evidence for review.
 export async function expireWakes(at = new Date()) {
-  const turns = await db.$executeRaw`UPDATE assistant_intents a SET
+  const turns = await db.$executeRaw`WITH exhausted AS MATERIALIZED (
+ SELECT id FROM assistant_intents WHERE state IN ('queued','running') AND wake_version=version
+   AND wake_count>=${maxRounds} AND wake_until<=${at} AND (state='queued' OR lease_until<=${at})
+   ORDER BY wake_until LIMIT 200 FOR UPDATE SKIP LOCKED)
+ UPDATE assistant_intents a SET
  state=CASE WHEN phase IN ('accepted','generation') THEN 'failed' ELSE 'review' END,
  reason='dispatch_limit',input=NULL,version=version+1,ended_at=clock_timestamp()
- WHERE id IN (SELECT id FROM assistant_intents WHERE state IN ('queued','running') AND wake_version=version
-   AND wake_count>=${maxRounds} AND wake_until<=${at} AND (state='queued' OR lease_until<=${at})
-   ORDER BY wake_until LIMIT 200 FOR UPDATE SKIP LOCKED)`;
+ WHERE a.id IN (SELECT id FROM exhausted)`;
   // Routine publication is entirely transactional and in-app. A lost
   // dispatch has no unknown external effect. Close it without a nudge
   // instead of exposing a paused "running" lease that cannot be resumed.
-  const tasks = await db.$executeRaw`WITH missed AS (
+  const tasks = await db.$executeRaw`WITH exhausted AS MATERIALIZED (
+ SELECT id FROM assistant_tasks WHERE NOT paused AND wake_version=version
+    AND wake_count>=${maxRounds} AND wake_until<=${at} AND
+    (state IN ('queued','waiting_for_event') OR (state IN ('running','verifying') AND "leaseUntil"<=${at}))
+    ORDER BY wake_until LIMIT 200 FOR UPDATE SKIP LOCKED), missed AS (
  UPDATE assistant_tasks SET paused=(kind<>'routine'),version=version+1,
  state=CASE WHEN kind='routine' THEN 'failed' ELSE state END,
  "leaseUntil"=CASE WHEN kind='routine' THEN NULL ELSE "leaseUntil" END,
  "wakeAt"=CASE WHEN kind='routine' THEN NULL ELSE "wakeAt" END,
  scope=CASE WHEN kind='routine' THEN jsonb_set(scope,'{status}','"Recovery limit reached. Test a new routine."') ELSE scope END,
  result=CASE WHEN kind='routine' THEN NULL ELSE 'Recovery paused. Check Activity and verify the outcome before retrying.' END
- WHERE id IN (SELECT id FROM assistant_tasks WHERE NOT paused AND wake_version=version
-    AND wake_count>=${maxRounds} AND wake_until<=${at} AND
-    (state IN ('queued','waiting_for_event') OR (state IN ('running','verifying') AND "leaseUntil"<=${at}))
-    ORDER BY wake_until LIMIT 200 FOR UPDATE SKIP LOCKED)
+ WHERE id IN (SELECT id FROM exhausted)
  RETURNING id,kind,version,result,scope), closed AS (
  UPDATE assistant_runs a SET state='failed',"endedAt"=${at},session=jsonb_build_object(
    'reason','dispatch_limit','revision',m.scope#>'{test,revision}','scheduledMs',m.scope->'slot')

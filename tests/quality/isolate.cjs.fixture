@@ -1,0 +1,12 @@
+// Test process only. Credentials are stripped by the launcher. Prisma uses
+// only the independently validated disposable test URL.
+const net = require("node:net");
+const connect=net.Socket.prototype.connect;
+const port=Number(new URL(process.env.TEST_DATABASE_URL).port);
+net.Socket.prototype.connect=function(...args){
+ const opts=Array.isArray(args[0])?args[0][0]:args[0];
+ if (typeof opts==="number" && opts===port && args[1]==="127.0.0.1")return Reflect.apply(connect,this,args);
+ if(!opts||opts.host!=="127.0.0.1"||Number(opts.port)!==port)throw Error("External socket forbidden");
+ return Reflect.apply(connect,this,args);
+};
+globalThis.fetch=async()=>{throw Error("External fetch forbidden")};

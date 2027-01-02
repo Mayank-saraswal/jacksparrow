@@ -202,7 +202,7 @@ export function zendesk<const T extends CustomZendeskPluginOptions>(
             createdAt: ticket.created_at ? new Date(ticket.created_at) : null,
             updatedAt: ticket.updated_at ? new Date(ticket.updated_at) : null,
           });
-        } catch (e) { console.warn("Failed to save ticket to db:", e); }
+        } catch { console.warn("Failed to save ticket to db"); }
       }
       await logEventFromContext(ctx, "zendesk.tickets.create", { ...input } as Record<string, unknown>, "completed");
       return data;
@@ -222,7 +222,7 @@ export function zendesk<const T extends CustomZendeskPluginOptions>(
             createdAt: ticket.created_at ? new Date(ticket.created_at) : null,
             updatedAt: ticket.updated_at ? new Date(ticket.updated_at) : null,
           });
-        } catch (e) { console.warn("Failed to save ticket to db:", e); }
+        } catch { console.warn("Failed to save ticket to db"); }
       }
       await logEventFromContext(ctx, "zendesk.tickets.get", { ...input } as Record<string, unknown>, "completed");
       return data;
@@ -255,7 +255,7 @@ export function zendesk<const T extends CustomZendeskPluginOptions>(
             createdAt: ticket.created_at ? new Date(ticket.created_at) : null,
             updatedAt: ticket.updated_at ? new Date(ticket.updated_at) : null,
           });
-        } catch (e) { console.warn("Failed to save ticket to db:", e); }
+        } catch { console.warn("Failed to save ticket to db"); }
       }
       await logEventFromContext(ctx, "zendesk.tickets.update", { ...input } as Record<string, unknown>, "completed");
       return data;
@@ -266,7 +266,7 @@ export function zendesk<const T extends CustomZendeskPluginOptions>(
       await fetchZendeskApi(`tickets/${input.id}.json`, ctx.key, subdomain, { method: "DELETE" });
       if (ctx.db.tickets) {
         try { await ctx.db.tickets.deleteByEntityId(String(input.id)); }
-        catch (e) { console.warn("Failed to delete ticket from db:", e); }
+        catch { console.warn("Failed to delete ticket from db"); }
       }
       await logEventFromContext(ctx, "zendesk.tickets.delete", { ...input } as Record<string, unknown>, "completed");
       return { id: input.id };
@@ -295,7 +295,7 @@ export function zendesk<const T extends CustomZendeskPluginOptions>(
               createdAt: t.created_at ? new Date(t.created_at) : null,
               updatedAt: t.updated_at ? new Date(t.updated_at) : null,
             });
-          } catch (e) { console.warn("Failed to save ticket to db:", e); }
+          } catch { console.warn("Failed to save ticket to db"); }
         }
       }
       await logEventFromContext(ctx, "zendesk.tickets.list", { ...input } as Record<string, unknown>, "completed");

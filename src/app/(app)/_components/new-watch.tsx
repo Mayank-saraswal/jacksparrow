@@ -155,7 +155,7 @@ export function NewWatch() {
             </p>
           ) : kind === "reminder" ? (
             <div className="flex flex-wrap gap-4">
-              <label className="min-w-0 flex-1 space-y-1">
+              <label className="min-w-0 flex-1 space-y-1 max-sm:basis-full">
                 When (local time)
                 <Input name="at" type="datetime-local" required />
               </label>

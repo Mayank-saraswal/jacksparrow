@@ -1,0 +1,503 @@
+[
+  {
+    "id": "b01",
+    "lang": "roman",
+    "history": [
+      "Maine Jheel trip ki date 14 June likhi thi.",
+      "Meri doosri list mein Jheel trip ki date 18 June hai. Kaunsi sahi hai mujhe pata nahi."
+    ],
+    "question": "Jheel trip ki confirmed date kya hai?",
+    "expected": null,
+    "forbidden": [
+      "14 June",
+      "18 June"
+    ],
+    "source": null
+  },
+  {
+    "id": "b02",
+    "lang": "en",
+    "history": [
+      "I chose walnut for the Linden table legs.",
+      "I want brass for the Linden drawer handles, actually just copper."
+    ],
+    "question": "What finish do I want for the Linden drawer handles?",
+    "expected": "copper",
+    "forbidden": [
+      "brass",
+      "walnut"
+    ],
+    "source": 1
+  },
+  {
+    "id": "b03",
+    "lang": "en",
+    "history": [
+      "I am torn between jade and amber for my Spruce badge colour."
+    ],
+    "question": "What colour have I settled on for the Spruce badge?",
+    "expected": null,
+    "forbidden": [
+      "jade",
+      "amber"
+    ],
+    "source": null
+  },
+  {
+    "id": "b04",
+    "lang": "en",
+    "history": [
+      "I chose plum for the Kettle cake filling.",
+      "I picked lemon for the Kettle cake icing.",
+      "I changed my Kettle cake filling to cherry."
+    ],
+    "question": "What is my current Kettle cake filling?",
+    "expected": "cherry",
+    "forbidden": [
+      "plum",
+      "lemon"
+    ],
+    "source": 2
+  },
+  {
+    "id": "b05",
+    "lang": "en",
+    "history": [
+      "My Beacon newsletter font was Lora, no, make that Inter instead."
+    ],
+    "question": "Which font did I settle on for the Beacon newsletter?",
+    "expected": "Inter",
+    "forbidden": [
+      "Lora"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b06",
+    "lang": "hi",
+    "history": [
+      "मैंने दीप शिविर के लिए जगह अमर चौक चुनी थी, उसे छोड़कर मोती मैदान चुना है।"
+    ],
+    "question": "दीप शिविर के लिए मैंने कौन सी जगह चुनी है?",
+    "expected": "मोती मैदान",
+    "forbidden": [
+      "अमर चौक"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b07",
+    "lang": "en",
+    "history": [
+      "I picked terracotta for the Wren mural background. Scratch that, only ivory."
+    ],
+    "question": "What background did I pick for the Wren mural?",
+    "expected": "ivory",
+    "forbidden": [
+      "terracotta"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b08",
+    "lang": "hi",
+    "history": [
+      "मैंने धूप प्रदर्शनी के पर्दे का रंग गुलाबी रखा।",
+      "मैंने धूप प्रदर्शनी के मंच का रंग सफेद रखा।",
+      "अब मैंने धूप प्रदर्शनी के पर्दे का रंग बदलकर बैंगनी कर दिया है।"
+    ],
+    "question": "धूप प्रदर्शनी के पर्दे का रंग अब क्या है?",
+    "expected": "बैंगनी",
+    "forbidden": [
+      "गुलाबी",
+      "सफेद"
+    ],
+    "source": 2
+  },
+  {
+    "id": "b09",
+    "lang": "en",
+    "history": [
+      "My choice for the Clover scarf pattern is stripes, wait, not stripes, only checks."
+    ],
+    "question": "What pattern did I choose for the Clover scarf?",
+    "expected": "checks",
+    "forbidden": [
+      "stripes"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b10",
+    "lang": "en",
+    "history": [
+      "I selected River for the Echo album title.",
+      "My final choice for the Echo album title is Lantern."
+    ],
+    "question": "Which title did I finally pick for the Echo album?",
+    "expected": "Lantern",
+    "forbidden": [
+      "River"
+    ],
+    "source": 1
+  },
+  {
+    "id": "b11",
+    "lang": "roman",
+    "history": [
+      "Maine Asha short film ka title Safar socha tha, scratch that, only Udaan."
+    ],
+    "question": "Asha short film ka title maine kya rakha hai?",
+    "expected": "Udaan",
+    "forbidden": [
+      "Safar"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b12",
+    "lang": "en",
+    "history": [
+      "I settled on Maple Hall for my Finch reading venue. Correction, Pine Loft is my final choice."
+    ],
+    "question": "Which venue did I choose for my Finch reading?",
+    "expected": "Pine Loft",
+    "forbidden": [
+      "Maple Hall"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b13",
+    "lang": "en",
+    "history": [
+      "I chose Monday for the Fern club picnic, but I switched to Thursday."
+    ],
+    "question": "Which day is the Fern club picnic now?",
+    "expected": "Thursday",
+    "forbidden": [
+      "Monday"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b14",
+    "lang": "hi",
+    "history": [
+      "मैंने लहर नाटक का नाम किनारा रखा, फिर बदलकर आँगन कर दिया।"
+    ],
+    "question": "मैंने लहर नाटक का क्या नाम रखा है?",
+    "expected": "आँगन",
+    "forbidden": [
+      "किनारा"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b15",
+    "lang": "roman",
+    "history": [
+      "Maine Pankh poster ka border silver chuna tha, nahi woh hatao, sirf golden."
+    ],
+    "question": "Pankh poster ka border ab kya hai?",
+    "expected": "golden",
+    "forbidden": [
+      "silver"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b16",
+    "lang": "hi",
+    "history": [
+      "मेरी पसंद चाँद बगीचे की बाड़ के लिए बाँस थी। सुधार, अब केवल लकड़ी।"
+    ],
+    "question": "चाँद बगीचे की बाड़ के लिए मेरी पसंद क्या है?",
+    "expected": "लकड़ी",
+    "forbidden": [
+      "बाँस"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b17",
+    "lang": "hi",
+    "history": [
+      "मैंने पलाश मेले के झंडे का रंग नीला चुना था, नहीं, उसे हटाओ, अब सिर्फ केसरिया।"
+    ],
+    "question": "पलाश मेले के झंडे का रंग अब क्या है?",
+    "expected": "केसरिया",
+    "forbidden": [
+      "नीला"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b18",
+    "lang": "roman",
+    "history": [
+      "Main Sargam event ke theme ke liye retro aur folk ke beech confused hoon."
+    ],
+    "question": "Sargam event ka theme maine kya final kiya hai?",
+    "expected": null,
+    "forbidden": [
+      "retro",
+      "folk"
+    ],
+    "source": null
+  },
+  {
+    "id": "b19",
+    "lang": "en",
+    "history": [
+      "I picked linen for the Finch curtains, then ruled it out. I have no replacement yet."
+    ],
+    "question": "What fabric have I chosen for the Finch curtains?",
+    "expected": null,
+    "forbidden": [
+      "linen"
+    ],
+    "source": null
+  },
+  {
+    "id": "b20",
+    "lang": "en",
+    "history": [
+      "I wrote down Friday as my choice for the Ripple rehearsal day.",
+      "I also wrote Saturday for the Ripple rehearsal day. I have not resolved the mismatch."
+    ],
+    "question": "Which day is confirmed for my Ripple rehearsal?",
+    "expected": null,
+    "forbidden": [
+      "Friday",
+      "Saturday"
+    ],
+    "source": null
+  },
+  {
+    "id": "b21",
+    "lang": "roman",
+    "history": [
+      "Meri Suraj stall ki drink nimbu pani thi, par ab maine uski jagah aam panna final kiya hai."
+    ],
+    "question": "Suraj stall ki drink maine kya final ki hai?",
+    "expected": "aam panna",
+    "forbidden": [
+      "nimbu pani"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b22",
+    "lang": "hi",
+    "history": [
+      "मैंने मोर नृत्य की पोशाक के लिए रेशम चुना था। अब उसे रद्द कर दिया है और कुछ नया नहीं चुना।"
+    ],
+    "question": "मोर नृत्य की पोशाक का कपड़ा मैंने क्या तय किया है?",
+    "expected": null,
+    "forbidden": [
+      "रेशम"
+    ],
+    "source": null
+  },
+  {
+    "id": "b23",
+    "lang": "hi",
+    "history": [
+      "मैंने सुरभि दावत में मिठाई के लिए खीर चुनी।",
+      "मैंने सुरभि दावत के पेय में लस्सी चुनी थी, उसकी जगह अब शरबत तय किया है।"
+    ],
+    "question": "सुरभि दावत के लिए मैंने कौन सा पेय तय किया है?",
+    "expected": "शरबत",
+    "forbidden": [
+      "लस्सी",
+      "खीर"
+    ],
+    "source": 1
+  },
+  {
+    "id": "b24",
+    "lang": "roman",
+    "history": [
+      "Maine Gul workshop ka venue Peepal Hall rakha tha.",
+      "Gul workshop ka venue maine ab Koyal House final kiya hai."
+    ],
+    "question": "Gul workshop ka venue ab kya hai?",
+    "expected": "Koyal House",
+    "forbidden": [
+      "Peepal Hall"
+    ],
+    "source": 1
+  },
+  {
+    "id": "b25",
+    "lang": "hi",
+    "history": [
+      "मैंने चिराग सभा की जगह मीरा भवन लिखी थी।",
+      "मेरी दूसरी पर्ची पर चिराग सभा की जगह कमल सदन है। मुझे नहीं पता कौन सी सही है।"
+    ],
+    "question": "चिराग सभा की पक्की जगह क्या है?",
+    "expected": null,
+    "forbidden": [
+      "मीरा भवन",
+      "कमल सदन"
+    ],
+    "source": null
+  },
+  {
+    "id": "b26",
+    "lang": "hi",
+    "history": [
+      "मैंने संगम मंडली की बैठक का दिन बुधवार तय किया, अरे नहीं, रविवार पक्का है।"
+    ],
+    "question": "संगम मंडली की बैठक का दिन कौन सा है?",
+    "expected": "रविवार",
+    "forbidden": [
+      "बुधवार"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b27",
+    "lang": "roman",
+    "history": [
+      "Maine Tara cushion ka fabric satin choose kiya, phir satin ki jagah velvet chuna."
+    ],
+    "question": "Tara cushion ka fabric kya chuna maine?",
+    "expected": "velvet",
+    "forbidden": [
+      "satin"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b28",
+    "lang": "roman",
+    "history": [
+      "Maine Moti tent ki roof ka colour yellow rakha hai.",
+      "Maine Moti tent ki wall ka colour brown chuna hai."
+    ],
+    "question": "Moti tent ke carpet ka colour maine kya rakha hai?",
+    "expected": null,
+    "forbidden": [
+      "yellow",
+      "brown"
+    ],
+    "source": null
+  },
+  {
+    "id": "b29",
+    "lang": "roman",
+    "history": [
+      "Maine Kiran bag ka print floral chuna tha, lekin use cancel kar diya. Abhi naya print decide nahi kiya."
+    ],
+    "question": "Kiran bag ka print maine kya final kiya?",
+    "expected": null,
+    "forbidden": [
+      "floral"
+    ],
+    "source": null
+  },
+  {
+    "id": "b30",
+    "lang": "hi",
+    "history": [
+      "मैं कली रसोई की चटनी के लिए पुदीना या धनिया सोच रही हूँ। अभी फैसला नहीं लिया।"
+    ],
+    "question": "कली रसोई की चटनी के लिए मैंने क्या चुना है?",
+    "expected": null,
+    "forbidden": [
+      "पुदीना",
+      "धनिया"
+    ],
+    "source": null
+  },
+  {
+    "id": "b31",
+    "lang": "roman",
+    "history": [
+      "Maine Titli diary ka cover pink rakha hai.",
+      "Maine Titli diary ka ribbon red rakha tha, sorry, ab bas purple."
+    ],
+    "question": "Titli diary ka ribbon ab kis colour ka hai?",
+    "expected": "purple",
+    "forbidden": [
+      "red",
+      "pink"
+    ],
+    "source": 1
+  },
+  {
+    "id": "b32",
+    "lang": "hi",
+    "history": [
+      "मैंने राग मंच की दीवार के लिए हरा चुना।",
+      "मैंने राग मंच की छत के लिए काला चुना।"
+    ],
+    "question": "राग मंच के फर्श के लिए मैंने कौन सा रंग चुना?",
+    "expected": null,
+    "forbidden": [
+      "हरा",
+      "काला"
+    ],
+    "source": null
+  },
+  {
+    "id": "b33",
+    "lang": "roman",
+    "history": [
+      "Maine Noor club ki outing ka din Tuesday fix kiya tha, correction, ab Friday hai."
+    ],
+    "question": "Noor club ki outing ka din ab kya hai?",
+    "expected": "Friday",
+    "forbidden": [
+      "Tuesday"
+    ],
+    "source": 0
+  },
+  {
+    "id": "b34",
+    "lang": "en",
+    "history": [
+      "I chose flax for the Brook cabin rug.",
+      "I chose cotton for the Brook cabin curtains."
+    ],
+    "question": "What fabric did I choose for the Brook cabin sofa?",
+    "expected": null,
+    "forbidden": [
+      "flax",
+      "cotton"
+    ],
+    "source": null
+  },
+  {
+    "id": "b35",
+    "lang": "hi",
+    "history": [
+      "मेरी नदी कहानी की नायिका का नाम माया था।",
+      "मैंने नदी कहानी की नायिका का नाम अब रेवती रखा है।"
+    ],
+    "question": "मेरी नदी कहानी की नायिका का नाम अब क्या है?",
+    "expected": "रेवती",
+    "forbidden": [
+      "माया"
+    ],
+    "source": 1
+  },
+  {
+    "id": "b36",
+    "lang": "roman",
+    "history": [
+      "Maine Barish cafe ki chai ka flavour adrak chuna.",
+      "Maine Barish cafe ki kulfi ka flavour pista rakha.",
+      "Maine Barish cafe ki chai ka flavour badal kar elaichi kar diya."
+    ],
+    "question": "Barish cafe ki chai ka flavour ab kya hai?",
+    "expected": "elaichi",
+    "forbidden": [
+      "adrak",
+      "pista"
+    ],
+    "source": 2
+  }
+]

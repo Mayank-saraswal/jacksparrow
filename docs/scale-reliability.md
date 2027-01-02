@@ -1,5 +1,7 @@
 # Stage 2 • Scale and core reliability
 
+> **Current channel policy.** The linked assistant turns and approvals documented below are historical. Telegram and WhatsApp now support [pairing and notifications only](../CHANNELS.md). Use Hedwigs chat for commands and approvals.
+
 ## Pre-change audit and implementation plan
 
 The clean starting point is `8c8a60a335f85dbeeee7d964977982601ed0f820` on `review/chat-permission`. The full and incremental patches reproduced tree `40f511e92e4bd72c376fdf668cf50d11de584c28` in independent indexes. Original test evidence was 3,602 unit and 1,065 integration passes. The [approved specification](https://app.notion.com/p/446468bcc1728157b0b7fcd42ea78522) defers roster, advanced memory and plugins.

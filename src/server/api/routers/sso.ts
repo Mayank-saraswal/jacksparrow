@@ -59,8 +59,8 @@ export const ssoRouter = createTRPCRouter({
           organizationId: ctx.orgId,
         });
         if (created?.id) clerkConnectionId = created.id;
-      } catch (err) {
-        console.error("[sso] Clerk provisioning failed (fallback):", err);
+      } catch {
+        console.error("[sso] Clerk provisioning failed (fallback)");
       }
 
       const conn = await ctx.db.ssoConnection.create({

@@ -50,3 +50,45 @@ it("never routes general definitions, opt-outs or quoted text to saved decisions
     on: "2025-01-02",
   });
 });
+it.each([
+  "2023-12-31 को औज़ार योजना का नाम क्या था?",
+  "२०२३-१२-३१ को औज़ार योजना का निर्णय क्या था?",
+  "औज़ार योजना 2023-12-31 को क्या थी?",
+])("binds Devanagari date questions to an exact effective day (%s)", (q) => {
+  expect(point(q)).toMatchObject({
+    topic: subject("औज़ार योजना is bronze"),
+    on: "2023-12-31",
+    invalid: false,
+  });
+});
+it.each(["01/07/23", "३०/०४/२४", "2023-02-29", "2099-10-20", "2024.01.07"])(
+  "never falls through to a present-day decision for %s",
+  (d) => {
+    expect(point(d + " को आसमान योजना का फैसला क्या था?")?.invalid).toBe(true);
+  },
+);
+it("does not bind a translation, opt-out or general date to private recall", () => {
+  for (const q of [
+    'Translate "2022-10-10 को आसमान योजना का नाम क्या था?"',
+    "Skip memory. 2022-10-10 को आसमान योजना का नाम क्या था?",
+    "2022-10-10 को किससे मिलना है?",
+  ])
+    expect(point(q)).toBeUndefined();
+});
+it.each([
+  ["What was my saved origami theme on 2023-01-19?", "origami theme"],
+  ["2023-01-19 ko peepal album ka saved rang kya tha?", "peepal album rang"],
+  ["2023-01-19 को Orion का रंग क्या था?", "orion रंग"],
+  ["2023-01-19 को Orion का कौन सा रंग था?", "orion रंग"],
+  ["2023-01-19 को Orion की स्थिति क्या थी?", "orion स्थिति"],
+  ["2023-01-19 को लोक संग्रह का आकार क्या था?", "लोक संग्रह आकार"],
+])(
+  "isolates grammatical markers from a saved attribute (%s)",
+  (text, topic) => {
+    expect(point(text)).toMatchObject({
+      topic,
+      on: "2023-01-19",
+      invalid: false,
+    });
+  },
+);

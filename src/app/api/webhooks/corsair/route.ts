@@ -1,178 +1,225 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
-import { processWebhook } from "corsair";
-import { NextResponse, type NextRequest } from "next/server";
-
-import { corsair } from "@/server/corsair";
-import { enqueueSync, publishSync } from "@/server/scale/outbox";
-import { logger } from "@/server/logger";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { noticeJSON } from "@/server/scale/notice-contract";
+import { env } from "@/env";
 import {
-  captureException,
-  captureMessage,
-} from "@/server/observability/sentry";
-import { db } from "@/server/db";
+  acceptSignal,
+  signalHash,
+  signalsEnabled,
+  type Signal,
+} from "@/server/scale/connector-events";
 
-type ProcessWebhookArgs = Parameters<typeof processWebhook>;
-
-/**
- * Single endpoint for all incoming Corsair webhooks (Gmail, Google Calendar,
- * Outlook, Slack).
- *
- * Corsair inspects the headers/payload to route the webhook to the right
- * plugin, verifies the signature, and (in multi-tenant mode) scopes the write
- * to the tenant id passed via the query string. We then hand the result off to
- * Inngest (`corsair/webhook.received`) for cache upsert + embedding + realtime.
- *
- * All failures are captured to Sentry (tagged with tenant/plugin/action) and
- * returned as well-formed JSON so the upstream provider gets a clean response.
- */
-export async function POST(request: NextRequest) {
-  const url = new URL(request.url);
-  const tenantId =
-    url.searchParams.get("tenantId") ??
-    url.searchParams.get("tenant") ??
-    undefined;
-
+const limit = 64 * 1024;
+const reject = (status: number) =>
+  Response.json(
+    { ok: false },
+    { status, headers: status === 503 ? { "Retry-After": "60" } : {} },
+  );
+const decimal = z.string().regex(/^\d{10}\.\d{6}$/);
+const team = z.string().regex(/^T[A-Z0-9]{5,31}$/);
+const auth = z.object({
+  team_id: team,
+  user_id: z.string().regex(/^U[A-Z0-9]{5,31}$/),
+  is_bot: z.literal(true),
+  is_enterprise_install: z.literal(false),
+  enterprise_id: z.null().optional(),
+});
+const envelope = z.object({
+  type: z.literal("event_callback"),
+  team_id: team,
+  api_app_id: z.string().regex(/^A[A-Z0-9]{5,31}$/),
+  event_id: z.string().regex(/^Ev[A-Za-z0-9]{4,60}$/),
+  authorizations: z.tuple([auth]),
+  is_ext_shared_channel: z.literal(false),
+  context_team_id: team.optional(),
+  context_enterprise_id: z.null().optional(),
+  event_time: z.number().int().positive(),
+  event: z.object({
+    type: z.literal("message"),
+    channel: z.string().regex(/^C[A-Z0-9]{5,31}$/),
+    channel_type: z.literal("channel").optional(),
+    team: team.optional(),
+    source_team: team.optional(),
+    event_ts: decimal,
+    ts: decimal.optional(),
+    deleted_ts: decimal.optional(),
+    subtype: z.enum(["message_changed", "message_deleted"]).optional(),
+    message: z
+      .object({ ts: decimal, edited: z.object({ ts: decimal }) })
+      .optional(),
+  }),
+});
+function normalize(body: unknown, issued: number): Signal | undefined {
+  const item = envelope.safeParse(body).data;
+  if (!item) return;
+  const e = item.event,
+    install = item.authorizations[0];
+  if (
+    [e.team, e.source_team, item.context_team_id, install.team_id].some(
+      (k) => k !== undefined && k !== item.team_id,
+    )
+  )
+    return;
+  const kind = !e.subtype
+    ? "new"
+    : e.subtype === "message_deleted"
+      ? "remove"
+      : "edit";
+  if (
+    (kind === "edit") !== !!e.message ||
+    (kind === "remove") !== !!e.deleted_ts
+  )
+    return;
+  // Numeric microseconds only. Dispatch time, transport ID and arrival
+  // order say nothing about the ordering of revisions of one message.
+  const resource =
+    kind === "edit" ? e.message?.ts : kind === "remove" ? e.deleted_ts : e.ts;
+  const changed =
+    kind === "edit" ? e.message?.edited.ts : kind === "new" ? e.ts : e.event_ts;
+  if (
+    !resource ||
+    !changed ||
+    resource > changed ||
+    changed > e.event_ts ||
+    Number(e.event_ts.slice(0, 10)) > item.event_time + 5 ||
+    item.event_time > issued + 5
+  )
+    return;
+  return {
+    // Signed scheduling scope only. SQL still authorizes the exact route.
+    tenant: signalHash("slack/team/v1", item.api_app_id, item.team_id),
+    route: signalHash(
+      "slack.channel.activity/v1",
+      item.api_app_id,
+      item.team_id,
+      install.user_id,
+      e.channel,
+    ),
+    delivery: signalHash("slack/delivery/v1", item.api_app_id, item.event_id),
+    resource: signalHash(
+      "slack/resource/v1",
+      item.team_id,
+      e.channel,
+      resource,
+    ),
+    version: BigInt(changed.replace(".", "")),
+    kind,
+  };
+}
+async function boundedBody(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) return;
+  const chunks: Uint8Array[] = [];
+  const guard = AbortSignal.any([AbortSignal.timeout(1500), request.signal]);
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  guard.addEventListener("abort", cancel, { once: true });
+  let length = 0;
   try {
-    const headers = Object.fromEntries(
-      request.headers,
-    ) as ProcessWebhookArgs[1];
-
-    const raw = await request.text();
-    let body: Record<string, unknown> | string = {};
-    if (raw) {
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        body =
-          typeof parsed === "object" && parsed !== null
-            ? (parsed as Record<string, unknown>)
-            : raw;
-      } catch {
-        body = raw;
-      }
+    while (!guard.aborted) {
+      const { done, value } = await reader.read();
+      if (done) return guard.aborted ? undefined : Buffer.concat(chunks);
+      length += value.byteLength;
+      if (!value.byteLength || length > limit) break;
+      chunks.push(value);
     }
+    cancel();
+    return;
+  } finally {
+    guard.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
 
-    // Intercept Slack url_verification immediately to bypass multi-tenant account lookups.
-    // Slack sends this globally without a tenantId.
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      body.type === "url_verification" &&
-      typeof body.challenge === "string"
-    ) {
-      return new NextResponse(body.challenge, {
-        status: 200,
-        headers: { "Content-Type": "text/plain" },
-      });
-    }
-
-    // [Fallback for Gmail Webhooks]
-    // Google Pub/Sub sends Gmail webhooks to the global endpoint without a tenantId query param.
-    // We must extract the emailAddress from the base64-encoded payload and query Clerk to find
-    // the associated user.
-    let resolvedTenantId = tenantId === "default" ? undefined : tenantId;
-    if (!resolvedTenantId && typeof body === "object" && body !== null) {
-      const b = body as any;
-      if (b.message?.data) {
-        try {
-          const decoded = Buffer.from(b.message.data, "base64").toString(
-            "utf8",
-          );
-          const parsed = JSON.parse(decoded);
-          if (parsed.emailAddress) {
-            const { createClerkClient } = await import("@clerk/nextjs/server");
-            const customClerk = createClerkClient({
-              secretKey: process.env.CLERK_SECRET_KEY?.trim(),
-              publishableKey:
-                process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim(),
-            });
-
-            const users = await customClerk.users.getUserList({
-              emailAddress: [parsed.emailAddress],
-            });
-            const firstUser = users.data[0];
-            if (firstUser) {
-              resolvedTenantId = firstUser.id;
-            }
-          }
-        } catch {
-          logger.warn("Gmail webhook tenant resolution failed");
-        }
-      }
-    }
-
-    const options = resolvedTenantId
-      ? { tenantId: resolvedTenantId }
-      : undefined;
-    const result = await processWebhook(corsair, headers, body, options);
-
-    if (
-      result.plugin &&
-      result.response?.success !== false &&
-      (result.response?.statusCode ?? 200) < 400
-    ) {
-      // Hand off to Inngest for cache upsert + embedding + realtime push.
-      let entityIds: string[] = [];
-      if (result.response?.corsairEntityId) {
-        entityIds.push(result.response.corsairEntityId);
-      } else if (resolvedTenantId && result.plugin === "gmail") {
-        try {
-          const entities = await db.corsairEntity.findMany({
-            where: {
-              account: {
-                tenantId: resolvedTenantId,
-                integration: { name: "gmail" },
-              },
-              updatedAt: { gte: new Date(Date.now() - 15000) },
-            },
-            orderBy: { updatedAt: "desc" },
-            take: 20,
-            select: { id: true },
-          });
-          entityIds = entities.map((e) => e.id);
-        } catch {
-          return NextResponse.json({ success: false }, { status: 503 });
-        }
-      }
-      if (resolvedTenantId && entityIds.length) {
-        const keys = await enqueueSync(
-          resolvedTenantId,
-          result.plugin,
-          entityIds,
-        );
-        if (!keys.length)
-          return NextResponse.json({ success: false }, { status: 503 });
-        // Best-effort hint. The clock can recover even if this request dies.
-        await Promise.race([
-          Promise.all(keys.slice(0, 4).map((id) => publishSync(id))),
-          new Promise((resolve) => setTimeout(resolve, 400)),
-        ]);
-      }
-    } else {
-      logger.warn("corsair webhook unmatched", { tenantId });
-      captureMessage("corsair webhook unmatched", "warning", { tenantId });
-    }
-
-    const response = result.response;
-    const status = response?.statusCode ?? 200;
-    const payload = response?.returnToSender ??
-      response?.data ?? { success: response?.success ?? true };
-
-    return NextResponse.json(payload, {
-      status,
-      headers: response?.responseHeaders,
-    });
+// Raw v0 authentication precedes JSON parsing, challenge reflection and
+// account lookup. An unknown plugin or an email address is never authority.
+export async function POST(request: Request) {
+  const stamp = request.headers.get("x-slack-request-timestamp");
+  const signature = request.headers.get("x-slack-signature");
+  if (
+    new URL(request.url).search ||
+    !stamp ||
+    !/^\d{10}$/.test(stamp) ||
+    Math.abs(Math.floor(Date.now() / 1000) - Number(stamp)) > 300 ||
+    !signature ||
+    !/^v0=[a-f0-9]{64}$/.test(signature)
+  )
+    return reject(401);
+  if (!signalsEnabled() || !env.SLACK_SIGNING_SECRET) return reject(503);
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(
+      request.headers.get("content-type") ?? "",
+    )
+  )
+    return reject(415);
+  if (
+    [
+      "x-goog-channel-id",
+      "x-goog-resource-id",
+      "x-github-event",
+      "x-hub-signature-256",
+    ].some((k) => request.headers.has(k))
+  )
+    return reject(400);
+  let body: unknown;
+  try {
+    const bytes = await boundedBody(request);
+    if (!bytes) return reject(413);
+    if (Math.abs(Math.floor(Date.now() / 1000) - Number(stamp)) > 300)
+      return reject(401);
+    const mac = createHmac("sha256", env.SLACK_SIGNING_SECRET)
+      .update("v0:" + stamp + ":")
+      .update(bytes)
+      .digest();
+    if (!timingSafeEqual(mac, Buffer.from(signature.slice(3), "hex")))
+      return reject(401);
+    body = noticeJSON(bytes);
   } catch {
-    logger.error("corsair webhook processing failed", { tenantId });
-    captureException(Error("Webhook processing failed"), {
-      scope: "corsair-webhook.process",
-      tenantId,
-    });
-    return NextResponse.json(
-      { success: false, error: "webhook_processing_failed" },
-      { status: 500 },
+    return reject(400);
+  }
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    "message" in body ||
+    "value" in body ||
+    "subscription" in body ||
+    "tenantId" in body
+  )
+    return reject(400);
+  if ("type" in body && body.type === "url_verification") {
+    const challenge = z
+      .strictObject({
+        type: z.literal("url_verification"),
+        token: z.string().optional(),
+        challenge: z.string().regex(/^[a-zA-Z0-9._-]{1,256}$/),
+      })
+      .safeParse(body).data;
+    return challenge
+      ? new Response(challenge.challenge, {
+          headers: {
+            "Content-Type": "text/plain",
+            "Cache-Control": "no-store",
+          },
+        })
+      : reject(400);
+  }
+  const hint = normalize(body, Number(stamp));
+  if (!hint) return reject(400);
+  try {
+    const state = await acceptSignal(
+      hint,
+      () =>
+        !request.signal.aborted &&
+        Math.abs(Math.floor(Date.now() / 1000) - Number(stamp)) <= 300,
     );
+    if (state === "accepted" || state === "duplicate")
+      return Response.json({ ok: true });
+    if (state === "full" || state === "disabled" || state === "busy")
+      return reject(503);
+    return reject(state === "conflict" ? 409 : 403);
+  } catch {
+    return reject(503);
   }
 }

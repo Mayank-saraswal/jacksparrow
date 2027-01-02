@@ -63,7 +63,7 @@ for (let n = 0; n < 5; n++) {
   child.stdout.on("data", (b) => {
     if (b.toString().includes("Ready in")) readyAt = elapsed(start);
   });
-  const row = { trial: n + 1, ok: false };
+  const row = { trial: n + 1, ok: false, refused: 0 };
   try {
     // Same ten refused-connection attempts and 8 s per request as standalone.
     for (let i = 0; i < 10; i++) {
@@ -74,6 +74,7 @@ for (let n = 0; n < 5; n++) {
         break;
       } catch (e) {
         if (e.cause?.code !== "ECONNREFUSED") throw e;
+        row.refused++;
         await delay(300);
       }
     }
@@ -90,6 +91,7 @@ for (let n = 0; n < 5; n++) {
     );
   } catch (e) {
     row.failure = e.name;
+    row.reason = e.cause?.code || e.name;
     row.totalMs = elapsed(start);
   } finally {
     row.readyMs = readyAt;

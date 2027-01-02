@@ -59,15 +59,15 @@ const STATS = [
 const FAQS = [
   {
     q: "How does the AI keep me in control?",
-    a: "Every write action — sending mail, creating events, RSVPs — becomes a pending action you approve. The assistant can draft, but it can never act on your behalf without a tap.",
+    a: "Review the draft in Hedwigs chat before you confirm a send, event or RSVP. You can discard the draft in Activity.",
   },
   {
     q: "Which accounts can I connect?",
     a: "Gmail, Outlook, and Google Calendar today, connected securely through Corsair with tokens encrypted per user. More integrations land every month.",
   },
   {
-    q: "Can I command it from my phone?",
-    a: "Yes. Link Telegram or WhatsApp and message the bot — it drafts the same approvable actions and posts confirmation back to the chat.",
+    q: "Can I use Hedwigs from my phone?",
+    a: "Use Hedwigs chat on the web or in the app for requests and approvals. Telegram and WhatsApp are for optional notifications only.",
   },
   {
     q: "Is it keyboard-first?",
@@ -257,15 +257,14 @@ export function Landing({
                 Command it in plain language
               </h2>
               <p className="text-muted-foreground mt-3 text-sm">
-                From the web, the command palette, or a chat message — describe
-                what you want and the agent assembles the actions. Every send
-                and event is an approval away, never a surprise.
+                Describe what you need in Hedwigs chat on the web or in the app.
+                Review each proposed email or event before you confirm.
               </p>
               <ul className="mt-4 space-y-2 text-sm">
                 {[
                   "Reply, forward, and schedule from one prompt",
                   "Review drafts and confirm in chat",
-                  "Works in Telegram & WhatsApp too",
+                  "Get optional alerts on Telegram or WhatsApp",
                 ].map((t) => (
                   <li key={t} className="flex items-center gap-2">
                     <Check weight="bold" className="text-primary size-4" />
@@ -336,7 +335,7 @@ export function Landing({
                 People fly through email again
               </h2>
             </Reveal>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               {[
                 {
                   q: "I cleared my inbox before my coffee got cold.",
@@ -346,7 +345,6 @@ export function Landing({
                   q: "The approval flow means I actually trust the AI.",
                   by: "@chrisd",
                 },
-                { q: "Telegram + inbox is unreasonably good.", by: "@alexr" },
               ].map((t, i) => (
                 <Reveal key={t.by} delay={i * 80}>
                   <figure className="group border-border fc-card-gradient relative h-full overflow-hidden rounded-xl border p-5">

@@ -43,21 +43,23 @@ export function AgentDock() {
               variant="outline"
               size="sm"
               className="relative rounded-full"
+              aria-label={n > 0 ? `Pending (${n})` : "Pending"}
               onClick={() => setTrayOpen(true)}
             >
-              <Tray /> Pending
+              <Tray /> <span className="dock-label">Pending</span>
               {n > 0 && (
-                <span className="bg-primary text-primary-foreground absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full text-[10px] font-semibold">
-                  {n}
+                <span className="dock-count bg-primary text-primary-foreground absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full text-[10px] font-semibold">
+                  {n > 99 ? "99+" : n}
                 </span>
               )}
             </Button>
             <Button
               size="sm"
+              aria-label="Ask AI"
               className="rounded-full"
               onClick={() => setChatOpen(true)}
             >
-              <Sparkle weight="fill" /> Ask AI
+              <Sparkle weight="fill" /> <span className="dock-label">Ask AI</span>
             </Button>
           </div>
         )}

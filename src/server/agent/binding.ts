@@ -89,9 +89,17 @@ export async function actionBinding(
     await db.membership.findFirstOrThrow({
       where: { userId, orgId: owner.slice(4) },
     });
-  return (
+  const account = (
     await Promise.all(plugins.map((plugin) => accountKey(owner, plugin)))
   ).join(";");
+  if (["bulk_label", "bulk_archive", "snooze_thread"].includes(kind)) {
+    const [epoch] = await db.$queryRaw<{version:string}[]>`
+      SELECT deletion_version AS version FROM users
+      WHERE id=${userId} AND deletion_scheduled_at IS NULL AND privacy_open(id)`;
+    if (!epoch) throw Error("Account unavailable");
+    return account + "|" + createHash("sha256").update(epoch.version).digest("hex");
+  }
+  return account;
 }
 export function accountLabel(binding: string | null) {
   return (

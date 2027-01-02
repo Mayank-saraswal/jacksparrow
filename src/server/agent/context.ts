@@ -1,12 +1,21 @@
+import { clarifyDecision } from "./decision";
+import { point } from "@/server/memory/time";
+import {
+  correctedProperty,
+  decisionSupported,
+  datedQuery,
+  olderMatches,
+  projectTurns,
+  tuple,
+} from "./history-index";
+import { contextMode, wireBytes } from "./compact";
+import { digest } from "@/server/memory/records";
 import { visibleSince } from "@/server/privacy/access";
 import "server-only";
+import { isFactInput } from "./grounded";
+import { assertReading, type ReadProof } from "./fact-receipt";
 import { finishReview } from "@/server/scale/review";
-import {
-  checkpoint,
-  currentTurn,
-  hash,
-  type Fence,
-} from "@/server/scale/intent";
+import { checkpoint, type Fence } from "@/server/scale/intent";
 import { renewalPrefix } from "@/lib/renewal-agenda";
 import { savedJobMode, savedJobRequest } from "@/lib/goal";
 import { retryTimeRequest } from "@/lib/retry-time-request";
@@ -32,8 +41,9 @@ import { lockOwner } from "@/server/bots/rooms";
 import { safeEvidence, safeHistory } from "@/server/memory/records";
 import {
   recall,
-  decisionFollowUp,
+  currentChoice,
   selectEvidence,
+  hasSavedTopic,
   assertEvidence,
   type Selection,
 } from "@/server/memory/recall";
@@ -44,13 +54,25 @@ export type MemoryTurn = {
   channel: string;
   disabled: boolean;
   selected?: Selection;
+  corrected?: { answer: string; source?: string };
+  localOnly?: boolean;
+  resolveDecision?: boolean;
 };
-async function transcript<T extends { id: string }>(rows: T[]) {
+async function transcript<
+  T extends { id: string; summaryAfterId?: string | null },
+>(rows: T[]) {
   if (!rows.length) return rows;
   const derived = await db.$queryRaw<
     { id: string }[]
   >`SELECT id FROM memory_outputs WHERE id=ANY(${rows.map((m) => m.id)}::text[])`;
-  return rows.filter((m) => !derived.some((d) => d.id === m.id));
+  const excluded = new Set(derived.map((d) => d.id));
+  for (const m of rows) {
+    if (m.summaryAfterId?.startsWith("facts/v1/") && m.id.startsWith("out-")) {
+      excluded.add(m.id);
+      excluded.add("in-" + m.id.slice(4));
+    }
+  }
+  return rows.filter((m) => !excluded.has(m.id));
 }
 import { ciDeliveryMarker, lockPersonalChat } from "./follow-up";
 import type { Identity } from "./goals";
@@ -86,7 +108,8 @@ function modelHistory(
       const answer = history[index - 1];
       if (
         role === "user" &&
-        (workingHoursRequest(content) ||
+        (isFactInput(content) ||
+          workingHoursRequest(content) ||
           retryTimeRequest(content) ||
           releaseStatusRequest(content) ||
           jobRetryRequest(content) ||
@@ -106,7 +129,10 @@ function modelHistory(
       // Delivery preferences and unread items can change in another session.
       if (
         role === "assistant" &&
-        (content.startsWith("Priority email · ") ||
+        (/^Supplied (?:attachment|message)\n(?:row|corrected entry) /i.test(
+          content,
+        ) ||
+          content.startsWith("Priority email · ") ||
           content.includes("Draft for review ·") ||
           content.startsWith(hoursPrefix) ||
           content.startsWith(cloudPrefix) ||
@@ -150,10 +176,13 @@ export async function contextFor(
     link: turn?.link,
   };
   const cutoff = await visibleSince(userId, workspace);
-  const narrow = decisionFollowUp.test(query);
+  const narrow = currentChoice(query);
+  const mode = contextMode();
+  const dated = mode === "compact" && datedQuery(query);
   const needsTasks =
     !skip &&
     !narrow &&
+    !dated &&
     /\b(?:commitments?|pending|my tasks?|open tasks?|outstanding|promises?|follow[- ]?ups?|baaki|vaade|kaam)\b/i.test(
       query,
     );
@@ -164,13 +193,22 @@ export async function contextFor(
           include: {
             messages: {
               where: excludeCiDeliveries,
-              orderBy: { createdAt: "desc" },
+              orderBy:
+                mode === "off"
+                  ? { createdAt: "desc" }
+                  : [{ createdAt: "desc" }, { id: "desc" }],
               take: 14,
             },
           },
         })
       : null,
-    skip ? [] : recall({ ...space, incomingId: turn?.incomingId }, query),
+    skip || (dated && !point(query)?.on)
+      ? []
+      : recall(
+          { ...space, incomingId: turn?.incomingId },
+          query,
+          turn?.localOnly ? "lexical" : "selective",
+        ),
     !needsTasks
       ? []
       : db.assistantTask.findMany({
@@ -212,18 +250,56 @@ export async function contextFor(
   ]);
   const recalled =
     prefs?.recall &&
+    !turn?.localOnly &&
+    !dated &&
     !skip &&
     !workspace &&
     !space.link &&
     space.channel === "web" &&
-    !decisionFollowUp.test(query) &&
+    !narrow &&
     safeEvidence(query)
       ? (await searchMemories(userId, query)).filter(safeEvidence).slice(0, 2)
       : [];
+  const eligible =
+    mode !== "off" &&
+    conversation &&
+    !skip &&
+    !narrow &&
+    turn?.incomingId &&
+    !turn.link &&
+    turn.channel === "web" &&
+    !/^(bot-|tg-|wa-)/.test(conversation.id) &&
+    !conversation.title.startsWith("channel:");
+  const rows = conversation?.messages ?? [];
+  const incoming = eligible
+    ? rows.find((m) => m.id === turn?.incomingId && m.role === "user")
+    : undefined;
+  const latest = eligible ? rows.find((m) => m.role === "user") : undefined;
+  if (
+    mode === "compact" &&
+    eligible &&
+    (!incoming || latest?.id !== incoming.id || incoming.content !== query)
+  )
+    throw Error("Conversation changed. Ask again.");
+  const long =
+    !!incoming &&
+    incoming.id === latest?.id &&
+    (rows.length === 14 ||
+      // The compact projection is mandatory even on a short request. Only
+      // shadow needs this estimate to decide whether to build and discard it.
+      (mode === "shadow" &&
+        (rows.some((m) => m.content.length > 520) ||
+          wireBytes(rows.map((m) => m.content)) > 4096)));
+  // Even a single eligible turn needs the current-intent fence. Only the
+  // deep window read is conditional on pressure or conversation depth.
+  const indexed = !!incoming && mode === "compact";
   // Free-form historical summaries are never trusted as standalone sources.
   // Rebuild only the preceding window from surviving, authorized messages.
   const older =
-    conversation?.summary && conversation.messages.length === 14
+    !indexed &&
+    !dated &&
+    conversation?.summary &&
+    conversation.messages.length === 14
       ? await db.chatMessage.findMany({
           where: {
             conversationId,
@@ -235,18 +311,96 @@ export async function contextFor(
           take: 12,
         })
       : [];
+  // A legacy summary never supplies a fact or a query term. Its presence
+  // is irrelevant in compact mode. A shadow projection is discarded.
+  const earlier =
+    long && rows.length === 14
+      ? await olderMatches(
+          userId,
+          workspace,
+          conversation!.id,
+          query,
+          rows.at(-1)!.id,
+        ).catch((err: unknown) => {
+          if (indexed) throw err;
+          return [];
+        })
+      : [];
   const evidence = await transcript([
     ...(conversation?.messages ?? []),
     ...older,
+    ...(indexed ? earlier : []),
   ]);
-  const olderIds = new Set(older.map((m) => m.id));
-  const summaryRows = modelHistory(evidence.filter((m) => olderIds.has(m.id)));
-  const recent = modelHistory(evidence.filter((m) => !olderIds.has(m.id)));
+  // Keep the legacy 14 + 12 projection intact, but do not construct a
+  // summary index, split or score candidates when there are no older rows.
+  const olderIds = older.length ? new Set(older.map((m) => m.id)) : undefined;
+  const summaryRows = olderIds
+    ? modelHistory(evidence.filter((m) => olderIds.has(m.id)))
+    : [];
+  const recent = modelHistory(
+    olderIds ? evidence.filter((m) => !olderIds.has(m.id)) : evidence,
+  );
   const last = recent.at(-1);
   if (last?.role === "user" && last.content === query) recent.pop();
-  const projected = new Set([...summaryRows, ...recent].map((m) => m.id));
+  const selectedHistory =
+    dated && (!indexed || facts.length > 0)
+      ? []
+      : long || indexed
+        ? projectTurns(
+            query,
+            [...rows, ...earlier],
+            indexed
+              ? recent
+              : modelHistory(
+                  await transcript([...rows, ...earlier]).catch(() => []),
+                ),
+            incoming.id,
+          )
+        : [];
+  const projected = new Set(
+    (indexed || dated ? selectedHistory : [...summaryRows, ...recent]).map(
+      (m) => m.id,
+    ),
+  );
   const active = tasks.filter((t) => safeHistory(t.goal));
-  if (turn)
+  if (turn) {
+    const decision =
+      turn.resolveDecision &&
+      indexed &&
+      !dated &&
+      !workspace &&
+      !facts.length &&
+      !active.length &&
+      !recalled.length
+        ? correctedProperty(
+            query,
+            [...rows, ...earlier],
+            selectedHistory,
+            incoming.id,
+            recent,
+          )
+        : undefined;
+    const topic = decision?.topic ? digest(decision.topic) : undefined;
+    turn.corrected =
+      decision?.source &&
+      (!decisionSupported(
+        decision,
+        query,
+        evidence,
+        selectedHistory,
+        incoming!.id,
+        recent,
+      ) ||
+        (topic && (await hasSavedTopic(space, topic))))
+        ? { answer: clarifyDecision }
+        : decision && {
+            answer: decision.answer,
+            source: decision.source,
+          };
+    if (turn.corrected?.source && decision?.antecedent) {
+      projected.add(decision.antecedent);
+      projected.add(turn.corrected.source);
+    }
     turn.selected = await selectEvidence(
       space,
       facts,
@@ -254,9 +408,25 @@ export async function contextFor(
       recalled.length > 0,
       {
         tasks: active,
+        ...(indexed && {
+          compiler: {
+            version: 1 as const,
+            incoming: incoming.id,
+            digest: digest(incoming.content),
+            source: turn.corrected?.source,
+            antecedent: turn.corrected?.source
+              ? decision?.antecedent
+              : undefined,
+            topic: turn.corrected?.source ? topic : undefined,
+            answer: turn.corrected?.source
+              ? digest(turn.corrected.answer)
+              : undefined,
+          },
+        }),
         messages: evidence.filter((m) => projected.has(m.id)),
       },
     );
+  }
   return {
     system: [
       "You are Hedwigs, a general personal assistant. Answer ordinary questions directly. Break complex requests into small steps and resolve gaps with appropriate connected reads before asking one focused question.",
@@ -270,22 +440,28 @@ export async function contextFor(
         timeZone +
         "). Convert relative times to ISO with offset.",
     ].join("\n"),
-    background: JSON.stringify({
-      facts,
-      inferences: recalled.map((text) => text.slice(0, 500)),
-      commitments: active.map((task) => ({
-        ...task,
-        goal: task.goal.slice(0, 300),
-      })),
-      summary: compact(summaryRows),
-      summaryRefs: summaryRows.length
-        ? summaryRows.map((m) => m.id)
-        : undefined,
-      recent: recent.map((m, i) => [
-        m.role,
-        m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),
-      ]),
-    }),
+    background: turn?.localOnly
+      ? "{}"
+      : JSON.stringify({
+          facts,
+          inferences: recalled.map((text) => text.slice(0, 500)),
+          commitments: active.map((task) => ({
+            ...task,
+            goal: indexed ? task.goal : task.goal.slice(0, 300),
+          })),
+          summary: summaryRows.length ? compact(summaryRows) : undefined,
+          summaryRefs: summaryRows.length
+            ? summaryRows.map((m) => m.id)
+            : undefined,
+          ...(indexed && { historyVersion: 1 }),
+          recent:
+            indexed || dated
+              ? selectedHistory.map(tuple)
+              : recent.map((m, i) => [
+                  m.role,
+                  m.content.slice(0, i >= recent.length - 3 ? 2000 : 520),
+                ]),
+        }),
     conversation,
   };
 }
@@ -297,23 +473,34 @@ export async function saveAnswer(
   fence?: Fence,
   tokens?: number,
   selected?: Selection,
-  delivery?: { fence: Fence; drafts: string[] },
   directReview = false,
+  reading?: ReadProof,
 ) {
   const { conversationId, userId } = identity;
   if (!conversationId || !text || (selected && ifCurrentRequest)) return false;
-  const recent = await db.chatMessage.findMany({
-    where: { conversationId, conversation: { userId }, ...excludeCiDeliveries },
-    orderBy: { createdAt: "desc" },
-    take: 12,
-    skip: 13,
-  });
-  const summary = compact(modelHistory(await transcript(recent)));
+  if (selected?.answer && digest(text) !== selected.answer)
+    throw Error("Decision changed. Ask again.");
+  const compiled = contextMode() === "compact";
+  const recent = compiled
+    ? []
+    : await db.chatMessage.findMany({
+        where: {
+          conversationId,
+          conversation: { userId },
+          ...excludeCiDeliveries,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+        skip: 13,
+      });
+  const summary =
+    compiled || !recent.length
+      ? undefined
+      : compact(modelHistory(await transcript(recent)));
   if (
     directReview &&
     fence &&
     !identity.workspace &&
-    !delivery &&
     !selected &&
     !ifCurrentRequest &&
     tokens === undefined
@@ -326,7 +513,7 @@ export async function saveAnswer(
       summaryAfterId,
       summary,
     );
-  const key = fence ?? delivery?.fence;
+  const key = fence;
   const answerId = key ? "out-" + key.id : randomUUID();
   const update = {
     where: { id: conversationId, userId },
@@ -338,35 +525,26 @@ export async function saveAnswer(
           id: answerId,
           role: "assistant",
           content: text,
-          summaryAfterId,
+          // Server-only message metadata follows transcript retention.
+          // Ended intent.progress is deliberately cleared by Postgres.
+          summaryAfterId: reading
+            ? "facts/v1/" + JSON.stringify(reading.receipt)
+            : summaryAfterId,
         },
       },
     },
   };
-  if ((selected || fence || delivery) && !ifCurrentRequest) {
+  if ((selected || fence) && !ifCurrentRequest) {
     return db.$transaction(async (tx) => {
       if (selected) {
         await lockOwner(tx, selected.space);
         await assertEvidence(tx, selected);
       }
-      if (delivery) {
-        const pointer = {
-          delivery: {
-            answer: answerId,
-            digest: hash(text),
-            pending: delivery.drafts,
-            selection: selected,
-          },
-        };
-        const n =
-          await tx.$executeRaw`UPDATE assistant_intents SET phase='executing',progress=${JSON.stringify(pointer)}::jsonb
-          WHERE ${currentTurn(delivery.fence, 0)} AND phase IN ('executing','tool') AND channel<>'web'
-          AND conversation=${conversationId} AND owner_id=${userId} AND progress IS NULL`;
-        if (!n) throw Error("Stale delivery");
-      }
+      if (reading && fence)
+        await assertReading(tx, fence, identity, reading, text);
       if (fence) await checkpoint(fence, "complete", tx, tokens);
       await tx.chatConversation.update(update);
-      if (selected && !selected.transcriptOnly)
+      if (selected && (!selected.transcriptOnly || selected.compiled))
         await tx.$executeRaw`INSERT INTO memory_outputs(id) VALUES(${answerId})`;
       return true;
     });
