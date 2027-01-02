@@ -78,7 +78,15 @@ CREATE VIEW gmail_permissions AS
   AND q.state='waiting_for_event' AND q."expiresAt">clock_timestamp());
 CREATE VIEW gmail_authority AS
  SELECT s.*,p.binding,p.thread,p.sender,p.account_at,p.conversation_id
- FROM gmail_subscriptions s JOIN gmail_permissions p USING(task_id,task_version,account_id,owner_id,grant_hash)
+ -- Scope by the requested binding before computing row epochs. The
+ -- correlated OFFSET 0 is intentional. PostgreSQL otherwise flattens the
+ -- view and may evaluate every owner for one prepared route lookup.
+ FROM gmail_subscriptions s JOIN LATERAL (
+  SELECT m.binding,m.thread,m.sender,m.account_at,m.conversation_id
+  FROM gmail_permissions m WHERE m.task_id=s.task_id AND m.task_version=s.task_version
+    AND m.account_id=s.account_id AND m.owner_id=s.owner_id AND m.grant_hash=s.grant_hash
+  OFFSET 0
+ ) p ON true
  WHERE s.starts<=clock_timestamp() AND s.expires>clock_timestamp() AND s.phase IN ('history','baseline','thread')
  AND s.step='gmail.history/v1';
 CREATE FUNCTION record_mail_signal(r text,delivery text,seq text,published timestamptz,expected text)
