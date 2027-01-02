@@ -182,7 +182,7 @@ export function InboxApp() {
   // Deep-link from the command palette: /inbox?thread=<id>.
   const searchParams = useSearchParams();
   React.useEffect(() => {
-    const t = searchParams.get("thread");
+    const t = searchParams?.get("thread");
     if (t) setSelectedId(t);
   }, [searchParams]);
 

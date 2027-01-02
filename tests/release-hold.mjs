@@ -14,6 +14,7 @@ import {
 import { parse } from "yaml";
 const config = JSON.parse(readFileSync("vercel.json", "utf8"));
 const reviewBranches = [
+  "local/hedwigs-production-owner",
   "hedwigs-review-9b038ba-c41e",
   "local/hedwigs-reviewed-eval",
   "local/hedwigs-protected-review",
@@ -27,8 +28,8 @@ const reviewRefs = reviewBranches.flatMap((name) => [
   name,
   "refs/heads/" + name,
 ]);
+assert.equal(config.git.deploymentEnabled.main, true);
 for (const branch of [
-  "main",
   "local/hedwigs-production-candidate",
   ...reviewBranches,
 ])

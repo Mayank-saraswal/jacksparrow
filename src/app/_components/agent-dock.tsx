@@ -10,7 +10,7 @@ import { ChatPanel } from "./chat-panel";
 import { PendingTray } from "./pending-tray";
 
 export function AgentDock() {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "/";
   const utils = api.useUtils();
   const [chatOpen, setChatOpen] = React.useState(false);
   const [trayOpen, setTrayOpen] = React.useState(false);

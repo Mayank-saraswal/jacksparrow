@@ -110,7 +110,7 @@ function useKeyboardBounds(
 }
 
 export function AppSidebar({ children }: { children: React.ReactNode }) {
-  const path = usePathname(),
+  const path = usePathname() ?? "",
     { userId } = useAuth(),
     utils = api.useUtils();
   const [open, setOpen] = React.useState(false);
