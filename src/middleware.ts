@@ -64,7 +64,7 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
     if (probe) return NextResponse.next();
     // Pub/Sub authenticates a service account, never a Clerk session.
     // Each exact service endpoint verifies its own proof before any lookup.
-    if (/^\/api\/webhooks\/(gmail|calendar)\/?$/.test(path)) return NextResponse.next();
+    if (/^\/api\/webhooks\/(gmail|calendar|github)\/?$/.test(path)) return NextResponse.next();
     return withClerk(req, event);
   }
   const { pathname } = req.nextUrl;

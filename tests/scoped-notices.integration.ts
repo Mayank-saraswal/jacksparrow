@@ -1,4 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { POST as githubPost } from "@/app/api/webhooks/github/route";
+import { installGitHub } from "@/server/scale/notice-registry";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, afterAll, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/calendar/route";
@@ -615,3 +617,149 @@ it("Account revocation between admission and settlement invalidates the queued o
     { state: "feed_revoked", feed_proof: null },
   ]);
 });
+
+async function pullSource() {
+  const a = await source("github");
+  const trust = {
+    endpoint: "https://git.invalid/api/webhooks/github",
+    secret: randomBytes(32).toString("hex"),
+    expires: Date.now() + 3 * 86400000,
+    appId: 181,
+    hookId: 123,
+    installationId: 810,
+    repository: "orbit/tools",
+    repositoryId: 291,
+    pullId: 217,
+    number: 17,
+  };
+  const id = await register(installGitHub({ ...a, trust }));
+  const repo = { id: trust.repositoryId, full_name: trust.repository };
+  const row = {
+    id: trust.pullId,
+    number: trust.number,
+    base: { repo },
+    head: { sha: "b".repeat(40) },
+    state: "open",
+    draft: false,
+    merged: false,
+    closed_at: null,
+    merged_at: null,
+    updated_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+    body: "fixture-instruction-N7",
+  };
+  const payload = {
+    action: "opened",
+    installation: { id: trust.installationId },
+    number: trust.number,
+    repository: repo,
+    pull_request: row,
+    sender: { id: 88 },
+  };
+  const push = async (
+    change: Record<string, unknown> = {},
+    delivery: string = randomUUID(),
+    sign = true,
+  ) => {
+    const body = JSON.stringify({ ...payload, ...change });
+    const signature = createHmac("sha256", trust.secret)
+      .update(sign ? body : "invalid")
+      .digest("hex");
+    const r = new NextRequest(trust.endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-github-event": "pull_request",
+        "x-github-delivery": delivery,
+        "x-github-hook-id": String(trust.hookId),
+        "x-hub-signature-256": "sha256=" + signature,
+      },
+      body,
+    });
+    return (await githubPost(r)).status;
+  };
+  return { ...a, id, push, trust, row };
+}
+
+it("GitHub authenticates installation and base pull before account resolution, with a separate delivery and signed revision fence", async () => {
+  const a = await pullSource();
+  f.connected.mockClear();
+  expect(await a.push({}, randomUUID(), false)).toBe(401);
+  expect(await a.push({ installation: { id: 42 } })).toBe(401);
+  expect(
+    await a.push({ repository: { id: 291, full_name: "elsewhere/tools" } }),
+  ).toBe(401);
+  expect(await a.push({ pull_request: { ...a.row, id: 277 } })).toBe(401);
+  expect(f.connected).not.toHaveBeenCalled();
+  const d = randomUUID();
+  expect(await Promise.all([a.push({}, d), a.push({}, d), a.push()])).toEqual([
+    204, 204, 204,
+  ]);
+  expect(
+    await a.push(
+      { pull_request: { ...a.row, head: { sha: "d".repeat(40) } } },
+      d,
+    ),
+  ).toBe(409);
+  expect(await status(a.id)).toMatchObject({ received: 1, applied: 0 });
+  a.read.mockResolvedValueOnce(Response.json(a.row));
+  expect(await sweepNotices()).toBe(1);
+  const input = a.read.mock.calls[0]![0];
+  expect(input.path).toBe("repos/orbit/tools/pulls/17");
+  expect(input.accountId).toBe(a.account);
+  expect(input.params.size).toBe(0);
+  const persisted = await db.$queryRaw<
+    { audit: string }[]
+  >`SELECT jsonb_build_array(r,o,d)::text AS audit FROM connector_reads r
+ JOIN assistant_sync_outbox o ON o.feed_id=r.id JOIN connector_deliveries d ON d.operation=o.id WHERE r.id=${a.id}`;
+  expect(persisted).toHaveLength(2);
+  for (const p of persisted) {
+    for (const text of [
+      a.trust.secret,
+      a.trust.repository,
+      d,
+      a.row.body,
+      a.row.head.sha,
+    ])
+      expect(p.audit).not.toContain(text);
+  }
+  expect(await a.push()).toBe(204);
+  expect(await sweepNotices()).toBe(0);
+  expect(await receipts(a.id)).toHaveLength(1);
+  expect(await status(a.id)).toMatchObject({ received: 1, applied: 1 });
+});
+it.each(["stale", "conflict", "repository", "gone"])(
+  "GitHub periodic repair rejects %s GET and retains last proof without repeating effects",
+  async (kind) => {
+    const a = await pullSource();
+    const old = {
+      ...a.row,
+      updated_at: new Date(Date.parse(a.row.updated_at) - 1000).toISOString(),
+    };
+    const wrong = {
+      ...a.row,
+      base: { repo: { id: 99, full_name: a.trust.repository } },
+    };
+    const conflict = { ...a.row, head: { sha: "d".repeat(40) } };
+    a.read
+      .mockResolvedValueOnce(Response.json(a.row))
+      .mockResolvedValueOnce(
+        kind === "gone"
+          ? new Response(null, { status: 410 })
+          : Response.json(
+              kind === "stale" ? old : kind === "repository" ? wrong : conflict,
+            ),
+      );
+    expect(await sweepNotices()).toBe(1);
+    const previous = await status(a.id);
+    expect(previous.checkpoint).toMatch(/^[0-9a-f]{64}$/);
+    await due(a.id);
+    expect(await sweepNotices()).toBe(0);
+    expect(await status(a.id)).toEqual({
+      ...previous,
+      phase: "held",
+      reason: "unverified",
+    });
+    expect(await a.push()).toBe(403);
+    expect(await receipts(a.id)).toEqual([]);
+  },
+);

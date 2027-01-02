@@ -67,6 +67,7 @@ try {
       "/api/webhooks/corsair",
       "/api/webhooks/gmail",
       "/api/webhooks/calendar",
+      "/api/webhooks/github",
       "/api/trpc/assistant.add",
     ]) {
       const blocked = await fetch(origin + path, {
@@ -287,7 +288,7 @@ try {
       assert.equal(res.status,code);
       assert.deepEqual(await res.json(),{ok:code===200});
     };
-    for(const path of ["calendar"]){
+    for(const path of ["calendar", "github"]){
       const offline = await fetch(origin + "/api/webhooks/" + path, { method:"POST", redirect:"manual" });
       assert.equal(offline.status,503);
       assert.equal(offline.headers.get("cache-control"),"no-store");

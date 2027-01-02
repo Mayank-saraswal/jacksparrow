@@ -1,4 +1,5 @@
 import "server-only";
+import * as github from "./github-notice";
 import * as calendar from "./calendar-notice";
 import {
   noticeHash,
@@ -122,6 +123,17 @@ function install<T extends { endpoint: string; expires: number }>(
 }
 export const installCalendar = (f: Fixture<calendar.Trust>) =>
   install("googlecalendar", "calendar", calendar, f, f.trust.tokenHash);
+
+export const installGitHub = (f: Fixture<github.Trust>) => {
+  if (f.allowReset) throw Error("No reset for pull reads");
+  return install(
+    "github",
+    "github",
+    github,
+    f,
+    noticeHash("github.credential/v1", f.trust.secret),
+  );
+};
 
 function result(status: number) {
   return new Response(null, {
