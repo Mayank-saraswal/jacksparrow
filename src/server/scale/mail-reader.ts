@@ -96,6 +96,7 @@ export async function inspectThread(
   read: Reader,
   details: number,
   accept: (hit: Hit) => Promise<number>,
+  observed?: (ids: string[]) => void,
 ) {
   const path = "threads/" + id.parse(t.thread);
   let raw;
@@ -121,6 +122,10 @@ export async function inspectThread(
   )
     throw new Gap();
   all.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (observed) {
+    if (all.some((m) => m.threadId !== t.thread)) throw new Gap();
+    observed(all.map((m) => m.id));
+  }
   const batch = hash(all.map((m) => [m.id, m.labelIds]));
   const start = batch === t.batch ? t.position : 0;
   const hits: Hit[] = [];

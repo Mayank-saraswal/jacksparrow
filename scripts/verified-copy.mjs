@@ -34,6 +34,7 @@ const additions = [
   "gateway_month", "gateway_attempt", "assistant_bulk_receipts", "mail_snooze",
   "assistant_sync_outbox",
   "connector_deliveries", "connector_subscriptions",
+  "gmail_subscriptions",
   "assistant_mail_cursor",
   "assistant_mail_checks",
 ];

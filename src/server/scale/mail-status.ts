@@ -43,7 +43,7 @@ export async function mailStatus(
       note =
         r.expiry && +r.expiry <= Date.now()
           ? "Gmail notifications expired. Replies may be missed."
-          : "Using Gmail notifications only. Delayed replies may be missed.";
+          : "Gmail push is unavailable. Replies may be missed.";
     else if (r.outcome === "review" || r.reason === "review") {
       note = "Reply checks stopped after repeated failures." + age;
       retry = true;

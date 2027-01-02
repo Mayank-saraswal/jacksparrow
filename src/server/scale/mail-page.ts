@@ -27,7 +27,8 @@ type Claim = {
   history_at: Date | null;
   observed_until: Date | null;
 };
-const eligible = Prisma.sql`t.kind='reply' AND t.state='waiting_for_event' AND NOT t.paused
+const eligible = Prisma.sql`NOT EXISTS (SELECT FROM gmail_subscriptions g WHERE g.task_id=t.id AND g.task_version=t.version)
+ AND t.kind='reply' AND t.state='waiting_for_event' AND NOT t.paused
  AND t."expiresAt">clock_timestamp() AND privacy_valid(t.user_id,t.workspace,t."createdAt")
  AND NOT EXISTS (SELECT FROM assistant_mail_checks closed WHERE closed.id=t.id AND closed.task_version=t.version AND closed.failures>=6)
  AND t.scope->>'threadId' ~ '^[A-Za-z0-9_-]{1,160}$'

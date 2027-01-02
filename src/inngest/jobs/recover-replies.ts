@@ -27,7 +27,8 @@ async function recover() {
   SELECT id, user_id,scope->>'account' binding, scope->>'threadId' AS thread, lower(scope->>'sender') AS sender,
      greatest(extract(epoch FROM "createdAt")*1000,
        CASE WHEN scope->>'activeSince' ~ '^[0-9]{13}$' THEN (scope->>'activeSince')::bigint ELSE 0 END) AS since
-  FROM assistant_tasks WHERE kind='reply' AND state='waiting_for_event' AND NOT paused AND "expiresAt">now() AND privacy_valid(user_id,workspace,"createdAt")
+  FROM assistant_tasks t WHERE NOT EXISTS(SELECT FROM gmail_subscriptions g WHERE g.task_id=t.id AND g.task_version=t.version)
+  AND kind='reply' AND state='waiting_for_event' AND NOT paused AND "expiresAt">now() AND privacy_valid(user_id,workspace,"createdAt")
  )
  SELECT DISTINCT ON (w.id) a.id AS "accountId", w.user_id AS "userId", w.thread AS "threadId", e.entity_id AS "messageId",
     header.value AS sender, e.data->>'internalDate' AS at, e.id entity,feed_revision(e,a) revision

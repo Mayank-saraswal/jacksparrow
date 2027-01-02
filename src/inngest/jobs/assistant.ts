@@ -7,6 +7,7 @@ import { available } from "@/server/privacy/access";
 import { drainMemory } from "@/server/memory/enrich";
 import { InvalidGraph, isGraph, graphBudget } from "@/server/agent/workflow";
 import { nextWorker, runWorker } from "@/server/agent/workflow-runner";
+import { gmailFixture } from "@/server/scale/gmail-fixture";
 import { retireSignals, signalsEnabled, drainConnectorWave } from "@/server/scale/connector-events";
 import { flushSync } from "@/server/scale/outbox";
 import { inScope, connector } from "@/server/scale/scope";
@@ -878,6 +879,11 @@ export const maintenanceClock = inngest.createFunction(
         ? [
             step.run("channel-projection/v1", drainConnectorWave),
           ]
+        : []),
+      ...(gmailFixture()
+        ? [step.run("gmail-history/v1", async () =>
+            (await import("@/server/scale/gmail-push")).sweepGmail(),
+          )]
         : []),
       step.run("channel-retention/v1", retireSignals),
       step.run("trim-slots", trimSlots),

@@ -94,6 +94,8 @@ async function ready() {
           AND to_regclass('public.assistant_mail_checks') IS NOT NULL
           AND to_regclass('public.assistant_sync_outbox') IS NOT NULL
           AND to_regclass('public.connector_authority') IS NOT NULL
+          AND to_regclass('public.gmail_authority') IS NOT NULL
+          AND to_regprocedure('public.record_mail_signal(text,text,text,timestamptz,text)') IS NOT NULL
           AND to_regprocedure('public.record_connector_signal(text,text,text,bigint,text)') IS NOT NULL
           AND to_regclass('public.calendar_check_due') IS NOT NULL
           AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.assistant_sync_outbox')
@@ -105,6 +107,7 @@ async function ready() {
           AND NOT EXISTS (
             SELECT FROM (VALUES
               ('connector_subscriptions','connector_revision','connector_immutable'),
+              ('gmail_subscriptions','gmail_revision','guard_mail_watch'),
               ('assistant_effects','protect_effect','immutable_effect'),
               ('assistant_intents','bot_stopped','bot_close_work'),
               ('assistant_intents','clear_progress','erase_intent_progress'),
@@ -153,6 +156,9 @@ async function ready() {
               ('assistant_sync_outbox','sync_repair_source',false),
               ('assistant_sync_outbox','connector_revision_once',true), ('assistant_sync_outbox','connector_due',false),
               ('connector_deliveries','connector_deliveries_pkey',true),
+              ('assistant_sync_outbox','gmail_signal_once',true),
+              ('gmail_subscriptions','gmail_route',true),
+              ('gmail_subscriptions','gmail_account',true),
               ('assistant_sync_outbox','calendar_check_due',false),
               ('assistant_intents','intent_chat_replay',false),
               ('memory_index','memory_repair',false),

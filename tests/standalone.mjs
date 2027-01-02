@@ -65,6 +65,7 @@ try {
       "/api/chat",
       "/api/inngest",
       "/api/webhooks/corsair",
+      "/api/webhooks/gmail",
       "/api/trpc/assistant.add",
     ]) {
       const blocked = await fetch(origin + path, {
@@ -238,6 +239,11 @@ try {
     await db.exec(events);
     await db.exec(readFileSync("prisma/rollback-connector-events.sql","utf8"));
     await db.exec(events);
+    const gmailPush=readFileSync("prisma/migrations/20270102000000_gmail_push/migration.sql","utf8");
+    await db.exec(gmailPush);
+    await db.exec(readFileSync("prisma/rollback-gmail-push.sql","utf8"));
+    await db.exec(gmailPush);
+    console.log("Scoped push rollback and reapply passed.");
     const mailEffects=readFileSync("prisma/migrations/20270101090000_mail_effects/migration.sql","utf8");
     await db.exec(mailEffects);
     await db.exec(readFileSync("prisma/rollback-mail-effects.sql","utf8"));
@@ -278,6 +284,14 @@ try {
       assert.equal(res.status,code);
       assert.deepEqual(await res.json(),{ok:code===200});
     };
+    const held = await fetch(origin + "/api/webhooks/gmail", { method:"POST", redirect:"manual" });
+    assert.equal(held.status,503);
+    assert.equal(held.headers.get("cache-control"),"no-store");
+    await db.exec(readFileSync("prisma/rollback-gmail-push.sql","utf8"));
+    await assertStatus(503);
+    await db.exec(gmailPush);
+    await assertStatus(200);
+    console.log("Hosted Gmail ingress stayed closed. Missing scoped push schema refused.");
     await db.exec(readFileSync("prisma/rollback-gateway-budget.sql","utf8"));
     await assertStatus(503);
     await db.exec(budget);

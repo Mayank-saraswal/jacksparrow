@@ -27,6 +27,7 @@ import {
   reportChoice,
 } from "./read-grants";
 import { accountKey } from "./binding";
+import type { Tx } from "@/server/bots/rooms";
 import type { AssistantTask } from "../../../generated/prisma";
 
 export type Identity = {
@@ -548,7 +549,14 @@ export function settle(
   wakeAt: Date | null = null,
   baseline?: string,
   failures?: number,
-  origin?: ReplyEvidence & { id: string; updatedAt: Date; receivedAt: Date },
+  origin?: ReplyEvidence & {
+    id: string;
+    updatedAt: Date;
+    receivedAt: Date;
+    // Atomic in-app projection. This receipt cannot initiate linked delivery
+    // or fulfill the separate after-reply report contract.
+    privateReceipt?: (tx: Tx) => Promise<void>;
+  },
 ) {
   return db.$transaction(async (tx) => {
     if (origin) {
@@ -617,6 +625,14 @@ export function settle(
       )
         message = null;
     }
+    if (task.kind === "reply" && !origin?.privateReceipt) {
+      // Serialize legacy cache/poll completion against enrollment. Once a
+      // revision is privately bound it must not fall back to linked delivery.
+      await tx.$queryRaw`SELECT 1 FROM assistant_tasks WHERE id=${task.id} FOR UPDATE`;
+      const [owned] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM gmail_subscriptions WHERE task_id=${task.id} AND task_version=${task.version} LIMIT 1`;
+      if (owned) return 0;
+    }
+    await origin?.privateReceipt?.(tx);
     const { count } = await tx.assistantTask.updateMany({
       where: {
         id: task.id,
@@ -630,7 +646,7 @@ export function settle(
       data: {
         state,
         result: message ?? task.result,
-        ...(origin && message && task.kind === "reply" && {
+        ...(origin && !origin.privateReceipt && message && task.kind === "reply" && {
           scope: {
             ...(task.scope as Record<string, string>),
             reportReceived: +origin.receivedAt,
@@ -657,6 +673,7 @@ export function settle(
         }),
       },
     });
+    if (!count && origin?.privateReceipt) throw Error("Watch changed");
     if (!count) return 0;
     const privateReminder = task.id.startsWith(summaryReminderPrefix);
     const scope = task.scope as { stop?: string; cadence?: string } | null;
@@ -664,7 +681,7 @@ export function settle(
       // Pin the delivery mode at creation. Serialize with preference changes
       // so an opt-out can retire every held item in its transaction.
       const createdAt = new Date();
-      const [pref] = await tx.$queryRaw<
+      const [pref] = origin?.privateReceipt ? [] : await tx.$queryRaw<
         { link: string | null; grouped: boolean }[]
       >`
         SELECT delivery_link_id AS link,
@@ -686,7 +703,7 @@ export function settle(
               : "queued",
         },
       });
-      if (origin && task.kind === "reply")
+      if (origin && !origin.privateReceipt && task.kind === "reply")
         await signalReport(tx, task, origin.receivedAt, createdAt);
     }
     if (task.attempts)

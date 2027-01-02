@@ -62,6 +62,8 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   if (process.env.HEDWIGS_PUBLIC_ONLY !== "1") {
     // Public, boolean-only probe. Don't rewrite IP-address probes via Clerk.
     if (probe) return NextResponse.next();
+    // Pub/Sub authenticates a service account, never a Clerk session.
+    if (path === "/api/webhooks/gmail" || path === "/api/webhooks/gmail/") return NextResponse.next();
     return withClerk(req, event);
   }
   const { pathname } = req.nextUrl;
