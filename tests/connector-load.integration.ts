@@ -181,8 +181,75 @@ function payload(i: number, seconds: number, alternate = false) {
   });
 }
 
-async function ingest(size: number, body: (index: number) => string) {
+// After the timed initial wave only. An ACK lost after commit and a
+// rejection before admission have different recovery requirements.
+async function reconcileInitial(
+  seconds: number,
+  rejected: ReadonlySet<number>,
+) {
+  const rows = await db.$queryRaw<
+    {
+      sub: string;
+      account: string;
+      us: bigint;
+      kind: string;
+      delivery: string | null;
+    }[]
+  >`
+    SELECT o.subscription_id AS sub,o.account_id AS account,o.source_us AS us,o.change_kind AS kind,d.id AS delivery
+    FROM assistant_sync_outbox o LEFT JOIN connector_deliveries d ON d.operation=o.id
+    WHERE o.subscription_id=ANY(${subscriptions})`;
+  const matched = new Set<number>();
+  let unexpected = 0;
+  for (const row of rows) {
+    const i = Number(row.us - BigInt(seconds) * 1000000n) / 2 - 1;
+    if (
+      !Number.isInteger(i) ||
+      i < 0 ||
+      i >= count ||
+      matched.has(i) ||
+      row.account !== accountFor(i).account ||
+      row.sub !== accountFor(i).sub ||
+      row.kind !== (remove(i) ? "remove" : "new") ||
+      row.delivery !==
+        createHash("sha256")
+          .update(
+            JSON.stringify([
+              "slack/delivery/v1",
+              app,
+              "Ev" + namespace + "A" + i.toString().padStart(5, "0"),
+            ]),
+          )
+          .digest("hex")
+    ) {
+      unexpected++;
+      continue;
+    }
+    matched.add(i);
+  }
+  let rejectedWithReceipt = 0,
+    ackWithoutReceipt = 0;
+  for (let i = 0; i < count; i++) {
+    if (rejected.has(i)) {
+      if (matched.has(i)) rejectedWithReceipt++;
+    } else if (!matched.has(i)) ackWithoutReceipt++;
+  }
+  return {
+    matched: matched.size,
+    unexpected,
+    rejectedWithReceipt,
+    ackWithoutReceipt,
+  };
+}
+
+async function ingest(
+  size: number,
+  body: (index: number) => string,
+  initialSeconds?: number,
+) {
   const startPressure = signalPressure();
+  const startTiming = signalTiming();
+  const rejected = new Set<number>();
   const delay = f.load ? monitorEventLoopDelay({ resolution: 10 }) : undefined;
   let maxGcMs = 0;
   const gc = f.load
@@ -201,7 +268,8 @@ async function ingest(size: number, body: (index: number) => string) {
     await Promise.all(
       Array.from({ length: Math.min(6, size) }, async () => {
         while (next < size) {
-          const raw = body(next++);
+          const index = next++;
+          const raw = body(index);
           const timestamp = Math.floor(Date.now() / 1000).toString();
           const signature =
             "v0=" +
@@ -223,7 +291,10 @@ async function ingest(size: number, body: (index: number) => string) {
           const t = performance.now();
           const response = await (http ? http.post(request) : POST(request));
           latencies.push(performance.now() - t);
-          if (!response.ok) failures.push(response.status);
+          if (!response.ok) {
+            failures.push(response.status);
+            rejected.add(index);
+          }
         }
       }),
     );
@@ -255,14 +326,43 @@ async function ingest(size: number, body: (index: number) => string) {
         ms: percentiles(latencies),
       }),
     );
-  if (failures.length)
+  if (failures.length) {
+    const end = signalTiming();
+    const timing = Object.fromEntries(
+      (Object.keys(end) as (keyof typeof end)[]).map((k) => [
+        k,
+        {
+          n: end[k].n - startTiming[k].n,
+          totalMs: Math.round(end[k].totalMs - startTiming[k].totalMs),
+        },
+      ]),
+    );
+    const statuses = Object.fromEntries(
+      [...new Set(failures)].map((code) => [
+        code,
+        failures.filter((x) => x === code).length,
+      ]),
+    );
+    const receipts =
+      initialSeconds === undefined
+        ? undefined
+        : await reconcileInitial(initialSeconds, rejected).catch(
+            () => "unavailable",
+          );
     throw Error(
       JSON.stringify({
         attempted: next,
+        http: !!http,
+        failed: failures.length,
+        statuses,
+        pressure,
+        timing,
+        receipts,
         failedStatuses: [...new Set(failures)],
         ackMs: percentiles(latencies),
       }),
     );
+  }
   const elapsed = performance.now() - started;
   return {
     ackMs: percentiles(latencies),
@@ -290,7 +390,7 @@ it("applies signed Slack revisions fairly and retains dedup through simulated 25
   await db.$executeRaw`ALTER TABLE assistant_sync_outbox ALTER COLUMN created_at SET DEFAULT now()-interval '25 hours'`;
   let intake;
   try {
-    intake = await ingest(count, (i) => payload(i, seconds));
+    intake = await ingest(count, (i) => payload(i, seconds), seconds);
   } finally {
     await db.$executeRaw`ALTER TABLE assistant_sync_outbox ALTER COLUMN created_at SET DEFAULT now()`;
   }
